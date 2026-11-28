@@ -60,7 +60,7 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 		x: r.Min.X, y: r.Min.Y, width: r.Dx(), height: r.Dy(),
 		displays: infos,
 		all:      display == DisplayAll,
-		attach: func(fps int) (*os.File, func(), error) {
+		attach: func(fps int, _ bool) (*os.File, func(), error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 			defer cancel()
 			st, err := unattended.OpenStream(ctx, r, fps)

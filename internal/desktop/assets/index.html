@@ -37,6 +37,7 @@
   <symbol id="i-hand" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3.5H6.5a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V8z"/><path d="M14 3.5V8h4.5M8.5 12.5h7M8.5 16.5h5"/></symbol>
   <symbol id="i-license" viewBox="0 0 24 24"><path d="M12 3 19.5 6v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8 20 3M16.5 6.5l3 3M14 9l2 2"/></symbol>
   <symbol id="i-device" viewBox="0 0 24 24"><path d="M14 17.5H2.5M4 6.5h11a1 1 0 0 1 1 1v3"/><path d="M4 6.5a1 1 0 0 0-1 1v10"/><rect x="16" y="10" width="5.5" height="10" rx="1.2"/></symbol>
   <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.5v8M6.6 6.6a7.5 7.5 0 1 0 10.8 0"/></symbol>
@@ -189,9 +190,8 @@
             <input type="checkbox" class="switch onoff" id="un-switch" role="switch" data-ta="un.title"></div>
           <div class="help" id="h-un" hidden><span data-t="help.un">Reach this computer when nobody is at it, from start-up, with a strong password you choose. It runs as a background service.</span> <button type="button" class="link glink" data-guide="unattended"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
           <div class="un-st"><div class="status" id="un-status"><span class="d"></span><span id="un-state"></span></div><div class="note" id="un-sub"></div></div>
-          <div class="row wrap" id="un-manage" hidden><button class="btn tonal sm" id="un-sess" data-t="un.sessions">Connections</button>
-            <button class="btn tonal sm" id="un-pw" data-t="un.change">Change password</button>
-            <span class="muted small" id="un-admin2" hidden data-t="un.admin">Windows will ask for an administrator.</span></div>
+          <div class="row wrap" id="un-manage" hidden><button class="btn tonal sm" id="un-sess"><span data-t="un.sessions">Connections</span><svg class="i uac" aria-hidden="true"><use href="#i-shield"/></svg></button>
+            <button class="btn tonal sm" id="un-pw"><span data-t="un.change">Change password</span><svg class="i uac" aria-hidden="true"><use href="#i-shield"/></svg></button></div>
         </section>
 
         <section class="card act" aria-labelledby="act-h">
@@ -418,10 +418,9 @@
     <label class="field mt8"><span class="lbl-sm" data-t="un.pw">Password</span><input id="un-pw1" type="password" autocomplete="new-password"></label>
     <label class="field mt8"><span class="lbl-sm" data-t="un.pw2">Repeat</span><input id="un-pw2" type="password" autocomplete="new-password"></label>
     <button type="button" class="btn text sm mt8" id="un-gen" data-t="un.gen">Suggest a strong password</button>
-    <p class="muted small" id="un-admin" hidden data-t="un.admin">Windows will ask for an administrator.</p>
     <p class="err" id="un-err"></p>
     <p class="muted small" id="un-wait" hidden data-t="un.wait">Turning on… Windows asks for administrator permission first; then it takes a few seconds.</p>
-    <div class="acts"><button class="btn text" value="cancel" data-t="cancel">Cancel</button><button class="btn" value="ok" id="un-ok" data-t="un.enable">Turn on</button></div>
+    <div class="acts"><button class="btn text" value="cancel" data-t="cancel">Cancel</button><button class="btn" value="ok" id="un-ok"><span id="un-ok-t" data-t="un.enable">Turn on</span><svg class="i uac" aria-hidden="true"><use href="#i-shield"/></svg></button></div>
   </form>
 </dialog>
 
@@ -447,12 +446,11 @@
     <div class="creds" id="un-creds">
       <div class="cred"><div class="mlabel mono" data-t="un.idl">Unattended ID</div><div class="v num" id="un-id"></div>
         <div class="acts"><button type="button" class="btn text sm" data-copy="un-id" id="un-idcopy"><svg class="i"><use href="#i-copy"/></svg><span data-t="copy">Copy</span></button>
-          <button type="button" class="btn text sm" id="un-idget" hidden><svg class="i"><use href="#i-refresh"/></svg><span data-t="un.getid">Show ID</span></button></div></div>
+          <button type="button" class="btn text sm" id="un-idget" hidden><svg class="i"><use href="#i-refresh"/></svg><span data-t="un.getid">Show ID</span><svg class="i uac" aria-hidden="true"><use href="#i-shield"/></svg></button></div></div>
       <div class="cred"><div class="mlabel mono" data-t="un.pwl">Unattended password</div><div class="v" id="un-pwv">••••••••</div>
-        <div class="acts"><button type="button" class="btn text sm" id="un-reveal" aria-pressed="false"><svg class="i"><use href="#i-eye"/></svg><span>Show</span></button>
+        <div class="acts"><button type="button" class="btn text sm" id="un-reveal" aria-pressed="false"><svg class="i"><use href="#i-eye"/></svg><span>Show</span><svg class="i uac" aria-hidden="true"><use href="#i-shield"/></svg></button>
           <button type="button" class="btn text sm" data-copy="un-pwv" id="un-pwcopy" hidden><svg class="i"><use href="#i-copy"/></svg><span data-t="copy">Copy</span></button></div></div>
     </div>
-    <p class="muted small" id="un-admin3" hidden data-t="un.admin3">Show asks Windows for an administrator.</p>
     <div class="acts"><button class="btn" value="close" data-t="done">Done</button></div>
   </form>
 </dialog>

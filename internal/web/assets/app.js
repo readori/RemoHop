@@ -875,7 +875,7 @@
         let v; try { v = f(j.info); } catch (e) { v = ''; }
         if (v === undefined || v === '') continue;
         const dt = document.createElement('dt'), dd = document.createElement('dd');
-        if (k === 'remohop') dt.textContent = k; else I.say(dt, k);
+        if (k === 'remohop') dt.textContent = 'RemoHop'; else I.say(dt, k);
         if (typeof v === 'object') I.say(dd, 'raw', {s: v}); else dd.textContent = String(v);
         dl.append(dt, dd);
       }
