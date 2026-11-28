@@ -43,9 +43,16 @@
   // device; fallingBack while the host is asked for another codec.
   let tenBit = false, fallingBack = false;
   try { tenBit = localStorage.getItem('sd.tenbit') === '1'; } catch (e) { /* storage off */ }
+  // How the video travels (the quality menu's "Real-time video"): auto
+  // (QUIC datagrams with error correction where the path carries them),
+  // realtime or stream; remembered on this device.
+  const TRANSPORTS = ['auto', 'realtime', 'stream'];
+  const TRANSPORT_KEYS = {auto: 'd.q.transport.auto', realtime: 'd.q.transport.realtime', stream: 'd.q.transport.stream'};
+  let transport = 'auto';
+  try { const v = localStorage.getItem('sd.transport'); if (TRANSPORTS.includes(v)) transport = v; } catch (e) { /* storage off */ }
   // swallowed: codes of the page's own shortcuts, kept from the host.
   const meta = new Map(), pressed = new Set(), buttons = new Set(), swallowed = new Set();
-  const stats = {decoded: 0, skipped: 0, errors: 0, fps: 0, mbps: 0, latency: 0, rtt: 0, host: null, wf: 0, wb: 0, ws: performance.now(), bytes: 0};
+  const stats = {decoded: 0, skipped: 0, errors: 0, fps: 0, mbps: 0, latency: 0, rtt: 0, host: null, rt: null, wf: 0, wb: 0, ws: performance.now(), bytes: 0};
   window.remohopDesktop = {stats: () => Object.assign({}, stats, {hello, configured: !!decoder && decoder.state === 'configured'}),
                           cursor: () => cursorInfo(),
                           audio: () => Object.assign({}, sound.stats(), {on: sound.on, muted: sound.muted, wanted: au.wanted, ctxState: sound.ctxState()})};
@@ -205,6 +212,7 @@
     const params = {t, c: conn, decode: dec.decode.join(','), view_only: viewOnly ? '1' : '0'};
     if (dec.decode10.length) params.decode10 = dec.decode10.join(',');
     if (tenBit) params.ten_bit = '1';
+    params.transport = transport;
     const mh = +$('d-quality').value; if (mh) params.max_height = mh;
     params.fps = wantFPS();
     // This page draws the host's pointer (see "The remote pointer").
@@ -237,8 +245,9 @@
       toast('d.audio.ended', {err: m.error || {k: 'd.closed'}});
       audioButtons();
     }
+    else if (m.type === 'transport') { if (m.error) toast('d.transport.fail', {err: m.error}); }
     else if (m.type === 'stats') {
-      stats.host = m.host; stats.rtt = m.rtt_ms;
+      stats.host = m.host; stats.rtt = m.rtt_ms; stats.rt = m.realtime || null;
       // The host cannot capture its screen right now (Windows' secure
       // desktop: a UAC prompt, the lock screen); the session goes on.
       const p = $('d-paused'), why = m.host && m.host.paused;
@@ -617,7 +626,9 @@
       tr('d.hud.host', {fps: (h.fps || 0).toFixed(0), total: num(h.dropped), recent: recent.dropped}) + (h.restarts ? ' ' + tr('d.hud.restarts', {n: h.restarts}) : '') +
       (stats.skipped ? ' ' + tr('d.hud.skipped', {total: num(stats.skipped), recent: recent.skipped}) : '') + '\n' + tr(inputOK() ? 'd.hud.input' : 'd.hud.viewonly') +
       ' ' + tr(hello.cursor ? 'd.hud.ptr.page' : 'd.hud.ptr.video') + (cur.locked ? ' ' + tr('d.hud.locked') : '') +
-      (sound.on ? '\n' + tr('d.hud.audio', {buf: sound.stats().bufMs.toFixed(0), delay: sound.stats().delayMs.toFixed(0)}) : '');
+      (sound.on ? '\n' + tr('d.hud.audio', {buf: sound.stats().bufMs.toFixed(0), delay: sound.stats().delayMs.toFixed(0)}) : '') +
+      (h.transport === 'realtime' ? '\n' + tr('d.hud.realtime', {loss: (h.loss_pct || 0).toFixed(1), fec: (h.fec_pct || 0).toFixed(0), fixed: num((stats.rt || {}).recovered || 0), lost: num((stats.rt || {}).lost || 0)})
+        : h.transport === 'stream' ? '\n' + tr('d.hud.stream') : '');
   }, 500);
 
   // ---- input ----
@@ -771,7 +782,22 @@
     if (o.disabled) SD.sayAttr(o, 'title', 'd.q.tenbit.na'); else { o.removeAttribute('title'); o.removeAttribute('data-i18n-title'); }
   }
   tenBitOption();
+  // "Real-time video" cycles auto, on (realtime) and off (stream), and
+  // switches the running session.
+  function transportOption() {
+    const o = $('d-transport');
+    if (o) SD.say(o, TRANSPORT_KEYS[transport]);
+  }
+  transportOption();
   $('d-quality').addEventListener('change', () => {
+    if ($('d-quality').value === 'transport') {
+      $('d-quality').value = qualityValue;
+      transport = TRANSPORTS[(TRANSPORTS.indexOf(transport) + 1) % TRANSPORTS.length];
+      try { localStorage.setItem('sd.transport', transport); } catch (e) { /* storage off */ }
+      transportOption();
+      send({type: 'transport', transport});
+      return;
+    }
     if ($('d-quality').value === 'tenbit') {
       $('d-quality').value = qualityValue;
       tenBit = !tenBit;

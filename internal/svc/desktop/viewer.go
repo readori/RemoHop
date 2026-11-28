@@ -260,6 +260,8 @@ type pageStats struct {
 	Host       *HostStats `json:"host"`
 	RTTMS      float64    `json:"rtt_ms"`
 	LocalDrops uint64     `json:"local_drops"`
+	// Realtime is what arrived in real-time mode (realtime.go).
+	Realtime RealtimeStats `json:"realtime"`
 }
 
 // pageCursor is the host's pointer (Event.Cursor), for a page that draws
@@ -302,7 +304,8 @@ type pageMsg struct {
 	Control
 	// caps: the codecs the browser decodes ("av1", "hevc", "h264") and
 	// those it decodes at 10 bits; Control.TenBit says whether the page
-	// asks for 10-bit video.
+	// asks for 10-bit video, Control.Transport how the page's setting
+	// wants the video sent (--transport wins over it).
 	Decode   []string `json:"decode,omitempty"`
 	Decode10 []string `json:"decode10,omitempty"`
 	// Cursor (caps): the page draws the pointer itself.
@@ -368,6 +371,9 @@ func (v *viewer) bridge(ws *websocket.Conn) {
 	}
 	opts.SetDecodable(first.Decode, first.Decode10)
 	opts.TenBit = opts.TenBit || first.TenBit != nil && *first.TenBit // --10bit, or the page's setting
+	if opts.Transport == "" && validTransport(first.Transport) {
+		opts.Transport = first.Transport // the page's setting, unless --transport said
+	}
 	if len(opts.Codecs) == 0 {
 		sendText(pageEnd{Type: "end", Error: "this browser cannot decode AV1, HEVC or H.264 with WebCodecs; use a recent Chrome, Edge, Firefox or Safari"})
 		return
@@ -466,6 +472,9 @@ func (v *viewer) bridge(ws *websocket.Conn) {
 				reply(c.ID, call(func(ctx context.Context) error { return sess.SetDisplay(ctx, d) }))
 			case c.Type == ctlConfig:
 				sess.Configure(Config{FPS: c.FPS, Bitrate: c.Bitrate, MaxHeight: c.MaxHeight, Scale: c.Scale, TenBit: c.TenBit})
+			case c.Type == ctlTransport:
+				tr := c.Transport
+				reply(c.ID, call(func(ctx context.Context) error { return sess.SetTransport(ctx, tr) }))
 			case c.Type == ctlDecodeError:
 				codec := c.Codec
 				reply(c.ID, call(func(ctx context.Context) error { return sess.DecodeFailed(ctx, codec) }))
@@ -571,7 +580,7 @@ func (v *viewer) bridge(ws *websocket.Conn) {
 			err = sendText(pageCursor{Type: "cursor", Shapes: ev.Cursor.Shapes, State: ev.Cursor.State})
 		case ev.Stats != nil:
 			err = sendText(pageStats{Type: "stats", Host: ev.Stats,
-				RTTMS: float64(sess.RTT().Microseconds()) / 1000, LocalDrops: sess.LocalDrops()})
+				RTTMS: float64(sess.RTT().Microseconds()) / 1000, LocalDrops: sess.LocalDrops(), Realtime: sess.Realtime()})
 		case ev.Frame != nil:
 			if rec := v.recorder(); rec != nil {
 				if rerr := rec.WriteFrame(ev.Frame); rerr != nil {

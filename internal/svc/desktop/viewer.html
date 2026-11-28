@@ -59,6 +59,7 @@ button.on{background:#7a2020;border-color:#c44}
     <option value="balanced">Balanced</option>
     <option value="smooth">Smooth (60 fps, ≤720p)</option>
     <option value="tenbit" id="otenbit" disabled>10-bit colour: off</option>
+    <option value="transport" id="otransport" title="Real-time video sends the picture as QUIC datagrams with error correction, so a lost packet does not hold up the frames behind it">Real-time video: auto</option>
   </select>
   <select id="sdisp" title="Monitor to show" class="hidden"></select>
   <button id="block" title="Lock the remote screen">Lock</button>
@@ -114,6 +115,15 @@ button.on{background:#7a2020;border-color:#c44}
   // device; fallingBack while the host is asked for another codec.
   let tenBit = false, fallingBack = false;
   try { tenBit = localStorage.getItem('remohop.tenbit') === '1'; } catch (e) { /* no storage */ }
+  // How the video travels ("Real-time video" in the quality menu): auto
+  // (QUIC datagrams with error correction where the path carries them),
+  // realtime or stream; remembered on this device. remohop's --transport
+  // wins over it when the session starts.
+  const TRANSPORTS = ['auto', 'realtime', 'stream'];
+  const TRANSPORT_NAMES = {auto: 'auto', realtime: 'on', stream: 'off'};
+  let transport = 'auto';
+  try { const v = localStorage.getItem('remohop.transport'); if (TRANSPORTS.includes(v)) transport = v; } catch (e) { /* no storage */ }
+  $('otransport').textContent = 'Real-time video: ' + TRANSPORT_NAMES[transport];
   let nextID = 1, recording = false, toastTimer = null;
   const pendingReq = new Map();     // request id -> callback(reply)
   let skippedSeq = -1;              // newest frame skipped but not yet acked
@@ -123,7 +133,7 @@ button.on{background:#7a2020;border-color:#c44}
   const swallowed = new Set();      // DOM codes of the page's own shortcuts, kept from the remote
   // Counters for the overlay (and for automated tests via window.remohop).
   const st = {decoded: 0, received: 0, skipped: 0, errors: 0, bytes: 0,
-              fps: 0, mbps: 0, latency: 0, decodeMs: 0, host: null, rtt: 0,
+              fps: 0, mbps: 0, latency: 0, decodeMs: 0, host: null, rtt: 0, rt: null,
               winFrames: 0, winBytes: 0, winStart: performance.now()};
   window.remohop = {stats: () => ({...st, hello, decodable, recording, viewOnly,
                                   configured: !!decoder && decoder.state === 'configured'}),
@@ -261,7 +271,7 @@ button.on{background:#7a2020;border-color:#c44}
       const {decode, decode10} = await probeDecoders();
       // cursor: this page draws the remote pointer itself (see "The
       // remote pointer" below).
-      send({type: 'caps', decode, decode10, ten_bit: tenBit, cursor: true});
+      send({type: 'caps', decode, decode10, ten_bit: tenBit, cursor: true, transport});
     };
     ws.onmessage = e => {
       if (typeof e.data === 'string') onText(JSON.parse(e.data));
@@ -291,7 +301,7 @@ button.on{background:#7a2020;border-color:#c44}
         audioButtons();
         break;
       case 'stats':
-        st.host = m.host; st.rtt = m.rtt_ms;
+        st.host = m.host; st.rtt = m.rtt_ms; st.rt = m.realtime || null;
         // The host cannot capture its screen right now (Windows' secure
         // desktop: a UAC prompt, the lock screen); the session goes on.
         $('paused').textContent = m.host && m.host.paused ? 'Remote screen unavailable: ' + m.host.paused : '';
@@ -726,7 +736,9 @@ button.on{background:#7a2020;border-color:#c44}
       `${h.restarts ? '  restarts ' + h.restarts : ''}${st.skipped ? '  skipped here ' + st.skipped : ''}\n` +
       (sound.on ? `audio opus  buffer ${sound.stats().bufMs.toFixed(0)} ms  delay ${sound.stats().delayMs.toFixed(0)} ms  skew ${sound.stats().skewMs.toFixed(0)} ms${sound.muted ? '  muted' : ''}\n` : '') +
       (inputOK ? 'input on' : 'view only' + (viewOnly ? ' (toggled)' : hello.input_error ? ': ' + hello.input_error : '')) +
-      (hello.cursor ? '  pointer drawn here' : '  pointer in the video') + (cur.locked ? '  mouse locked' : '');
+      (hello.cursor ? '  pointer drawn here' : '  pointer in the video') + (cur.locked ? '  mouse locked' : '') +
+      (h.transport === 'realtime' ? `\nreal-time video: loss ${(h.loss_pct || 0).toFixed(1)}%  parity ${(h.fec_pct || 0).toFixed(0)}%  rebuilt ${(st.rt || {}).recovered || 0}  lost ${(st.rt || {}).lost || 0}`
+        : h.transport === 'stream' ? '\nvideo on the reliable stream' : '');
   }
   setInterval(hud, 500);
 
@@ -800,6 +812,14 @@ button.on{background:#7a2020;border-color:#c44}
     const q = $('squal').value;
     $('squal').value = '';
     if (!q || !hello) return;
+    if (q === 'transport') {
+      transport = TRANSPORTS[(TRANSPORTS.indexOf(transport) + 1) % TRANSPORTS.length];
+      try { localStorage.setItem('remohop.transport', transport); } catch (e) { /* no storage */ }
+      $('otransport').textContent = 'Real-time video: ' + TRANSPORT_NAMES[transport];
+      request({type: 'transport', transport}).then(r => toast(r.error ? 'Cannot switch the video transport: ' + r.error : 'Real-time video: ' + TRANSPORT_NAMES[transport]));
+      canvas.focus();
+      return;
+    }
     if (q === 'tenbit') {
       // Smoother gradients where the host's encoder and this browser can;
       // the colours stay the same (SDR).

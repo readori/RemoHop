@@ -119,6 +119,8 @@ func serveDesktop(ctx context.Context, c *peer.Conn, s peer.Stream, raw json.Raw
 		writeFatal(s, err)
 		return err
 	}
+	h.conn = c
+	h.startRealtime(opts)
 	// The owner can switch input off (and on again) while the session
 	// runs: it applies to this open stream at once, not just to the next.
 	stop := watchInput(c, h.setHostInput)
@@ -325,6 +327,8 @@ type hostSession struct {
 	start  time.Time
 	// fast: the connection runs over a fast path (fastPath).
 	fast bool
+	// Real-time mode (realtime.go), owned by run's goroutine.
+	rtHost
 
 	// Input. The host's owner can take it away and give it back while
 	// the session runs (setHostInput): injMu serialises every injection
@@ -1035,6 +1039,9 @@ func (h *hostSession) run() error {
 		h.stopEncoder()
 		h.cancel()
 		h.setCursorLoop(false)
+		if h.rt != nil {
+			h.rt.stop(false)
+		}
 		<-h.wdone
 		// readControl may still deliver an event until the stream is
 		// closed; injMu orders it before or after this release.
@@ -1286,14 +1293,21 @@ func (h *hostSession) onFrame(f encFrame) {
 		}
 	}
 
+	if h.rtFailed() {
+		h.waitKey = true // what the sender held is lost
+		h.requestKeyframe(time.Now())
+	}
 	inflight := int(h.seq - h.acked)
 	limit := h.windowFrames()
+	rtBusy := h.rtBusy(time.Now(), h.framePeriod())
 	switch {
-	case h.waitKey && !key, inflight >= limit:
+	case h.waitKey && !key, inflight >= limit, rtBusy:
 		// A full window is congestion when acks have been coming back
 		// late (a queue building up); after a stall on a path that was
 		// keeping up it only costs the skip to the next key frame.
-		if now := time.Now(); !h.waitKey && h.acks.queueing(now, h.framePeriod()) {
+		// Frames queueing in front of the datagrams are congestion:
+		// QUIC's congestion control holds them back.
+		if now := time.Now(); !h.waitKey && (rtBusy || h.acks.queueing(now, h.framePeriod())) {
 			h.onCongestion(now, true)
 		}
 		h.waitKey = true
@@ -1308,11 +1322,15 @@ func (h *hostSession) onFrame(f encFrame) {
 	}
 	sentAt := time.Now()
 	hdr := frameHeader{key: key, seq: h.seq, pts: ts - h.start.UnixMicro(), capture: capture, sent: sentAt.UnixMicro()}
-	msg := make([]byte, 5+frameHeaderLen+len(f.data))
-	putFrameHead(msg, frameVideo, frameHeaderLen+len(f.data))
-	hdr.put(msg[5:])
-	copy(msg[5+frameHeaderLen:], f.data)
-	if !h.enqueue(msg, false) {
+	sent, ok := h.sendRealtime(hdr, h.gen, f.data, h.acked, h.bitrate, h.fps)
+	if !sent {
+		msg := make([]byte, 5+frameHeaderLen+len(f.data))
+		putFrameHead(msg, frameVideo, frameHeaderLen+len(f.data))
+		hdr.put(msg[5:])
+		copy(msg[5+frameHeaderLen:], f.data)
+		ok = h.enqueue(msg, false)
+	}
+	if !ok {
 		h.seq--
 		h.dropped++
 		h.waitKey = true
@@ -1366,6 +1384,7 @@ func (h *hostSession) sendHello() bool {
 
 		TenBitAvailable: h.tenBitOK,
 		CodecFallback:   true,
+		Transport:       h.transport(),
 	}
 	depth := 8
 	switch h.enc.codec {
@@ -1453,12 +1472,22 @@ func (h *hostSession) onCongestion(now time.Time, link bool) {
 // once the backlog has drained, and after a quiet period probes the frame
 // rate and automatic bitrate back up towards what was requested.
 func (h *hostSession) adapt(now time.Time) {
-	if h.waitKey && int(h.seq-h.acked) <= h.windowFrames()/2 {
+	if h.rtFailed() {
+		h.waitKey = true
+	}
+	if h.rtStalled(now, h.acked, h.acks.srtt) {
+		// Frames lost on the way are never acknowledged.
+		slog.Debug("desktop: no acks for the video datagrams; taking them as lost", "frames", h.seq-h.acked)
+		h.acked = h.seq
+		h.waitKey = true
+	}
+	if h.waitKey && int(h.seq-h.acked) <= h.windowFrames()/2 && !h.rtBusy(now, h.framePeriod()) {
 		h.requestKeyframe(now)
 	}
 	// Acks coming back ever later: a queue is building. Lower the rate
 	// before the window fills and frames have to be dropped.
-	if !h.waitKey && h.acks.sustainedQueue(now, h.framePeriod()) && now.Sub(h.lastDrop) > 2*time.Second {
+	// Frames queueing in front of the datagrams say the same.
+	if !h.waitKey && (h.acks.sustainedQueue(now, h.framePeriod()) || h.rtQueueing(now, h.framePeriod())) && now.Sub(h.lastDrop) > 2*time.Second {
 		h.acks.highFrom = time.Time{}
 		before, fps := h.bitrate, h.fps
 		h.onCongestion(now, true)
@@ -1876,12 +1905,21 @@ func (h *hostSession) onDecodeError(now time.Time, codec string) error {
 
 func (h *hostSession) onControl(c Control) {
 	now := time.Now()
+	if handled, err := h.rtControl(c, &h.opts); handled {
+		if c.Type == ctlTransport {
+			h.reply(c, err)
+		}
+		return
+	}
 	switch c.Type {
 	case ctlDecodeError:
 		h.reply(c, h.onDecodeError(now, c.Codec))
 	case ctlAck:
 		// Acks for frames not sent yet are ignored; old ones are no-ops.
 		if c.Seq-h.acked <= h.seq-h.acked {
+			if c.Seq != h.acked {
+				h.rtAcked(now)
+			}
 			h.acked = c.Seq
 			h.acks.onAck(c.Seq, now)
 		}
@@ -1961,6 +1999,7 @@ func (h *hostSession) sendStats(now time.Time) {
 		AckMS:      float64(h.acks.srtt.Microseconds()) / 1000,
 		WindowMS:   float64(h.acks.window(now).Milliseconds()),
 	}
+	h.rtStats(&st)
 	h.sentFrames, h.sentBytes, h.lastStatsAt = 0, 0, now
 	h.enqueueJSON(frameStats, st, true)
 }

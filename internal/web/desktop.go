@@ -24,12 +24,14 @@ import (
 //
 //	query: c, t, decode (the codecs the page decodes: av1, hevc, h264),
 //	    decode10 (those it decodes at 10 bits), ten_bit=1 (it asks for
-//	    10-bit video), view_only, fps, max_height, display, and cursor=1:
-//	    the page draws the host's pointer itself (see below)
+//	    10-bit video), view_only, fps, max_height, display, cursor=1:
+//	    the page draws the host's pointer itself (see below), and
+//	    transport: auto, realtime or stream (how the video travels; see
+//	    internal/svc/desktop/realtime.go)
 //	server -> page, text JSON:
 //	    {"type":"hello", ...desktop.Hello, "view_only":bool}
 //	    {"type":"cursor","shapes":[desktop.CursorShape],"state":desktop.CursorState}
-//	    {"type":"stats","host":HostStats,"rtt_ms","local_drops"}
+//	    {"type":"stats","host":HostStats,"rtt_ms","local_drops","realtime":desktop.RealtimeStats}
 //	    {"type":"end","error":"...","refused":bool}
 //	server -> page, binary: 'V' flags(1, bit0 key) seq(4) pts_us(8) capture_us(8)
 //	    arrival_us(8) payload (big endian; capture and arrival on the gateway
@@ -41,7 +43,9 @@ import (
 //	    host (phones and input methods send this); audio{on}: the host's
 //	    sound, answered and sent as desktop_audio.go says; decode_error{codec}:
 //	    the page cannot decode the stream, answered with
-//	    {"type":"decode_error","codec","error"} (no error: a new hello follows)
+//	    {"type":"decode_error","codec","error"} (no error: a new hello follows);
+//	    transport{transport}: switch the video's transport, answered with
+//	    {"type":"transport","transport","error"}
 //
 // The pointer. A page that asks with cursor=1 draws it (a CSS cursor that
 // moves at the local mouse's rate): a host that can then leaves it out of
@@ -72,6 +76,7 @@ type deskCtl struct {
 	Rel       bool    `json:"rel"`
 	TenBit    *bool   `json:"ten_bit"`
 	Codec     string  `json:"codec"`
+	Transport string  `json:"transport"`
 }
 
 type deskHello struct {
@@ -114,6 +119,10 @@ func (s *Server) handleDesktopWS(w http.ResponseWriter, r *http.Request) {
 	}
 	opts.SetDecodable(list("decode"), list("decode10"))
 	opts.TenBit = q.Get("ten_bit") == "1"
+	switch t := q.Get("transport"); t {
+	case desktop.TransportAuto, desktop.TransportRealtime, desktop.TransportStream:
+		opts.Transport = t
+	}
 	websocket.Server{
 		Handshake: func(*websocket.Config, *http.Request) error { return nil },
 		Handler: func(c *websocket.Conn) {
@@ -183,6 +192,17 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 					}
 					c.sendJSON(msg)
 				}()
+			case "transport":
+				tr := m.Transport
+				go func() {
+					tctx, tcancel := context.WithTimeout(ctx, 15*time.Second)
+					defer tcancel()
+					msg := map[string]any{"type": "transport", "transport": tr}
+					if err := sess.SetTransport(tctx, tr); err != nil {
+						msg["error"] = cli.Sanitize(err.Error())
+					}
+					c.sendJSON(msg)
+				}()
 			case "display":
 				if m.Display != nil && *m.Display >= desktop.DisplayAll && *m.Display <= 64 {
 					sess.Configure(desktop.Config{Display: m.Display})
@@ -244,7 +264,7 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 			err = c.sendJSON(deskCursor{Type: "cursor", Shapes: ev.Cursor.Shapes, State: ev.Cursor.State})
 		case ev.Stats != nil:
 			err = c.sendJSON(map[string]any{"type": "stats", "host": ev.Stats,
-				"rtt_ms": float64(sess.RTT().Microseconds()) / 1000, "local_drops": sess.LocalDrops()})
+				"rtt_ms": float64(sess.RTT().Microseconds()) / 1000, "local_drops": sess.LocalDrops(), "realtime": sess.Realtime()})
 		case ev.Frame != nil:
 			err = c.send(videoMessage(sess, ev.Frame))
 		}

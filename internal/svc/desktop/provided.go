@@ -480,7 +480,10 @@ func (sc *Screen) Serve(ctx context.Context, c *peer.Conn, s peer.Stream, raw js
 		return sc.serveProbe(s, opts, hostOff)
 	}
 	p := sc.newSession(ctx, s, opts, hostOff, c != nil && fastPath(c))
+	p.conn = c
+	p.startRealtime(opts)
 	if err := sc.subscribe(p); err != nil {
+		p.stopRealtime(nil)
 		writeFatal(s, err)
 		return err
 	}
@@ -541,10 +544,12 @@ type providedSession struct {
 	// overflow: frames were dropped because the session did not take
 	// them in time; the next one it sends must be a key frame.
 	overflow atomic.Bool
-	ctl      chan Control
-	out      chan []byte
-	wdone    chan struct{}
-	werr     error
+	// Real-time mode (realtime.go), owned by run's goroutine.
+	rtHost
+	ctl   chan Control
+	out   chan []byte
+	wdone chan struct{}
+	werr  error
 
 	// Input. injMu orders injection with the owner switching input off
 	// and with the end of the session.
@@ -713,6 +718,9 @@ func (p *providedSession) run() error {
 	go p.readControl()
 	defer func() {
 		p.cancel(nil)
+		if p.rt != nil {
+			p.rt.stop(false)
+		}
 		<-p.wdone
 		p.injMu.Lock()
 		if p.holding && p.sc.cfg.Input != nil {
@@ -828,9 +836,14 @@ func (p *providedSession) onFrame(f providedFrame) {
 			return
 		}
 	}
+	if p.rtFailed() {
+		p.waitKey = true // what the sender held is lost
+		p.askKeyframe(now)
+	}
 	inflight := int(p.seq - p.acked)
-	if (p.waitKey && !f.key) || inflight >= p.windowFrames() {
-		if !p.waitKey && p.acks.queueing(now, p.framePeriod()) {
+	rtBusy := p.rtBusy(now, p.framePeriod())
+	if (p.waitKey && !f.key) || inflight >= p.windowFrames() || rtBusy {
+		if !p.waitKey && (rtBusy || p.acks.queueing(now, p.framePeriod())) {
 			p.onCongestion(now, true)
 		}
 		p.waitKey = true
@@ -844,11 +857,15 @@ func (p *providedSession) onFrame(f providedFrame) {
 		ts = f.at.UnixMicro()
 	}
 	hdr := frameHeader{key: f.key, seq: p.seq, pts: ts - p.start.UnixMicro(), capture: f.capture, sent: now.UnixMicro()}
-	msg := make([]byte, 5+frameHeaderLen+len(f.data))
-	putFrameHead(msg, frameVideo, frameHeaderLen+len(f.data))
-	hdr.put(msg[5:])
-	copy(msg[5+frameHeaderLen:], f.data)
-	if !p.enqueue(msg, false) {
+	sent, ok := p.sendRealtime(hdr, p.hellos, f.data, p.acked, p.bitrate, p.fps)
+	if !sent {
+		msg := make([]byte, 5+frameHeaderLen+len(f.data))
+		putFrameHead(msg, frameVideo, frameHeaderLen+len(f.data))
+		hdr.put(msg[5:])
+		copy(msg[5+frameHeaderLen:], f.data)
+		ok = p.enqueue(msg, false)
+	}
+	if !ok {
 		p.seq--
 		p.dropped++
 		p.waitKey = true
@@ -874,6 +891,7 @@ func (p *providedSession) sendHello(conf *streamConf) bool {
 		Codec: info.Codec(), CodecConfig: conf.avcC, Encoder: p.sc.cfg.Encoder, Hardware: true,
 		ScreenWidth: w, ScreenHeight: h, Input: inErr == "", InputError: inErr,
 		Unsupported: providedUnsupported(inErr), Generation: p.hellos,
+		Transport: p.transport(),
 	}
 	if !p.enqueueJSON(frameHello, hello, false) {
 		return false
@@ -913,10 +931,20 @@ func (p *providedSession) onCongestion(now time.Time, link bool) {
 // drained, lowers the bitrate when acks show a queue building, and after a
 // quiet period brings frame rate and bitrate back up.
 func (p *providedSession) adapt(now time.Time) {
-	if p.waitKey && int(p.seq-p.acked) <= p.windowFrames()/2 {
+	if p.rtFailed() {
+		p.waitKey = true
+	}
+	if p.rtStalled(now, p.acked, p.acks.srtt) {
+		// Frames lost on the way are never acknowledged.
+		slog.Debug("desktop: no acks for the video datagrams; taking them as lost", "frames", p.seq-p.acked)
+		p.acked = p.seq
+		p.waitKey = true
+	}
+	if p.waitKey && int(p.seq-p.acked) <= p.windowFrames()/2 && !p.rtBusy(now, p.framePeriod()) {
 		p.askKeyframe(now)
 	}
-	if !p.waitKey && p.acks.sustainedQueue(now, p.framePeriod()) && now.Sub(p.lastDrop) > 2*time.Second {
+	// Frames queueing in front of the datagrams say the same.
+	if !p.waitKey && (p.acks.sustainedQueue(now, p.framePeriod()) || p.rtQueueing(now, p.framePeriod())) && now.Sub(p.lastDrop) > 2*time.Second {
 		p.acks.highFrom = time.Time{}
 		p.onCongestion(now, true)
 	}
@@ -940,9 +968,18 @@ func (p *providedSession) adapt(now time.Time) {
 
 func (p *providedSession) onControl(c Control) {
 	now := time.Now()
+	if handled, err := p.rtControl(c, &p.opts); handled {
+		if c.Type == ctlTransport {
+			p.reply(c, err)
+		}
+		return
+	}
 	switch c.Type {
 	case ctlAck:
 		if c.Seq-p.acked <= p.seq-p.acked {
+			if c.Seq != p.acked {
+				p.rtAcked(now)
+			}
 			p.acked = c.Seq
 			p.acks.onAck(c.Seq, now)
 		}
@@ -1005,6 +1042,7 @@ func (p *providedSession) sendStats(now time.Time) {
 		AckMS:    float64(p.acks.srtt.Microseconds()) / 1000,
 		WindowMS: float64(p.acks.window(now).Milliseconds()),
 	}
+	p.rtStats(&st)
 	p.sentFrames, p.sentBytes, p.lastStatsAt = 0, 0, now
 	p.enqueueJSON(frameStats, st, true)
 }

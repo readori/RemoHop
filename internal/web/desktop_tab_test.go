@@ -126,7 +126,7 @@ func TestDesktopTabBrowser(t *testing.T) {
 	if res.Fatal != "" || len(res.Errors) > 0 {
 		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
 	}
-	if strings.Join(res.Quality, ",") != "0,2160,1440,1080,720,480,tenbit" {
+	if strings.Join(res.Quality, ",") != "0,2160,1440,1080,720,480,tenbit,transport" {
 		t.Errorf("quality menu %v", res.Quality)
 	}
 	if f := res.First; !f.ViewOnly || !f.ViewOnlyDisabled || f.Monitors != 3 || f.MonitorsHidden {

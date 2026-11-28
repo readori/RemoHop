@@ -105,6 +105,12 @@ Flags:
                     h264_videotoolbox, h264_mf, libx264, libopenh264)
   --10bit           ask for 10-bit video where the encoder and the browser
                     can (smoother gradients; the colours stay SDR)
+  --transport T     how the video travels: auto (default: as QUIC datagrams
+                    with error correction where the path carries them, so
+                    a lost packet does not hold up the frames behind it),
+                    realtime (datagrams wherever the session has them) or
+                    stream (the reliable stream); overrides the page's
+                    setting
   --record FILE     record the session to FILE (.mp4), created mode 0600
   --force           let --record replace an existing file
   --port P          local port for the viewer (default: random)
@@ -189,6 +195,7 @@ func runDesktop(ctx context.Context, env *cli.Env, args []string) int {
 	fs.StringVar(&encName, "encoder", "", "force an encoder")
 	fs.StringVar(&opts.Codec, "codec", "", "force a codec (av1, hevc, h264)")
 	fs.BoolVar(&opts.TenBit, "10bit", false, "ask for 10-bit video")
+	fs.StringVar(&opts.Transport, "transport", "", "video transport: auto, realtime or stream")
 	fs.StringVar(&record, "record", "", "record to an MP4 file")
 	fs.BoolVar(&force, "force", false, "replace an existing recording file")
 	fs.IntVar(&port, "port", 0, "viewer port")
