@@ -429,6 +429,12 @@ button.item:hover, label.item:hover { background: var(--card-2); }
 .opt .t { font-weight: 600; }
 .group .opt { border: 0; border-radius: 0; margin: 0; padding: 12px 0; border-top: 1px solid var(--line); box-shadow: none; background: none; }
 .group .opt:first-child { border-top: 0; padding-top: 4px; }
+/* In a settings list the radio shows the choice; the wizard's card ring
+   (.opt:has(input:checked)) does not belong there. */
+.group .opt:has(input:checked) { box-shadow: none; }
+/* The shield Windows puts on buttons that ask for an administrator. */
+.uac { display: none; }
+.needs-admin .uac { display: inline-block; width: 14px; height: 14px; margin-left: 4px; opacity: .75; }
 
 /* ---- dialogs ---- */
 dialog { border: 1px solid var(--line); padding: 0; border-radius: var(--r-4); background: var(--card); color: var(--text); width: min(460px, calc(100vw - 32px));
@@ -437,7 +443,7 @@ dialog::backdrop { background: var(--scrim); }
 .dlg { padding: 22px 24px 20px; overflow: auto; max-height: calc(100vh - 32px); }
 .dlg h2 .info { vertical-align: -3px; }
 .dlg h2 { font-size: 19px; line-height: 26px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 8px; overflow-wrap: anywhere; }
-.dlg .acts { display: flex; justify-content: flex-end; gap: 8px; margin: 20px -24px -20px; padding: 14px 24px; flex-wrap: wrap; border-top: 1px solid var(--line); background: var(--card-2); }
+.dlg > .acts { display: flex; justify-content: flex-end; gap: 8px; margin: 20px -24px -20px; padding: 14px 24px; flex-wrap: wrap; border-top: 1px solid var(--line); background: var(--card-2); }
 .dlg-eyebrow { display: flex; align-items: center; gap: 8px; font-size: 11px; line-height: 16px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin-bottom: 8px; }
 .count-down { margin-left: auto; text-transform: none; letter-spacing: 0; color: var(--warn); font-weight: 600; font-variant-numeric: tabular-nums; }
 #dlg-req { border-top: 3px solid var(--warn-fill); }
