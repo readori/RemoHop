@@ -46,8 +46,8 @@ import (
 // its pointer then leaves it out of the video, says so with Hello.Cursor,
 // and sends 'C' frames: the pointer's shape when it changes (an image sent
 // once per session and later named by its ID) and its position and
-// visibility when they change. A host that cannot (an older host, macOS,
-// the Windows service's console capture, a pointer it fails to read) keeps
+// visibility when they change. A host that cannot (an older host, the
+// Windows service's console capture, a pointer it fails to read) keeps
 // drawing it and never sets Hello.Cursor; a client that did not ask gets
 // the pointer in the video as before. The "cursor" control turns it off
 // and on again mid-session (the viewer's recordings need the pointer in
