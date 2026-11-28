@@ -63,7 +63,8 @@ remohop dev desktop --max-height 1080 --fps 30
 remohop dev desktop --codec h264 --record meeting.mp4
 remohop dev desktop --codec hevc --10bit
 remohop dev desktop --audio --display all
-remohop dev desktop --bench --bench-duration 20s</code></pre>
+remohop dev desktop --bench --bench-duration 20s
+remohop dev desktop --transport stream</code></pre>
 <ul>
 <li>
 <p><strong>Codec.</strong> The page asks WebCodecs which codecs the browser decodes, and the host picks the best it can encode among them: AV1 when the host has a GPU AV1 encoder; then HEVC (H.265) when it has a GPU HEVC encoder (NVENC, Quick Sync, VAAPI, AMF, VideoToolbox), sharper than H.264 at the same bitrate; otherwise low-latency H.264, hardware-encoded where available, else libx264. On a CPU-only host, H.264 measured about half the latency of software AV1 or less, and libx265 more still at 1080p (see Numbers), so software AV1 and HEVC are used only for a browser that decodes nothing else. <code>--codec av1</code>, <code>--codec hevc</code> or <code>--codec h264</code> forces a codec, <code>--encoder</code> one ffmpeg encoder. HEVC needs ffmpeg&nbsp;6.1 or newer on the host (it travels in enhanced FLV) and a browser that decodes it, which most browsers do only with a hardware HEVC decoder (Safari and the macOS app do; Chrome and Edge where the computer has one, as most recent Windows PCs and Macs do); headless Chromium does not. Clients and hosts that predate HEVC go on using AV1 and H.264 between themselves and with newer ones. The phone apps' own screen sharing stays H.264.</p>
@@ -76,6 +77,9 @@ remohop dev desktop --bench --bench-duration 20s</code></pre>
 </li>
 <li>
 <p><strong>Key frames.</strong> When the viewer needs a key frame (it starts or recovers its decoder, or the host dropped frames on a slow link), the host asks the running encoder for one instead of starting a new encoder: ffmpeg's <code>zmq</code> filter takes the request over a Unix socket in a private temporary directory, and the next frame is coded as a key frame. Measured with libx264 on Linux, requests at random points of the frame period (<code>REMOHOP_KEYFRAME_REPORT=1 go test ./internal/svc/desktop -run TestKeyframeReportXvfb -v</code>), the wait from request to key frame fell from a median 120&nbsp;ms (p95 143&nbsp;ms) to 19&nbsp;ms (p95 34&nbsp;ms) at 30&nbsp;fps, and from 89&nbsp;ms (95&nbsp;ms) to 11&nbsp;ms (19&nbsp;ms) at 60&nbsp;fps, with no more encoder CPU; a second request soon after waits at most half a second, not the two seconds that spaced out restarts. This needs an ffmpeg with the <code>zmq</code> filter (<code>ffmpeg -hide_banner -filters | grep zmq</code>; it comes with libzmq, which Ubuntu's ffmpeg has). Without it, for an encoder that ignores forced key frames (SVT-AV1 1.7 with ffmpeg&nbsp;6.1, as measured here; possibly Media Foundation and AMF), or with <code>REMOHOP_FORCE_KEYFRAMES=0</code> on the host, a key frame takes an encoder restart as before. Another size, frame rate, bitrate or monitor always restarts the encoder. Only libx264 and libaom are verified (on Linux); the GPU encoders, macOS and Windows are not tested.</p>
+</li>
+<li>
+<p><strong>Real-time video.</strong> On a lossy link the video travels as QUIC datagrams with error correction, so that a lost packet does not hold up the frames behind it; see <a href="#real-time-mode">Real-time mode</a>.</p>
 </li>
 <li>
 <p><strong>Viewer.</strong> The page has buttons for key combinations a browser keeps to itself (Ctrl+Alt+Del, Alt+Tab, the Windows key), Unicode typing, quality presets (native size, or at most 2160p down to 480p), a frame-rate menu, monitor switching, locking the remote screen, clipboard transfer, file upload, audio and recording. The frame rate is Auto, 30, 60, 90, 120 or 144&nbsp;fps; Auto asks for the display's refresh rate when it is 90&nbsp;Hz or more (at most 120), else 60, and the choice applies at once and is remembered on the device. <strong>Stats</strong> overlays the resolution, codec (AV1, HEVC or H.264, and 10-bit) and encoder (GPU or CPU), bitrate, latency and round trip, the host's frame rate, and the frames dropped at the host and skipped in the viewer, in total and over the last 10&nbsp;seconds.</p>
@@ -131,6 +135,55 @@ remohop dev desktop --bench --bench-duration 20s</code></pre>
 </ul>
 <p>The viewer listens on <code>127.0.0.1</code> behind a random URL; Ctrl-C ends it. The host needs ffmpeg with an H.264, HEVC or AV1 encoder (see <a href="#screen-sharing-and-ffmpeg">Screen sharing and ffmpeg</a> and <a href="/en/docs/troubleshooting/#ffmpeg-and-encoders">troubleshooting.md</a>).</p>
 <p>A macOS host needs the Screen Recording permission to capture and Accessibility for input. macOS gives the screen to one capture at a time, so all sessions of a macOS host share a single capture; <code>REMOHOP_MAC_DIRECT_CAPTURE=1</code> on the host turns that off (one capture per session) if the shared one misbehaves.</p>
+<h2 id="real-time-mode">Real-time mode</h2>
+<p>On the session's reliable stream, one lost packet holds back every video frame behind it until QUIC has sent it again, a round trip or more later. On Wi-Fi, a phone's radio or a long path that is visible as stutter, although the link has bandwidth to spare. In real-time mode the video frames go as QUIC datagrams (RFC 9221) instead, inside the same session: as encrypted and authenticated as everything else, but never resent and never held up by one another. Everything else stays on the stream: the stream parameters, input, the pointer, statistics, key frame requests, and audio (its own stream).</p>
+<ul>
+<li>
+<p><strong>When.</strong> Real-time mode is on by default (<code>auto</code>) on every UDP path: LAN, direct, punched, router-mapped and relayed (a relay passes the session's UDP packets as they are, datagrams included). Over the websocket bridge, where datagrams ride on TCP and there is nothing to gain, <code>auto</code> keeps the stream. <code>--transport realtime</code> uses datagrams wherever the session has them, <code>--transport stream</code> never. The quality menu's <strong>Real-time video</strong> (auto, on, off) does the same in the page, in the desktop app's Desktop tab and in <code>remohop web</code>, switches the running session and is remembered on the device; <code>--transport</code> overrides it when the session starts. <code>REMOHOP_DESKTOP_TRANSPORT=stream</code> on the host keeps all its sessions on the stream. <strong>Stats</strong> shows the transport, the loss the viewer measures, the parity added, and the frames rebuilt and lost.</p>
+</li>
+<li>
+<p><strong>How.</strong> The host cuts every frame into shards that fit one datagram (QUIC says how large they may be, which grows as it discovers the path's MTU) and adds Reed-Solomon parity: in groups of up to 32 shards, any 32 of a group's shards rebuild it. The viewer reports twice a second how many shards arrived, and the host sets the parity from that: enough that a group is lost about once in a thousand (once in ten thousand for key frames), from 10&nbsp;% of the data on a clean link to 50&nbsp;% on a lossy one (a frame of one shard always gets one parity shard). Shards of different groups are sent interleaved, so a burst of losses is spread over the groups. A frame that cannot be rebuilt is dropped, the viewer shows the frames before it, drops the frames after it up to the next key frame and asks for one at once, which the running encoder serves (see Key frames); frames lost on the way are acknowledged with the next one, so the host's flow control does not wait for them, and when acknowledgements stop because nothing arrives at all (an outage), the host takes the frames as lost after a second and starts again from a key frame.</p>
+</li>
+<li>
+<p><strong>Pacing.</strong> QUIC's congestion control decides how fast datagrams leave, as it does for the stream. The host paces the shards at no more than QUIC's congestion window per round trip, so that frames that do not fit wait where it can still drop them: when frames queue there for half a second it lowers the bitrate, as it does when acknowledgements come back late, and it drops frames when the queue reaches the flow-control window (300&nbsp;ms or more). Within that, a frame of the usual size leaves at once and a key frame is spread over most of a frame period.</p>
+</li>
+<li>
+<p><strong>Falling back.</strong> The viewer goes back to the stream by itself (with <code>auto</code>) when no datagram arrives for 3&nbsp;s while the host is sending, or when more than a quarter of the frames are lost over 5&nbsp;s; the host does when the path's datagrams cannot carry 256&nbsp;bytes or sending fails. A frame larger than 4&nbsp;MB goes on the stream.</p>
+</li>
+<li>
+<p><strong>Compatibility.</strong> The viewer offers real-time mode when it opens the session and the host says whether it took it; a host or a viewer that predates it streams as before, with newer ones too. The phone apps' screen sharing (host mode) speaks it as well.</p>
+</li>
+<li>
+<p><strong>Limits.</strong> Both sides bound what the other can make them hold: a frame is at most 4&nbsp;MB and a shard 1500&nbsp;bytes, a group has at most 32 data and 32 parity shards, and a viewer keeps at most 48 frames (24&nbsp;MB) in reassembly and 64 complete frames (24&nbsp;MB) waiting for an earlier one. The host does not read the viewer's datagrams.</p>
+</li>
+<li>
+<p><strong>Numbers.</strong> Measured on one Linux machine (4 vCPU) over loopback QUIC with simulated round trip and random packet loss in both directions (<code>REMOHOP_REALTIME_REPORT=1 go test ./internal/svc/desktop -run TestRealtimeReport -v</code>), with a synthetic 60&nbsp;fps H.264 source whose frame sizes follow the bitrate the host sets (as an encoder's do; 3&nbsp;Mbit/s when nothing is lost) and a viewer that consumes every frame at once; 10&nbsp;s per row. Frame interval and stall time (the total of gaps between frames longer than 50&nbsp;ms, per 10&nbsp;s) are measured where the frames reach the viewer; latency from capture to arrival.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Round trip, loss / Transport / fps / Video / Frame interval p50 / p95 / Stall per 10 s / Latency p50 / p95">
+<table>
+<thead><tr><th scope="col">Round trip, loss</th><th scope="col">Transport</th><th scope="col">fps</th><th scope="col">Video</th><th scope="col">Frame interval p50 / p95</th><th scope="col">Stall per 10&nbsp;s</th><th scope="col">Latency p50 / p95</th></tr></thead>
+<tbody>
+<tr><td>20&nbsp;ms, 0&nbsp;%</td><td>stream</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.7&nbsp;ms</td><td>0&nbsp;ms</td><td>11.6 / 12.5&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>59.9</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.7&nbsp;ms</td><td>0&nbsp;ms</td><td>11.5 / 12.7&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms, 1&nbsp;%</td><td>stream</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.5 / 36.2&nbsp;ms</td><td>159&nbsp;ms</td><td>12.0 / 33.4&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.7 / 22.0&nbsp;ms</td><td>0&nbsp;ms</td><td>11.9 / 42.6&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms, 3&nbsp;%</td><td>stream</td><td>60.8</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 42.2&nbsp;ms</td><td>811&nbsp;ms</td><td>20.8 / 120&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>58.1</td><td>2.1&nbsp;Mbit/s</td><td>16.8 / 22.2&nbsp;ms</td><td>390&nbsp;ms</td><td>12.5 / 192&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms, 5&nbsp;%</td><td>stream</td><td>59.5</td><td>2.2&nbsp;Mbit/s</td><td>16.4 / 45.0&nbsp;ms</td><td>1617&nbsp;ms</td><td>23.4 / 154&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>51.0</td><td>1.0&nbsp;Mbit/s</td><td>17.0 / 39.6&nbsp;ms</td><td>1158&nbsp;ms</td><td>11.8 / 345&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms, 0&nbsp;%</td><td>stream</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 19.1&nbsp;ms</td><td>0&nbsp;ms</td><td>21.7 / 24.1&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>59.8</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 20.1&nbsp;ms</td><td>62&nbsp;ms</td><td>21.8 / 26.3&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms, 1&nbsp;%</td><td>stream</td><td>58.9</td><td>2.4&nbsp;Mbit/s</td><td>16.4 / 42.1&nbsp;ms</td><td>1766&nbsp;ms</td><td>28.5 / 241&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>56.8</td><td>2.1&nbsp;Mbit/s</td><td>16.6 / 41.5&nbsp;ms</td><td>180&nbsp;ms</td><td>53.1 / 240&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms, 3&nbsp;%</td><td>stream</td><td>49.0</td><td>0.8&nbsp;Mbit/s</td><td>16.4 / 74.2&nbsp;ms</td><td>3828&nbsp;ms</td><td>22.3 / 463&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>42.5</td><td>0.7&nbsp;Mbit/s</td><td>16.7 / 42.4&nbsp;ms</td><td>2653&nbsp;ms</td><td>21.9 / 445&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms, 5&nbsp;%</td><td>stream</td><td>48.0</td><td>1.1&nbsp;Mbit/s</td><td>16.1 / 75.8&nbsp;ms</td><td>4547&nbsp;ms</td><td>27.5 / 653&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>36.7</td><td>0.6&nbsp;Mbit/s</td><td>16.9 / 70.6&nbsp;ms</td><td>3397&nbsp;ms</td><td>22.1 / 546&nbsp;ms</td></tr>
+</tbody>
+</table>
+</div>
+<p>At 1&nbsp;% loss real-time mode takes the stalls away (none at 20&nbsp;ms, a tenth at 40&nbsp;ms) at the same frame rate and nearly the same bitrate. With more loss it still stalls less and its frame intervals are steadier, but QUIC's congestion control (Cubic) reads every lost packet as congestion and holds the session's rate down whichever transport carries the video, and in real-time mode the parity (up to half of the data, all of it for frames of one shard) comes out of that rate: the bitrate falls further, the host lowers the frame rate sooner, and the slowest frames (large key frames, paced into a narrow window) arrive later than on the stream. On such links <code>--transport stream</code> may suit better. Not measured yet: real Wi-Fi and mobile links, whose losses come in bursts and whose radios retransmit themselves, a real encoder on a lossy link (each lost frame costs a key frame, served by the running encoder only where it can force one), and bandwidth-limited links. The encoders do not use intra refresh, which would heal a loss without a whole key frame.</p>
+</li>
+</ul>
 <h2 id="screen-sharing-and-ffmpeg">Screen sharing and ffmpeg</h2>
 <p>The host (the computer whose screen is shared) encodes its screen with ffmpeg, which it runs as a separate program. It uses, in this order:</p>
 <ol>
