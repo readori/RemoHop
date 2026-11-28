@@ -378,7 +378,12 @@
     }
     scheduleCursor();
   }
-  addEventListener('resize', layout);
+  // The stage's box changes with more than the window: the toolbar wraps
+  // (Mute appears, a language with longer words), full screen, the
+  // footer's notice opens, a phone's on-screen keyboard (app.js). The
+  // picture follows the box itself.
+  if (window.ResizeObserver) new ResizeObserver(() => layout()).observe($('d-stage'));
+  else addEventListener('resize', layout);
   $('d-stage').addEventListener('scroll', () => scheduleCursor());
 
   // ---- The remote pointer. A host that can (hello.cursor) leaves its

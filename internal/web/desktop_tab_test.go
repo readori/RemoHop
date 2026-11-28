@@ -34,7 +34,9 @@ func desktopPage(t *testing.T) string {
 		t.Fatal("no desktop panel in index.html")
 	}
 	panel := strings.Replace(s[i:i+1+j], " hidden>", ">", 1)
-	return `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"></head><body>` + panel + `
+	// The panel in the console's workspace with the Desktop tab showing
+	// (html.fill): the picture takes the window's height.
+	return `<!doctype html><html class="fill"><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"></head><body><main><section id="workspace">` + panel + `</section></main>
 <script>
 window.__sent = []; window.__wss = [];
 window.WebSocket = class { constructor(url) { this.url = url; this.readyState = 1; window.__wss.push(this); }
