@@ -56,7 +56,22 @@ async function newPage(b, w, h) {
     s, errors,
     size: (w, h) => s('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: false}),
     async goto(u) { await s('Page.navigate', {url: u}); await sleep(800); },
+    // FRAME stands for the embedded console's frame. Its execution context
+    // goes away whenever the frame loads again (the console reconnects,
+    // the theme changes), so it is looked up again when that happens.
+    FRAME: Symbol('frame'),
+    frameId: 0,
     async eval(expr, contextId) {
+      if (contextId === page.FRAME) {
+        for (let i = 0; ; i++) {
+          if (!page.frameId) page.frameId = await page.frameContext();
+          if (!page.frameId) { if (i >= 20) throw new Error('the console frame is not there'); await sleep(100); continue; }
+          try { return await page.eval(expr, page.frameId); } catch (e) {
+            if (i >= 20 || !/Cannot find context|Execution context was destroyed/.test(String(e))) throw e;
+            page.frameId = 0; await sleep(100);
+          }
+        }
+      }
       const r = await s('Runtime.evaluate', {expression: expr, awaitPromise: true, returnByValue: true, contextId});
       if (r.exceptionDetails) throw new Error(expr.slice(0, 80) + ': ' + JSON.stringify(r.exceptionDetails.exception && r.exceptionDetails.exception.description));
       return r.result.value;
@@ -87,6 +102,32 @@ async function newPage(b, w, h) {
 }
 
 const control = async (p) => (await fetch(ctl + p)).text();
+// stays is an expression that must hold, sampled in the page every 10 ms,
+// for ms milliseconds.
+const stays = (expr, ms) => `new Promise(res => { const end = Date.now() + ${ms}; const t = setInterval(() => {
+  if (!(${expr})) { clearInterval(t); res(false); } else if (Date.now() > end) { clearInterval(t); res(true); } }, 10); })`;
+// An answered request is gone from the dialog and the queue at once: the
+// host still lists it until its login takes the answer, and the page must
+// not ask about it again (nor let the next answer land on it).
+const answeredStaysGone = `!document.getElementById('dlg-req').open && !document.querySelector('#queue .qcard')`;
+// fits lists what does not fit the page shown: a page that scrolls
+// sideways, and buttons, chips, names and fields that leave the card, row
+// or box they are in.
+const fits = `(() => {
+  const out = [], v = document.querySelector('#main > .view:not([hidden])');
+  if (v.scrollWidth > v.clientWidth + 1) out.push(v.id + ' scrolls sideways');
+  for (const el of v.querySelectorAll('.btn, .chip, .t, .ct, .st, .field, .search, .seg, .kpi-v, .cred .v, .empty-t, p')) {
+    const a = el.getBoundingClientRect(); if (!a.width) continue;
+    const c = el.parentElement.closest('.ffbox, .cred, .item, .peer, .sess, .list-row, .card, .group'); if (!c) continue;
+    const b = c.getBoundingClientRect();
+    if (a.left < b.left - 1 || a.right > b.right + 1) out.push((el.id || el.className) + ' leaves ' + (c.id || c.className));
+  }
+  return out; })()`;
+// columns lists the table heads whose columns do not line up with their
+// rows' cells.
+const columns = `[...document.querySelectorAll('#main .thead')].filter(h => !h.hidden && h.nextElementSibling.querySelector('.peer')).filter(h => {
+  const row = h.nextElementSibling.querySelector('.peer');
+  return [...h.children].slice(1, 3).some((c, i) => Math.abs(c.getBoundingClientRect().left - row.children[i + 1].getBoundingClientRect().left) > 1); }).map(h => h.id)`;
 
 const b = await launch();
 try {
@@ -152,6 +193,10 @@ try {
   await p.eval(`document.getElementById('ff-install').click()`);
   check(await p.waitFor(`document.getElementById('ff-status').textContent === 'Downloading… 50%' && document.getElementById('ff-install').disabled`), 'the download shows its progress');
   await p.shot('computer-ffmpeg-installing');
+  await p.size(480, 720);
+  { const bad = await p.eval(fits); check(bad.length === 0, 'the install button stays in its box in a small window', bad); }
+  await p.shot('computer-ffmpeg-installing-small');
+  await p.size(900, 600);
   await control('/ffmpeg/finish');
   check(await p.waitFor(`document.getElementById('ff').hidden`), 'installed: the notice goes');
 
@@ -166,6 +211,7 @@ try {
   check(await p.eval(`document.activeElement && document.activeElement.id === 'req-deny'`), 'Deny has the focus');
   await p.shot('request');
   await p.eval(`document.getElementById('req-deny').click()`);
+  check(await p.eval(stays(answeredStaysGone, 1500)), 'a denied request does not come back');
   check((await control('/result')).includes('denied'), 'Deny refuses the helper', await control('/result'));
 
   // Again: allowed with control, not files.
@@ -174,6 +220,7 @@ try {
   check(await p.waitFor(`document.querySelectorAll('#queue .qcard').length === 1 && document.getElementById('nav-queue').textContent === '1'`), 'the request waits in the approval queue');
   check(await p.eval(`document.getElementById('req-warn').hidden && document.getElementById('req-chips').textContent.includes('Connected before')`), 'asked before: no longer new');
   await p.eval(`document.getElementById('req-control').click(); document.getElementById('req-allow').click()`);
+  check(await p.eval(stays(answeredStaysGone, 1000)), 'an allowed request does not come back');
   check(await p.waitFor(`document.querySelectorAll('#sessions .sess').length === 1`), 'the helper is connected');
   { const r = await control('/result'); check(r.includes('connected'), 'helper sees the login succeed', r); }
   const chips = () => p.eval(`[...document.querySelectorAll('#sessions .chip')].map(c => c.textContent + '=' + c.getAttribute('aria-pressed')).join(',')`);
@@ -199,11 +246,12 @@ try {
   await p.shot('sessions');
   await p.eval(`document.getElementById('tab-connect').click()`);
   await p.shot('connect');
+  check((await p.eval(columns)).length === 0, 'the address book\'s columns line up with their heads', await p.eval(columns));
   await p.eval(`document.querySelector('#peers .peer .btn').click()`);
   check(await p.waitFor(`document.querySelectorAll('#tabs .tab.host').length === 1 && !document.querySelector('#hostviews .view').hidden`), 'Connect opens a tab');
   check(await p.eval(`document.querySelectorAll('#out-list .list-row').length === 1`), 'Sessions lists the open computer');
-  let fc = 0;
-  for (let i = 0; i < 50 && !fc; i++) { fc = await p.frameContext(); if (!fc) await sleep(200); }
+  for (let i = 0; i < 50 && !p.frameId; i++) { p.frameId = await p.frameContext(); if (!p.frameId) await sleep(200); }
+  const fc = p.FRAME;
   const ok = await p.waitFor(`document.documentElement.classList.contains('embed') && !document.getElementById('connect').hidden`, 20000, fc);
   check(ok, 'the console is embedded and asks for the password', ok ? undefined : await p.eval(`location.href.slice(0,30) + ' ' + document.title + ' ' + (document.body ? document.body.innerText.slice(0, 300) : '')`, fc).catch(e => String(e)));
   await p.eval(`document.getElementById('hostpass').value = ${JSON.stringify(pw)}; document.getElementById('pair').checked = false; document.getElementById('connectform').requestSubmit()`, fc);
@@ -227,6 +275,7 @@ try {
     await p.eval(`document.getElementById('d-askctl').click()`, fc);
     check(await p.waitFor(`document.getElementById('dlg-req').open && document.getElementById('req-title').textContent.includes('asks for more')`), 'Request control asks the owner');
     check(await p.eval(`document.getElementById('req-kv').textContent.includes('control the mouse and keyboard')`), 'and says what for');
+    check(await p.eval(`getComputedStyle(document.getElementById('req-chips')).display === 'none' && ![...document.querySelectorAll('#req-kv dt')].some(d => /[:：]$/.test(d.textContent))`), 'with no empty row and its labels like the others');
     await p.shot('request-access');
     await p.eval(`document.getElementById('req-allow').click()`);
     check(await p.waitFor(`document.getElementById('d-askctl').hidden && !document.getElementById('d-viewonly').checked`, 20000, fc), 'allowed: the viewer takes control');
@@ -300,6 +349,34 @@ try {
   // A checked choice in a settings list is shown by its radio alone: the
   // wizard's card ring must not reach it.
   check(await p.eval(`getComputedStyle(document.querySelector('#srv-panel .opt:has(input:checked)')).boxShadow === 'none'`), 'the chosen server has no card ring in Settings');
+  // Install updates automatically: off where this copy cannot replace
+  // itself, with the reason behind its ⓘ and no fine print.
+  check(await p.eval(`document.getElementById('upd').hidden`), 'no update bar while up to date');
+  await p.eval(`document.getElementById('sg-upd').scrollIntoView()`);
+  check(await p.eval(`document.getElementById('upd-ai').disabled && !document.getElementById('upd-ai').checked`), 'a copy that cannot replace itself: the switch is off and disabled');
+  check(await p.eval(`!document.querySelector('#upd-ai-row .note, #upd-ai-row .small') && document.getElementById('h-upd-ai').hidden`), 'no fine print under the switch');
+  await p.eval(`document.querySelector('[data-help="h-upd-ai"]').click()`);
+  check(await p.waitFor(`!document.getElementById('h-upd-ai').hidden && document.getElementById('upd-ai-why').textContent.includes('cannot replace itself')`), 'its ⓘ says why');
+  await control('/update/scoop');
+  check(await p.waitFor(`document.getElementById('upd-ai-why').textContent.includes('scoop update remohop')`), 'a Scoop copy: its ⓘ gives the command');
+  await p.shot('settings-updates-blocked');
+  await control('/update/newer');
+  check(await p.waitFor(`!document.getElementById('upd').hidden && !document.getElementById('upd-ai').disabled`), 'a newer release: the bar, and the switch can be turned on');
+  check(await p.eval(`document.getElementById('upd-ai-why').textContent.includes('quit RemoHop')`), 'its ⓘ says when it installs');
+  check(await p.eval(`!document.getElementById('upd-install').hidden && !document.getElementById('upd-always').hidden && document.getElementById('upd-always').textContent === 'Always install automatically'`), 'the bar offers Upgrade now and Always install automatically');
+  await p.shot('update-bar');
+  await p.eval(`document.getElementById('upd-always').click()`);
+  check(await p.waitFor(`document.getElementById('upd-ai').checked && document.getElementById('upd-always').hidden`), 'Always install automatically turns the switch on');
+  check(await p.waitFor(`document.getElementById('upd-status').textContent.includes('did not work')`), 'a failed automatic download shows in Settings');
+  check(await p.eval(`!document.getElementById('upd-how').textContent.includes('did not work')`), 'and not in the bar');
+  await p.shot('settings-updates-auto');
+  await p.eval(`document.getElementById('upd-ai').click()`);
+  check(await p.waitFor(`!document.getElementById('upd-ai').checked && !document.getElementById('upd-always').hidden`), 'the switch turns off');
+  await control('/update/updated');
+  check(await p.waitFor(`!document.getElementById('snack').hidden && document.getElementById('snack').textContent === 'Updated to v1.0.2'`), 'the new version says it was updated');
+  let told = false;
+  for (let i = 0; i < 50 && !told; i++) { told = await control('/update/told') === 'true'; if (!told) await sleep(100); }
+  check(told, 'and the app knows it was told');
   // Inside the unattended ID and password dialog, the copy and show
   // buttons stay in their cards: the dialog's footer style is for its own
   // footer only.
@@ -321,7 +398,13 @@ try {
   await p.waitFor(`!document.documentElement.dataset.theme`);
   await p.shot('computer-zh');
   await p.eval(`document.getElementById('tab-settings').click()`);
+  check(await p.waitFor(`document.getElementById('upd-ai-l').textContent === '自动安装更新' && document.getElementById('upd-always').textContent === '以后自动安装' && !document.getElementById('upd-always').hidden`), 'Install updates automatically in Chinese');
+  check(await p.eval(`document.getElementById('upd-ai-why').textContent.includes('退出 RemoHop')`), 'its ⓘ in Chinese');
   await p.shot('settings-zh');
+  await p.eval(`document.getElementById('sg-upd').scrollIntoView()`);
+  await p.shot('settings-updates-zh');
+  await control('/update/none');
+  await p.waitFor(`document.getElementById('upd').hidden`);
   await p.eval(`document.getElementById('v-settings').scrollTop = 1e6`);
   await p.shot('settings-zh-end');
   await p.eval(`document.getElementById('v-settings').scrollTop = 0`);
@@ -351,6 +434,16 @@ try {
   await p.waitFor(`!document.documentElement.dataset.theme && document.getElementById('tab-computer').textContent.includes('Home')`);
   await p.size(480, 720);
   await p.shot('computer-small');
+  // A narrow window: nothing leaves its card and no page scrolls sideways.
+  for (const v of ['computer', 'connect', 'sessions', 'settings', 'guide']) {
+    await p.eval(`document.getElementById('tab-${v}').click()`);
+    await sleep(300);
+    const bad = await p.eval(fits);
+    check(bad.length === 0, v + ' fits a small window', bad);
+    if (v === 'connect') check(await p.waitFor(`(c => c && c.getBoundingClientRect().width > 0)(document.querySelector('#lan .chip.bad'))`, 6000), 'a changed key still shows in a small window');
+  }
+  await p.eval(`document.getElementById('tab-computer').click()`);
+  check(await p.eval(`(k => k[0].getBoundingClientRect().top < k[1].getBoundingClientRect().top)([...document.querySelectorAll('.home .kpi')])`), 'Home\'s counts stack in a small window');
   await p.eval(`document.getElementById('tab-settings').click()`);
   await p.shot('settings-small');
   await p.eval(`document.getElementById('tab-computer').click()`);

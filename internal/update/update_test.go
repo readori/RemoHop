@@ -111,6 +111,8 @@ func TestDetect(t *testing.T) {
 		{"install.ps1", Env{GOOS: "windows", Exe: `C:\Users\a\AppData\Local\Programs\RemoHop\RemoHop.exe`}, KindDownload},
 		{"scoop", Env{GOOS: "windows", Exe: `C:\Users\a\scoop\apps\remohop\1.0.2\remohop.exe`}, KindScoop},
 		{"winget", Env{GOOS: "windows", Exe: `C:\Users\a\AppData\Local\Microsoft\WinGet\Packages\RemoHop.RemoHop_Microsoft.Winget.Source_8wekyb3d8bbwe\remohop.exe`}, KindWinget},
+		{"store", Env{GOOS: "windows", Exe: `C:\Program Files\WindowsApps\RemoHop.RemoHop_1.0.9.0_x64__abcdefghijkl\RemoHop.exe`}, KindStore},
+		{"zip", Env{GOOS: "windows", Exe: `C:\Users\a\Downloads\RemoHop-windows-amd64\RemoHop.exe`}, KindDownload},
 		{"dmg", Env{GOOS: "darwin", Exe: "/Applications/RemoHop.app/Contents/MacOS/RemoHop"}, KindDownload},
 		{"cask", Env{GOOS: "darwin", Exe: "/Applications/RemoHop.app/Contents/MacOS/RemoHop", Exists: exists("/opt/homebrew/Caskroom/remohop-quick")}, KindHomebrew},
 		{"formula", Env{GOOS: "darwin", Exe: "/opt/homebrew/Cellar/remohop/1.0.2/bin/remohop"}, KindHomebrew},

@@ -350,3 +350,17 @@ func TestOwnPassword(t *testing.T) {
 		t.Fatalf("back to temporary: %+v", in)
 	}
 }
+
+// A connected session asking for more is shown as that, not as an action
+// of a grant: hostd describes it with an Action too ("access: input").
+func TestRequestOfAccess(t *testing.T) {
+	a := &App{cfg: Config{AskTimeout: time.Minute, Now: time.Now}, firstSeen: map[int]bool{}}
+	r := a.requestOf(hostd.Approval{N: 4, Device: "Alex-Laptop", Action: "access: input", Access: []perm.Feature{perm.Input}, Session: 2, Since: time.Now()}, time.Now())
+	if r.Action != "" || r.Grant != "" || !slices.Equal(r.Access, []string{"input"}) || r.Session != 2 {
+		t.Fatalf("access request: %+v", r)
+	}
+	r = a.requestOf(hostd.Approval{N: 5, Grant: "ci", Action: "exec: git push", Since: time.Now()}, time.Now())
+	if r.Action != "exec: git push" || r.Grant != "ci" || r.Access != nil {
+		t.Fatalf("action request: %+v", r)
+	}
+}
