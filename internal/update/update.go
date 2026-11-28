@@ -165,6 +165,7 @@ const (
 	KindSnap     = "snap"
 	KindPackage  = "package" // .deb, .rpm, .apk, AUR: the system's package manager
 	KindNix      = "nix"
+	KindStore    = "store" // the Microsoft Store (MSIX): the Store updates it
 )
 
 // Method is how this copy is upgraded.
@@ -209,6 +210,10 @@ func Detect(env Env) Method {
 			return Method{Kind: KindScoop, Command: "scoop update remohop"}
 		case strings.Contains(low, "/microsoft/winget/packages/"):
 			return Method{Kind: KindWinget, Command: "winget upgrade RemoHop.RemoHop"}
+		case strings.Contains(low, "/windowsapps/"):
+			// An MSIX package, which only the Store (or whoever
+			// installed the package) may change.
+			return Method{Kind: KindStore}
 		}
 	case "darwin", "linux":
 		if strings.Contains(exe, "/Cellar/remohop/") {

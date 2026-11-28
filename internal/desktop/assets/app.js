@@ -99,7 +99,22 @@
       'upd.latest': 'Up to date ({v}) · checked {t}', 'upd.avail': '{v} is available · checked {t}', 'upd.never': 'Not checked yet',
       'upd.fail': 'Could not check (no connection to remohop.com?)', 'upd.managed': 'Switched off by the administrator ({e})',
       'upd.dev': 'Development build ({v}): not compared with releases',
-      'upd.privacy': 'Only the latest version number is read from remohop.com; nothing about this computer is sent, and nothing is installed without you.',
+      'upd.privacy': 'Only the latest version number is read from remohop.com; nothing about this computer is sent. A new version is installed only when you click Upgrade now, or when you turn on Install updates automatically.',
+      'upd.ai': 'Install updates automatically', 'upd.always': 'Always install automatically', 'upd.restart': 'Restart now',
+      'upd.ai.help': 'When a check finds a newer version, RemoHop downloads it and checks its signature at once. It installs it and restarts when nobody is connected to this computer and no computer is open here, or else when you quit RemoHop.',
+      'upd.ai.managed': 'Updates on this computer are managed by its administrator ({e}).',
+      'upd.ai.cmd': 'This copy was installed with a package manager. Update it there: {c}',
+      'upd.ai.package': "This copy was installed with the system's package manager. Update it there.",
+      'upd.ai.nix': 'This copy was installed through Nix. Update it there.', 'upd.ai.store': 'This copy came from the Microsoft Store, which updates it.',
+      'upd.how.store': 'You have {c}. The Microsoft Store updates it.',
+      'upd.ai.readonly': 'RemoHop cannot replace itself in the folder it runs from, because you cannot write there. Move it to a folder of your own, such as Downloads, or get new versions with Download.',
+      'upd.ai.unsupported': 'This copy cannot replace itself. Get new versions with Download on remohop.com.',
+      'upd.ai.keys': 'This build cannot check the signature of a new version, so it does not install one by itself. Get new versions with Download on remohop.com.',
+      'upd.how.ready': 'Downloaded and verified. It is installed when RemoHop is not in use, or when you quit it.',
+      'upd.ready': '{v} is downloaded · it is installed when RemoHop is not in use',
+      'upd.autofail': 'The automatic update to {v} did not work ({m}); it is tried again at the next check',
+      'upd.done': 'Updated to {v}', 'upd.svc': 'The unattended-access service still runs {v}.', 'upd.svc.do': 'Update the unattended-access service too',
+      'upd.svc.ok': 'The unattended-access service runs this version now', 'err.auto_blocked': 'This copy cannot install updates by itself.',
       'h.closeq': 'Disconnect from {t}?', 'h.popout': 'Open in a window', 'h.close': 'Disconnect and close',
       'err.no_server': 'Enter the server address.', 'err.bad_server': 'That is not a server address (like signal.example.com:21116).',
       'err.weak_password': 'Use at least 12 characters with three of: lower case, upper case, digits, symbols.', 'err.weak_own_password': 'Use at least 8 characters, with at least two of: letters, digits, other characters.', 'in.show': 'Show', 'in.hide': 'Hide',
@@ -196,7 +211,22 @@
       'upd.latest': '已是最新版本（{v}）· {t} 检查', 'upd.avail': '{v} 已发布 · {t} 检查', 'upd.never': '还没有检查过',
       'upd.fail': '检查失败（连不上 remohop.com？）', 'upd.managed': '已被管理员关闭（{e}）',
       'upd.dev': '开发版本（{v}），不与正式版比较',
-      'upd.privacy': '只从 remohop.com 读取最新的版本号，不发送这台电脑的任何信息，也不会在你不知情时安装任何东西。',
+      'upd.privacy': '只从 remohop.com 读取最新的版本号，不发送这台电脑的任何信息。只有你点了“立即升级”，或者打开了“自动安装更新”，才会安装新版本。',
+      'upd.ai': '自动安装更新', 'upd.always': '以后自动安装', 'upd.restart': '立即重启',
+      'upd.ai.help': '检查到新版本时，RemoHop 会立即下载并校验它的签名；等没有人连接这台电脑、这里也没有打开任何电脑时安装并自动重启，否则在你退出 RemoHop 时安装。',
+      'upd.ai.managed': '这台电脑的更新由管理员统一管理（{e}）。',
+      'upd.ai.cmd': '这个版本是用包管理器安装的，请用它升级：{c}',
+      'upd.ai.package': '这个版本是用系统的包管理器安装的，请用它升级。',
+      'upd.ai.nix': '这个版本是通过 Nix 安装的，请用 Nix 升级。', 'upd.ai.store': '这个版本来自 Microsoft Store，由它负责更新。',
+      'upd.how.store': '当前是 {c}。Microsoft Store 会更新它。',
+      'upd.ai.readonly': 'RemoHop 所在的文件夹你没有写权限，无法替换自己。请把它移到你自己的文件夹（比如“下载”），或者用“下载”获取新版本。',
+      'upd.ai.unsupported': '这个版本无法替换自己。请在 remohop.com 下载新版本。',
+      'upd.ai.keys': '这个版本无法校验新版本的签名，所以不会自动安装。请在 remohop.com 下载新版本。',
+      'upd.how.ready': '已下载并校验。RemoHop 空闲时，或者你退出它时，会自动安装。',
+      'upd.ready': '{v} 已下载 · RemoHop 空闲时自动安装',
+      'upd.autofail': '自动更新到 {v} 没有成功（{m}），下次检查时会再试',
+      'upd.done': '已更新到 {v}', 'upd.svc': '无人值守访问服务仍在运行 {v}。', 'upd.svc.do': '同时更新无人值守访问服务',
+      'upd.svc.ok': '无人值守访问服务已是这个版本', 'err.auto_blocked': '这个版本无法自动安装更新。',
       'h.closeq': '断开与 {t} 的连接？', 'h.popout': '在新窗口中打开', 'h.close': '断开并关闭',
       'err.no_server': '请输入服务器地址。', 'err.bad_server': '这不是服务器地址（例如 signal.example.com:21116）。',
       'err.weak_password': '至少 12 个字符，并包含小写、大写、数字、符号中的三种。', 'err.weak_own_password': '至少 8 位，且包含字母、数字、其他字符中的两种。', 'in.show': '显示', 'in.hide': '隐藏',
@@ -809,6 +839,9 @@
   }
   // The computers open in this window, on the Sessions page.
   function renderOut() {
+    // The app installs a downloaded update only while no computer is
+    // open here.
+    if (renderOut.n !== hosts.size) { renderOut.n = hosts.size; api('tabs', {count: hosts.size}).catch(() => {}); }
     $('host-sec').hidden = !hosts.size;
     $('out-count').hidden = !hosts.size; $('out-count').textContent = hosts.size;
     $('out-empty').hidden = hosts.size > 0;
@@ -1328,6 +1361,7 @@
   }
 
   // ---- updates ----
+  let svcDismissed = false; // the service notice, put away for this run
   const isRelease = v => /^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(v || '');
   function renderUpdate(u) {
     if (!u) return;
@@ -1338,27 +1372,60 @@
     else if (!isRelease(u.current)) st = t('upd.dev', {v: u.current});
     else if (u.error) st = t('upd.fail');
     else if (!u.checked) st = t('upd.never');
+    else if (u.ready) st = t('upd.ready', {v: u.ready});
+    else if (u.auto_error && u.available) st = t('upd.autofail', {v: u.latest, m: u.auto_error});
     else st = u.available ? t('upd.avail', {v: u.latest, t: when}) : t('upd.latest', {v: u.current, t: when});
     $('upd-status').textContent = st;
     $('upd-auto').checked = u.auto && !u.managed; $('upd-auto').disabled = u.managed;
     $('upd-now').disabled = u.checking;
-    const show = u.available && !u.skipped;
+    const m = u.method || {kind: 'download'};
+    // Install updates automatically: off where this copy cannot replace
+    // itself, and its ⓘ says why and what to do instead.
+    $('upd-ai').checked = !!u.auto_install; $('upd-ai').disabled = !!u.auto_block;
+    $('upd-ai-row').classList.toggle('off', !!u.auto_block);
+    const block = u.auto_block === 'package' ? (m.command ? 'cmd' : m.kind === 'nix' || m.kind === 'store' ? m.kind : 'package') : u.auto_block;
+    $('upd-ai-why').textContent = block ? t('upd.ai.' + block, {e: 'REMOHOP_NO_UPDATE_CHECK', c: m.command || ''}) : t('upd.ai.help');
+    // The new version says once that it is the new version.
+    if (u.updated && !document.hidden && !renderUpdate.told) {
+      renderUpdate.told = true;
+      snack(t('upd.done', {v: u.updated}));
+      api('update/seen').catch(() => {});
+    }
+    // After an upgrade, the Windows service may still run its older copy.
+    const svc = S && S.unattended && S.unattended.outdated && !u.available && !svcDismissed ? S.unattended.outdated : '';
+    const show = (u.available && !u.skipped) || !!svc;
     $('upd').hidden = !show || view.startsWith('host:');
     if (!show) return;
-    const m = u.method || {kind: 'download'};
+    $('upd-svc').hidden = !svc;
+    $('upd-svc').disabled = !!(S.unattended && S.unattended.busy);
+    $('upd-svc').title = S.unattended && S.unattended.needs_admin ? t('un.admin') : '';
+    if (svc) {
+      $('upd-title').textContent = t('upd.svc', {v: svc}); $('upd-how').textContent = '';
+      for (const id of ['upd-cmd', 'upd-copy', 'upd-install', 'upd-always', 'upd-get', 'upd-notes']) $(id).hidden = true;
+      $('upd-skip').disabled = false;
+      return;
+    }
+    $('upd-notes').hidden = false;
     $('upd-title').textContent = t('upd.title', {v: u.latest});
-    const how = m.command ? 'cmd' : (m.kind === 'package' || m.kind === 'nix') ? m.kind : u.can_install ? 'install' : 'download';
+    const how = m.command ? 'cmd' : (m.kind === 'package' || m.kind === 'nix' || m.kind === 'store') ? m.kind : u.can_install ? 'install' : 'download';
+    const ready = u.ready && u.ready === u.latest;
     if (u.stage) $('upd-how').textContent = t('upd.st.' + u.stage, {p: u.percent >= 0 ? u.percent + '%' : ''});
     else if (u.install_error) $('upd-how').textContent = t('upd.failed', {m: u.install_error});
+    else if (ready) $('upd-how').textContent = t('upd.how.ready');
     else $('upd-how').textContent = t('upd.how.' + how, {c: u.current});
     $('upd-cmd').hidden = $('upd-copy').hidden = !m.command;
     $('upd-cmd').textContent = m.command || '';
     $('upd-install').hidden = !u.can_install;
     $('upd-install').disabled = !!u.stage;
+    $('upd-install').textContent = t(ready ? 'upd.restart' : 'upd.install');
+    // Where the user meets an update, they can also have the next ones
+    // installed by themselves.
+    $('upd-always').hidden = !u.can_install || !!u.auto_install || !!u.auto_block || !!u.stage;
     $('upd-get').hidden = how !== 'download' && how !== 'install';
     $('upd-get').className = u.can_install ? 'btn sm text' : 'btn sm';
     $('upd-skip').disabled = !!u.stage;
   }
+  document.addEventListener('visibilitychange', () => { if (S && S.update) renderUpdate(S.update); });
   $('diag-export').addEventListener('click', async () => {
     $('diag-export').disabled = true;
     try { const r = await api('diagnostics/export'); snack(t('diag.saved', {p: r.path})); }
@@ -1366,11 +1433,17 @@
   });
   for (const b of document.querySelectorAll('[data-page]')) b.addEventListener('click', () => api('open-page', {target: b.dataset.page, lang}).catch(e => snack(errText(e))));
   $('upd-auto').addEventListener('change', ev => api('update/auto', {on: ev.target.checked}).catch(e => snack(errText(e))));
+  $('upd-ai').addEventListener('change', ev => api('update/auto-install', {on: ev.target.checked}).catch(e => { ev.target.checked = !ev.target.checked; snack(errText(e)); }));
+  $('upd-always').addEventListener('click', () => api('update/auto-install', {on: true}).catch(e => snack(errText(e))));
+  $('upd-svc').addEventListener('click', () => api('update/service').then(() => snack(t('upd.svc.ok'))).catch(e => snack(errText(e))));
   $('upd-now').addEventListener('click', () => api('update/check').catch(e => snack(errText(e))));
   $('upd-install').addEventListener('click', () => api('update/install').catch(e => snack(errText(e))));
   $('upd-get').addEventListener('click', () => api('update/open', {target: 'download', lang}).catch(e => snack(errText(e))));
   $('upd-notes').addEventListener('click', () => api('update/open', {target: 'notes', lang}).catch(e => snack(errText(e))));
-  $('upd-skip').addEventListener('click', () => api('update/skip', {version: S.update.latest}).catch(e => snack(errText(e))));
+  $('upd-skip').addEventListener('click', () => {
+    if (!S.update.available && S.unattended && S.unattended.outdated) { svcDismissed = true; renderUpdate(S.update); return; }
+    api('update/skip', {version: S.update.latest}).catch(e => snack(errText(e)));
+  });
   for (const el of document.querySelectorAll('input[name=srv], #srv-addr')) el.addEventListener('input', () => { srvEdited = true; });
   $('srv-addr').addEventListener('focus', () => { document.querySelector('input[name=srv][value=custom]').checked = true; srvEdited = true; });
   $('in-fix').addEventListener('click', () => {
