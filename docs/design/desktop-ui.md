@@ -375,7 +375,8 @@ looked for every 4 seconds while Connect is shown and never while it is
 not or the window is hidden. Connect opens the address. A computer that
 claims a saved ID with another key gets a red *Key changed* chip instead
 of its fingerprint. Empty: "Looking for computers on this network…", then
-"No computer on this network answered." ⓘ says what is listed.
+"No computer on this network answered.", with an ⓘ beside it about the
+firewall. ⓘ says what is listed.
 
 ⋮ opens the computer's menu (rename, wake, show or delete the saved
 password, Wake-on-LAN address, forget). Empty: "No saved computers yet."
@@ -437,7 +438,8 @@ Groups: Connection (rendezvous server, expands in place; ⓘ explains the
 three choices), General (language, theme, start automatically), Unattended
 access (*Unattended ID and password* opens its dialog), Updates (daily
 check, version and Check now; the privacy note behind ⓘ), Support
-(diagnostic report Export, User guide, help, Telegram), About (privacy,
+(diagnostic report Export, which with unattended access on first offers the
+service's log in a small dialog; User guide, help, Telegram), About (privacy,
 terms, licenses, version and engine).
 
 ### Guide (`#v-guide`)

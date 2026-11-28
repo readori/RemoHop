@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -362,5 +363,87 @@ func TestRequestOfAccess(t *testing.T) {
 	r = a.requestOf(hostd.Approval{N: 5, Grant: "ci", Action: "exec: git push", Since: time.Now()}, time.Now())
 	if r.Action != "exec: git push" || r.Grant != "ci" || r.Access != nil {
 		t.Fatalf("action request: %+v", r)
+	}
+}
+
+// TestRequestAgain: the hands-on log had one phone log in six times in
+// seven minutes, its requests timing out or abandoned in turn. Each new
+// request from the same device must come up again (the window is asked to
+// come forward and the state lists it), whatever became of the last one.
+func TestRequestAgain(t *testing.T) {
+	sig := testSignal(t)
+	a, _ := startApp(t, "", func(c *Config) { c.AskTimeout = 2 * time.Second })
+	var hooked atomic.Int32
+	a.SetHooks(Hooks{Request: func(Request) { hooked.Add(1) }})
+	if err := a.FinishSetup(serverCustom, sig, "en"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetIncoming(true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "an ID", func() bool { return a.State().Incoming.Phase == PhaseReady })
+	in := a.State().Incoming
+	id, pw := strings.ReplaceAll(in.ID, " ", ""), in.Password
+	helperDir := t.TempDir()
+	login := func(ctx context.Context) chan error {
+		done := make(chan error, 1)
+		go func() {
+			c, err := dial.Dial(ctx, id, dial.Options{Dir: helperDir, Password: pw, Signal: sig})
+			if err == nil {
+				c.Close()
+			}
+			done <- err
+		}()
+		return done
+	}
+	asked := func(what string, n int32) Request {
+		t.Helper()
+		waitFor(t, what, func() bool { return hooked.Load() == n && len(a.State().Incoming.Requests) == 1 })
+		return a.State().Incoming.Requests[0]
+	}
+
+	// Nobody answers: it times out.
+	done := login(context.Background())
+	r1 := asked("the first request", 1)
+	if err := <-done; err == nil {
+		t.Fatal("an unanswered login got in")
+	}
+	waitFor(t, "the first request to go", func() bool { return len(a.State().Incoming.Requests) == 0 })
+	// The device asks again and gives up before an answer.
+	ctx, cancel := context.WithCancel(context.Background())
+	done = login(ctx)
+	r2 := asked("a request after a timeout", 2)
+	cancel()
+	<-done
+	waitFor(t, "the abandoned request to go", func() bool { return len(a.State().Incoming.Requests) == 0 })
+	// And again: asked once more, and this time allowed.
+	done = login(context.Background())
+	r3 := asked("a request after one was abandoned", 3)
+	if r1.N == r2.N || r2.N == r3.N || r1.Identity != r3.Identity {
+		t.Fatalf("requests %d, %d, %d from %q and %q", r1.N, r2.N, r3.N, r1.Identity, r3.Identity)
+	}
+	if err := a.Decide(r3.N, true, false, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A device that gave no name is named by the start of its key in the
+// notification, as on the page.
+func TestRequestNote(t *testing.T) {
+	a := &App{settings: Settings{Lang: "en"}}
+	for _, c := range []struct {
+		r    Request
+		want string
+	}{
+		{Request{Device: "Alex-Laptop"}, "Alex-Laptop asks to connect to this computer."},
+		{Request{Identity: "2548:400c:9b2e:771c:0aa4"}, "Unnamed device 2548:400c asks to connect to this computer."},
+		{Request{Device: "Phone", Access: []string{"input"}}, "Phone asks for more access."},
+	} {
+		if got := requestNote(a, c.r); got != c.want {
+			t.Errorf("requestNote(%+v) = %q, want %q", c.r, got, c.want)
+		}
 	}
 }

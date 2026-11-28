@@ -17,8 +17,14 @@ func Init(configDir, tempDir string) error { return mobile.Init(configDir, tempD
 // SetAppVersion sets the version shown by the page.
 func SetAppVersion(v string) { mobile.SetAppVersion(v) }
 
-// SetDeviceName sets the label used when pairing (the phone's model).
+// SetDeviceName sets the name this device gives hosts when the user has
+// chosen none (Android: its device name or model; iOS: its model
+// identifier, shown as the model's name).
 func SetDeviceName(name string) { mobile.SetDeviceName(name) }
+
+// DefaultDeviceName is the name this device gives hosts when the user has
+// chosen none.
+func DefaultDeviceName() string { return mobile.DefaultDeviceName() }
 
 // SetLocalAddresses reports this device's IP addresses (comma or space
 // separated) for LAN candidates; Android 11+ hides them from Go.

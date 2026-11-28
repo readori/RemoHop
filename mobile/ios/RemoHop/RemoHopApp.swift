@@ -148,7 +148,7 @@ final class AppModel: ObservableObject {
     /// "gateway.ensure" bridge call waits for it.
     func ensureGateway(done: (@MainActor (Bool) -> Void)? = nil) {
         endBackgroundTask()
-        let device = UIDevice.current.model
+        let device = AppInfo.modelIdentifier()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         gatewayQueue.async {
             let result = Result { () throws -> URL in

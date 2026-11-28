@@ -206,7 +206,7 @@ struct DeviceNameView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 InfoButton(title: L("Device name"), items: [
-                    InfoItem(title: "", text: L("The name hosts show for this device when it pairs with them. Empty: the device model.")),
+                    InfoItem(title: "", text: L("The name hosts show for this device when it connects or pairs. Empty: the device model.")),
                 ])
             }
         }

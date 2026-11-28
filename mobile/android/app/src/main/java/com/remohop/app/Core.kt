@@ -2,6 +2,7 @@ package com.remohop.app
 
 import android.content.Context
 import android.os.Build
+import android.provider.Settings
 import com.remohop.app.core.remohopcore.Remohopcore
 import java.io.File
 
@@ -17,6 +18,17 @@ object Core {
     @Volatile private var initialized = false
     private var url: String? = null
 
+    /**
+     * The name hosts show for this phone when the user has set none: the
+     * device name from the system's settings ("Pixel 8"), or else the
+     * maker and model.
+     */
+    private fun deviceName(context: Context): String {
+        val set = runCatching { Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull()
+        if (!set.isNullOrBlank()) return set.trim()
+        return listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }.distinct().joinToString(" ")
+    }
+
     @Synchronized
     fun init(context: Context) {
         if (initialized) return
@@ -26,7 +38,7 @@ object Core {
         val tmp = File(app.cacheDir, "go-tmp")
         Remohopcore.init(dir.absolutePath, tmp.absolutePath)
         Remohopcore.setAppVersion("${BuildConfig.VERSION_NAME} (Android)")
-        Remohopcore.setDeviceName(listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }.distinct().joinToString(" ").take(64))
+        Remohopcore.setDeviceName(deviceName(app).take(64))
         initialized = true
     }
 

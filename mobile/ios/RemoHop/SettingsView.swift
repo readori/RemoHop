@@ -272,7 +272,8 @@ final class SettingsModel: ObservableObject {
     private var stored: [Field: String] = [:]
     private var savedTimer: Task<Void, Never>?
 
-    var defaultName: String { UIDevice.current.model }
+    /// The model's name ("iPhone 14 Pro"), as hosts see it when no name is set.
+    var defaultName: String { RemohopcoreDefaultDeviceName() }
 
     var rendezvousSummary: String {
         if signal.isEmpty { return L("Not set") }

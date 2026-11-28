@@ -3,6 +3,7 @@ package hostd
 import (
 	"errors"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/readori/RemoHop/internal/auth"
@@ -42,14 +43,30 @@ func init() {
 }
 
 // DeviceName is this machine's device name: the "name" setting, cleaned,
-// or else the computer's host name, so that a host's approval prompt
-// always has something to show.
+// or else the default the program set (SetDefaultDeviceName), or else the
+// computer's host name, so that a host's approval prompt always has
+// something to show.
 func DeviceName() string {
 	if v := ConfiguredDeviceName(); v != "" {
 		return v
 	}
+	if v := defaultDeviceName.Load(); v != nil && *v != "" {
+		return *v
+	}
 	h, _ := os.Hostname()
 	return auth.CleanText(h, auth.MaxTokenName)
+}
+
+// defaultDeviceName is SetDefaultDeviceName's name.
+var defaultDeviceName atomic.Pointer[string]
+
+// SetDefaultDeviceName sets the name DeviceName gives when the user has
+// not chosen one, in place of the host name: for a program that knows a
+// better one, such as a phone's model (a phone's host name is "localhost"
+// or nothing at all). An empty name goes back to the host name.
+func SetDefaultDeviceName(name string) {
+	name = auth.CleanText(name, auth.MaxTokenName)
+	defaultDeviceName.Store(&name)
 }
 
 // ConfiguredDeviceName is the "name" setting alone, cleaned: empty when

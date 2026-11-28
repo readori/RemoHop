@@ -14,6 +14,7 @@ The repository has two mobile apps: `mobile/android` and `mobile/ios`. Both are 
 - IPv6-only networks: the iOS app reaches IPv4 addresses (a host typed as `IP:port`, a rendezvous server set by address) through the network's NAT64; see [How it works](how-it-works.md#ipv6-only-networks-nat64).
 - A rendezvous server address that turns out to be a RemoHop host is reported as such (code `signal_is_host`): connect to the host by that address instead.
 - The mobile apps do not support account login yet.
+- Device name: hosts show the name set in Settings → Device name when the phone connects or pairs (in the approval dialog, the session list and `remohop host paired`). Left empty, it is the phone's model: on iOS the model's name ("iPhone 14 Pro"; "iPhone" for a model newer than the app), on Android the device name from the system's settings, or else the maker and model.
 - Language: English or Simplified Chinese, for the native screens and the page alike. The default follows the system (Chinese for any Chinese system language, otherwise English); Settings → Language switches it at once, without dropping the sessions. On Android 13 and later the system's per-app language setting is the same choice.
 
 ## This phone as a host (Android)

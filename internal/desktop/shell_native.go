@@ -72,7 +72,7 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 		sh.setShown(!(o.hidden && sh.tray))
 		srv.SetUI(sh)
 		app.SetHooks(Hooks{
-			Request:  func(Request) { sh.Show() },
+			Request:  sh.request,
 			Sessions: sh.setBanner,
 			Lang:     func(string) { ui.Dispatch(sh.refreshTray) },
 		})
@@ -147,6 +147,20 @@ func (sh *nativeShell) setBanner(names []string) {
 			sh.banner = nil
 		}
 	})
+}
+
+// request brings the window up for a connection request, and says so
+// from the tray as well: Windows does not let a program in the background
+// come to the front (its task bar button flashes instead), and a window
+// that was hidden in the tray may open behind others.
+func (sh *nativeShell) request(r Request) {
+	sh.Show()
+	n, ok := sh.ui.(nativeui.Notifier)
+	if !ok || !sh.tray {
+		return
+	}
+	text := requestNote(sh.app, r)
+	sh.ui.Dispatch(func() { n.Notify("RemoHop", text) })
 }
 
 func (sh *nativeShell) Show() {

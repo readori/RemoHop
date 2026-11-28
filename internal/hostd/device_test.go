@@ -51,3 +51,20 @@ func TestDeviceNameDefault(t *testing.T) {
 		t.Errorf("set name: %q", got)
 	}
 }
+
+// A program that knows a better default than the host name (a phone: its
+// model) sets it; the "name" setting still wins.
+func TestDeviceNameProgramDefault(t *testing.T) {
+	t.Setenv("REMOHOP_CONFIG_DIR", t.TempDir())
+	t.Cleanup(func() { SetDefaultDeviceName("") })
+	SetDefaultDeviceName("iPhone 14 Pro\n")
+	if got := DeviceName(); got != "iPhone 14 Pro" {
+		t.Errorf("with a default: %q", got)
+	}
+	if err := config.Set(SettingName, "Kitchen phone"); err != nil {
+		t.Fatal(err)
+	}
+	if got := DeviceName(); got != "Kitchen phone" {
+		t.Errorf("with a name set: %q", got)
+	}
+}

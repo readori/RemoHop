@@ -54,6 +54,14 @@ type App interface {
 	Quit()
 }
 
+// Notifier is an App that can also show a notification from its tray
+// icon (a balloon or toast on Windows), for when its window may not be
+// seen: hidden in the tray, or behind other windows because the system
+// does not let a background program come to the front.
+type Notifier interface {
+	Notify(title, text string)
+}
+
 // Options configure a window.
 type Options struct {
 	Title  string

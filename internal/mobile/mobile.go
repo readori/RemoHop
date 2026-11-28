@@ -31,6 +31,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -132,25 +133,63 @@ func SetAppVersion(v string) {
 	web.Version = v
 }
 
-// SetDeviceName sets the label this device gives itself when it pairs with
-// a host (shown in `remohop host paired` on the host), for example the phone's
-// model. It is not persisted; the "name" setting, if set, wins.
+// SetDeviceName sets the name this device gives itself when the user has
+// not chosen one (the "name" setting, which wins): the label it pairs
+// with (shown in `remohop host paired` on the host) and the device name a
+// host's approval prompt shows when it logs in. The apps pass the phone's
+// model: on Android its device name or model, on iOS its model identifier
+// ("iPhone15,2"), which is shown as the model's name ("iPhone 14 Pro").
+// Without one it is "iPhone" or "Android phone". It is not persisted.
 func SetDeviceName(name string) {
+	name = auth.CleanText(strings.TrimSpace(name), auth.MaxTokenName)
+	if m, ok := appleModel(name); ok {
+		name = m
+	}
+	mu.Lock()
+	deviceNm = name
+	mu.Unlock()
+	if name == "" {
+		name = systemDeviceName()
+	}
+	hostd.SetDefaultDeviceName(name)
+}
+
+// The core's logins give the phone's kind until the app says more: a
+// phone's host name says nothing ("localhost", or none at all).
+func init() { hostd.SetDefaultDeviceName(systemDeviceName()) }
+
+// systemDeviceName is what this system is, on a phone; empty elsewhere
+// (tests), where the host name serves.
+func systemDeviceName() string {
+	switch runtime.GOOS {
+	case "ios":
+		return "iPhone"
+	case "android":
+		return "Android phone"
+	}
+	return ""
+}
+
+// DefaultDeviceName is the name this device gives itself when the user
+// has not chosen one: the one SetDeviceName set, or else what this
+// system is.
+func DefaultDeviceName() string {
 	mu.Lock()
 	defer mu.Unlock()
-	deviceNm = auth.CleanText(name, auth.MaxTokenName)
+	if deviceNm != "" {
+		return deviceNm
+	}
+	if n := systemDeviceName(); n != "" {
+		return n
+	}
+	return "RemoHop mobile"
 }
 
 func pairLabel() string {
 	if n := hostd.ConfiguredDeviceName(); n != "" {
 		return n
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if deviceNm != "" {
-		return deviceNm
-	}
-	return "RemoHop mobile"
+	return DefaultDeviceName()
 }
 
 // quietLogger drops everything below warnings. The gateway logs no URLs or
