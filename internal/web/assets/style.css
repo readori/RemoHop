@@ -92,7 +92,9 @@ label { display: block; margin: 12px 0 5px; font-weight: 650; font-size: .93rem;
 label.check { display: flex; gap: 9px; align-items: flex-start; font-weight: 400; margin: 12px 0; font-size: 1rem; }
 label.check input { margin-top: .3em; accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
 .checktext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-/* A field's help: a smaller line under it, not inside its label. */
+/* A field's help is not fine print under it: the label says what is
+   needed, and the help (class vh in index.html) is only the field's
+   accessible description. */
 .fieldhint { display: block; margin: 6px 0 0; color: var(--muted); font-size: .85rem; font-weight: 400; line-height: 1.4; }
 .checktext .fieldhint { margin: 0; }
 input[type=text], input[type=password], select, textarea { width: 100%; background: var(--panel); color: var(--fg); border: 1px solid var(--field); border-radius: 8px; padding: 9px 11px; font: inherit; }
@@ -141,7 +143,9 @@ button.danger:hover:not(:disabled) { filter: brightness(1.08); border-color: var
 .peericon::after { content: ""; position: absolute; left: 13px; right: 13px; bottom: 8px; height: 2px; background: var(--link); }
 .peertext { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .peertext strong { overflow-wrap: anywhere; }
-.peertext small { color: var(--muted); font-family: var(--mono); font-size: .8rem; overflow-wrap: anywhere; }
+/* The ID and its state in the text face; the figures tabular, so IDs
+   line up from row to row. */
+.peertext small { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 /* A saved host and its actions button (rename, forget). */
 .peeritem { display: flex; align-items: stretch; gap: 6px; }
 .peeritem .peer { flex: 1; min-width: 0; }
@@ -160,6 +164,10 @@ button.danger:hover:not(:disabled) { filter: brightness(1.08); border-color: var
 .tabs [role=tab]:focus-visible { outline-offset: -3px; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 10px; }
 .toolbar .grow { flex: 1 1 200px; width: auto; min-width: 120px; min-height: 36px; padding: 6px 10px; }
+/* A check box in a toolbar (the Desktop tab's View only) sits on the
+   row like its buttons, without the spacing of a form's check boxes. */
+.toolbar label.check { margin: 0; align-items: center; min-height: 36px; }
+.toolbar label.check input { margin-top: 0; }
 
 .stage { position: relative; background: #000; border-radius: 10px; overflow: auto; display: flex; align-items: flex-start; justify-content: center; min-height: 240px; height: calc(100vh - 262px); }
 .stage canvas { display: block; outline: none; touch-action: none; max-width: none; background: #000; }
@@ -212,10 +220,19 @@ table.files th { color: var(--muted); font-size: .85rem; font-weight: 650; }
 table.files .num { text-align: right; white-space: nowrap; }
 table.files td.name { overflow-wrap: anywhere; }
 table.files td.name button.link { background: none; border: none; padding: 0; min-height: 0; text-align: left; color: var(--link); text-decoration: underline; cursor: pointer; font-weight: 500; }
-table.files td.act button { padding: 2px 9px; min-height: 30px; margin-right: 4px; font-size: .88rem; }
+/* A row's actions stay on one line, at the end of the row, so Rename and
+   Delete line up from row to row (a folder has no Download); the date
+   does not break either. The name column takes what is left. */
+table.files .mtime { white-space: nowrap; }
+table.files .act { text-align: right; white-space: nowrap; }
+table.files td.act button { padding: 2px 9px; min-height: 30px; margin-left: 4px; font-size: .88rem; }
 .drop { border: 2px dashed transparent; border-radius: 10px; }
 .drop.over { border-color: var(--accent); background: var(--accent-soft); }
 .drop > .hint { padding: 0 10px; }
+/* "Drop files here" is said while files are dragged over the list, not as
+   a line of fine print under it. */
+.drop > .droptip { display: none; }
+.drop.over > .droptip { display: block; }
 .uploads { list-style: none; margin: 10px 0 0; padding: 0; }
 .uploads li { padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .uploads progress { width: 100%; height: 8px; accent-color: var(--accent); }
@@ -236,6 +253,9 @@ dialog h2 { margin-top: 0; }
 #dlg-all-row { margin-top: 12px; }
 .dlg-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 22px; }
 .dlg-buttons button { min-width: 88px; min-height: 40px; padding: 6px 16px; }
+/* On a phone the buttons that wrap fill their rows, so a menu of several
+   actions is even blocks, not a ragged right edge. */
+@media (max-width: 480px) { .dlg-buttons button { flex: 1 1 auto; } }
 
 /* The "how this works" notice: small, but always there. */
 .foot { padding: 10px 20px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; background: var(--panel); }
@@ -260,6 +280,9 @@ dialog h2 { margin-top: 0; }
   .hostbar select { flex: 1 1 120px; min-width: 0; }
   .hostbar button { flex: none; padding: 5px 10px; font-size: .9rem; }
   table.files .mtime, table.files th.mtime { display: none; }
+  /* A phone stacks a row's actions as one column of equal buttons. */
+  html:not(.app) table.files td.act button { display: block; width: 100%; margin: 0; }
+  html:not(.app) table.files td.act button + button { margin-top: 4px; }
   .stage { height: calc(100vh - 318px); }
   .termhost { height: calc(100vh - 376px); }
   .toolbar button, .toolbar select { flex: 0 1 auto; }
