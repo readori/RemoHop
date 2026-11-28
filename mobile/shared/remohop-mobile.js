@@ -452,13 +452,24 @@
   });
 
   // ---- zoom ----
+  // The console's Desktop tab zooms its picture itself (desktop.js), at the
+  // screen's pixels: a CSS transform would magnify the canvas's bitmap,
+  // already scaled to the unzoomed box, and blur it. The transform stays
+  // for a page without that (an older gateway, the test harness).
+  const pageZoom = () => { const d = window.remohopDesktop; return d && d.place ? d : null; };
   function applyZoom() {
+    if (pageZoom()) return;
     const id = zoom.s === 1 && zoom.tx === 0 && zoom.ty === 0;
     canvas.style.transformOrigin = '0 0';
     canvas.style.transform = id ? '' : 'translate(' + zoom.tx + 'px,' + zoom.ty + 'px) scale(' + zoom.s + ')';
     if (!fullscreen) stage.style.overflow = id ? '' : 'hidden';
   }
-  function resetZoom() { if (!canvas) return; zoom.s = 1; zoom.tx = 0; zoom.ty = 0; applyZoom(); }
+  function resetZoom() {
+    if (!canvas) return;
+    zoom.s = 1; zoom.tx = 0; zoom.ty = 0;
+    const d = pageZoom();
+    if (d) d.resetZoom(); else applyZoom();
+  }
   // baseRect is the canvas's box without our transform.
   function baseRect() {
     const r = canvas.getBoundingClientRect();
@@ -479,6 +490,7 @@
     const touches = new Map();
     let mode = 'idle', longTimer = 0, start = null, last = null, two = null, wheelAcc = {x: 0, y: 0};
     const norm = (cx, cy) => {
+      if (pageZoom()) return pageZoom().toPicture(cx, cy);
       const r = canvas.getBoundingClientRect();
       const c = v => Math.min(1, Math.max(0, v));
       return {x: c((cx - r.left) / r.width), y: c((cy - r.top) / r.height)};
@@ -519,6 +531,7 @@
         const c = centroid();
         two = {c0: c, cLast: c, d0: Math.max(1, dist()), t: performance.now(), moved: false, s0: zoom.s, base: baseRect()};
         two.p = {x: (c.x - two.base.left - zoom.tx) / zoom.s, y: (c.y - two.base.top - zoom.ty) / zoom.s};
+        if (pageZoom()) { two.pic = pageZoom().toPicture(c.x, c.y, true); two.s0 = pageZoom().view().zoom; }
         wheelAcc = {x: 0, y: 0};
       }
     }
@@ -550,6 +563,11 @@
         }
       } else if (mode === 'pinch') {
         const s = Math.min(8, Math.max(1, two.s0 * d / two.d0));
+        if (pageZoom()) {
+          pageZoom().place(s, two.pic.x, two.pic.y, c.x, c.y);
+          zoom.s = pageZoom().view().zoom;
+          return;
+        }
         const b = two.base, sr = stage.getBoundingClientRect();
         zoom.s = s;
         zoom.tx = clampAxis(c.x - b.left - two.p.x * s, b.left, b.width, s, sr.left, sr.width);

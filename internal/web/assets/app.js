@@ -321,6 +321,7 @@
     for (const id of ['loading', 'connect', 'workspace']) $(id).hidden = true;
     $('hostbar').hidden = true;
     $('login').hidden = false;
+    fillView();
     $('gwpass').focus();
   }
 
@@ -625,6 +626,7 @@
   function showConnect() {
     $('connect').hidden = false; $('workspace').hidden = true; $('hostbar').hidden = !st.conns.length;
     $('hostbar').querySelector('#newconn').hidden = true;
+    fillView();
     $('target').focus();
   }
   $('newconn').addEventListener('click', showConnect);
@@ -774,6 +776,25 @@
   // ---- tabs ----
   const order = ['desktop', 'terminal', 'files', 'clipboard', 'info'];
   let active = null;
+  // The Desktop and Terminal tabs fill the window (html.fill, style.css):
+  // the picture or the terminal takes the height the header, tabs and
+  // toolbar leave, however they wrap.
+  function fillView() {
+    document.documentElement.classList.toggle('fill', !$('workspace').hidden && !($('panel-desktop').hidden && $('panel-terminal').hidden));
+  }
+  // On a phone the on-screen keyboard covers the page without resizing it
+  // (the layout viewport keeps its height): while it is up, a filled view
+  // takes the visible height (html.kbup, --vvh), so the terminal's keys
+  // stay above the keyboard. Not in the apps, which do this themselves
+  // (remohop-mobile.js), and not while the page is zoomed in.
+  if (window.visualViewport) {
+    const vv = window.visualViewport, root = document.documentElement;
+    vv.addEventListener('resize', () => {
+      const up = !root.classList.contains('app') && vv.scale < 1.01 && root.clientHeight - vv.height > 80 && vv.height > 120;
+      if (up) root.style.setProperty('--vvh', Math.round(vv.height) + 'px');
+      root.classList.toggle('kbup', up);
+    });
+  }
   function callTabs(what) { if (what === 'hide' && active && SD.tabs[active] && SD.tabs[active].hide) SD.tabs[active].hide(); if (what === 'hide') active = null; }
   function showTab(id) {
     if (!order.includes(id)) id = 'files';
@@ -786,6 +807,7 @@
     }
     store('sd.tab', id);
     const prev = active; active = id;
+    fillView();
     if (SD.tabs[id] && SD.tabs[id].show && (prev !== id || true)) SD.tabs[id].show(st.cur);
   }
   SD.showTab = showTab;

@@ -177,8 +177,13 @@ window.RemoHopPointer = (function () {
   }
 
   // isLockKey: Ctrl+Alt+Shift+M, the pages' shortcut that locks or
-  // releases the mouse, which is never passed on to the host.
-  const isLockKey = e => e.code === 'KeyM' && e.ctrlKey && e.altKey && e.shiftKey;
+  // releases the mouse, which is never passed on to the host. It is the
+  // physical key (code), whatever it means in the keyboard layout or to an
+  // input method (with a Chinese IME on, key is "Process"), composing or
+  // not; a key event without a code (input synthesised without a scan
+  // code) by its virtual key or its letter.
+  const isLockKey = e => !!e && e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey &&
+    (e.code === 'KeyM' || ((!e.code || e.code === 'Unidentified') && (e.keyCode === 77 || /^m$/i.test(e.key || ''))));
 
   return {bytes, shapes, css, setCSS, look, paint, placed, lock, isLockKey};
 })();

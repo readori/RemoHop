@@ -102,8 +102,9 @@ func TestConnectFlowAndErrors(t *testing.T) {
 	// disconnect frees the slot
 	c.jsonCall("POST", "api/v1/disconnect", map[string]any{"c": key}, nil)
 	deadline := time.Now().Add(5 * time.Second)
+	var next map[string]any
 	for {
-		if code := c.jsonCall("POST", "api/v1/connect", map[string]any{"target": "987654321", "password": "hostpw"}, nil); code == 202 {
+		if code := c.jsonCall("POST", "api/v1/connect", map[string]any{"target": "987654321", "password": "hostpw"}, &next); code == 202 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -114,6 +115,18 @@ func TestConnectFlowAndErrors(t *testing.T) {
 	// a feature on a dropped connection says so
 	if code, b := c.do("GET", "api/v1/info?c="+key, nil, nil); code != 410 {
 		t.Errorf("info on a closed session: %d %s", code, b)
+	}
+	// The new attempt finishes before the test does: a dial still going
+	// on as the test's cleanups close its pairs fails through t after the
+	// test has ended, which panics the whole package's run.
+	if id, _ := next["attempt"].(string); id != "" {
+		for i := 0; i < 500; i++ {
+			c.jsonCall("GET", "api/v1/connect/"+id, nil, &j)
+			if j["state"] != "dialing" && j["state"] != "waiting_approval" {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 }
 

@@ -34,7 +34,9 @@ func desktopPage(t *testing.T) string {
 		t.Fatal("no desktop panel in index.html")
 	}
 	panel := strings.Replace(s[i:i+1+j], " hidden>", ">", 1)
-	return `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"></head><body>` + panel + `
+	// The panel in the console's workspace with the Desktop tab showing
+	// (html.fill): the picture takes the window's height.
+	return `<!doctype html><html class="fill"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><main><section id="workspace">` + panel + `</section></main>
 <script>
 window.__sent = []; window.__wss = [];
 window.WebSocket = class { constructor(url) { this.url = url; this.readyState = 1; window.__wss.push(this); }
@@ -95,6 +97,8 @@ func TestDesktopTabBrowser(t *testing.T) {
 		}
 		LockedSent []sentMsg
 		Unlocked   bool
+		IMELock    []bool
+		IMESent    int
 		Auto       struct {
 			Locked  bool
 			Stored  string
@@ -126,7 +130,7 @@ func TestDesktopTabBrowser(t *testing.T) {
 	if res.Fatal != "" || len(res.Errors) > 0 {
 		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
 	}
-	if strings.Join(res.Quality, ",") != "0,2160,1440,1080,720,480,tenbit" {
+	if strings.Join(res.Quality, ",") != "0,2160,1440,1080,720,480,tenbit,crisp" {
 		t.Errorf("quality menu %v", res.Quality)
 	}
 	if f := res.First; !f.ViewOnly || !f.ViewOnlyDisabled || f.Monitors != 3 || f.MonitorsHidden {
@@ -172,6 +176,9 @@ func TestDesktopTabBrowser(t *testing.T) {
 	mods := "key ControlLeft true, key AltLeft true, key ShiftLeft true, key ShiftLeft false, key AltLeft false, key ControlLeft false"
 	if got, want := strings.Join(sent, ", "), mods+", move_by 3,-2, button 0 true rel, button 0 false rel, "+mods; got != want || !res.Unlocked {
 		t.Errorf("sent while locked (unlocked again: %v)\n%s\nwant\n%s", res.Unlocked, got, want)
+	}
+	if got := fmt.Sprint(res.IMELock); got != "[true false true false true false]" || res.IMESent != 0 {
+		t.Errorf("Ctrl+Alt+Shift+M with an input method, without a code, and from a toolbar button: locked after each %s (want lock, release, three times), M sent %d times", got, res.IMESent)
 	}
 	if a := res.Auto; !a.Locked || a.Stored != "1" || a.Buttons != 0 {
 		t.Errorf("auto lock: %+v", a)
@@ -380,5 +387,144 @@ func checkPageAudio(t *testing.T, codec string, asked []map[string]any, on, mute
 	}
 	if refused.On || refused.Pressed != "false" || !strings.HasPrefix(refused.Toast, "d.audio.failed") || !strings.Contains(refused.Toast, "switched off") {
 		t.Errorf("audio refused: %+v", refused)
+	}
+}
+
+// The Desktop tab's own zoom in a real browser, on a desktop
+// (devicePixelRatio 2) and a phone (3, touch), with a stand-in decoder
+// whose frames say in each pixel which stream pixel it is: zoomed in, the
+// canvas holds the box's device pixels and shows the stream's pixels at
+// their place, sharp; a click or a tap at 2x and 4x reaches the host at
+// the stream pixel under it; a pinch (a trackpad's on the desktop) zooms
+// the picture, not the page, and sends nothing; Fit shows the whole
+// picture again; the page says when the view changes.
+func TestDesktopTabZoom(t *testing.T) {
+	const W, H = 1920, 1080
+	j := runDesktopScript(t, "desktop_zoom.js")
+	type px struct{ X, Y float64 }
+	type look struct {
+		Box     struct{ L, T, W, H float64 }
+		Backing struct{ W, H float64 }
+		DPR     float64
+		View    struct {
+			Zoom float64
+			Rect struct{ X, Y, W, H float64 }
+		}
+		Smooth    bool
+		Px        []px
+		PageScale float64
+		ScrollW   float64
+	}
+	type zoomed struct {
+		Look   look
+		Clicks []*px
+	}
+	type run struct {
+		Errors       []string
+		Fitted       look
+		Zoom2, Zoom4 zoomed
+		SmoothOption bool
+		AfterFit     struct{ Zoom float64 }
+		Pinch        *struct {
+			Before, After px
+			Zoom          float64
+			PageScale     float64
+			ScrollW       float64
+			Sent          []map[string]any
+		}
+		Trackpad *struct {
+			Zoom float64
+			Sent int
+		}
+		Views   int
+		Reshown *struct {
+			Px                       px
+			Keyframes, ModeKeyframes int
+		}
+		Pointer struct {
+			At      []float64
+			Overlay *struct{ X, Y float64 }
+		}
+		PointerOutside *struct{ X, Y float64 }
+	}
+	var res struct {
+		Fatal          string
+		Desktop, Phone run
+		App            struct {
+			App              bool
+			Zoom, MobileZoom float64
+			Transform        string
+			PageScale        float64
+			Errors           []string
+		}
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
+		t.Fatalf("result %s: %v", j, err)
+	}
+	if res.Fatal != "" {
+		t.Fatal(res.Fatal)
+	}
+	for name, r := range map[string]run{"desktop": res.Desktop, "phone": res.Phone} {
+		if len(r.Errors) > 0 {
+			t.Errorf("%s: page errors %q", name, r.Errors)
+		}
+		for z, zr := range map[int]zoomed{2: r.Zoom2, 4: r.Zoom4} {
+			l := zr.Look
+			if math.Abs(l.View.Zoom-float64(z)) > 0.01 {
+				t.Errorf("%s at %dx: zoom %v", name, z, l.View.Zoom)
+			}
+			// The backing store: the box's device pixels.
+			if math.Abs(l.Backing.W-math.Round(l.Box.W*l.DPR)) > 1 || math.Abs(l.Backing.H-math.Round(l.Box.H*l.DPR)) > 1 {
+				t.Errorf("%s at %dx: backing %+v for a box of %+v at devicePixelRatio %v", name, z, l.Backing, l.Box, l.DPR)
+			}
+			if l.Smooth {
+				t.Errorf("%s at %dx: smoothed past one stream pixel per device pixel", name, z)
+			}
+			// What the canvas shows at a point, and where a click there
+			// reaches the host, are the same stream pixel.
+			for i, p := range l.Px {
+				c := zr.Clicks[i]
+				if c == nil || math.Abs(c.X-p.X) > 1.5 || math.Abs(c.Y-p.Y) > 1.5 {
+					t.Errorf("%s at %dx: point %d shows stream pixel %+v, a click there reached %+v", name, z, i, p, c)
+				}
+			}
+		}
+		if !r.SmoothOption {
+			t.Errorf("%s: the quality menu did not switch to smooth pixels", name)
+		}
+		if r.AfterFit.Zoom != 1 {
+			t.Errorf("%s: Fit left the zoom at %v", name, r.AfterFit.Zoom)
+		}
+		if r.Views < 3 {
+			t.Errorf("%s: %d remohop-view events", name, r.Views)
+		}
+	}
+	// Fitted on the desktop the canvas holds the device pixels too (the
+	// stream is smaller than the box).
+	if l := res.Desktop.Fitted; math.Abs(l.Backing.W-math.Round(l.Box.W*2)) > 1 {
+		t.Errorf("desktop fitted: backing %+v for a box of %+v", l.Backing, l.Box)
+	}
+	// Fitted on the phone the stream has more pixels than the box: the
+	// canvas holds the stream's, which the browser scales down.
+	if l := res.Phone.Fitted; l.Backing.W < 1900 {
+		t.Errorf("phone fitted: backing %+v", l.Backing)
+	}
+	if p := res.Phone.Pinch; p == nil || p.Zoom < 2 || p.PageScale != 1 || p.ScrollW > 0 || len(p.Sent) > 0 ||
+		math.Abs(p.Before.X-p.After.X) > 12 || math.Abs(p.Before.Y-p.After.Y) > 12 {
+		t.Errorf("pinch on the phone: %+v", p)
+	}
+	// The picture shown again after its tab was hidden (black until
+	// Refresh in the desktop app), and after a change of mode.
+	if r := res.Desktop.Reshown; r == nil || math.Abs(r.Px.X-W/2) > 4 || math.Abs(r.Px.Y-H/2) > 4 || r.Keyframes < 1 || r.ModeKeyframes < 1 {
+		t.Errorf("shown again: %+v (want the middle of the picture drawn, key frames asked for)", r)
+	}
+	if p := res.Desktop.Pointer; p.Overlay == nil || math.Abs(p.Overlay.X-p.At[0]) > 1.5 || math.Abs(p.Overlay.Y-p.At[1]) > 1.5 || res.Desktop.PointerOutside != nil {
+		t.Errorf("remote pointer at 4x: drawn at %+v, want %v; outside the part shown: %+v", p.Overlay, p.At, res.Desktop.PointerOutside)
+	}
+	if a := res.App; !a.App || a.Zoom < 2 || a.MobileZoom != a.Zoom || a.Transform != "" || a.PageScale != 1 || len(a.Errors) > 0 {
+		t.Errorf("pinch in the phone apps (remohop-mobile.js): %+v", a)
+	}
+	if tp := res.Desktop.Trackpad; tp == nil || tp.Zoom < 1.5 || tp.Sent > 0 {
+		t.Errorf("trackpad pinch: %+v", tp)
 	}
 }

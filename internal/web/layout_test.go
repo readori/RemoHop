@@ -128,7 +128,7 @@ func TestConsoleLayoutBrowser(t *testing.T) {
 	if res.Fatal != "" || len(res.Errors) > 0 {
 		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
 	}
-	if res.Checked < 54 {
+	if res.Checked < 86 {
 		t.Errorf("only %d checks ran", res.Checked)
 	}
 	for _, p := range res.Problems {
