@@ -46,9 +46,9 @@
       <input id="target" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="123 456 789" required>
       <label for="hostpass" data-i18n="connect.pass">Host password</label>
       <input id="hostpass" type="password" autocomplete="off" aria-describedby="passhint">
-      <p class="fieldhint" id="passhint" data-i18n="connect.passhint">Leave empty to use the pairing saved on this gateway.</p>
+      <p class="fieldhint vh" id="passhint" data-i18n="connect.passhint">Leave empty to use the pairing saved on this gateway.</p>
       <label class="check" id="pairrow"><input id="pair" type="checkbox" aria-describedby="pairhint"> <span class="checktext"><span data-i18n="connect.pair">Pair this gateway with the host</span>
-        <small class="fieldhint" id="pairhint" data-i18n="connect.pair.hint">Saves a token on the gateway, so no password is needed next time.</small></span></label>
+        <small class="fieldhint vh" id="pairhint" data-i18n="connect.pair.hint">Saves a token on the gateway, so no password is needed next time.</small></span></label>
       <div class="formbuttons">
         <button type="submit" class="primary" id="connectbtn" data-i18n="connect.btn">Connect</button>
         <button type="button" id="cancelconn" hidden data-i18n="cancel">Cancel</button>
@@ -155,11 +155,11 @@
       <div id="f-drop" class="drop">
         <table class="files">
           <caption class="vh" data-i18n="f.caption">Remote directory listing</caption>
-          <thead><tr><th scope="col" data-i18n="f.name">Name</th><th scope="col" class="num" data-i18n="f.size">Size</th><th scope="col" class="mtime" data-i18n="f.mtime">Modified</th><th scope="col" data-i18n="f.actions">Actions</th></tr></thead>
+          <thead><tr><th scope="col" data-i18n="f.name">Name</th><th scope="col" class="num" data-i18n="f.size">Size</th><th scope="col" class="mtime" data-i18n="f.mtime">Modified</th><th scope="col" class="act" data-i18n="f.actions">Actions</th></tr></thead>
           <tbody id="f-body"></tbody>
         </table>
         <p id="f-empty" class="hint" hidden data-i18n="f.empty">This folder is empty.</p>
-        <p class="hint" data-i18n="f.drop">Drop files here to upload them to this folder. An existing file is never replaced without asking.</p>
+        <p class="hint droptip" data-i18n="f.drop">Drop files here to upload them to this folder. An existing file is never replaced without asking.</p>
       </div>
       <ul id="f-uploads" class="uploads" aria-label="Uploads" data-i18n-aria-label="f.uploads"></ul>
       <p id="f-err" class="err" role="alert"></p>
