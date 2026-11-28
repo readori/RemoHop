@@ -74,5 +74,6 @@ func allMonitorsSpec(ds []DisplayInfo, fps int) (captureSpec, error) {
 		x:        minX, y: minY, width: w, height: h,
 		displays: ds,
 		all:      true,
+		backend:  "gdigrab",
 	}, nil
 }

@@ -310,7 +310,11 @@
     // encoders change their SPS (HRD parameters) with the bitrate.
     const sameDesc = (a, b) => (!a && !b) || (a && b && a.length === b.length && a.every((v, i) => v === b[i]));
     if (cfg && cfg.codec === want.codec && cfg.codedWidth === want.codedWidth && cfg.codedHeight === want.codedHeight &&
-        sameDesc(cfg.description, want.description) && decoder && decoder.state === 'configured') { waitKey = true; return; }
+        sameDesc(cfg.description, want.description) && decoder && decoder.state === 'configured') {
+      // The same stream after a change of mode (view only to control, say):
+      // the frames resume at a key frame, asked for rather than awaited.
+      waitKey = true; requestKey(); return;
+    }
     configuring = true;
     if (!await supported(want)) {
       want.hardwareAcceleration = 'no-preference';
@@ -363,31 +367,138 @@
       send({type: 'ack', seq: Math.max(m.seq, skippedSeq)});
       if (m.seq >= skippedSeq) skippedSeq = -1;
     }
-    g.drawImage(frame, 0, 0, canvas.width, canvas.height);
-    frame.close(); stats.wf++;
+    show(frame); stats.wf++;
     if (m && m.cap > 0) {
       const ms = (nowUs() - m.cap) / 1000;
       if (ms > -50 && ms < 10000) stats.latency = ewma(stats.latency, Math.max(ms, 0.1));
     }
   }
 
-  function layout() {
-    const stage = $('d-stage');
-    if (!fit) {
-      // Actual size: one stream pixel on one device pixel, so the picture
-      // stays sharp on a HiDPI screen instead of being magnified by
-      // devicePixelRatio.
-      const dpr = window.devicePixelRatio || 1;
-      canvas.style.width = canvas.width / dpr + 'px'; canvas.style.height = canvas.height / dpr + 'px';
-    } else {
-      const w = stage.clientWidth, h = stage.clientHeight;
-      const s = Math.min(w / canvas.width, h / canvas.height);
-      canvas.style.width = Math.max(1, Math.floor(canvas.width * s)) + 'px';
-      canvas.style.height = Math.max(1, Math.floor(canvas.height * s)) + 'px';
-    }
-    scheduleCursor();
+  // ---- The picture's size, zoom and pan. The canvas's box is the
+  // picture fitted to the stage (or, zoomed in, as much of the stage as the
+  // zoomed picture covers), and the canvas shows the visible part of the
+  // stream (view.x, view.y, view.sw, view.sh in stream pixels) drawn from
+  // the decoded frame itself: zooming in samples the full-resolution frame
+  // once, at device pixels, instead of magnifying an already scaled bitmap
+  // (which is what zooming the page, or a CSS transform, does). The page
+  // zooms the picture itself (pinch, a trackpad's pinch); the page around
+  // it does not zoom.
+  const view = {z: 1, x: 0, y: 0, sw: 16, sh: 9, k: 1};
+  let src = {w: 16, h: 9};  // the stream's size
+  let shown = null;         // the frame on screen, kept to draw it again at another zoom or size
+  // Zoomed in past one stream pixel per device pixel, the pixels show sharp
+  // (the quality menu's "Sharp pixels when zoomed in"), smooth below.
+  let crisp = true;
+  try { crisp = localStorage.getItem('sd.crisp') !== '0'; } catch (e) { /* storage off */ }
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const dpr = () => window.devicePixelRatio || 1;
+  // geometry is the canvas's box at zoom z: CSS pixels per stream pixel
+  // (k) and the box's size.
+  function geometry(z) {
+    const st = $('d-stage');
+    if (!fit) return {k: 1 / dpr(), w: src.w / dpr(), h: src.h / dpr(), z: 1};
+    const f = Math.min(st.clientWidth / src.w, st.clientHeight / src.h) || 1;
+    z = clamp(z, 1, Math.max(1, 8, 4 * dpr() / f)); // up to 4 device pixels per stream pixel
+    const k = f * z;
+    return {k, z, w: Math.max(1, Math.floor(Math.min(st.clientWidth, src.w * k))), h: Math.max(1, Math.floor(Math.min(st.clientHeight, src.h * k)))};
   }
-  addEventListener('resize', layout);
+  function layout() {
+    if (hello && hello.width && hello.height) src = {w: hello.width, h: hello.height};
+    const gm = geometry(view.z);
+    view.z = gm.z; view.k = gm.k;
+    view.sw = Math.min(src.w, gm.w / gm.k); view.sh = Math.min(src.h, gm.h / gm.k);
+    view.x = clamp(view.x, 0, src.w - view.sw); view.y = clamp(view.y, 0, src.h - view.sh);
+    canvas.style.width = gm.w + 'px'; canvas.style.height = gm.h + 'px';
+    // The canvas holds the box's device pixels, or the visible stream
+    // pixels where there are more of those (the browser then scales the
+    // bitmap down, as it always did).
+    const bw = Math.max(1, Math.round(Math.max(gm.w * dpr(), view.sw))), bh = Math.max(1, Math.round(Math.max(gm.h * dpr(), view.sh)));
+    if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+    draw();
+    scheduleCursor();
+    viewChanged();
+  }
+  function draw() {
+    const f = shown;
+    if (!f) return;
+    const ax = f.displayWidth / src.w, ay = f.displayHeight / src.h;
+    g.imageSmoothingEnabled = !(crisp && view.z > 1.001 && view.k * dpr() > 1.001);
+    g.drawImage(f, view.x * ax, view.y * ay, view.sw * ax, view.sh * ay, 0, 0, canvas.width, canvas.height);
+  }
+  // show puts a decoded frame on screen, keeping it (and only it) to draw
+  // again when the view changes before the next one comes.
+  function show(frame) {
+    if (shown) shown.close();
+    shown = frame;
+    draw();
+  }
+  // toPicture maps a point on the page to the stream's picture, in
+  // fractions of it (0..1, clamped unless raw), through the zoom and pan.
+  function toPicture(cx, cy, raw) {
+    const r = canvas.getBoundingClientRect();
+    const x = (view.x + (cx - r.left) / (r.width || 1) * view.sw) / src.w, y = (view.y + (cy - r.top) / (r.height || 1) * view.sh) / src.h;
+    return raw ? {x, y} : {x: clamp(x, 0, 1), y: clamp(y, 0, 1)};
+  }
+  // place zooms to z (1 = fitted) with the picture's point px, py
+  // (fractions) at the page's point cx, cy, as far as the picture's edges
+  // allow: a pinch keeps the point between the fingers under them.
+  function place(z, px, py, cx, cy) {
+    if (!fit) return;
+    const gm = geometry(z), st = $('d-stage'), sr = st.getBoundingClientRect();
+    // The canvas is centred in the stage (style.css).
+    const left = sr.left + st.clientLeft + (st.clientWidth - gm.w) / 2, top = sr.top + st.clientTop + (st.clientHeight - gm.h) / 2;
+    view.z = gm.z;
+    view.x = px * src.w - (cx - left) / gm.k;
+    view.y = py * src.h - (cy - top) / gm.k;
+    layout();
+  }
+  function zoomAt(z, cx, cy) { const p = toPicture(cx, cy, true); place(z, p.x, p.y, cx, cy); }
+  function panBy(dx, dy) { view.x -= dx / view.k; view.y -= dy / view.k; layout(); }
+  function resetZoom() { view.z = 1; view.x = 0; view.y = 0; layout(); }
+  // viewInfo: the zoom and the visible part of the picture, in stream
+  // pixels and in host screen pixels. The page announces it (the
+  // "remohop-view" event on the canvas) whenever it changes, for a host
+  // that could send the visible part at full resolution.
+  function viewInfo() {
+    const h = hello || {}, sx = (h.screen_width || src.w) / src.w, sy = (h.screen_height || src.h) / src.h;
+    return {zoom: view.z, devicePixelsPerStreamPixel: view.k * dpr(), crisp, fit,
+      stream: {w: src.w, h: src.h}, rect: {x: view.x, y: view.y, w: view.sw, h: view.sh},
+      screen: {x: view.x * sx, y: view.y * sy, w: view.sw * sx, h: view.sh * sy},
+      backing: {w: canvas.width, h: canvas.height}};
+  }
+  let lastView = '';
+  function viewChanged() {
+    const v = viewInfo(), key = [v.zoom, v.rect.x, v.rect.y, v.rect.w, v.rect.h, v.stream.w, v.stream.h].map(n => n.toFixed(2)).join();
+    if (key === lastView) return;
+    lastView = key;
+    canvas.dispatchEvent(new CustomEvent('remohop-view', {detail: v}));
+  }
+  Object.assign(window.remohopDesktop, {view: viewInfo, place, zoomAt, resetZoom, toPicture});
+
+  // The stage's box changes with more than the window: the toolbar wraps
+  // (Mute appears, a language with longer words), full screen, the
+  // footer's notice opens, a phone's on-screen keyboard (app.js). The
+  // picture follows the box itself.
+  // The picture showing again (the Desktop tab, the desktop app's tab for
+  // this host, the window), or a canvas whose pixels the browser dropped
+  // while hidden (it may, to save memory), is drawn again from the frame
+  // kept, and the host is asked for a key frame: a host whose screen does
+  // not change sends nothing, and the picture stayed black until Refresh.
+  let stageShown = false;
+  function redrawShown() {
+    draw();
+    if (hello) requestKey(true);
+  }
+  function stageResized() {
+    const st = $('d-stage'), on = st.clientWidth > 0 && st.clientHeight > 0;
+    layout();
+    if (on && !stageShown) redrawShown();
+    stageShown = on;
+  }
+  if (window.ResizeObserver) new ResizeObserver(stageResized).observe($('d-stage'));
+  else addEventListener('resize', stageResized);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && stageShown) redrawShown(); });
+  canvas.addEventListener('contextrestored', redrawShown);
   $('d-stage').addEventListener('scroll', () => scheduleCursor());
 
   // ---- The remote pointer. A host that can (hello.cursor) leaves its
@@ -438,7 +549,7 @@
   // CSS pixels per host pixel.
   function cursorScale() {
     if (!hello || !hello.screen_width) return 1;
-    return canvas.getBoundingClientRect().width / hello.screen_width || 1;
+    return view.k * src.w / hello.screen_width || 1;
   }
   // remoteMoved tells whether the pointer's new position is one this page
   // did not put it at: an application (or someone at the host) moved it.
@@ -465,6 +576,7 @@
                       w: h.screen_width, h: h.screen_height, locked: cur.locked, inside: cur.inside,
                       warped: cur.warped, inVideo: inputOK() ? 'crosshair' : 'default'});
     if (cur.cssNow !== v.css) { cur.cssNow = v.css; P.setCSS(canvas, v.css); }
+    followPointer();
     drawOverlay(v.overlay ? cur.state : null, v.shape, k);
     suggestLock();
   }
@@ -474,13 +586,17 @@
   function drawOverlay(s, sh, k) {
     const o = $('d-rcursor');
     if (!s) { o.hidden = true; cur.overlay = null; return; }
-    const hot = P.paint(o, sh, k);
+    // Where the host's point is on the canvas, through the zoom and pan;
+    // nowhere while it is outside the part shown.
+    const px = s.x * k - view.x * view.k, py = s.y * k - view.y * view.k;
     const st = $('d-stage'), r = canvas.getBoundingClientRect(), sr = st.getBoundingClientRect();
-    const x = r.left - sr.left - st.clientLeft + st.scrollLeft + s.x * k;
-    const y = r.top - sr.top - st.clientTop + st.scrollTop + s.y * k;
+    if (px < -1 || py < -1 || px > r.width + 1 || py > r.height + 1) { o.hidden = true; cur.overlay = null; return; }
+    const hot = P.paint(o, sh, k);
+    const x = r.left - sr.left - st.clientLeft + st.scrollLeft + px;
+    const y = r.top - sr.top - st.clientTop + st.scrollTop + py;
     o.style.transform = `translate(${x - hot.x}px, ${y - hot.y}px)`;
     o.hidden = false;
-    cur.overlay = {x: r.left + s.x * k, y: r.top + s.y * k, id: sh ? s.id : 0};
+    cur.overlay = {x: r.left + px, y: r.top + py, id: sh ? s.id : 0};
   }
   // suggestLock offers the mouse lock once the remote pointer has been
   // hidden for a moment (a game hid it) while the mouse is over the
@@ -626,6 +742,7 @@
       tr('d.hud.host', {fps: (h.fps || 0).toFixed(0), total: num(h.dropped), recent: recent.dropped}) + (h.restarts ? ' ' + tr('d.hud.restarts', {n: h.restarts}) : '') +
       (stats.skipped ? ' ' + tr('d.hud.skipped', {total: num(stats.skipped), recent: recent.skipped}) : '') + '\n' + tr(inputOK() ? 'd.hud.input' : 'd.hud.viewonly') +
       ' ' + tr(hello.cursor ? 'd.hud.ptr.page' : 'd.hud.ptr.video') + (cur.locked ? ' ' + tr('d.hud.locked') : '') +
+      (view.z > 1.001 ? '\n' + tr('d.hud.zoom', {z: view.z.toFixed(1), px: (view.k * dpr()).toFixed(1)}) : '') +
       (sound.on ? '\n' + tr('d.hud.audio', {buf: sound.stats().bufMs.toFixed(0), delay: sound.stats().delayMs.toFixed(0)}) : '') +
       (h.transport === 'realtime' ? '\n' + tr('d.hud.realtime', {loss: (h.loss_pct || 0).toFixed(1), fec: (h.fec_pct || 0).toFixed(0), fixed: num((stats.rt || {}).recovered || 0), lost: num((stats.rt || {}).lost || 0)})
         : h.transport === 'stream' ? '\n' + tr('d.hud.stream') : '');
@@ -633,10 +750,7 @@
 
   // ---- input ----
   const inputOK = () => hostInput && !viewOnly;
-  function pos(e) {
-    const r = canvas.getBoundingClientRect();
-    return {x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))};
-  }
+  const pos = e => toPicture(e.clientX, e.clientY);
   // Buttons follow e.buttons, compared with what was sent: Pointer Events
   // fire pointerdown only for the first button pressed and pointerup only
   // for the last one released, and report a second button as a
@@ -721,27 +835,154 @@
   canvas.addEventListener('keydown', e => {
     if (!inputOK()) return;
     e.preventDefault(); e.stopPropagation();
-    if (!e.code) return;
     // The page's own shortcut, kept from the host: Ctrl+Alt+Shift+M locks
     // or releases the mouse.
     if (P.isLockKey(e)) {
       if (!e.repeat) toggleLock();
-      swallowed.add(e.code);
+      swallowed.add(e.code || 'KeyM');
       return;
     }
+    if (!e.code) return;
     if (e.repeat && pressed.has(e.code) && noRepeat.has(e.code)) return;
     pressed.add(e.code); send({type: 'key', code: e.code, down: true});
   });
   canvas.addEventListener('keyup', e => {
     if (!inputOK()) return;
     e.preventDefault();
-    if (!e.code || swallowed.delete(e.code)) return;
+    if (swallowed.delete(e.code || 'KeyM') || !e.code) return;
     pressed.delete(e.code); send({type: 'key', code: e.code, down: false});
   });
   function releaseAll() { btnMask = 0; swallowed.clear(); if (pressed.size || buttons.size) { pressed.clear(); buttons.clear(); send({type: 'release_all'}); } }
+  // The shortcut works with the focus elsewhere on the Desktop tab too (a
+  // toolbar button), but not in a text field.
+  document.addEventListener('keydown', e => {
+    if (e.target === canvas || $('panel-desktop').hidden || !P.isLockKey(e)) return;
+    if (e.target.closest && e.target.closest('input, textarea, [contenteditable]')) return;
+    e.preventDefault();
+    if (!e.repeat) toggleLock();
+  });
   canvas.addEventListener('blur', releaseAll);
   addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+
+  // ---- Zooming the picture: touch and trackpad. A finger is the mouse
+  // (a tap clicks, a drag drags with the left button); two fingers zoom and
+  // pan the picture and send nothing to the host. A finger's press waits a
+  // moment, or a move, before it reaches the host, so the first finger of
+  // a pinch does not click. A trackpad's pinch (a wheel with Ctrl, while
+  // no Ctrl key is held) and Safari's gesture events zoom at the pointer;
+  // zoomed in, the picture follows the mouse to its edges and a locked
+  // mouse's remote pointer. The apps bring their own touch gestures
+  // (remohop-mobile.js), which zoom through place and toPicture, and keep
+  // touches from reaching these.
+  const stage = $('d-stage');
+  const touch = {pts: new Map(), pend: null, down: false, pinch: null, gesture: false, last: null};
+  const TAP_MS = 150, SLOP = 8;
+  function touchCommit() {
+    const t = touch.pend;
+    if (!t) return;
+    clearTimeout(t.timer); touch.pend = null;
+    if (!inputOK()) return;
+    const p = toPicture(t.x, t.y);
+    noteSent(p);
+    send({type: 'move', ...p});
+    send({type: 'button', button: 0, down: true, ...p});
+    buttons.add(0); touch.down = true;
+  }
+  function touchRelease() {
+    if (!touch.down) return;
+    const p = toPicture(touch.last.x, touch.last.y);
+    touch.down = false; buttons.delete(0);
+    send({type: 'button', button: 0, down: false, ...p});
+  }
+  function pinchCentre() {
+    const [a, b] = [...touch.pts.values()];
+    return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))};
+  }
+  const onStage = (type, fn) => stage.addEventListener(type, e => {
+    if (e.pointerType !== 'touch') return;
+    e.stopPropagation();
+    if (e.cancelable) e.preventDefault();
+    fn(e);
+  }, {capture: true, passive: false});
+  onStage('pointerdown', e => {
+    canvas.focus({preventScroll: true});
+    try { stage.setPointerCapture(e.pointerId); } catch (er) { /* gone */ }
+    touch.pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (touch.pts.size === 1) {
+      touch.last = {x: e.clientX, y: e.clientY};
+      if (e.target === canvas && !touch.gesture) touch.pend = {x: e.clientX, y: e.clientY, timer: setTimeout(touchCommit, TAP_MS)};
+      return;
+    }
+    // A second finger: a pinch, not a click (a zoom only with a picture).
+    if (touch.pend) { clearTimeout(touch.pend.timer); touch.pend = null; }
+    touchRelease();
+    touch.gesture = true;
+    if (touch.pts.size === 2 && shown) { const c = pinchCentre(); touch.pinch = {p: toPicture(c.x, c.y, true), z: view.z, d: c.d}; }
+  });
+  onStage('pointermove', e => {
+    const t = touch.pts.get(e.pointerId);
+    if (!t) return;
+    t.x = e.clientX; t.y = e.clientY;
+    if (touch.pinch && touch.pts.size >= 2) {
+      const c = pinchCentre();
+      place(touch.pinch.z * c.d / touch.pinch.d, touch.pinch.p.x, touch.pinch.p.y, c.x, c.y);
+      return;
+    }
+    if (touch.gesture) return;
+    touch.last = {x: t.x, y: t.y};
+    if (touch.pend && Math.hypot(t.x - touch.pend.x, t.y - touch.pend.y) > SLOP) touchCommit();
+    if (touch.down && inputOK()) { const p = toPicture(t.x, t.y); noteSent(p); send({type: 'move', ...p}); }
+  });
+  const touchUp = e => {
+    if (!touch.pts.has(e.pointerId)) return;
+    if (touch.pend && e.type === 'pointerup') touchCommit(); // a tap
+    if (touch.pend) { clearTimeout(touch.pend.timer); touch.pend = null; }
+    touchRelease();
+    touch.pts.delete(e.pointerId);
+    if (touch.pts.size < 2) touch.pinch = null;
+    if (!touch.pts.size) touch.gesture = false;
+  };
+  onStage('pointerup', touchUp);
+  onStage('pointercancel', touchUp);
+  // iOS: no page zoom from a pinch on the picture.
+  for (const ev of ['touchstart', 'touchmove']) stage.addEventListener(ev, e => { if (e.touches.length > 1) e.preventDefault(); }, {passive: false});
+  // A trackpad's pinch: a wheel with Ctrl, while no Ctrl key is held down
+  // (a held one goes to the host with its wheel, to zoom there).
+  stage.addEventListener('wheel', e => {
+    if (!e.ctrlKey || pressed.has('ControlLeft') || pressed.has('ControlRight')) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!fit || !shown) return;
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    zoomAt(view.z * Math.exp(-clamp(dy, -50, 50) / 100), e.clientX, e.clientY);
+  }, {capture: true, passive: false});
+  // Safari's pinch on a trackpad (on a touch screen the pointer events
+  // above do it).
+  let gestureZoom = 1;
+  stage.addEventListener('gesturestart', e => { e.preventDefault(); gestureZoom = view.z; }, {passive: false});
+  stage.addEventListener('gesturechange', e => {
+    e.preventDefault();
+    if (fit && shown && e.scale && touch.pts.size < 2) zoomAt(gestureZoom * e.scale, e.clientX, e.clientY);
+  }, {passive: false});
+  stage.addEventListener('gestureend', e => e.preventDefault(), {passive: false});
+  // Zoomed in, the picture follows the mouse to its edges.
+  stage.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || view.z <= 1.001 || cur.locked) return;
+    const r = canvas.getBoundingClientRect(), b = 24;
+    const edge = (v, lo, hi) => v < lo + b ? lo + b - v : v > hi - b ? hi - b - v : 0;
+    const dx = edge(e.clientX, r.left, r.right), dy = edge(e.clientY, r.top, r.bottom);
+    if (dx || dy) panBy(dx / 2, dy / 2);
+  }, {capture: true});
+  // followPointer keeps a locked mouse's remote pointer in the part shown.
+  function followPointer() {
+    const s = cur.state, h = hello;
+    if (!cur.locked || view.z <= 1.001 || !s || !h || !h.screen_width) return;
+    const x = s.x * src.w / h.screen_width, y = s.y * src.h / h.screen_height;
+    if (x < view.x || x > view.x + view.sw || y < view.y || y > view.y + view.sh) {
+      view.x = x - view.sw / 2; view.y = y - view.sh / 2;
+      layout();
+    }
+  }
 
   // ---- toolbar ----
   $('d-viewonly').addEventListener('change', () => {
@@ -755,7 +996,8 @@
     lockButtons();
     scheduleCursor();
   });
-  $('d-fit').addEventListener('click', () => { fit = !fit; $('d-fit').setAttribute('aria-pressed', String(fit)); SD.say($('d-fit'), fit ? 'd.fit' : 'd.actual'); layout(); });
+  // Zoomed in, Fit shows the whole picture again.
+  $('d-fit').addEventListener('click', () => { if (fit && view.z > 1.001) { resetZoom(); return; } fit = !fit; $('d-fit').setAttribute('aria-pressed', String(fit)); SD.say($('d-fit'), fit ? 'd.fit' : 'd.actual'); layout(); });
   $('d-key').addEventListener('click', () => { requestKey(true); canvas.focus(); });
   $('d-stats').addEventListener('click', () => { const h = $('d-hud'); h.hidden = !h.hidden; $('d-stats').setAttribute('aria-pressed', String(!h.hidden)); });
   $('d-reconnect').addEventListener('click', open);
@@ -789,6 +1031,8 @@
     if (o) SD.say(o, TRANSPORT_KEYS[transport]);
   }
   transportOption();
+  function crispOption() { SD.say($('d-crisp'), crisp ? 'd.q.crisp.on' : 'd.q.crisp.off'); }
+  crispOption();
   $('d-quality').addEventListener('change', () => {
     if ($('d-quality').value === 'transport') {
       $('d-quality').value = qualityValue;
@@ -796,6 +1040,14 @@
       try { localStorage.setItem('sd.transport', transport); } catch (e) { /* storage off */ }
       transportOption();
       send({type: 'transport', transport});
+      return;
+    }
+    if ($('d-quality').value === 'crisp') {
+      $('d-quality').value = qualityValue;
+      crisp = !crisp;
+      try { localStorage.setItem('sd.crisp', crisp ? '1' : '0'); } catch (e) { /* storage off */ }
+      crispOption();
+      draw(); viewChanged();
       return;
     }
     if ($('d-quality').value === 'tenbit') {
@@ -861,6 +1113,9 @@
       const ds = $('d-display'); ds.textContent = ''; ds.hidden = true;
       $('d-paused').hidden = true;
       if (pseudoOn()) pseudoFs(false);
+      // Another host: its own picture, not zoomed.
+      if (shown) { shown.close(); shown = null; }
+      view.z = 1; view.x = 0; view.y = 0;
     },
   };
 })();

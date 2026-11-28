@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"net"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"github.com/readori/RemoHop/internal/lan"
 	"github.com/readori/RemoHop/internal/peer"
 	"github.com/readori/RemoHop/internal/signal"
+	"github.com/readori/RemoHop/internal/update"
 )
 
 // testSignal runs a rendezvous server on loopback.
@@ -123,7 +125,15 @@ func TestPageInBrowser(t *testing.T) {
 	// that claims a saved ID with another key and has a hostile name, and
 	// this computer itself, which is not listed.
 	var lanLooks atomic.Int32
+	// Updates: a program file this copy could replace, a key, and a
+	// release address that refuses at once (the automatic download fails,
+	// which Settings shows).
+	updPub, _, _ := ed25519.GenerateKey(nil)
+	updPlan := update.Plan{Asset: "remohop-app_linux_amd64.tar.gz", Member: "remohop-app", Target: filepath.Join(t.TempDir(), "remohop-app")}
+	os.WriteFile(updPlan.Target, []byte("v1.0.2"), 0o755)
 	app, srv := startApp(t, "", func(c *Config) {
+		c.UpdateKeys = []ed25519.PublicKey{updPub}
+		c.UpdateBase = "http://127.0.0.1:1/%s"
 		c.FFmpeg = fakeFFmpeg
 		c.LANBrowse = func(context.Context, string) ([]dial.LANHost, error) {
 			lanLooks.Add(1)
@@ -195,6 +205,26 @@ func TestPageInBrowser(t *testing.T) {
 				all, fs := s.Features()
 				fmt.Fprintln(w, all, fs)
 			}
+		case "/update/scoop": // a copy Scoop installed
+			app.mu.Lock()
+			app.upd.method, app.upd.planOK = update.Method{Kind: update.KindScoop, Command: "scoop update remohop"}, false
+			app.mu.Unlock()
+			app.wake()
+		case "/update/newer": // a copy that can replace itself, and a newer release
+			app.mu.Lock()
+			app.upd.method, app.upd.plan, app.upd.planOK = update.Method{Kind: update.KindDownload}, updPlan, true
+			app.upd.current, app.upd.latest, app.upd.checked = "v1.0.2", "v1.0.3", time.Now()
+			app.mu.Unlock()
+			app.wake()
+		case "/update/updated": // this copy was just put in place
+			app.update(func(s *Settings) { s.UpdatedTo = "v1.0.2" })
+		case "/update/told":
+			fmt.Fprint(w, app.Settings().UpdatedTo == "")
+		case "/update/none":
+			app.mu.Lock()
+			app.upd.latest = ""
+			app.mu.Unlock()
+			app.update(func(s *Settings) { s.AutoInstall = false })
 		case "/lanlooks":
 			fmt.Fprint(w, lanLooks.Load())
 		case "/savepeer":

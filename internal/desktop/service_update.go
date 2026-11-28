@@ -1,0 +1,146 @@
+package desktop
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/readori/RemoHop/internal/hostd"
+	"github.com/readori/RemoHop/internal/nowindow"
+	"github.com/readori/RemoHop/internal/update"
+)
+
+// The unattended-access service after the app upgrades itself.
+//
+// Windows: the service runs its own copy of the program,
+// %ProgramFiles%\RemoHop\remohop.exe, which only administrators can change
+// (`service install` copies it there). Upgrading the app leaves that copy
+// as it was: the app reads the copy's version and, when it is older, offers
+// one action, "Update the unattended-access service too", which runs the
+// administrator step "update" (one UAC prompt). Nothing is done without it.
+//
+// macOS and Linux: the per-user service (LaunchAgent, systemd --user) runs
+// the app's own program file, which the upgrade replaced, but the running
+// service is still the old program. The app restarts it, which needs no
+// administrator, once nobody is connected through it.
+
+// serviceVersion is the version of the program at exe (the service's
+// copy), read with `exe version` when the file changed since the last
+// time. unattended.mu is held.
+func (u *unattendedCache) serviceVersion(ctx context.Context, exe string) string {
+	if exe == "" {
+		return ""
+	}
+	fi, err := os.Stat(exe)
+	if err != nil {
+		return ""
+	}
+	key := fmt.Sprintf("%s|%d|%d", exe, fi.Size(), fi.ModTime().UnixNano())
+	if key == u.svcKey {
+		return u.svcVer
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var out bytes.Buffer
+	cmd := exec.CommandContext(ctx, exe, "version")
+	cmd.Stdout = &out
+	if err := nowindow.Set(cmd).Run(); err != nil {
+		return ""
+	}
+	u.svcKey, u.svcVer = key, parseVersionOutput(out.String())
+	return u.svcVer
+}
+
+// parseVersionOutput reads what `remohop version` prints ("remohop
+// v1.2.3"); "" when it is not that.
+func parseVersionOutput(s string) string {
+	f := strings.Fields(s)
+	if len(f) < 2 || f[0] != "remohop" {
+		return ""
+	}
+	if _, ok := update.ParseVersion(f[1]); !ok {
+		return ""
+	}
+	return f[1]
+}
+
+// UpdateService brings the unattended-access service to this program's
+// version. Windows: the administrator step "update" (one UAC prompt);
+// macOS and Linux: a restart of the user's service.
+func (a *App) UpdateService(ctx context.Context) error {
+	st := a.UnattendedState()
+	if !st.Installed {
+		return Errorf("bad_request", "unattended access is not on")
+	}
+	a.setBusy(true, nil)
+	var err error
+	if runtime.GOOS == "windows" {
+		a.log.Info("asking an administrator to update the unattended-access service", "from", st.Outdated)
+		var r elevatedResult
+		r, err = a.elevatedResult(ctx, "update", "")
+		if r.ID != "" {
+			a.setServiceID(r.ID)
+		}
+	} else {
+		err = runService(ctx, "restart")
+	}
+	if err != nil {
+		a.log.Warn("the unattended-access service was not updated", "err", err)
+	} else {
+		a.log.Info("the unattended-access service runs this version now")
+	}
+	a.setBusy(false, err)
+	return err
+}
+
+// restartOldService restarts the user's background service (macOS,
+// Linux) when it still runs the program this app replaced: it started
+// before the upgrade (Settings.UpdatedAt) and runs this program's file.
+// Only when nobody is connected through it or waiting; once per run.
+func (a *App) restartOldService() {
+	if runtime.GOOS == "windows" || a.svcRestarted {
+		return
+	}
+	a.mu.Lock()
+	at := a.settings.UpdatedAt
+	a.mu.Unlock()
+	if at.IsZero() {
+		return
+	}
+	hs, _ := hostd.ReadStatus(a.dir)
+	if hs == nil || hs.Started.IsZero() || !hs.Started.Before(at) {
+		return
+	}
+	if hs.Sessions > 0 || hs.Pending > 0 {
+		return // the next minute
+	}
+	si, _ := serviceInfo(a.ctx)
+	if !si.Installed || !si.Running || !sameProgram(si.Exe, executable()) {
+		a.svcRestarted = true
+		return
+	}
+	a.svcRestarted = true
+	a.log.Info("update: restarting the background service, which still runs the old version")
+	if err := runService(a.ctx, "restart"); err != nil {
+		a.log.Warn("update: the background service could not be restarted", "err", err)
+	}
+	unattended.mu.Lock()
+	unattended.at = time.Time{}
+	unattended.mu.Unlock()
+	a.wake()
+}
+
+// sameProgram reports whether a and b are the same file.
+func sameProgram(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	fa, err1 := os.Stat(a)
+	fb, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && os.SameFile(fa, fb)
+}

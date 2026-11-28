@@ -137,6 +137,10 @@ type audioSource struct {
 	env  []string
 	// warning is shown to the user when this source is used.
 	warning string
+	// feed, when set, writes the raw sound that ffmpeg reads from its
+	// standard input (args then end with -i pipe:0) until ctx ends; an
+	// error ends the capture and is its reason.
+	feed func(ctx context.Context, w io.Writer) error
 }
 
 type audioSourcesFn = func(context.Context, string) ([]audioSource, string)
@@ -189,11 +193,18 @@ type audioCapture struct {
 	done   chan struct{}
 	mu     sync.Mutex
 	err    error
-	once   sync.Once
+	// feedErr is why the source's feed stopped, which explains the
+	// capture's end better than what ffmpeg says about its input.
+	feedErr  error
+	stopFeed context.CancelFunc
+	once     sync.Once
 }
 
 func (c *audioCapture) stop() {
 	c.once.Do(func() {
+		if c.stopFeed != nil {
+			c.stopFeed()
+		}
 		killGroup(c.cmd)
 	})
 }
@@ -202,6 +213,9 @@ func (c *audioCapture) stop() {
 func (c *audioCapture) failure() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.feedErr != nil {
+		return c.feedErr
+	}
 	if c.err != nil {
 		return c.err
 	}
@@ -256,8 +270,19 @@ func launchAudio(ctx context.Context, ffmpeg string, src audioSource, o AudioOpt
 	c := &audioCapture{cmd: cmd, stderr: &tailBuffer{max: 8 << 10}, src: src,
 		pkts: make(chan audioPacket, 64), done: make(chan struct{})}
 	cmd.Stderr = c.stderr
+	var stdin io.WriteCloser
+	if src.feed != nil {
+		if stdin, err = cmd.StdinPipe(); err != nil {
+			return nil, err
+		}
+	}
 	if err := startGroup(cmd); err != nil {
 		return nil, fmt.Errorf("start ffmpeg: %w", err)
+	}
+	if src.feed != nil {
+		feedCtx, cancel := context.WithCancel(context.Background())
+		c.stopFeed = cancel
+		go c.runFeed(feedCtx, stdin)
 	}
 	go c.read(stdout)
 	timer := time.NewTimer(audioFirstPacket)
@@ -280,6 +305,19 @@ func launchAudio(ctx context.Context, ffmpeg string, src audioSource, o AudioOpt
 		c.stop()
 		return nil, ctx.Err()
 	}
+}
+
+// runFeed runs the source's feed into ffmpeg's standard input. Closing it
+// when the feed ends makes ffmpeg finish, which ends the capture.
+func (c *audioCapture) runFeed(ctx context.Context, stdin io.WriteCloser) {
+	err := c.src.feed(ctx, stdin)
+	// When ffmpeg stopped reading, what it said is the better reason.
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errFeedOutput) {
+		c.mu.Lock()
+		c.feedErr = err
+		c.mu.Unlock()
+	}
+	stdin.Close()
 }
 
 // read pumps Opus packets into c.pkts; when the queue is full the oldest
@@ -314,6 +352,9 @@ func (c *audioCapture) read(stdout io.Reader) {
 	}
 	killGroup(c.cmd)
 	c.cmd.Wait()
+	if c.stopFeed != nil {
+		c.stopFeed()
+	}
 	msg := c.stderr.errorText()
 	c.mu.Lock()
 	switch {

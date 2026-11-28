@@ -181,7 +181,9 @@ elsewhere, through the same private redirect file quick support uses
   counts on Home and Sessions, access changes on a live
   session enforced by the host, the address book with presence, a host in a
   tab whose embedded console logs in, closing it, Settings, dark theme,
-  Chinese, a 480×720 window and a hostile device name.
+  Chinese, a 480×720 window and a hostile device name. CI runs it under
+  xvfb in the "desktop app in a browser" job, so the request for control has
+  a desktop to show; a failed run keeps its screenshots.
 - CI repository, `remohop-desktop-app.yml`: on Windows, macOS and Linux
   runners, the web view self-test and `app --smoke`, which walks the real app
   window through its screens (with its own rendezvous server and a simulated

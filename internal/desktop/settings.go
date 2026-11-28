@@ -59,6 +59,16 @@ type Settings struct {
 	UpdateCheck *bool `json:"update_check,omitempty"`
 	// SkipVersion is a release the user chose not to be told about again.
 	SkipVersion string `json:"skip_version,omitempty"`
+	// AutoInstall: a newer release that a check finds is downloaded and
+	// verified at once and put in place when nobody uses the app (or at
+	// quit). Off unless the user turns it on.
+	AutoInstall bool `json:"auto_install,omitempty"`
+	// UpdatedTo is the release the app last put in place of itself, until
+	// that version has started and told the user ("Updated to ...").
+	UpdatedTo string `json:"updated_to,omitempty"`
+	// UpdatedAt is when it did: a background service started before then
+	// (macOS, Linux) still runs the old program.
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
 	// OwnPassword is the password the user chose for incoming connections
 	// instead of a new temporary one at every start (as typed; every
 	// connection still asks). Not the command line's host-password, which

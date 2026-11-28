@@ -250,6 +250,11 @@ type encExit struct {
 	gpu bool
 	// kf: the encoder ran with the filters for key frames on demand.
 	kf bool
+	// stalled: the encoder delivered nothing within after of starting and
+	// was killed for it (see stall.go); cfg is what it ran with.
+	stalled bool
+	after   time.Duration
+	cfg     encConfig
 }
 
 // encProc is one running ffmpeg.
@@ -272,9 +277,19 @@ type encProc struct {
 	// noCursor: the capture leaves the mouse pointer out, for a client
 	// that draws it (cursor.go).
 	noCursor bool
+	// cfg is what the encoder runs with and args its command line (for
+	// the log when it delivers nothing); started is when it started, and
+	// stallAfter how long it may take to deliver (stall.go). good: it has
+	// delivered a frame to send (noteGood).
+	cfg        encConfig
+	args       []string
+	started    time.Time
+	stallAfter time.Duration
+	good       bool
 
 	mu     sync.Mutex
 	reaped bool
+	killed bool          // kill was called: the session stopped it
 	done   chan struct{} // closed once reaped
 }
 
@@ -283,6 +298,7 @@ type encProc struct {
 func (p *encProc) kill() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.killed = true
 	if !p.reaped {
 		killGroup(p.cmd)
 	}
@@ -447,6 +463,23 @@ type hostSession struct {
 	cursorWant, cursorBroken, cursorArgs bool
 	cursorRun                            *cursorRun
 	cursor                               *cursorTracker
+
+	// Encoders that deliver nothing (stall.go): good is the configuration
+	// of the last encoder that delivered (goodTried: the session went
+	// back to it since), tried what the session tried since, stallWarn
+	// what the viewer is told about it. altCapture: the session captures
+	// with the capture's fallback (captureSpec.fallback); captureSuspect
+	// that it moved there in this session, primaryFailed what to call
+	// once the fallback delivers. restartWhy is why the next encoder
+	// starts, for its log line.
+	good           *encConfig
+	goodTried      bool
+	tried          []string
+	stallWarn      string
+	altCapture     bool
+	captureSuspect bool
+	primaryFailed  func()
+	restartWhy     []string
 
 	// Throughput of the current encoder over the current second (see
 	// fitAfter): frames, and the sum and count of capture-to-encoded
@@ -636,7 +669,7 @@ func (h *hostSession) onInputChanged(now time.Time) {
 			inj.close() // switched off again meanwhile
 		}
 	}
-	h.scheduleRestart(now)
+	h.restartFor(now, "the host's owner switched input on or off")
 }
 
 // outputPixels estimates the encoded frame size, for the automatic bitrate.
@@ -705,6 +738,9 @@ func (h *hostSession) ffmpegArgs() ([]string, captureSpec, error) {
 	spec, err := discoverCapture(h.opts.Display, h.fps)
 	if err != nil {
 		return nil, spec, err
+	}
+	if h.altCapture {
+		spec = h.altSpec(spec)
 	}
 	return h.argsFor(spec), spec, nil
 }
@@ -830,10 +866,11 @@ func (h *hostSession) startEncoder() error {
 		closeKF()
 		return err
 	}
-	if spec.x != h.spec.x || spec.y != h.spec.y || spec.width != h.spec.width || spec.height != h.spec.height {
+	if spec.x != h.spec.x || spec.y != h.spec.y || spec.width != h.spec.width || spec.height != h.spec.height || spec.backend != h.spec.backend {
 		// The screen changed under the session (another resolution; on a
-		// Windows service, another user's session on the console): aim
-		// input at what is captured now.
+		// Windows service, another user's session on the console), or it
+		// is captured another way (stall.go): aim input at what is
+		// captured now.
 		h.setSpec(spec)
 	}
 	h.lastGen++
@@ -869,6 +906,12 @@ func (h *hostSession) startEncoder() error {
 		kf.start()
 	}
 	p := &encProc{gen: gen, cmd: cmd, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, flv: h.enc.codec != codecAV1, release: release, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs}
+	p.cfg = encConfig{enc: h.enc, fps: h.fps, bitrate: h.bitrate, gpu: h.gpuChain, kf: kf != nil, noCursor: h.cursorArgs,
+		tenBit: h.tenBitArgs, altCapture: h.altCapture, backend: captureName(spec)}
+	p.args, p.started, p.stallAfter = args, time.Now(), firstStall.get()
+	if h.delivered {
+		p.stallAfter = restartStall.get()
+	}
 	h.lastRestart = time.Now()
 	h.restartAt, h.keyOnly = time.Time{}, false
 	if overlap {
@@ -876,7 +919,10 @@ func (h *hostSession) startEncoder() error {
 	} else {
 		h.adopt(p)
 	}
-	slog.Debug("desktop: encoder started", "gen", p.gen, "encoder", h.enc.name, "fps", h.fps, "bitrate", h.bitrate, "ten_bit", h.tenBitArgs, "gpu_chain", p.gpu, "fast_path", h.fast, "overlap", overlap, "key_frames_on_demand", kf != nil)
+	slog.Info("desktop: encoder started", "gen", p.gen, "encoder", h.enc.name, "capture", p.cfg.backend, "pointer", pointerText(p.cfg.noCursor),
+		"fps", h.fps, "bitrate", h.bitrate, "ten_bit", h.tenBitArgs, "gpu_chain", p.gpu, "fast_path", h.fast, "overlap", overlap,
+		"key_frames_on_demand", kf != nil, "reason", h.takeWhy())
+	slog.Debug("desktop: encoder arguments", "gen", p.gen, "args", strings.Join(args, " "))
 	go h.readEncoder(p, stdout)
 	return nil
 }
@@ -922,16 +968,6 @@ func (h *hostSession) onNextFrame(f encFrame) {
 	h.onFrame(f)
 }
 
-// onNextExit handles the replacement encoder ending before it took over.
-// The running one goes on; the replacement is tried again with the old one
-// stopped first, in case the two could not run side by side.
-func (h *hostSession) onNextExit(e encExit) {
-	slog.Debug("desktop: replacement encoder failed while the old one ran; restarting without overlap", "err", e.err)
-	h.next, h.nextCfg = nil, nil
-	h.noOverlap = true
-	h.scheduleRestart(time.Now())
-}
-
 func (h *hostSession) stopEncoder() {
 	if h.next != nil {
 		h.next.kill()
@@ -951,7 +987,7 @@ func (h *hostSession) stopEncoder() {
 func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 	n := 0
 	var started, stalled atomic.Bool
-	watch := time.AfterFunc(firstFrameTimeout, func() {
+	watch := time.AfterFunc(p.stallAfter, func() {
 		if !started.Load() {
 			stalled.Store(true)
 			p.kill()
@@ -1016,7 +1052,7 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 		err = nil
 	}
 	if stalled.Load() {
-		err = fmt.Errorf("ffmpeg delivered no video within %v of starting (capture or encoder stalled)", firstFrameTimeout)
+		err = fmt.Errorf("ffmpeg delivered no video within %v of starting (capture or encoder stalled)", p.stallAfter)
 		if msg := p.stderr.errorText(); msg != "" {
 			err = fmt.Errorf("%v: %s", err, msg)
 		}
@@ -1025,8 +1061,17 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 	} else if err == nil {
 		err = errors.New("ffmpeg exited")
 	}
+	p.mu.Lock()
+	killed := p.killed
+	p.mu.Unlock()
+	if stalled.Load() || n == 0 && !killed {
+		// What the next report needs to tell why (no secrets in the
+		// arguments; paths are kept).
+		slog.Info("desktop: encoder delivered no video", "gen", p.gen, "stalled", stalled.Load(), "after", time.Since(p.started).Round(time.Millisecond),
+			"encoder", p.cfg.enc.name, "capture", p.cfg.backend, "err", err, "args", strings.Join(p.args, " "))
+	}
 	select {
-	case h.exits <- encExit{gen: p.gen, err: err, frames: n, shared: p.shared, gpu: p.gpu, kf: p.kf != nil}:
+	case h.exits <- encExit{gen: p.gen, err: err, frames: n, shared: p.shared, gpu: p.gpu, kf: p.kf != nil, stalled: stalled.Load(), after: p.stallAfter, cfg: p.cfg}:
 	case <-h.ctx.Done():
 	}
 }
@@ -1093,7 +1138,10 @@ func (h *hostSession) run() error {
 			}
 		case e := <-h.exits:
 			if h.next != nil && e.gen == h.next.gen {
-				h.onNextExit(e)
+				if err := h.onNextExit(e); err != nil {
+					h.fatal(err)
+					return err
+				}
 				continue
 			}
 			if e.gen != h.gen || h.proc == nil || h.proc.gen != e.gen {
@@ -1125,7 +1173,7 @@ func (h *hostSession) run() error {
 				h.lastScreenCheck = now
 				if h.restartAt.IsZero() && screenChanged(h.spec) {
 					slog.Debug("desktop: the screen's size changed; capturing it anew")
-					h.scheduleRestart(now)
+					h.restartFor(now, "the screen's size changed")
 				}
 			}
 			if now.Sub(h.lastStatsAt) >= statsEvery {
@@ -1258,6 +1306,7 @@ func (h *hostSession) onFrame(f encFrame) {
 	if !ok {
 		return
 	}
+	h.noteGood()
 	if !h.delivered || h.paused != "" {
 		h.onDelivering()
 	}
@@ -1340,7 +1389,7 @@ func (h *hostSession) onFrame(f encFrame) {
 	if key && h.keyOnly {
 		// The encoder's own schedule beat the restart that was waiting
 		// for keyRestartGap to pass.
-		h.restartAt, h.keyOnly = time.Time{}, false
+		h.restartAt, h.keyOnly, h.restartWhy = time.Time{}, false, nil
 	}
 	h.sentFrames++
 	h.sentBytes += int64(len(f.data))
@@ -1375,7 +1424,7 @@ func (h *hostSession) sendHello() bool {
 	hello := Hello{
 		FPS: h.fps, Bitrate: h.bitrate, Encoder: h.enc.name, Hardware: h.enc.hw,
 		ScreenWidth: h.spec.width, ScreenHeight: h.spec.height,
-		Input: input, InputError: inErr, Warning: joinWarnings(h.spec.warning, h.enc.warning, h.encWarn, h.limitWarn),
+		Input: input, InputError: inErr, Warning: joinWarnings(h.spec.warning, h.enc.warning, h.encWarn, h.limitWarn, h.stallWarn),
 		Display: h.opts.Display, Displays: h.spec.displays, AllDisplays: h.spec.all,
 		Unsupported: unsupportedControls(inErr),
 		Generation:  h.gen,
@@ -1464,7 +1513,7 @@ func (h *hostSession) onCongestion(now time.Time, link bool) {
 		if h.opts.Bitrate == 0 {
 			h.bitrate = min(h.bitrate, h.targetBitrate())
 		}
-		h.scheduleRestart(now)
+		h.restartFor(now, "repeated congestion: a lower frame rate")
 	}
 }
 
@@ -1492,7 +1541,7 @@ func (h *hostSession) adapt(now time.Time) {
 		before, fps := h.bitrate, h.fps
 		h.onCongestion(now, true)
 		if h.bitrate != before && h.fps == fps {
-			h.scheduleRestart(now)
+			h.restartFor(now, "acks come back ever later: a lower bitrate")
 		}
 	}
 	if !h.restartAt.IsZero() || now.Sub(h.lastDrop) < recoverAfter || now.Sub(h.lastRestart) < recoverAfter {
@@ -1519,7 +1568,7 @@ func (h *hostSession) adapt(now time.Time) {
 		}
 	}
 	if changed {
-		h.scheduleRestart(now)
+		h.restartFor(now, "probing the frame rate or bitrate back up")
 	}
 }
 
@@ -1588,7 +1637,7 @@ func (h *hostSession) fitRate(now time.Time) {
 	if h.opts.Bitrate == 0 {
 		h.bitrate = min(h.bitrate, h.targetBitrate())
 	}
-	h.scheduleRestart(now)
+	h.restartFor(now, "the pipeline falls behind its source: a lower frame rate")
 }
 
 // sizeText is the output size, for messages.
@@ -1612,8 +1661,13 @@ func (h *hostSession) sizeText() string {
 // while the bitrate is to change takes a restart.
 func (h *hostSession) requestKeyframe(now time.Time) {
 	gop := time.Duration(h.gopFrames()) * time.Second / time.Duration(h.fps)
-	if h.helloGen != h.gen || h.next != nil {
+	if h.helloGen != h.gen {
 		return // a key frame is already on its way
+	}
+	if h.next != nil {
+		// So is one from the replacement, unless it is slow to come.
+		h.keyWhileReplacing(now)
+		return
 	}
 	sameRate := h.proc != nil && h.proc.bitrate == h.bitrate
 	if sameRate && h.canForce() {
@@ -1643,7 +1697,7 @@ func (h *hostSession) requestKeyframe(now time.Time) {
 		at = later(at, h.lastKeyRestart.Add(keyRestartGap))
 	}
 	h.lastKeyRestart = at
-	h.scheduleRestartAt(now, at)
+	h.restartAtFor(now, at, "a key frame for the viewer")
 	h.keyOnly = sameRate
 }
 
@@ -1726,48 +1780,11 @@ func (h *hostSession) onEncoderExit(e encExit) error {
 		return nil
 	}
 	now := time.Now()
-	secure := secureDesktop()
-	if e.frames == 0 && (secure != "" || h.delivered && h.pauseTries < maxBlindRetries) {
-		// The screen cannot be captured right now, though it could be:
-		// Windows shows the secure desktop (a UAC prompt, the lock or
-		// sign-in screen, Ctrl+Alt+Del), where Desktop Duplication and
-		// GDI see nothing until it closes. That is no reason to end the
-		// session, nor to give up on the GPU chain.
-		return h.pause(now, secure, e.err)
-	}
-	if e.gpu && e.frames == 0 {
-		// The GPU chain passed its test run but not a session: fall back
-		// to the default chain for this session. Later sessions are only
-		// kept off it once the default chain has worked (gpuSuspect):
-		// a capture failing on both says nothing against the GPU.
-		slog.Debug("desktop: encoder failed on the GPU chain; using the default one", "err", e.err)
-		h.noGPU, h.gpuSuspect = true, true
-		h.scheduleRestart(now)
-		return nil
-	}
-	if e.kf && e.frames == 0 && !h.delivered {
-		// Nothing came out of the session's first encoder, which ran
-		// with the filters for key frames on demand: try once without.
-		slog.Debug("desktop: encoder failed with key frames on demand; trying without them", "err", e.err)
-		h.kfOff = true
-		h.scheduleRestart(now)
-		return nil
-	}
-	if e.frames == 0 && !e.shared {
-		// Nothing came out. A GPU encoder that initialises (the
-		// probe runs at 320x240) may still refuse the real size (H.264
-		// hardware encoders stop at about 4096 pixels): try the next
-		// encoder before giving up.
-		if h.fallbackEncoder(e.err) {
-			h.scheduleRestart(now)
-			return nil
+	if e.frames == 0 {
+		// Nothing came out: something else is tried (stall.go).
+		if done, err := h.onNothing(now, e); done {
+			return err
 		}
-	}
-	// An encoder that never produced a frame will not on a second try
-	// either, unless what failed was the shared capture it read: that one
-	// reports its own failures when the next encoder attaches.
-	if e.frames == 0 && (!e.shared || len(h.failures) > 0) {
-		return fmt.Errorf("screen capture/encoding failed: %v", e.err)
 	}
 	recent := h.failures[:0]
 	gpuFails := 0
@@ -1789,8 +1806,8 @@ func (h *hostSession) onEncoderExit(e encExit) error {
 	if len(h.failures) > 3 {
 		return fmt.Errorf("encoder keeps failing: %v", e.err)
 	}
-	slog.Debug("desktop: encoder exited, restarting", "err", e.err)
-	h.scheduleRestart(now)
+	slog.Info("desktop: encoder exited, restarting", "frames", e.frames, "err", e.err)
+	h.restartFor(now, "the encoder exited")
 	return nil
 }
 
@@ -1819,7 +1836,7 @@ func (h *hostSession) pause(now time.Time, reason string, err error) error {
 	}
 	h.paused = reason
 	h.pauseTries++
-	h.scheduleRestartAt(now, now.Add(min(2*time.Second, 250*time.Millisecond<<min(h.pauseTries, 4))))
+	h.restartAtFor(now, now.Add(min(2*time.Second, 250*time.Millisecond<<min(h.pauseTries, 4))), "the screen could not be captured: trying again")
 	h.sendStats(now)
 	return nil
 }
@@ -1899,7 +1916,7 @@ func (h *hostSession) onDecodeError(now time.Time, codec string) error {
 	h.stopEncoder()
 	h.avc, h.avcC, h.hvc, h.hvcC, h.seqHdr = nil, nil, nil, nil, nil
 	h.waitKey = true
-	h.scheduleRestart(now)
+	h.restartFor(now, "the viewer cannot decode the stream")
 	return nil
 }
 
@@ -1935,7 +1952,7 @@ func (h *hostSession) onControl(c Control) {
 	case ctlCursor:
 		if c.On != h.cursorWant {
 			h.cursorWant = c.On
-			h.scheduleRestart(now)
+			h.restartFor(now, "the viewer switched the pointer mode")
 		}
 	case ctlConfig:
 		next := h.opts
@@ -1980,7 +1997,7 @@ func (h *hostSession) onControl(c Control) {
 		h.fps = next.FPS
 		h.fpsCeil, h.limitWarn = 0, ""
 		h.bitrate = h.targetBitrate()
-		h.scheduleRestart(now)
+		h.restartFor(now, "the viewer changed the settings")
 	}
 }
 

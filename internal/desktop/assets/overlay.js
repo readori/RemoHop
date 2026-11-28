@@ -8,13 +8,24 @@
     zh: {one: '{n} 正连接到这台电脑', many: '{c} 台设备正连接到这台电脑', stop: '断开'}
   };
   let csrf = '';
+  // words keeps its spaces at the edges, next to the name.
+  function words(s) { const sp = document.createElement('span'); sp.textContent = s.replace(/ /g, '\u00a0'); return sp; }
   function render(s) {
     const lang = s.lang || ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en');
     const w = W[lang];
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
     if (s.theme) document.documentElement.dataset.theme = s.theme; else delete document.documentElement.dataset.theme;
-    const ss = s.incoming.sessions;
-    document.getElementById('ov-t').textContent = ss.length === 1 ? w.one.replace('{n}', ss[0].label) : w.many.replace('{c}', ss.length);
+    const ss = s.incoming.sessions, el = document.getElementById('ov-t');
+    el.textContent = '';
+    if (ss.length === 1) {
+      // The name gives way to the words around it when it is long.
+      const [pre, post] = w.one.split('{n}');
+      const n = document.createElement('span'); n.className = 'ov-n'; n.textContent = ss[0].label;
+      if (pre) el.append(words(pre));
+      el.append(n);
+      if (post) el.append(words(post));
+      el.title = el.textContent;
+    } else { el.textContent = w.many.replace('{c}', ss.length); el.title = ''; }
     document.getElementById('ov-stop').textContent = w.stop;
   }
   document.getElementById('ov-stop').addEventListener('click', () => {

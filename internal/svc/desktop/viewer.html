@@ -8,16 +8,23 @@
 html,body{margin:0;height:100%;background:#111;color:#ddd;font:13px system-ui,sans-serif;overflow:hidden}
 #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
 canvas{display:block;outline:none;touch-action:none}
-#hud{position:fixed;top:6px;left:6px;background:rgba(0,0,0,.65);padding:4px 8px;border-radius:4px;font:12px ui-monospace,Menlo,Consolas,monospace;white-space:pre;pointer-events:none}
-#bar{position:fixed;top:6px;right:6px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:calc(100% - 12px);opacity:.35;transition:opacity .2s}
-#bar:hover,#bar:focus-within{opacity:1}
+/* The stats, the "screen unavailable" banner and the Type box sit under
+   the toolbar, however many rows it wraps to (--bar-b, set from its
+   size). */
+#hud{position:fixed;box-sizing:border-box;top:calc(var(--bar-b,36px) + 6px);left:6px;max-width:calc(100% - 12px);background:rgba(0,0,0,.65);padding:4px 8px;border-radius:4px;font:12px ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none}
+/* The toolbar fades over the picture until the mouse comes; a control
+   that is on (recording, view only, blocked input, blackout) stays clear,
+   so a recording never goes unnoticed. */
+#bar{position:fixed;top:6px;right:6px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:calc(100% - 12px)}
+#bar>*{opacity:.35;transition:opacity .2s}
+#bar:hover>*,#bar:focus-within>*,#bar>.on{opacity:1}
 button,select,input{background:#333;color:#ddd;border:1px solid #555;border-radius:4px;padding:3px 8px;cursor:pointer;font:inherit}
 button:hover,select:hover{background:#444}
 button:disabled,select:disabled{opacity:.45;cursor:not-allowed}
 button.on{background:#7a2020;border-color:#c44}
-#typebox{position:fixed;top:40px;right:6px;display:flex;gap:4px;background:rgba(0,0,0,.8);padding:6px;border-radius:4px}
-#typebox input{width:320px;cursor:text}
-#paused{position:fixed;top:44px;left:50%;transform:translateX(-50%);background:rgba(90,60,0,.9);padding:6px 12px;border-radius:4px;max-width:80%;text-align:center;pointer-events:none}
+#typebox{position:fixed;box-sizing:border-box;top:calc(var(--bar-b,36px) + 6px);right:6px;display:flex;gap:4px;max-width:calc(100% - 12px);background:rgba(0,0,0,.8);padding:6px;border-radius:4px}
+#typebox input{width:320px;min-width:0;flex:1 1 auto;cursor:text}
+#paused{position:fixed;top:calc(var(--bar-b,36px) + 6px);left:50%;transform:translateX(-50%);background:rgba(90,60,0,.9);padding:6px 12px;border-radius:4px;max-width:80%;text-align:center;pointer-events:none}
 #toast{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);padding:6px 12px;border-radius:4px;max-width:80%;white-space:pre-wrap}
 #msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:rgba(0,0,0,.75);font-size:16px;text-align:center;padding:20px}
 #drop{position:fixed;inset:12px;border:3px dashed #6cf;border-radius:10px;background:rgba(20,60,90,.78);display:flex;align-items:center;justify-content:center;font-size:20px;text-align:center;padding:20px;pointer-events:none;z-index:5}
@@ -27,6 +34,8 @@ button.on{background:#7a2020;border-color:#c44}
 .up.err{border-left:3px solid #e55}.up.ok{border-left:3px solid #5c5}
 .hidden{display:none!important}
 #rcursor{position:fixed;left:0;top:0;pointer-events:none;z-index:3}
+/* Mouse lock needs a mouse. */
+@media (hover:none) and (pointer:coarse){#bplock,#bplauto{display:none}}
 </style>
 </head>
 <body>
@@ -562,6 +571,15 @@ button.on{background:#7a2020;border-color:#c44}
     scheduleCursor();
   }
   addEventListener('resize', layout);
+  // The toolbar's bottom edge, for what sits under it (--bar-b).
+  const barEdge = () => document.documentElement.style.setProperty('--bar-b', Math.ceil($('bar').getBoundingClientRect().bottom) + 'px');
+  if (window.ResizeObserver) new ResizeObserver(barEdge).observe($('bar'));
+  barEdge();
+  // The page shown again, or a canvas whose pixels the browser dropped
+  // while hidden: the host is asked for a key frame, since a host whose
+  // screen does not change sends nothing and the picture would stay black.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && hello) requestKey(true); });
+  canvas.addEventListener('contextrestored', () => { if (hello) requestKey(true); });
 
   // ---- The remote pointer. A host that can (hello.cursor) leaves its
   // pointer out of the video and sends its shape, position and visibility
@@ -980,14 +998,14 @@ button.on{background:#7a2020;border-color:#c44}
     if (!inputOK) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!e.code) return;
     // The page's own shortcut, kept from the remote machine: Ctrl+Alt+
     // Shift+M locks or releases the mouse.
     if (P.isLockKey(e)) {
       if (!e.repeat) toggleLock();
-      swallowed.add(e.code);
+      swallowed.add(e.code || 'KeyM');
       return;
     }
+    if (!e.code) return;
     if (e.repeat && pressed.has(e.code) && noRepeat.has(e.code)) return;
     pressed.add(e.code);
     send({type: 'key', code: e.code, down: true});
@@ -995,9 +1013,16 @@ button.on{background:#7a2020;border-color:#c44}
   canvas.addEventListener('keyup', e => {
     if (!inputOK) return;
     e.preventDefault();
-    if (!e.code || swallowed.delete(e.code)) return;
+    if (swallowed.delete(e.code || 'KeyM') || !e.code) return;
     pressed.delete(e.code);
     send({type: 'key', code: e.code, down: false});
+  });
+  // The shortcut works with the focus on the toolbar too, but not in the
+  // Type box.
+  document.addEventListener('keydown', e => {
+    if (e.target === canvas || !P.isLockKey(e) || (e.target.closest && e.target.closest('input, textarea'))) return;
+    e.preventDefault();
+    if (!e.repeat) toggleLock();
   });
   // Let go of everything held (the host releases in place, without moving
   // the pointer) when focus leaves, so no key or button stays stuck down.

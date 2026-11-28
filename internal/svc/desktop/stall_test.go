@@ -1,0 +1,220 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+// stallSession is a session that has shown a picture with good, on a
+// capture that has a fallback (as Windows' Desktop Duplication has GDI).
+func stallSession(t *testing.T, good encConfig) (h *hostSession, primaryFailed *int) {
+	t.Helper()
+	primaryFailed = new(int)
+	h = &hostSession{ctx: context.Background(), enc: good.enc, fps: good.fps, bitrate: good.bitrate, opts: Options{FPS: good.fps, Scale: 1}, delivered: true}
+	h.spec = captureSpec{
+		width: 1920, height: 1080, backend: "ddagrab",
+		displays: []DisplayInfo{{Width: 1920, Height: 1080}},
+		fallback: func() (captureSpec, error) {
+			return captureSpec{width: 1920, height: 1080, backend: "gdigrab", warning: "capturing with GDI"}, nil
+		},
+		primaryFailed: func() { *primaryFailed++ },
+	}
+	h.good = &good
+	return h, primaryFailed
+}
+
+func stalledExit(gen int, cfg encConfig) encExit {
+	return encExit{gen: gen, stalled: true, after: restartFrameTimeout, cfg: cfg, gpu: cfg.gpu, kf: cfg.kf,
+		err: errors.New("ffmpeg delivered no video within 8s of starting (capture or encoder stalled)")}
+}
+
+// An encoder that hangs after the session has shown a picture does not end
+// the session: it goes back to the last settings that delivered, then
+// tries the CPU path, the capture's fallback, no key frames on demand and
+// the pointer in the video, one at a time, then the same once more, and
+// only then ends, naming all of it.
+func TestStallLadder(t *testing.T) {
+	x264 := lookupEncoder("libx264")
+	good := encConfig{enc: x264, fps: 30, bitrate: 15_000_000, backend: "ddagrab"}
+	h, primaryFailed := stallSession(t, good)
+
+	// The pipeline was given a lower rate (fitRate), and that encoder hung.
+	bad := good
+	bad.fps, bad.bitrate = 20, 10_000_000
+	h.fps, h.bitrate = bad.fps, bad.bitrate
+	if err := h.onEncoderExit(stalledExit(2, bad)); err != nil {
+		t.Fatalf("session ended: %v", err)
+	}
+	if h.fps != 30 || h.bitrate != 15_000_000 || !h.noOverlap || h.restartAt.IsZero() {
+		t.Fatalf("not back to the last good settings: fps %d bitrate %d noOverlap %v restart %v", h.fps, h.bitrate, h.noOverlap, h.restartAt)
+	}
+	if !strings.Contains(h.stallWarn, "the last settings that worked (libx264, ddagrab, 30 fps") {
+		t.Fatalf("warning %q", h.stallWarn)
+	}
+
+	// The same settings hang now too: one step at a time, each once.
+	cur := good
+	cur.gpu, cur.kf, cur.noCursor = true, true, true
+	steps := []struct {
+		what  string
+		check func() bool
+	}{
+		{"the CPU path instead of the GPU chain", func() bool { return h.noGPU && h.gpuSuspect }},
+		{"gdigrab capture instead of ddagrab", func() bool { return h.altCapture && h.captureSuspect }},
+		{"the encoder without key frames on demand", func() bool { return h.kfOff }},
+		{"the pointer drawn into the video", func() bool { return h.cursorBroken }},
+	}
+	h.good = &cur // what the session ran with when it last delivered
+	for i, s := range steps {
+		h.restartAt = time.Time{}
+		if err := h.onEncoderExit(stalledExit(3+i, cur)); err != nil {
+			t.Fatalf("step %d: session ended: %v", i, err)
+		}
+		if !s.check() || h.restartAt.IsZero() || h.tried[len(h.tried)-1] != s.what {
+			t.Fatalf("step %d: tried %q, want %q", i, h.tried, s.what)
+		}
+		// The next encoder runs as the step says, and hangs as well.
+		switch i {
+		case 0:
+			cur.gpu = false
+		case 1:
+			cur.altCapture, cur.backend = true, "gdigrab"
+		case 2:
+			cur.kf = false
+		case 3:
+			cur.noCursor = false
+		}
+		h.good = &cur
+	}
+	// The fallback capture: the spec's, with the monitor list kept.
+	if alt := h.altSpec(h.spec); alt.backend != "gdigrab" || len(alt.displays) != 1 {
+		t.Fatalf("fallback capture %+v", alt)
+	}
+	// Nothing left but the same once more...
+	h.restartAt = time.Time{}
+	if err := h.onEncoderExit(stalledExit(10, cur)); err != nil || h.paused == "" || h.restartAt.IsZero() {
+		t.Fatalf("no last retry: err %v paused %q", err, h.paused)
+	}
+	// ...and then the session ends, saying what was tried.
+	err := h.onEncoderExit(stalledExit(11, cur))
+	if err == nil {
+		t.Fatal("the session goes on with nothing left to try")
+	}
+	msg := err.Error()
+	for _, want := range []string{"screen capture/encoding failed: ffmpeg delivered no video within 8s", "the last settings that worked",
+		"the CPU path instead of the GPU chain", "gdigrab capture instead of ddagrab", "the encoder without key frames on demand", "the pointer drawn into the video"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the message does not say %q: %s", want, msg)
+		}
+	}
+	if *primaryFailed != 0 {
+		t.Errorf("the first-choice capture was condemned without the fallback working")
+	}
+}
+
+// Desktop Duplication that hangs as the session's first capture (nothing
+// shown yet, no settings to go back to) moves the session to GDI, and once
+// GDI delivers, later sessions start with it.
+func TestStallFirstEncoderFallsBackToGDI(t *testing.T) {
+	x264 := lookupEncoder("libx264")
+	h, primaryFailed := stallSession(t, encConfig{})
+	h.good, h.delivered = nil, false
+	cfg := encConfig{enc: x264, fps: 30, bitrate: 15_000_000, backend: "ddagrab"}
+	e := stalledExit(1, cfg)
+	e.after = firstFrameTimeout
+	if err := h.onEncoderExit(e); err != nil {
+		t.Fatalf("session ended: %v", err)
+	}
+	if !h.altCapture || h.tried[0] != "gdigrab capture instead of ddagrab" {
+		t.Fatalf("tried %q", h.tried)
+	}
+	// The GDI encoder delivers.
+	cfg.altCapture, cfg.backend = true, "gdigrab"
+	h.proc = &encProc{gen: 2, cfg: cfg}
+	h.noteGood()
+	if *primaryFailed != 1 || h.good == nil || !h.good.altCapture {
+		t.Fatalf("after GDI delivered: primaryFailed %d, good %+v", *primaryFailed, h.good)
+	}
+	h.proc = &encProc{gen: 3, cfg: cfg}
+	h.noteGood()
+	if *primaryFailed != 1 {
+		t.Fatalf("primaryFailed called %d times", *primaryFailed)
+	}
+}
+
+// A replacement that hangs while the running encoder streams leaves the
+// running one alone; the next start stops it first. One whose running
+// encoder ended meanwhile was all the session had, and goes through the
+// steps for an encoder that delivers nothing.
+func TestReplacementStall(t *testing.T) {
+	x264 := lookupEncoder("libx264")
+	good := encConfig{enc: x264, fps: 30, bitrate: 15_000_000, backend: "ddagrab"}
+	h, _ := stallSession(t, good)
+	old := &encProc{gen: 1, cfg: good, good: true}
+	h.proc, h.gen = old, 1
+	h.next = &encProc{gen: 2}
+	if err := h.onNextExit(stalledExit(2, good)); err != nil {
+		t.Fatal(err)
+	}
+	if h.proc != old || h.next != nil || !h.noOverlap || h.restartAt.IsZero() {
+		t.Fatalf("after the replacement hung: proc %v next %v noOverlap %v restart %v", h.proc, h.next, h.noOverlap, h.restartAt)
+	}
+	if len(h.tried) != 1 || !strings.Contains(h.tried[0], "stopped first") || !strings.Contains(h.stallWarn, "within 8s") {
+		t.Fatalf("tried %q, warning %q", h.tried, h.stallWarn)
+	}
+
+	h, _ = stallSession(t, good)
+	h.next = &encProc{gen: 2}
+	bad := good
+	bad.fps = 20
+	if err := h.onNextExit(stalledExit(2, bad)); err != nil {
+		t.Fatal(err)
+	}
+	if h.fps != 30 || !strings.Contains(h.tried[len(h.tried)-1], "the last settings that worked") {
+		t.Fatalf("with no running encoder: fps %d, tried %q", h.fps, h.tried)
+	}
+}
+
+// While a replacement is slow to deliver, a viewer that waits for a key
+// frame gets one from the running encoder, where it can be forced.
+func TestKeyWhileReplacing(t *testing.T) {
+	k, err := newKeyForcer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.close()
+	k.connected.Store(true)
+	now := time.Now()
+	h := &hostSession{ctx: context.Background(), enc: lookupEncoder("libx264"), fps: 30, gen: 1, helloGen: 1}
+	h.proc = &encProc{gen: 1, kf: k}
+	h.next = &encProc{gen: 2, started: now.Add(-nextKeyWait / 2)}
+	h.requestKeyframe(now)
+	if h.forcedKeys != 0 {
+		t.Fatal("asked the running encoder although the replacement has only just started")
+	}
+	h.next.started = now.Add(-2 * nextKeyWait)
+	h.requestKeyframe(now)
+	h.requestKeyframe(now)
+	if h.forcedKeys != 1 || h.forceAsked.IsZero() || !h.restartAt.IsZero() {
+		t.Fatalf("forced %d, asked %v, restart %v", h.forcedKeys, h.forceAsked, h.restartAt)
+	}
+}
+
+func TestCaptureName(t *testing.T) {
+	for _, c := range []struct {
+		spec captureSpec
+		want string
+	}{
+		{captureSpec{backend: "gdigrab"}, "gdigrab"},
+		{captureSpec{input: []string{"-f", "x11grab", "-i", ":0"}}, "x11grab"},
+		{captureSpec{input: []string{"-use_wallclock_as_timestamps", "1", "-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=30"}}, "ddagrab"},
+		{captureSpec{}, ""},
+	} {
+		if got := captureName(c.spec); got != c.want {
+			t.Errorf("captureName(%v) = %q, want %q", c.spec.input, got, c.want)
+		}
+	}
+}
