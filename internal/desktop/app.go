@@ -950,6 +950,11 @@ func (a *App) requestOf(p hostd.Approval, now time.Time) Request {
 	for _, f := range p.Access {
 		r.Access = append(r.Access, string(f))
 	}
+	if len(r.Access) > 0 {
+		// hostd describes an access request as an action too ("access:
+		// input"); the page shows it as what it is, a request for more.
+		r.Action, r.Grant = "", ""
+	}
 	return r
 }
 
