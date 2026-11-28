@@ -56,7 +56,22 @@ async function newPage(b, w, h) {
     s, errors,
     size: (w, h) => s('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: false}),
     async goto(u) { await s('Page.navigate', {url: u}); await sleep(800); },
+    // FRAME stands for the embedded console's frame. Its execution context
+    // goes away whenever the frame loads again (the console reconnects,
+    // the theme changes), so it is looked up again when that happens.
+    FRAME: Symbol('frame'),
+    frameId: 0,
     async eval(expr, contextId) {
+      if (contextId === page.FRAME) {
+        for (let i = 0; ; i++) {
+          if (!page.frameId) page.frameId = await page.frameContext();
+          if (!page.frameId) { if (i >= 20) throw new Error('the console frame is not there'); await sleep(100); continue; }
+          try { return await page.eval(expr, page.frameId); } catch (e) {
+            if (i >= 20 || !/Cannot find context|Execution context was destroyed/.test(String(e))) throw e;
+            page.frameId = 0; await sleep(100);
+          }
+        }
+      }
       const r = await s('Runtime.evaluate', {expression: expr, awaitPromise: true, returnByValue: true, contextId});
       if (r.exceptionDetails) throw new Error(expr.slice(0, 80) + ': ' + JSON.stringify(r.exceptionDetails.exception && r.exceptionDetails.exception.description));
       return r.result.value;
@@ -235,8 +250,8 @@ try {
   await p.eval(`document.querySelector('#peers .peer .btn').click()`);
   check(await p.waitFor(`document.querySelectorAll('#tabs .tab.host').length === 1 && !document.querySelector('#hostviews .view').hidden`), 'Connect opens a tab');
   check(await p.eval(`document.querySelectorAll('#out-list .list-row').length === 1`), 'Sessions lists the open computer');
-  let fc = 0;
-  for (let i = 0; i < 50 && !fc; i++) { fc = await p.frameContext(); if (!fc) await sleep(200); }
+  for (let i = 0; i < 50 && !p.frameId; i++) { p.frameId = await p.frameContext(); if (!p.frameId) await sleep(200); }
+  const fc = p.FRAME;
   const ok = await p.waitFor(`document.documentElement.classList.contains('embed') && !document.getElementById('connect').hidden`, 20000, fc);
   check(ok, 'the console is embedded and asks for the password', ok ? undefined : await p.eval(`location.href.slice(0,30) + ' ' + document.title + ' ' + (document.body ? document.body.innerText.slice(0, 300) : '')`, fc).catch(e => String(e)));
   await p.eval(`document.getElementById('hostpass').value = ${JSON.stringify(pw)}; document.getElementById('pair').checked = false; document.getElementById('connectform').requestSubmit()`, fc);
