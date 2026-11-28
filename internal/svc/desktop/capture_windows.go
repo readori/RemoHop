@@ -86,6 +86,17 @@ func discoverCaptureMonitor(display, fps int) (captureSpec, error) {
 		filter:    "hwdownload,format=bgra",
 		gpu:       func(e *encoder, w, h int) (string, bool) { return ddagrabGPUChain(idx, e, w, h) },
 		gpuFailed: func(e *encoder) { forgetGPUChain(idx, e) },
+		backend:   "ddagrab",
+	}
+	if os.Getenv("REMOHOP_WIN_CAPTURE") == "" {
+		// A Desktop Duplication that starts but never delivers a picture
+		// (the session then has nothing to show; see stall.go) is
+		// replaced by GDI for the session, and for the next sessions
+		// while the probe's failure would be remembered.
+		spec.fallback = func() (captureSpec, error) {
+			return gdigrabSpec(idx, fps, "it delivered no picture in this session")
+		}
+		spec.primaryFailed = func() { forgetDDAGrab(idx, "it delivered no picture in a session") }
 	}
 	if idx == 0 {
 		// SM_CXSCREEN/SM_CYSCREEN: the primary monitor, which is what
@@ -115,6 +126,7 @@ func gdigrabSpec(idx, fps int, why string) (captureSpec, error) {
 		input:    gdigrabInput(fps, d.X, d.Y, d.Width, d.Height, true),
 		noCursor: gdigrabInput(fps, d.X, d.Y, d.Width, d.Height, false),
 		x:        d.X, y: d.Y, width: d.Width, height: d.Height,
+		backend: "gdigrab",
 	}
 	if why != "" {
 		spec.warning = "Windows: Desktop Duplication (ddagrab) does not work here (" + why + "); capturing with GDI (gdigrab), which uses more CPU"
@@ -177,6 +189,19 @@ func ddagrabProblem(ffmpeg string, idx int) string {
 	}
 	ddaCache[k] = p
 	return p.problem
+}
+
+// forgetDDAGrab records that ddagrab did not work on monitor idx in a
+// session, as a failed probe would: sessions started in the next
+// failedProbeLife capture with GDI.
+func forgetDDAGrab(idx int, why string) {
+	ffmpeg, err := ffmpegPath()
+	if err != nil {
+		return
+	}
+	ddaMu.Lock()
+	ddaCache[ddaKey{ffmpeg, idx}] = ddaProbe{problem: why, at: time.Now()}
+	ddaMu.Unlock()
 }
 
 // ddaReason picks the informative line of ddagrab's error output (the last

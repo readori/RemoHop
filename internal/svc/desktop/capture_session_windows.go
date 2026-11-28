@@ -60,6 +60,7 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 		x: r.Min.X, y: r.Min.Y, width: r.Dx(), height: r.Dy(),
 		displays: infos,
 		all:      display == DisplayAll,
+		backend:  "console-session helper (GDI)",
 		attach: func(fps int, _ bool) (*os.File, func(), error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 			defer cancel()

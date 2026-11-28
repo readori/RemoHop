@@ -440,5 +440,5 @@ func (h *hostSession) onCursorFailed(now time.Time, fatal bool) {
 	}
 	h.cursorBroken = true
 	h.setCursorLoop(false)
-	h.scheduleRestart(now)
+	h.restartFor(now, "the pointer cannot be read: drawing it into the video")
 }
