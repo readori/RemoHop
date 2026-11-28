@@ -16,6 +16,7 @@
       copy_manual: 'Selected: press Ctrl+C (⌘C on a Mac) to copy',
       new_password: 'Create a new password',
       creds_hint: 'Give the ID and the password to the person helping you, and to nobody else. You will be asked before anyone can connect.',
+      creds_hint_addr: 'Give the address and the password to the person helping you, and to nobody else. You will be asked before anyone can connect.',
       waiting_id: 'Getting an ID…',
       connected_title: 'Who is connected',
       nobody: 'Nobody is connected.',
@@ -35,7 +36,7 @@
       change_server: 'Change server',
       setup_cancel: 'Cancel',
       no_ffmpeg: 'Screen sharing needs ffmpeg, which is not installed on this computer. Your helper can still use files and commands.',
-      ffmpeg_install: 'Install screen sharing component (ffmpeg, about {mb} MB)',
+      ffmpeg_install: 'Install screen sharing component (ffmpeg, about\u00a0{mb}\u00a0MB)',
       ffmpeg_from: 'ffmpeg {v} from {source}. RemoHop checks the download against a fingerprint built into it before using it.',
       ffmpeg_downloading: 'Downloading… {p}%',
       ffmpeg_verifying: 'Checking the download…',
@@ -58,7 +59,7 @@
       ask_key: 'Device key',
       ask_from: 'Address',
       ask_hint: 'Allow only if you are expecting this person right now. The name is whatever the other side typed; if you are unsure, ask them to read you their device key.',
-      ask_left: 'Refused automatically in {s} s.',
+      ask_left: 'Refused automatically in {s}\u00a0s.',
       ask_action_title: '{who} asks for your permission',
       ask_action: 'Wants to',
       ask_action_hint: 'This helper is already connected with limited rights and needs your OK for this one action.',
@@ -67,8 +68,8 @@
       via_lan: 'same network',
       via_direct: 'direct connection',
       via_relay: 'through the relay',
-      since_s: 'connected {s} s ago',
-      since_m: 'connected {m} min ago',
+      since_s: 'connected {s}\u00a0s\u00a0ago',
+      since_m: 'connected {m}\u00a0min\u00a0ago',
       net_server: 'Registered with the server {server}.',
       net_noserver: 'Not registered with the server {server} right now.',
       net_direct_relay: 'Helpers connect straight to this computer when the networks allow it. When they do not, the connection goes through the server\'s relay if it offers one. It stays end-to-end encrypted either way: the server cannot see your screen.',
@@ -113,6 +114,7 @@
       copy_manual: '已选中：按 Ctrl+C（Mac 上按 ⌘C）复制',
       new_password: '换一个新密码',
       creds_hint: '把 ID 和密码告诉帮助你的人，不要告诉其他人。任何人连接之前，都会先征得你的同意。',
+      creds_hint_addr: '把本机地址和密码告诉帮助你的人，不要告诉其他人。任何人连接之前，都会先征得你的同意。',
       waiting_id: '正在获取 ID…',
       connected_title: '当前连接',
       nobody: '没有人连接。',
@@ -132,7 +134,7 @@
       change_server: '更换服务器',
       setup_cancel: '取消',
       no_ffmpeg: '屏幕共享需要 ffmpeg，但这台电脑上没有安装。协助者仍然可以使用文件和命令。',
-      ffmpeg_install: '安装屏幕共享组件（ffmpeg，约 {mb} MB）',
+      ffmpeg_install: '安装屏幕共享组件（ffmpeg，约 {mb}\u00a0MB）',
       ffmpeg_from: 'ffmpeg {v}，来自 {source}。RemoHop 使用前会用内置的指纹校验下载的文件。',
       ffmpeg_downloading: '正在下载… {p}%',
       ffmpeg_verifying: '正在校验下载的文件…',
@@ -155,7 +157,7 @@
       ask_key: '设备密钥',
       ask_from: '地址',
       ask_hint: '只有当你此刻正在等这个人连接时才允许。名称是对方自己填写的；如果不确定，请让对方念出他的设备密钥进行核对。',
-      ask_left: '{s} 秒后自动拒绝。',
+      ask_left: '{s}\u00a0秒后自动拒绝。',
       ask_action_title: '{who} 请求你的许可',
       ask_action: '想要执行',
       ask_action_hint: '该协助者已经连接，但权限受限，这一项操作需要你的同意。',
@@ -164,8 +166,8 @@
       via_lan: '同一网络',
       via_direct: '直接连接',
       via_relay: '经中继',
-      since_s: '已连接 {s} 秒',
-      since_m: '已连接 {m} 分钟',
+      since_s: '已连接 {s}\u00a0秒',
+      since_m: '已连接 {m}\u00a0分钟',
       net_server: '已在服务器 {server} 注册。',
       net_noserver: '当前未在服务器 {server} 注册。',
       net_direct_relay: '网络允许时，协助者会直接连接到这台电脑；不允许时，如果服务器提供中继，连接会经由中继。无论哪种方式都是端到端加密的，服务器看不到你的屏幕。',
@@ -296,7 +298,7 @@
         row('ask_key', r.identity, true);
         row('ask_from', r.from, true);
         card.appendChild(dl);
-        card.appendChild(el('p', 'hint', t(r.action ? 'ask_action_hint' : 'ask_hint')));
+        card.appendChild(el('p', 'say', t(r.action ? 'ask_action_hint' : 'ask_hint')));
         var buttons = el('div', 'buttons');
         var deny = el('button', 'deny', t('deny'));
         var allow = el('button', 'primary allow', t('allow'));
@@ -366,11 +368,27 @@
     $('statustext').textContent = text;
   }
 
-  function message(title, text, detail) {
+  // raw: detail is the process's own text (an error to pass on), set apart
+  // from the page's words; otherwise detail is a second paragraph of them.
+  function message(title, text, detail, raw) {
     $('msgtitle').textContent = title;
     $('msgtext').textContent = text;
     $('msgdetail').textContent = detail || '';
+    $('msgdetail').className = raw ? 'hint raw' : '';
+    $('msgdetail').hidden = !detail;
     $('message').hidden = false;
+  }
+
+  // An address with its port: when it has to wrap, the port moves to the
+  // next line whole rather than being split.
+  function showAddress(out, addr) {
+    var i = addr.lastIndexOf(':');
+    // host:port or [v6]:port; anything else (no port, a bare IPv6) as is.
+    out.textContent = addr || t('no_address');
+    if (i <= 0 || (addr.indexOf(':') < i && addr.charAt(i - 1) !== ']')) return;
+    out.textContent = '';
+    out.appendChild(document.createTextNode(addr.slice(0, i)));
+    out.appendChild(el('span', 'port', addr.slice(i)));
   }
 
   function render() {
@@ -406,7 +424,7 @@
       if (s.error_code === 'already_running') {
         message(t('err_running_title'), t('err_running_text'), s.other_id ? t('err_running_id', { id: s.other_id }) : '');
       } else {
-        message(t('err_start_title'), t('err_start_text'), s.error);
+        message(t('err_start_title'), t('err_start_text'), s.error, true);
       }
       return;
     }
@@ -423,11 +441,14 @@
     // Without a server (the user chose none) helpers come by address.
     var byAddr = !s.server && !s.id && s.phase === 'ready' && Array.isArray(s.addresses);
     $('idlabel').textContent = t(byAddr ? 'your_address' : 'your_id');
-    if (byAddr) id.textContent = (s.addresses && s.addresses.length) ? s.addresses[0] : t('no_address');
+    if (byAddr) showAddress(id, (s.addresses && s.addresses.length) ? s.addresses[0] : '');
     else id.textContent = s.id || t('waiting_id');
     id.classList.toggle('pending', !s.id && !(byAddr && s.addresses && s.addresses.length));
+    // An address is longer than an ID: smaller, and it may wrap.
+    id.classList.toggle('addr', byAddr);
+    $('credshint').textContent = t(byAddr ? 'creds_hint_addr' : 'creds_hint');
     pw.textContent = s.password || '';
-    $('copyid').disabled = !s.id;
+    $('copyid').disabled = id.classList.contains('pending');
     $('opt-input').checked = !!s.options.input;
     $('opt-files').checked = !!s.options.files;
     $('opt-advanced').checked = !!s.options.advanced;

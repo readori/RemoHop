@@ -53,7 +53,7 @@ func TestPageInBrowser(t *testing.T) {
 		},
 		"ffmpegverify": func(st *State) { st.FFmpeg.Stage, st.FFmpeg.Percent = "verifying", 100 },
 		"ffmpegfail": func(st *State) {
-			st.FFmpeg.Stage, st.FFmpeg.Percent, st.FFmpeg.Error = "", 0, "downloading ffmpeg 9.1: github.com: HTTP 404"
+			st.FFmpeg.Stage, st.FFmpeg.Percent, st.FFmpeg.Error = "", 0, "downloading ffmpeg 9.1: https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip: HTTP 404"
 		},
 		"ffmpegoff": func(st *State) {
 			st.FFmpeg = ffmpeg.UIState{Missing: true, Disabled: "REMOHOP_FFMPEG_DOWNLOAD=off", SizeMB: 119, Version: "9.1", Source: "gyan.dev"}
@@ -69,6 +69,10 @@ func TestPageInBrowser(t *testing.T) {
 			f.fail = &codedError{code: "bad_server", msg: `"bad address" is not a server address; it looks like support.example.com or support.example.com:21116`}
 		},
 		"okconfigure": func(*State) { f.fail = nil },
+		"noserver": func(st *State) {
+			st.Phase, st.Server, st.ID, st.Online = PhaseReady, "", "", false
+			st.Addresses = []string{"[2001:db8:85a3::8a2e:370:7334]:21118", "192.168.1.20:21118"}
+		},
 		"running": func(st *State) {
 			*st = State{Phase: PhaseError, ErrorCode: ErrAlreadyRunning, Error: "already running (pid 4242)", OtherID: "987 654 321",
 				Options: DefaultOptions(), Version: "dev", Requests: []Request{}, Sessions: []SessionInfo{}}
