@@ -87,7 +87,7 @@
       'req.may': 'They may see your screen, and also:', 'req.control': 'Control the mouse and keyboard', 'req.files': 'Transfer files and use the clipboard',
       'req.remember': 'Remember this device', 'req.left': 'Refused in {n} s', 'req.device': 'Device', 'req.key': 'Key', 'req.from': 'From',
       'req.asks': 'Asks to:', 'req.input': 'control the mouse and keyboard', 'req.file': 'transfer files', 'req.clip': 'use the clipboard',
-      'req.unknown': 'Unnamed device', 'req.title.action': '{d} asks to act under grant {g}', 'req.action': 'Wants to:',
+      'req.unknown': 'Unnamed device', 'req.unnamed': 'Unnamed device {k}', 'req.title.action': '{d} asks to act under grant {g}', 'req.action': 'Wants to:',
       'set.lang': 'Language', 'set.theme': 'Theme', 'set.light': 'Light', 'set.dark': 'Dark', 'set.start': 'Start automatically',
       'about': '{v} · {e}', 'about.app': 'About RemoHop', 'set.g.conn': 'Connection', 'set.g.general': 'General', 'set.g.support': 'Support', 'upd.version': 'Version', 'browser': 'browser window',
       'upd.title': 'RemoHop {v} is available', 'upd.how.download': 'You have {c}. Download the new version and replace this copy.',
@@ -201,7 +201,7 @@
       'req.may': '对方可以看到你的屏幕，另外还可以：', 'req.control': '控制鼠标和键盘', 'req.files': '传输文件、使用剪贴板',
       'req.remember': '记住这台设备', 'req.left': '{n} 秒后自动拒绝', 'req.device': '设备', 'req.key': '密钥', 'req.from': '来自',
       'req.asks': '请求：', 'req.input': '控制鼠标和键盘', 'req.file': '传输文件', 'req.clip': '使用剪贴板',
-      'req.unknown': '未命名设备', 'req.title.action': '{d} 请求在授权 {g} 下执行操作', 'req.action': '请求：',
+      'req.unknown': '未命名设备', 'req.unnamed': '未命名设备 {k}', 'req.title.action': '{d} 请求在授权 {g} 下执行操作', 'req.action': '请求：',
       'set.lang': '语言', 'set.theme': '外观', 'set.light': '浅色', 'set.dark': '深色', 'set.start': '开机自动启动',
       'about': '{v} · {e}', 'about.app': '关于 RemoHop', 'set.g.conn': '连接', 'set.g.general': '通用', 'set.g.support': '支持', 'upd.version': '版本', 'browser': '浏览器窗口',
       'upd.title': 'RemoHop {v} 已发布', 'upd.how.download': '当前是 {c}。下载新版替换当前程序即可。',
@@ -1243,7 +1243,7 @@
     if (!list.length) return;
     const r = list[0];
     reqShown = r.n;
-    const who = r.device || r.name || t('req.unknown');
+    const who = whoAsks(r);
     // An action of a session on a grant is answered like a request for
     // more access: allow or deny, nothing to choose.
     const access = (r.access && r.access.length) || r.action;
@@ -1268,6 +1268,12 @@
     if (!d.open) d.showModal();
     $('req-deny').focus();
   }
+  // whoAsks names a device that asks: the name it gave itself, or else the
+  // start of its key, which tells two nameless devices apart (older phone
+  // apps send no name).
+  function whoAsks(r) {
+    return r.device || r.name || (r.identity ? t('req.unnamed', {k: r.identity.split(':').slice(0, 2).join(':')}) : t('req.unknown'));
+  }
   function updateLeft(r) { $('req-left').textContent = t('req.left', {n: r.left}); }
 
   // ---- the approval queue (Sessions) ----
@@ -1283,7 +1289,7 @@
     $('h-q-t').textContent = t('help.q', {n: total});
     const box = $('queue'); box.textContent = '';
     list.forEach((r, k) => {
-      const who = r.device || r.name || t('req.unknown');
+      const who = whoAsks(r);
       const access = (r.access && r.access.length) || r.action;
       const c = document.createElement('article'); c.className = 'qcard' + (k === 0 ? ' first' : '');
       const top = document.createElement('div'); top.className = 'qtop mono';

@@ -52,6 +52,11 @@ async function newPage(b, w, h) {
   const errors = [];
   b.listeners.push(m => { if (m.sessionId === sessionId && m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails); });
   await s('Page.enable'); await s('Runtime.enable');
+  // The page's event stream is kept where the test can reach it, with the
+  // last state it carried, so that a crafted state can be shown.
+  await s('Page.addScriptToEvaluateOnNewDocument', {source: `(() => { const E = window.EventSource;
+    window.EventSource = function (u) { const e = new E(u); window.__es = e; e.addEventListener('message', m => { window.__last = m.data; }); return e; };
+    window.EventSource.prototype = E.prototype; })()`});
   const page = {
     s, errors,
     size: (w, h) => s('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: false}),
@@ -233,6 +238,15 @@ try {
   await p.size(900, 600);
   await control('/ffmpeg/finish');
   check(await p.waitFor(`document.getElementById('ff').hidden`), 'installed: the notice goes');
+
+  // A device that gives no name (older phone apps) is named by the start
+  // of its key, not "Unnamed device" for every one of them.
+  await p.eval(`(s => { s.incoming.requests = [{n: 9001, identity: '2548:400c:9b2e:771c:0aa4', from: '192.0.2.50', left: 30, first_seen: true}];
+    window.__es.onmessage({data: JSON.stringify(s)}); })(JSON.parse(window.__last))`);
+  check(await p.waitFor(`document.getElementById('dlg-req').open && document.getElementById('req-title').textContent === 'Unnamed device 2548:400c wants to connect'`), 'a nameless device is named by its key', await p.eval(`document.getElementById('req-title').textContent`));
+  check(await p.eval(`document.querySelector('#queue .qcard .qt').textContent.includes('2548:400c') && document.getElementById('req-kv').textContent.includes('192.0.2.50')`), 'in the queue too, and with its address');
+  await p.eval(`window.__es.onmessage({data: window.__last})`);
+  check(await p.waitFor(`!document.getElementById('dlg-req').open && !document.querySelector('#queue .qcard')`), 'and gone with it');
 
   // A helper asks: new device, scam warning, view only by default. Deny.
   control('/dial?name=Alex-Laptop');
