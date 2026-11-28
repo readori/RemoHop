@@ -89,8 +89,21 @@
 <h2 id="设置">设置</h2>
 <p>汇合服务器、语言（中文、英文或跟随系统）、浅色或深色（或跟随系统），以及<strong>开机自动启动</strong>（登录后 RemoHop 只在托盘中启动，不显示窗口）。</p>
 <h2 id="更新">更新</h2>
-<p>应用启动后不久以及之后每天一次，从 <code>https://remohop.com/version.json</code> 读取最新的版本号（请求不带任何标识）。有更新的版本时，页面上方会出现一条提示，带<strong>下载</strong>（打开下载页）、<strong>更新内容</strong>（发布说明）和 ×（跳过这个版本）。用 Homebrew、Scoop、winget&nbsp;或&nbsp;Snap 安装的，提示里给出对应的升级命令（<code>brew upgrade --cask remohop-quick</code>、<code>scoop update remohop</code>、<code>winget upgrade RemoHop.RemoHop</code>、<code>sudo snap refresh remohop</code>）；用 .deb 或 .rpm 安装的，请用系统的包管理器升级。从官网下载、放在你有写权限的文件夹里的版本，还会有<strong>立即升级</strong>：应用从 GitHub 下载新版本，只有发布的签名校验和（用内置在 RemoHop 里的 Ed25519 公钥验证）与它一致、并且在 macOS 上由 RemoHop 开发者签名时才接受，然后替换自己并重启。有人连接着这台电脑时不会升级；不点这个按钮，应用不会下载或安装任何东西。</p>
-<p><strong>设置 &gt; 更新</strong>可以关闭每天的检查，也可以<strong>立即检查</strong>。管理员可以设置环境变量 <code>REMOHOP_NO_UPDATE_CHECK=1</code> 统一关闭。开着无人值守访问的电脑，升级后请把它关闭再打开一次，让服务运行新版程序。</p>
+<p>应用启动后不久以及之后每天一次，从 <code>https://remohop.com/version.json</code> 读取最新的版本号（请求不带任何标识）。有更新的版本时，页面上方会出现一条提示，带<strong>下载</strong>（打开下载页）、<strong>更新内容</strong>（发布说明）和 ×（跳过这个版本）。用 Homebrew、Scoop、winget&nbsp;或&nbsp;Snap 安装的，提示里给出对应的升级命令（<code>brew upgrade --cask remohop-quick</code>、<code>scoop update remohop</code>、<code>winget upgrade RemoHop.RemoHop</code>、<code>sudo snap refresh remohop</code>）；用 .deb 或 .rpm 安装的，请用系统的包管理器升级。从官网下载、放在你有写权限的文件夹里的版本，还会有<strong>立即升级</strong>：应用从 GitHub 下载新版本，只有发布的签名校验和（用内置在 RemoHop 里的 Ed25519 公钥验证）与它一致、并且在 macOS 上由 RemoHop 开发者签名时才接受，然后替换自己并重启。有人连接着这台电脑时不会升级。从 Microsoft Store 安装的，由 Store 负责更新。</p>
+<p><strong>设置 &gt; 更新</strong>可以关闭每天的检查，也可以<strong>立即检查</strong>。管理员可以设置环境变量 <code>REMOHOP_NO_UPDATE_CHECK=1</code> 统一关闭，自动安装也随之关闭。</p>
+<h3 id="自动安装更新">自动安装更新</h3>
+<p><strong>设置 &gt; 更新 &gt; 自动安装更新</strong> 默认关闭，你打开它（在设置里，或者点更新提示条上的<strong>以后自动安装</strong>）之后，能用<strong>立即升级</strong>的版本也会自己安装新版本：</p>
+<ul>
+<li>检查（每天的检查或<strong>立即检查</strong>）发现一个没有被跳过的新版本时，应用立即在后台下载，并且和<strong>立即升级</strong>一样校验：发布的签名校验和，在 macOS 上还有开发者签名。校验不通过的版本永远不会被安装。新程序先放在旧程序旁边，这时什么都还没有替换。</li>
+<li>只有在一分钟内什么事都没有时，才把它换上并重启到新版本：没有人连接这台电脑、没有等待处理的连接请求、这里没有在标签页或窗口里打开任何电脑（文件传输都在这些连接里进行）、没有正在下载 ffmpeg、也没有正在进行的管理员操作。应用每分钟看一次，状态有变化时也会看。如果原来的窗口收在托盘里，重启后也在托盘里。</li>
+<li>如果一直等不到这样的时机，就在你退出 RemoHop 时换上新版本，下次启动就是新版。换上之前会再校验一次下载的程序。</li>
+<li>新版本启动后会提示一次 <strong>已更新到 vX.Y.Z</strong>。</li>
+<li>下载失败会显示在设置的<strong>版本</strong>下面，下次检查时再试，不会有别的提示。跳过这个版本或者关闭这个开关，会删除已下载的程序。</li>
+</ul>
+<p>以下情况开关无法打开，它的 ⓘ 会说明原因：用包管理器安装的（Homebrew、Scoop、winget、Snap、.deb、.rpm、Nix、Microsoft Store，请用它升级，比如 <code>scoop update remohop</code>）、放在你没有写权限的文件夹里的（把它移到你自己的文件夹，或者用<strong>下载</strong>）、快速协助、没有内置更新公钥的版本，以及设置了 <code>REMOHOP_NO_UPDATE_CHECK</code> 时。每一步都会写进应用的日志（配置目录里的 <code>desktop.log</code>）。</p>
+<h3 id="更新之后的无人值守访问">更新之后的无人值守访问</h3>
+<p>在 Windows 上，无人值守访问服务运行的是 RemoHop 的另一份副本 <code>%ProgramFiles%\RemoHop\remohop.exe</code>，只有管理员能修改，所以更新应用不会更新它。这份副本比应用旧时，更新提示条会提供<strong>同时更新无人值守访问服务</strong>：Windows 请求一次管理员授权，然后服务停止、换上新程序、再启动，ID、密码和配对都保留。不点这个按钮就什么都不做。（在管理员命令行运行 <code>remohop service install --unattended</code> 效果相同。）</p>
+<p>在 macOS&nbsp;和&nbsp;Linux 上，服务（LaunchAgent&nbsp;或&nbsp;systemd --user）运行的就是应用自己的程序文件。更新之后，一旦没有人通过服务连接，应用会自动重启服务（不需要授权），让它运行新版本。</p>
 <h2 id="窗口托盘与后台">窗口、托盘与后台</h2>
 <p>关闭窗口后 RemoHop 会留在托盘（macOS 上是菜单栏）中继续运行，别人仍可连接；托盘菜单中的“退出”会结束它和所有连接。再次启动 RemoHop 会显示原来的窗口。系统没有托盘时（不支持 AppIndicator 的 Linux 桌面），关闭窗口即退出。</p>
 <p>窗口使用系统自带的网页引擎：Windows 上是 WebView2（Windows&nbsp;10 和 11 自带），macOS 上是 WKWebView，Linux 上是 WebKitGTK（远程桌面需要 GStreamer 的 H.264 解码器，Debian&nbsp;和&nbsp;Ubuntu 上是 <code>gstreamer1.0-libav</code>）。没有时应用会改在浏览器窗口中打开，命令行程序的 <code>remohop app</code> 也是如此。</p>

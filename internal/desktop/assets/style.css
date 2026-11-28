@@ -428,6 +428,8 @@ h3.gh .info { vertical-align: 0; width: 20px; height: 20px; }
 button.item, label.item { cursor: pointer; }
 button.item { flex-wrap: nowrap; }
 button.item:hover, label.item:hover { background: var(--card-2); }
+label.item.off { cursor: default; }
+label.item.off:hover { background: none; }
 .item .lbl { flex: 1; min-width: 120px; display: flex; flex-direction: column; }
 .item .val { color: var(--text-2); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; font-size: 13px; }
 .item svg.chev { width: 16px; height: 16px; color: var(--text-3); }

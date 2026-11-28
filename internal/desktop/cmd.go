@@ -184,6 +184,9 @@ func run(ctx context.Context, env *cli.Env, args []string) int {
 		return cli.ExitError
 	}
 	defer app.Stop()
+	// Runs before Stop: a downloaded update goes in place as the app
+	// quits, so the next start is the new version.
+	defer app.applyOnQuit()
 	urlPath := filepath.Join(dir, urlFile)
 	if err := config.WriteFileAtomic(urlPath, []byte(srv.URL()), 0o600); err == nil {
 		defer os.Remove(urlPath)
