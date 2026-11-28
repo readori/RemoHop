@@ -111,6 +111,8 @@ func TestViewerMouseLockXvfb(t *testing.T) {
 			DX, DY float64
 		}
 		Req, First json.RawMessage
+		IMELock    []bool
+		IMESent    int
 	}
 	runViewerCheck(t, Options{FPS: 15}, "plock", &res, "PLOCK=1")
 	t.Logf("suggestion %q, lock requests %s then %s, sent while locked %+v", res.Suggestion, res.First, res.Req, res.Locked)
@@ -138,6 +140,9 @@ func TestViewerMouseLockXvfb(t *testing.T) {
 	}
 	if s, want := strings.Join(got, ", "), "move_by 3,-2, button 0 true, button 0 false"; s != want {
 		t.Errorf("sent while locked: %q, want %q", s, want)
+	}
+	if got := fmt.Sprint(res.IMELock); got != "[true false true false true false]" || res.IMESent != 0 {
+		t.Errorf("Ctrl+Alt+Shift+M with an input method, without a code, and from a toolbar button: locked after each %s (want lock, release, three times), M sent %d times", got, res.IMESent)
 	}
 	if len(res.Auto) != 0 {
 		t.Errorf("the click that locked the mouse was passed on: %+v", res.Auto)

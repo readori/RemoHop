@@ -195,7 +195,7 @@ html.fill #workspace, html.fill #panel-desktop:not([hidden]), html.fill #panel-t
 .stage canvas { display: block; outline: none; touch-action: none; max-width: none; background: #000; }
 .stage > #d-canvas { margin: auto; }
 .stage:fullscreen { height: 100vh; border-radius: 0; }
-.hud { position: absolute; top: 6px; left: 6px; margin: 0; background: rgba(0,0,0,.7); color: #ddd; padding: 4px 8px; border-radius: 4px; font: 12px var(--mono); pointer-events: none; }
+.hud { position: absolute; top: 6px; left: 6px; max-width: calc(100% - 12px); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; background: rgba(0,0,0,.7); color: #ddd; padding: 4px 8px; border-radius: 4px; font: 12px var(--mono); pointer-events: none; }
 /* Full screen without the Fullscreen API (iPhone Safari, the apps): the
    stage covers the window. A floating button leaves either kind. */
 .stage.pseudo-fs { position: fixed; inset: 0; z-index: 1000; height: auto; min-height: 0; border-radius: 0; }

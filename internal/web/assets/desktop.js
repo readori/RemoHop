@@ -301,7 +301,11 @@
     // encoders change their SPS (HRD parameters) with the bitrate.
     const sameDesc = (a, b) => (!a && !b) || (a && b && a.length === b.length && a.every((v, i) => v === b[i]));
     if (cfg && cfg.codec === want.codec && cfg.codedWidth === want.codedWidth && cfg.codedHeight === want.codedHeight &&
-        sameDesc(cfg.description, want.description) && decoder && decoder.state === 'configured') { waitKey = true; return; }
+        sameDesc(cfg.description, want.description) && decoder && decoder.state === 'configured') {
+      // The same stream after a change of mode (view only to control, say):
+      // the frames resume at a key frame, asked for rather than awaited.
+      waitKey = true; requestKey(); return;
+    }
     configuring = true;
     if (!await supported(want)) {
       want.hardwareAcceleration = 'no-preference';
@@ -466,8 +470,26 @@
   // (Mute appears, a language with longer words), full screen, the
   // footer's notice opens, a phone's on-screen keyboard (app.js). The
   // picture follows the box itself.
-  if (window.ResizeObserver) new ResizeObserver(() => layout()).observe($('d-stage'));
-  else addEventListener('resize', layout);
+  // The picture showing again (the Desktop tab, the desktop app's tab for
+  // this host, the window), or a canvas whose pixels the browser dropped
+  // while hidden (it may, to save memory), is drawn again from the frame
+  // kept, and the host is asked for a key frame: a host whose screen does
+  // not change sends nothing, and the picture stayed black until Refresh.
+  let stageShown = false;
+  function redrawShown() {
+    draw();
+    if (hello) requestKey(true);
+  }
+  function stageResized() {
+    const st = $('d-stage'), on = st.clientWidth > 0 && st.clientHeight > 0;
+    layout();
+    if (on && !stageShown) redrawShown();
+    stageShown = on;
+  }
+  if (window.ResizeObserver) new ResizeObserver(stageResized).observe($('d-stage'));
+  else addEventListener('resize', stageResized);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && stageShown) redrawShown(); });
+  canvas.addEventListener('contextrestored', redrawShown);
   $('d-stage').addEventListener('scroll', () => scheduleCursor());
 
   // ---- The remote pointer. A host that can (hello.cursor) leaves its
@@ -802,24 +824,32 @@
   canvas.addEventListener('keydown', e => {
     if (!inputOK()) return;
     e.preventDefault(); e.stopPropagation();
-    if (!e.code) return;
     // The page's own shortcut, kept from the host: Ctrl+Alt+Shift+M locks
     // or releases the mouse.
     if (P.isLockKey(e)) {
       if (!e.repeat) toggleLock();
-      swallowed.add(e.code);
+      swallowed.add(e.code || 'KeyM');
       return;
     }
+    if (!e.code) return;
     if (e.repeat && pressed.has(e.code) && noRepeat.has(e.code)) return;
     pressed.add(e.code); send({type: 'key', code: e.code, down: true});
   });
   canvas.addEventListener('keyup', e => {
     if (!inputOK()) return;
     e.preventDefault();
-    if (!e.code || swallowed.delete(e.code)) return;
+    if (swallowed.delete(e.code || 'KeyM') || !e.code) return;
     pressed.delete(e.code); send({type: 'key', code: e.code, down: false});
   });
   function releaseAll() { btnMask = 0; swallowed.clear(); if (pressed.size || buttons.size) { pressed.clear(); buttons.clear(); send({type: 'release_all'}); } }
+  // The shortcut works with the focus elsewhere on the Desktop tab too (a
+  // toolbar button), but not in a text field.
+  document.addEventListener('keydown', e => {
+    if (e.target === canvas || $('panel-desktop').hidden || !P.isLockKey(e)) return;
+    if (e.target.closest && e.target.closest('input, textarea, [contenteditable]')) return;
+    e.preventDefault();
+    if (!e.repeat) toggleLock();
+  });
   canvas.addEventListener('blur', releaseAll);
   addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });

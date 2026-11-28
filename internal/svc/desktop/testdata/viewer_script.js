@@ -7,6 +7,35 @@ const {chromium} = require('playwright');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// imeShortcut presses Ctrl+Alt+Shift+M as a machine with a Chinese input
+// method (or a tool synthesising input) delivers it, and reads whether the
+// mouse is locked after each: the physical key with key "Process" while
+// composing, twice (lock, release); a key event without a code, by its
+// virtual key, twice; and the physical key with another letter's value
+// with the focus on a toolbar button, twice.
+async function imeShortcut(page, canvasId, buttonId, lockedFn) {
+  return page.evaluate(async ([canvasId, buttonId, lockedFn]) => {
+    const locked = new Function('return (' + lockedFn + ')()');
+    const press = (el, init) => {
+      const o = Object.assign({ctrlKey: true, altKey: true, shiftKey: true, bubbles: true, cancelable: true}, init);
+      el.dispatchEvent(new KeyboardEvent('keydown', o));
+      el.dispatchEvent(new KeyboardEvent('keyup', o));
+    };
+    const wait = () => new Promise(r => setTimeout(r, 50));
+    const out = [];
+    const c = document.getElementById(canvasId);
+    c.focus();
+    for (const init of [{code: 'KeyM', key: 'Process', keyCode: 229, isComposing: true}, {code: '', key: 'M', keyCode: 77}]) {
+      for (let i = 0; i < 2; i++) { press(c, init); await wait(); out.push(locked()); }
+    }
+    const b = document.getElementById(buttonId);
+    b.focus();
+    for (let i = 0; i < 2; i++) { press(b, {code: 'KeyM', key: 'µ', keyCode: 77}); await wait(); out.push(locked()); }
+    c.focus();
+    return out;
+  }, [canvasId, buttonId, lockedFn.toString()]);
+}
+
 async function until(page, what, fn, arg, timeout = 30000) {
   const t0 = Date.now();
   for (;;) {
@@ -18,6 +47,36 @@ async function until(page, what, fn, arg, timeout = 30000) {
 }
 
 const checks = {
+  // The page's layout at several window sizes: the picture fills the
+  // window (its width or its height) and stays inside it, the toolbar
+  // stays inside it, and the stats, the "screen unavailable" banner and
+  // the Type box sit under the toolbar however many rows it wraps to.
+  async layout(page) {
+    await until(page, 'video', () => window.remohop.stats().decoded > 5);
+    const out = [];
+    for (const [w, h] of [[1280, 820], [900, 640], [800, 600], [390, 760]]) {
+      await page.setViewportSize({width: w, height: h});
+      await sleep(300);
+      await page.evaluate(() => document.getElementById('hud').classList.remove('hidden'));
+      await page.click('#btype');
+      await sleep(200);
+      out.push(await page.evaluate(([w, h]) => {
+        // The host's stats hide the banner again each second: shown and
+        // measured at once.
+        const p = document.getElementById('paused');
+        p.textContent = 'Remote screen unavailable: the secure desktop (a UAC prompt or the lock screen) is showing';
+        p.classList.remove('hidden');
+        const box = id => { const r = document.getElementById(id).getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom}; };
+        const bars = [...document.querySelectorAll('#bar > *')].filter(e => e.getBoundingClientRect().width).map(e => box(e.id));
+        return {w, h, picture: box('screen'), bar: box('bar'), bars, hud: box('hud'), paused: box('paused'), typebox: box('typebox'),
+                scroll: document.documentElement.scrollWidth - innerWidth};
+      }, [w, h]));
+      await page.click('#typeno');
+      await page.evaluate(() => { document.getElementById('hud').classList.add('hidden'); document.getElementById('paused').classList.add('hidden'); });
+    }
+    return out;
+  },
+
   // The colours drawn on the canvas at the points given in POINTS
   // ([[x, y], ...] in stream pixels), once the picture has settled.
   async colors(page) {
@@ -204,6 +263,9 @@ const checks = {
     const locked = await page.evaluate(() => window.__sent.filter(m => ['key', 'move', 'move_by', 'button'].includes(m.type)));
     await page.keyboard.press('Control+Alt+Shift+KeyM');
     await until(page, 'unlocked', () => !window.remohop.cursor().locked);
+    await page.evaluate(() => { window.__sent.length = 0; });
+    const imeLock = await imeShortcut(page, 'screen', 'bhud', () => window.remohop.cursor().locked);
+    const imeSent = await page.evaluate(() => window.__sent.filter(m => m.type === 'key' && m.code === 'KeyM').length);
     await page.click('#bplauto');
     await page.evaluate(() => { window.__sent.length = 0; window.__lockReq.length = 0; });
     await page.mouse.move(cx, cy);
@@ -211,7 +273,7 @@ const checks = {
     await until(page, 'locked by a click', () => window.remohop.cursor().locked);
     await page.mouse.up();
     await sleep(200);
-    return {suggestion, css, locked, req: await page.evaluate(() => window.__lockReq),
+    return {suggestion, css, locked, imeLock, imeSent, req: await page.evaluate(() => window.__lockReq),
             auto: await page.evaluate(() => window.__sent.filter(m => m.type === 'button')),
             first: await page.evaluate(() => window.__firstReq)};
   },

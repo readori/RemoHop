@@ -7,6 +7,35 @@
 const {chromium} = require('playwright');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// imeShortcut presses Ctrl+Alt+Shift+M as a machine with a Chinese input
+// method (or a tool synthesising input) delivers it, and reads whether the
+// mouse is locked after each: the physical key with key "Process" while
+// composing, twice (lock, release); a key event without a code, by its
+// virtual key, twice; and the physical key with another letter's value
+// with the focus on a toolbar button, twice.
+async function imeShortcut(page, canvasId, buttonId, lockedFn) {
+  return page.evaluate(async ([canvasId, buttonId, lockedFn]) => {
+    const locked = new Function('return (' + lockedFn + ')()');
+    const press = (el, init) => {
+      const o = Object.assign({ctrlKey: true, altKey: true, shiftKey: true, bubbles: true, cancelable: true}, init);
+      el.dispatchEvent(new KeyboardEvent('keydown', o));
+      el.dispatchEvent(new KeyboardEvent('keyup', o));
+    };
+    const wait = () => new Promise(r => setTimeout(r, 50));
+    const out = [];
+    const c = document.getElementById(canvasId);
+    c.focus();
+    for (const init of [{code: 'KeyM', key: 'Process', keyCode: 229, isComposing: true}, {code: '', key: 'M', keyCode: 77}]) {
+      for (let i = 0; i < 2; i++) { press(c, init); await wait(); out.push(locked()); }
+    }
+    const b = document.getElementById(buttonId);
+    b.focus();
+    for (let i = 0; i < 2; i++) { press(b, {code: 'KeyM', key: 'µ', keyCode: 77}); await wait(); out.push(locked()); }
+    c.focus();
+    return out;
+  }, [canvasId, buttonId, lockedFn.toString()]);
+}
+
 (async () => {
   const browser = await chromium.launch({args: ['--no-sandbox']});
   const page = await browser.newPage({viewport: {width: 1200, height: 800}, deviceScaleFactor: 2});
@@ -129,6 +158,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await sleep(200);
     out.lockedSent = await page.evaluate(() => window.__sent.filter(m => ['key', 'move', 'move_by', 'button'].includes(m.type)));
     out.unlocked = await page.evaluate(() => !window.remohopDesktop.cursor().locked);
+    await page.evaluate(() => { window.__sent.length = 0; });
+    out.imeLock = await imeShortcut(page, 'd-canvas', 'd-stats', () => window.remohopDesktop.cursor().locked);
+    out.imeSent = await page.evaluate(() => window.__sent.filter(m => m.type === 'key' && m.code === 'KeyM').length);
     // Auto lock: a click while the remote pointer is hidden locks, and is
     // not passed on; the choice is remembered.
     await page.click('#d-plauto');

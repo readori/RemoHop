@@ -97,6 +97,8 @@ func TestDesktopTabBrowser(t *testing.T) {
 		}
 		LockedSent []sentMsg
 		Unlocked   bool
+		IMELock    []bool
+		IMESent    int
 		Auto       struct {
 			Locked  bool
 			Stored  string
@@ -174,6 +176,9 @@ func TestDesktopTabBrowser(t *testing.T) {
 	mods := "key ControlLeft true, key AltLeft true, key ShiftLeft true, key ShiftLeft false, key AltLeft false, key ControlLeft false"
 	if got, want := strings.Join(sent, ", "), mods+", move_by 3,-2, button 0 true rel, button 0 false rel, "+mods; got != want || !res.Unlocked {
 		t.Errorf("sent while locked (unlocked again: %v)\n%s\nwant\n%s", res.Unlocked, got, want)
+	}
+	if got := fmt.Sprint(res.IMELock); got != "[true false true false true false]" || res.IMESent != 0 {
+		t.Errorf("Ctrl+Alt+Shift+M with an input method, without a code, and from a toolbar button: locked after each %s (want lock, release, three times), M sent %d times", got, res.IMESent)
 	}
 	if a := res.Auto; !a.Locked || a.Stored != "1" || a.Buttons != 0 {
 		t.Errorf("auto lock: %+v", a)
@@ -394,6 +399,7 @@ func checkPageAudio(t *testing.T, codec string, asked []map[string]any, on, mute
 // the picture, not the page, and sends nothing; Fit shows the whole
 // picture again; the page says when the view changes.
 func TestDesktopTabZoom(t *testing.T) {
+	const W, H = 1920, 1080
 	j := runDesktopScript(t, "desktop_zoom.js")
 	type px struct{ X, Y float64 }
 	type look struct {
@@ -431,6 +437,10 @@ func TestDesktopTabZoom(t *testing.T) {
 			Sent int
 		}
 		Views   int
+		Reshown *struct {
+			Px                       px
+			Keyframes, ModeKeyframes int
+		}
 		Pointer struct {
 			At      []float64
 			Overlay *struct{ X, Y float64 }
@@ -502,6 +512,11 @@ func TestDesktopTabZoom(t *testing.T) {
 	if p := res.Phone.Pinch; p == nil || p.Zoom < 2 || p.PageScale != 1 || p.ScrollW > 0 || len(p.Sent) > 0 ||
 		math.Abs(p.Before.X-p.After.X) > 12 || math.Abs(p.Before.Y-p.After.Y) > 12 {
 		t.Errorf("pinch on the phone: %+v", p)
+	}
+	// The picture shown again after its tab was hidden (black until
+	// Refresh in the desktop app), and after a change of mode.
+	if r := res.Desktop.Reshown; r == nil || math.Abs(r.Px.X-W/2) > 4 || math.Abs(r.Px.Y-H/2) > 4 || r.Keyframes < 1 || r.ModeKeyframes < 1 {
+		t.Errorf("shown again: %+v (want the middle of the picture drawn, key frames asked for)", r)
 	}
 	if p := res.Desktop.Pointer; p.Overlay == nil || math.Abs(p.Overlay.X-p.At[0]) > 1.5 || math.Abs(p.Overlay.Y-p.At[1]) > 1.5 || res.Desktop.PointerOutside != nil {
 		t.Errorf("remote pointer at 4x: drawn at %+v, want %v; outside the part shown: %+v", p.Overlay, p.At, res.Desktop.PointerOutside)

@@ -112,6 +112,32 @@ async function run(browser, phone) {
   const sent = () => page.evaluate(() => window.__sent.splice(0).filter(m => m.type === 'button' || m.type === 'move'));
 
   out.fitted = await look();
+  // Hidden and shown again (the desktop app's tab for this host), the
+  // canvas's pixels dropped meanwhile: the picture is drawn again from the
+  // frame kept, and a key frame is asked for. And the same stream after a
+  // change of mode (a new hello, control granted): a key frame is asked
+  // for rather than awaited.
+  {
+    await page.evaluate(() => { window.__sent.length = 0; document.getElementById('panel-desktop').hidden = true; });
+    await sleep(150);
+    await page.evaluate(() => {
+      const c = document.getElementById('d-canvas');
+      c.getContext('2d').clearRect(0, 0, c.width, c.height);
+      document.getElementById('panel-desktop').hidden = false;
+    });
+    await sleep(150);
+    const b = (await look()).box;
+    const px = (await look([[b.l + b.w / 2, b.t + b.h / 2]])).px[0];
+    const keyframes = await page.evaluate(() => window.__sent.splice(0).filter(m => m.type === 'keyframe').length);
+    await deliver({type: 'hello', input: false, cursor: true, codec: 'avc1.42001f', width: W, height: H, screen_width: W, screen_height: H, encoder: 'x', displays: []});
+    await sleep(100);
+    await deliver({type: 'hello', input: true, cursor: true, codec: 'avc1.42001f', width: W, height: H, screen_width: W, screen_height: H, encoder: 'x', displays: []});
+    await sleep(1200);
+    const modeKeyframes = await page.evaluate(() => window.__sent.splice(0).filter(m => m.type === 'keyframe').length);
+    await frame(2);
+    await sleep(200);
+    out.reshown = {px, keyframes, modeKeyframes};
+  }
   for (const z of [2, 4]) {
     // Zoom in about a point a third of the way into the picture.
     await page.evaluate(z => { const r = document.getElementById('d-canvas').getBoundingClientRect(); window.remohopDesktop.zoomAt(z, r.left + r.width / 3, r.top + r.height / 3); }, z);
