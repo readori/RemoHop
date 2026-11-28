@@ -34,7 +34,14 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 	if idx >= len(ds) {
 		return captureSpec{}, fmt.Errorf("display %d does not exist (the host has %d)", display, len(ds))
 	}
-	device := func(fps int) []string {
+	// cursor is AVFoundation's capture_cursor: whether the picture shows
+	// the mouse pointer. Without it the client draws the pointer from
+	// what cursor_darwin.go reads.
+	device := func(fps int, cursor bool) []string {
+		capCursor := "0"
+		if cursor {
+			capCursor = "1"
+		}
 		return []string{
 			"-f", "avfoundation",
 			"-thread_queue_size", "2",
@@ -42,32 +49,38 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 			// offered by screen devices: it would log an error on every
 			// start and fall back to a format of its own choosing.
 			"-pixel_format", "bgr0",
-			"-capture_cursor", "1",
+			"-capture_cursor", capCursor,
 			"-framerate", strconv.Itoa(fps),
 			"-i", fmt.Sprintf("Capture screen %d:none", idx),
 		}
 	}
 	spec := captureSpec{
-		screen: idx,
-		width:  ds[idx].PixelWidth,
-		height: ds[idx].PixelHeight,
-		input:  device(fps),
+		screen:   idx,
+		width:    ds[idx].PixelWidth,
+		height:   ds[idx].PixelHeight,
+		input:    device(fps, true),
+		noCursor: device(fps, false),
 	}
 	// macOS hands the screen to one AVFoundation capture at a time: a
 	// second one, started while the first runs, never gets a frame. So the
 	// sessions of this host share one capture (capture_hub.go).
 	// REMOHOP_MAC_DIRECT_CAPTURE=1 gives every session its own device capture
 	// instead, as a way out should the shared one misbehave on some Mac.
+	// The shared capture leaves the pointer out only while no session
+	// needs it in the picture (see capture_hub.go).
 	if w, h := spec.width&^1, spec.height&^1; w > 0 && h > 0 && os.Getenv("REMOHOP_MAC_DIRECT_CAPTURE") != "1" {
+		key := fmt.Sprintf("avfoundation:%d", idx)
 		spec.input = hubInput(w, h, fps)
+		spec.noCursor = spec.input
 		spec.filter = yuvSource(hubColor)
-		spec.attach = func(fps int) (*os.File, func(), error) {
+		spec.attach = func(fps int, cursor bool) (*os.File, func(), error) {
 			ffmpeg, err := ffmpegPath()
 			if err != nil {
 				return nil, nil, err
 			}
-			return attachCapture(fmt.Sprintf("avfoundation:%d", idx), ffmpeg, device, nil, w, h, fps)
+			return attachCapture(key, ffmpeg, device, nil, w, h, fps, cursor)
 		}
+		spec.cursorShown = func() bool { return hubShowsCursor(key) }
 	}
 	for _, d := range ds {
 		// Positions in the pixels of each display's own scale.

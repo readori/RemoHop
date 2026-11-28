@@ -24,7 +24,7 @@ func TestCaptureHub(t *testing.T) {
 	}
 	const w, h = 320, 240
 	var started []int
-	input := func(fps int) []string {
+	input := func(fps int, _ bool) []string {
 		started = append(started, fps)
 		return []string{"-re", "-f", "lavfi", "-i", fmt.Sprintf("testsrc=s=%dx%d:r=%d", w, h, fps)}
 	}
@@ -42,7 +42,7 @@ func TestCaptureHub(t *testing.T) {
 			*n++
 		}
 	}
-	slowR, slowRelease, err := attachCapture(key, ffmpeg, input, nil, w, h, 10)
+	slowR, slowRelease, err := attachCapture(key, ffmpeg, input, nil, w, h, 10, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestCaptureHub(t *testing.T) {
 	slowDone, fastDone := make(chan struct{}), make(chan struct{})
 	go count(slowR, &slow, slowDone)
 	time.Sleep(time.Second)
-	fastR, fastRelease, err := attachCapture(key, ffmpeg, input, nil, w, h, 30)
+	fastR, fastRelease, err := attachCapture(key, ffmpeg, input, nil, w, h, 30, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestCaptureHub(t *testing.T) {
 	}
 
 	// A capture that cannot start says why.
-	_, _, err = attachCapture(key+"bad", ffmpeg, func(int) []string { return []string{"-f", "lavfi", "-i", "nosuchsource"} }, nil, w, h, 10)
+	_, _, err = attachCapture(key+"bad", ffmpeg, func(int, bool) []string { return []string{"-f", "lavfi", "-i", "nosuchsource"} }, nil, w, h, 10, true)
 	if err == nil || !strings.Contains(err.Error(), "screen capture failed") {
 		t.Errorf("a failing capture: %v", err)
 	}
@@ -131,11 +131,11 @@ func TestCaptureHubColors(t *testing.T) {
 		t.Skip("ffmpeg not installed")
 	}
 	const w, h = 64, 48
-	input := func(fps int) []string {
+	input := func(fps int, _ bool) []string {
 		return []string{"-re", "-f", "lavfi", "-i", fmt.Sprintf("color=c=0x1e90ff:s=%dx%d:r=%d,format=bgr0", w, h, fps)}
 	}
 	key := fmt.Sprintf("test:%s:%d", t.Name(), time.Now().UnixNano())
-	r, release, err := attachCapture(key, ffmpeg, input, nil, w, h, 10)
+	r, release, err := attachCapture(key, ffmpeg, input, nil, w, h, 10, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,4 +192,90 @@ func TestHubReaderRate(t *testing.T) {
 			t.Errorf("reader at %d fps got %d frames in 10 s of a %d fps capture", want, got, capFPS)
 		}
 	}
+}
+
+// The shared capture leaves the pointer out while every reader draws it
+// itself, draws it in while one reader needs it, and leaves it out again
+// once that reader has gone; the other reader keeps its pipe throughout.
+func TestCaptureHubPointer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the shared capture is used on macOS hosts; its pipes are tested on Unix")
+	}
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	const w, h = 64, 48
+	// The synthetic "pointer" makes the picture white instead of black.
+	input := func(fps int, cursor bool) []string {
+		c := "black"
+		if cursor {
+			c = "white"
+		}
+		return []string{"-re", "-f", "lavfi", "-i", fmt.Sprintf("color=c=%s:s=%dx%d:r=%d", c, w, h, fps)}
+	}
+	key := fmt.Sprintf("test:%s:%d", t.Name(), time.Now().UnixNano())
+	// luma reads frames from r and sends each one's first luma byte.
+	luma := func(r *os.File) chan byte {
+		ch := make(chan byte, 1024)
+		go func() {
+			defer close(ch)
+			buf := make([]byte, w*h*3/2)
+			for {
+				if _, err := io.ReadFull(r, buf); err != nil {
+					return
+				}
+				ch <- buf[0]
+			}
+		}()
+		return ch
+	}
+	// await waits for a frame that is bright (the pointer drawn) or not.
+	await := func(ch chan byte, bright bool, what string) {
+		t.Helper()
+		deadline := time.After(10 * time.Second)
+		for {
+			select {
+			case y, ok := <-ch:
+				if !ok {
+					t.Fatalf("%s: the reader's pipe ended", what)
+				}
+				if (y > 128) == bright {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("%s: no such frame within 10 s", what)
+			}
+		}
+	}
+
+	drawR, drawRelease, err := attachCapture(key, ffmpeg, input, nil, w, h, 10, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer drawR.Close()
+	drawFrames := luma(drawR)
+	await(drawFrames, false, "a reader that draws the pointer")
+	if hubShowsCursor(key) {
+		t.Error("the capture reports the pointer in its picture with no reader needing it")
+	}
+
+	needR, needRelease, err := attachCapture(key, ffmpeg, input, nil, w, h, 10, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	needFrames := luma(needR)
+	await(needFrames, true, "a reader that needs the pointer")
+	await(drawFrames, true, "the first reader, while the second needs the pointer")
+	if !hubShowsCursor(key) {
+		t.Error("the capture does not report the pointer in its picture")
+	}
+
+	needRelease()
+	needR.Close()
+	await(drawFrames, false, "the first reader, once the second has left")
+	if hubShowsCursor(key) {
+		t.Error("the capture reports the pointer after the reader that needed it left")
+	}
+	drawRelease()
 }
