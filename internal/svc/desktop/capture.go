@@ -61,6 +61,17 @@ type captureSpec struct {
 	// gpuFailed records that an encoder fed by the gpu chain failed in a
 	// session, so that the next start uses the default chain.
 	gpuFailed func(enc *encoder)
+	// backend names the capture for logs and messages ("ddagrab",
+	// "gdigrab"); "" means captureName works it out from input.
+	backend string
+	// fallback, when set, is another way to capture the same screen that
+	// works in more places (Windows: GDI instead of Desktop Duplication),
+	// for a session whose encoders get no picture from this one (see
+	// stall.go). primaryFailed records that this capture delivered
+	// nothing where the fallback worked, so that the next sessions start
+	// with the fallback.
+	fallback      func() (captureSpec, error)
+	primaryFailed func()
 }
 
 // injector delivers input events on the host.
