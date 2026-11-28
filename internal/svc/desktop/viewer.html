@@ -369,7 +369,6 @@ button.on{background:#7a2020;border-color:#c44}
     return out;
   }
 
-  // Enable the controls the host offers, and say why the others are off.
   // The 10-bit option says whether it is on, and is offered where the
   // host can switch this session to 10-bit (its encoder and this browser
   // can both do it).
@@ -377,9 +376,10 @@ button.on{background:#7a2020;border-color:#c44}
     const o = $('otenbit');
     o.textContent = '10-bit colour: ' + (tenBit ? 'on' : 'off');
     o.disabled = !(hello && (hello.ten_bit_available || hello.bit_depth === 10));
-    o.title = o.disabled ? 'Unavailable: needs a GPU encoder on the host and a browser that decodes HEVC Main 10 or 10-bit AV1' : '';
+    o.title = o.disabled ? 'Unavailable: needs an encoder with a 10-bit mode on the host (a GPU HEVC or AV1 encoder) and a browser that decodes HEVC Main 10 or 10-bit AV1' : '';
   }
 
+  // Enable the controls the host offers, and say why the others are off.
   function updateControls(h) {
     tenBitOption();
     canInput = h.input && !h.view_only;

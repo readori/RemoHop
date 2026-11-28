@@ -84,7 +84,10 @@ func (f *fakeDesktop) serve(ctx context.Context, c *peer.Conn, s peer.Stream, re
 			f.ctl <- ctl
 		case "decode_error":
 			f.ctl <- ctl
-			b, _ := json.Marshal(desktop.Reply{ID: ctl.ID, Type: ctl.Type, Error: f.decodeErr})
+			f.mu.Lock()
+			refusal := f.decodeErr
+			f.mu.Unlock()
+			b, _ := json.Marshal(desktop.Reply{ID: ctl.ID, Type: ctl.Type, Error: refusal})
 			if err := wire.WriteFrame(s, 'R', b); err != nil {
 				return err
 			}
