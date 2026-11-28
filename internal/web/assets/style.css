@@ -189,7 +189,9 @@ html.fill #workspace, html.fill #panel-desktop:not([hidden]), html.fill #panel-t
    picture can shrink with the window. The picture is centred with auto
    margins, which, unlike centring the stage's content, keep all of a
    picture bigger than the stage (Actual size) within scrolling reach. */
-.stage { position: relative; background: #000; border-radius: 10px; overflow: auto; display: flex; flex: 1 1 0; min-height: 200px; contain: size; }
+/* Touches on the stage are the picture's (desktop.js): the page does not
+   scroll or zoom under them. */
+.stage { position: relative; background: #000; border-radius: 10px; overflow: auto; display: flex; flex: 1 1 0; min-height: 200px; contain: size; touch-action: none; }
 .stage canvas { display: block; outline: none; touch-action: none; max-width: none; background: #000; }
 .stage > #d-canvas { margin: auto; }
 .stage:fullscreen { height: 100vh; border-radius: 0; }

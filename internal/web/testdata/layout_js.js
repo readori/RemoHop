@@ -124,7 +124,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         await page.waitForFunction(() => window.__wss.some(x => /desktop\/ws/.test(x.url)));
         await page.evaluate(() => window.__wss.filter(x => /desktop\/ws/.test(x.url)).pop().onmessage({data: JSON.stringify({type: 'hello', input: true,
           codec: 'avc1.42001f', width: 1920, height: 1080, encoder: 'libx264', displays: [{width: 1920, height: 1080}, {width: 2560, height: 1440}]})}));
-        await page.waitForFunction(() => document.getElementById('d-canvas').width === 1920);
+        await page.waitForFunction(() => window.remohopDesktop.view().stream.w === 1920);
         await sleep(200);
         const one = await fits('picture');
         await page.evaluate(() => { document.getElementById('d-mute').hidden = false; });
