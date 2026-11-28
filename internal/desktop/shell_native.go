@@ -38,6 +38,8 @@ type nativeShell struct {
 	mu      sync.Mutex
 	names   []string
 	quitted bool
+	// shown: the main window is on screen, not put away in the tray.
+	shown bool
 }
 
 func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *slog.Logger) error {
@@ -49,7 +51,7 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 	if data == "" {
 		data = filepath.Join(app.Dir(), "webview")
 	}
-	sh := &nativeShell{app: app, srv: srv, log: log, info: info}
+	sh := &nativeShell{app: app, srv: srv, log: log, info: info, shown: true}
 	cfg := nativeui.Config{AppID: "remohop", DataDir: data, IconPNG: trayPNG, TemplatePNG: trayTemplatePNG,
 		OnReopen: sh.Show, OnQuitRequest: sh.Quit}
 	go func() {
@@ -67,6 +69,7 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 			return
 		}
 		sh.main = w
+		sh.setShown(!(o.hidden && sh.tray))
 		srv.SetUI(sh)
 		app.SetHooks(Hooks{
 			Request:  func(Request) { sh.Show() },
@@ -104,10 +107,25 @@ func (sh *nativeShell) refreshTray() {
 func (sh *nativeShell) onMainClose() bool {
 	if sh.tray {
 		sh.main.Hide()
+		sh.setShown(false)
 		return false
 	}
 	sh.Quit()
 	return false
+}
+
+func (sh *nativeShell) setShown(on bool) {
+	sh.mu.Lock()
+	sh.shown = on
+	sh.mu.Unlock()
+}
+
+// Visible reports whether the main window is on screen (an upgrade
+// restarts into the tray when it is not).
+func (sh *nativeShell) Visible() bool {
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	return sh.shown
 }
 
 // setBanner shows the "being controlled" banner while anyone is connected.
@@ -132,6 +150,7 @@ func (sh *nativeShell) setBanner(names []string) {
 }
 
 func (sh *nativeShell) Show() {
+	sh.setShown(true)
 	sh.ui.Dispatch(func() {
 		if sh.main != nil {
 			sh.main.Show()
@@ -143,6 +162,7 @@ func (sh *nativeShell) Hide() {
 	sh.ui.Dispatch(func() {
 		if sh.main != nil && sh.tray {
 			sh.main.Hide()
+			sh.setShown(false)
 		}
 	})
 }

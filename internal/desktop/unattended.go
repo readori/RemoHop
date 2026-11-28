@@ -22,6 +22,7 @@ import (
 	"github.com/readori/RemoHop/internal/ffmpeg"
 	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/signal"
+	"github.com/readori/RemoHop/internal/update"
 )
 
 // Unattended access: this computer reachable without anyone at it, from
@@ -49,6 +50,10 @@ type UnattendedState struct {
 	// StatusError is why the service's status could not be read (shown in
 	// the diagnostic report only).
 	StatusError string `json:"status_error,omitempty"`
+	// Outdated is the older version the Windows service still runs after
+	// the app was upgraded: its copy of the program in Program Files is
+	// replaced only by an administrator (UpdateService).
+	Outdated string `json:"outdated,omitempty"`
 }
 
 type unattendedCache struct {
@@ -58,6 +63,11 @@ type unattendedCache struct {
 	busy  bool
 	err   string
 	winID string
+	// The version of the program the service runs, and the file it was
+	// read from (path, size, time), so that it is asked only when that
+	// changes.
+	svcKey string
+	svcVer string
 }
 
 var unattended unattendedCache
@@ -71,24 +81,35 @@ func serviceStatus(ctx context.Context) (installed, running bool) {
 // serviceStatusErr is serviceStatus with the reason the status could not
 // be read, if it could not.
 func serviceStatusErr(ctx context.Context) (installed, running bool, why string) {
+	st, why := serviceInfo(ctx)
+	return st.Installed, st.Running, why
+}
+
+// svcInfo is what `remohop service status --json` says about the service.
+type svcInfo struct {
+	Installed bool `json:"installed"`
+	Running   bool `json:"running"`
+	// Exe is the program the service runs.
+	Exe string `json:"exe"`
+}
+
+// serviceInfo reads the service's status, or says why it could not.
+func serviceInfo(ctx context.Context) (svcInfo, string) {
 	c := cli.Lookup("service")
 	if c == nil {
-		return false, false, "this program cannot manage services"
+		return svcInfo{}, "this program cannot manage services"
 	}
 	var out, errb bytes.Buffer
 	c.Run(ctx, &cli.Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb}, []string{"status", "--json"})
-	var st struct {
-		Installed bool `json:"installed"`
-		Running   bool `json:"running"`
-	}
+	var st svcInfo
 	if json.Unmarshal(out.Bytes(), &st) != nil {
-		why = cli.Sanitize(strings.TrimSpace(errb.String()))
+		why := cli.Sanitize(strings.TrimSpace(errb.String()))
 		if why == "" {
 			why = "no answer"
 		}
-		return false, false, why
+		return svcInfo{}, why
 	}
-	return st.Installed, st.Running, ""
+	return st, ""
 }
 
 // UnattendedState reports unattended access (the service is asked at most
@@ -108,8 +129,9 @@ func (a *App) UnattendedState() UnattendedState {
 // readUnattended asks the service how it is. unattended.mu is held.
 func (a *App) readUnattended() {
 	u := &unattended
-	installed, running, why := serviceStatusErr(a.ctx)
-	u.st = UnattendedState{Available: unattendedAvailable(), Installed: installed, Running: running, Admin: runtime.GOOS == "windows", StatusError: why}
+	si, why := serviceInfo(a.ctx)
+	installed := si.Installed
+	u.st = UnattendedState{Available: unattendedAvailable(), Installed: installed, Running: si.Running, Admin: runtime.GOOS == "windows", StatusError: why}
 	if installed {
 		if runtime.GOOS == "windows" {
 			if u.winID == "" {
@@ -118,6 +140,12 @@ func (a *App) readUnattended() {
 				a.mu.Unlock()
 			}
 			u.st.ID = u.winID
+			a.mu.Lock()
+			current := a.upd.current
+			a.mu.Unlock()
+			if v := u.serviceVersion(a.ctx, si.Exe); update.Newer(current, v) {
+				u.st.Outdated = v
+			}
 		} else if hs, _ := hostd.ReadStatus(a.dir); hs != nil {
 			u.st.ID = signal.FormatID(hs.ID)
 		}
@@ -465,7 +493,7 @@ func (a *App) readElevated(op, result string) (elevatedResult, error) {
 	return r, nil
 }
 
-const unattendedUsage = `Usage: desktop-unattended enable|disable|status|disconnect|password|ffmpeg --result FILE
+const unattendedUsage = `Usage: desktop-unattended enable|disable|status|disconnect|password|ffmpeg|update --result FILE
                           [--password-file FILE] [--id N] [--reveal]
 
 The administrator steps of the desktop app's "Unattended access" (Windows),
@@ -473,10 +501,11 @@ which the app starts elevated, one at a time, when the user asks: install
 the RemoHop service with --unattended and set its password (enable), remove
 it (disable), report its ID and sessions (status; with --reveal also its
 password, which the user asked to see), end a session (disconnect,
---id 0 for all), change its password (password) or install ffmpeg for it
-(ffmpeg). Enable installs ffmpeg for the service too when it has none (as
-ffmpeg does): it writes its result with "more" first, then the final one.
-Not meant to be typed.
+--id 0 for all), change its password (password), install ffmpeg for it
+(ffmpeg) or put this program in place of the service's older copy and
+restart it, keeping its password and identity (update). Enable installs
+ffmpeg for the service too when it has none (as ffmpeg does): it writes its
+result with "more" first, then the final one. Not meant to be typed.
 `
 
 func init() {
@@ -496,7 +525,7 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 	pwFile := fs.String("password-file", "", "")
 	id := fs.Int("id", 0, "")
 	reveal := fs.Bool("reveal", false, "")
-	known := map[string]bool{"enable": true, "disable": true, "status": true, "disconnect": true, "password": true, "ffmpeg": true}
+	known := map[string]bool{"enable": true, "disable": true, "status": true, "disconnect": true, "password": true, "ffmpeg": true, "update": true}
 	if err := fs.Parse(args[1:]); err != nil || *result == "" || !known[op] {
 		env.Errorf("%s", unattendedUsage)
 		return cli.ExitUsage
@@ -553,6 +582,22 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 		case "disconnect":
 			n, err := hostd.ControlDisconnect(dir, *id)
 			r.Closed = n
+			return err
+		case "update":
+			// Installing over the service is its upgrade step: it stops
+			// the service, copies this program over its copy in Program
+			// Files and starts it again. Its settings in ProgramData (the
+			// password, identity, pairings) and its ffmpeg stay.
+			if installed, _ := serviceStatus(ctx); !installed {
+				return errors.New("unattended access is not on")
+			}
+			logFrom := fileSize(filepath.Join(dir, "service.log"))
+			sigArgs := serviceSignalArgs()
+			if err := runService(ctx, append([]string{"install", "--unattended"}, sigArgs...)...); err != nil {
+				return err
+			}
+			id, err := waitServiceID(ctx, dir, logFrom, sigArgs[0] == "--no-signal", 30*time.Second)
+			r.ID = id
 			return err
 		}
 		pw, err := os.ReadFile(*pwFile)
