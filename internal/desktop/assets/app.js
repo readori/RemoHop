@@ -71,7 +71,7 @@
       'ff.linux': "Install it with your system's package manager, for example: sudo apt install ffmpeg",
       'help.incoming': 'While this is on, someone with this ID and password can ask to connect. You decide each time what they may do.',
       's.view': 'View', 's.control': 'Control', 's.files': 'Files', 's.disc': 'Disconnect', 's.remembered': 'Remembered',
-      'un.title': 'Unattended access', 'un.creds': 'Unattended ID and password', 'un.credsoff': 'Unattended access is off. Turn it on from Home.', 'un.admin3': 'Show asks Windows for an administrator.', 'un.runok': 'Running', 'un.idl': 'Unattended ID', 'un.pwl': 'Unattended password', 'un.getid': 'Show ID', 'un.nopw': 'The service has no password set.', 'un.off': 'Off', 'un.on': 'On', 'un.running': 'Running · ID {id}', 'un.stopped': 'Installed, not running',
+      'un.title': 'Unattended access', 'un.creds': 'Unattended ID and password', 'un.credsoff': 'Unattended access is off. Turn it on from Home.', 'un.runok': 'Running', 'un.idl': 'Unattended ID', 'un.pwl': 'Unattended password', 'un.getid': 'Show ID', 'un.nopw': 'The service has no password set.', 'un.off': 'Off', 'un.on': 'On', 'un.running': 'Running · ID {id}', 'un.stopped': 'Installed, not running',
       'un.setup': 'Set up', 'un.disable': 'Turn off', 'un.busy': 'Working…', 'un.wait': 'Turning on… Windows asks for administrator permission first; then it takes a few seconds.', 'un.enable': 'Turn on',
       'un.lead': 'Choose a strong password. Anyone with this ID and password can connect without asking.',
       'un.pw': 'Password', 'un.pw2': 'Repeat', 'un.gen': 'Suggest a strong password', 'un.admin': 'Windows will ask for an administrator.',
@@ -168,7 +168,7 @@
       'ff.linux': '请用系统的包管理器安装，例如：sudo apt install ffmpeg',
       'help.incoming': '打开后，知道这个 ID 和密码的人可以请求连接。每次由你决定对方能做什么。',
       's.view': '查看', 's.control': '控制', 's.files': '文件', 's.disc': '断开', 's.remembered': '已记住',
-      'un.title': '无人值守访问', 'un.creds': '无人值守 ID 与密码', 'un.credsoff': '无人值守访问未开启，请先在“首页”打开开关。', 'un.admin3': '点“显示”时 Windows 会要求管理员授权。', 'un.runok': '运行中', 'un.idl': '无人值守 ID', 'un.pwl': '无人值守密码', 'un.getid': '查看 ID', 'un.nopw': '服务还没有设置密码。', 'un.off': '未开启', 'un.on': '已开启', 'un.running': '运行中 · ID {id}', 'un.stopped': '已安装，未运行',
+      'un.title': '无人值守访问', 'un.creds': '无人值守 ID 与密码', 'un.credsoff': '无人值守访问未开启，请先在“首页”打开开关。', 'un.runok': '运行中', 'un.idl': '无人值守 ID', 'un.pwl': '无人值守密码', 'un.getid': '查看 ID', 'un.nopw': '服务还没有设置密码。', 'un.off': '未开启', 'un.on': '已开启', 'un.running': '运行中 · ID {id}', 'un.stopped': '已安装，未运行',
       'un.setup': '设置', 'un.disable': '关闭', 'un.busy': '处理中…', 'un.wait': '正在开启… Windows 会先请求管理员权限，确认后几秒内完成。', 'un.enable': '开启',
       'un.lead': '请设一个强密码。知道这个 ID 和密码的人无需你同意即可连接。',
       'un.pw': '密码', 'un.pw2': '再输一次', 'un.gen': '生成强密码', 'un.admin': 'Windows 会要求管理员授权。',
@@ -962,11 +962,13 @@
     $('un-open-st').className = 'status ' + ucls; $('un-open-t').textContent = us;
     $('un-manage').hidden = !u.installed || !!u.busy;
     $('svc-row').hidden = !u.installed;
-    $('un-admin2').hidden = !u.needs_admin;
+    // Buttons that make Windows ask for an administrator carry its shield,
+    // and say so when hovered (no fine print under them).
+    document.documentElement.classList.toggle('needs-admin', !!u.needs_admin);
+    for (const id of ['un-sess', 'un-pw', 'un-ok', 'un-idget', 'un-reveal']) $(id).title = u.needs_admin ? t('un.admin') : '';
     // The service's own ID and password (another ID than this app's on
     // Windows). The password shows only when asked for, and hides again.
     $('un-creds').hidden = !u.installed; $('un-creds-off').hidden = !!u.installed;
-    $('un-admin3').hidden = !u.installed || !u.needs_admin;
     if (!u.installed) unPw = null;
     $('un-id').textContent = u.id || '—'; $('un-id').dataset.value = u.id || '';
     $('un-idcopy').hidden = !u.id; $('un-idget').hidden = !!u.id;
@@ -1075,8 +1077,7 @@
     }
     pwMode = 'enable';
     $('un-pw1').value = $('un-pw2').value = ''; $('un-err').textContent = '';
-    $('un-admin').hidden = S.unattended && !S.unattended.needs_admin;
-    $('un-ok').textContent = t('un.enable');
+    $('un-ok-t').textContent = t('un.enable');
     $('dlg-un').showModal();
   });
   let pwMode = 'enable';
@@ -1093,13 +1094,13 @@
     ev.preventDefault();
     if ($('un-pw1').value !== $('un-pw2').value) { $('un-err').textContent = t('un.mismatch'); return; }
     $('un-ok').disabled = true; $('un-err').textContent = ''; $('un-wait').hidden = false;
-    const label = $('un-ok').textContent; $('un-ok').textContent = t('un.busy');
+    const label = $('un-ok-t').textContent; $('un-ok-t').textContent = t('un.busy');
     try {
       await api(pwMode === 'change' ? 'unattended/password' : 'unattended/enable', {password: $('un-pw1').value});
       $('dlg-un').close();
       if (pwMode === 'change') snack(t('un.pwdone'));
     }
-    catch (e) { $('un-err').textContent = errText(e); } finally { $('un-ok').disabled = false; $('un-ok').textContent = label; $('un-wait').hidden = true; }
+    catch (e) { $('un-err').textContent = errText(e); } finally { $('un-ok').disabled = false; $('un-ok-t').textContent = label; $('un-wait').hidden = true; }
   });
 
   // The service's connections: on Windows each look and each change is an
@@ -1129,8 +1130,7 @@
   $('un-pw').addEventListener('click', () => {
     pwMode = 'change';
     $('un-pw1').value = $('un-pw2').value = ''; $('un-err').textContent = '';
-    $('un-admin').hidden = S.unattended && !S.unattended.needs_admin;
-    $('un-ok').textContent = t('un.change');
+    $('un-ok-t').textContent = t('un.change');
     $('dlg-un').showModal();
   });
 

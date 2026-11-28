@@ -297,6 +297,17 @@ try {
   await p.eval(`document.getElementById('srv-row').click()`);
   check(await p.waitFor(`!document.getElementById('srv-panel').hidden && document.getElementById('srv-val').textContent !== ''`), 'the server row opens its choices');
   await p.shot('settings-server');
+  // A checked choice in a settings list is shown by its radio alone: the
+  // wizard's card ring must not reach it.
+  check(await p.eval(`getComputedStyle(document.querySelector('#srv-panel .opt:has(input:checked)')).boxShadow === 'none'`), 'the chosen server has no card ring in Settings');
+  // Inside the unattended ID and password dialog, the copy and show
+  // buttons stay in their cards: the dialog's footer style is for its own
+  // footer only.
+  check(await p.eval(`(() => {
+    const d = document.getElementById('dlg-uncreds'); document.getElementById('un-creds').hidden = false; d.showModal();
+    const ok = [...d.querySelectorAll('.cred')].every(c => { const a = c.querySelector('.acts').getBoundingClientRect(), r = c.getBoundingClientRect();
+      return a.left >= r.left && a.right <= r.right && a.bottom <= r.bottom && getComputedStyle(c.querySelector('.acts')).borderTopStyle === 'none'; });
+    d.close(); return ok; })()`), 'the ID and password buttons stay inside their cards');
   await p.eval(`document.getElementById('srv-row').click()`);
   await p.eval(`document.querySelector('#set-theme [data-theme=dark]').click()`);
   check(await p.waitFor(`document.documentElement.dataset.theme === 'dark'`), 'dark theme');
