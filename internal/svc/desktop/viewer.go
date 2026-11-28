@@ -13,7 +13,6 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -301,7 +300,11 @@ type pageRecording struct {
 // capabilities, or a request handled by the viewer itself.
 type pageMsg struct {
 	Control
-	Decode []string `json:"decode,omitempty"` // caps
+	// caps: the codecs the browser decodes ("av1", "hevc", "h264") and
+	// those it decodes at 10 bits; Control.TenBit says whether the page
+	// asks for 10-bit video.
+	Decode   []string `json:"decode,omitempty"`
+	Decode10 []string `json:"decode10,omitempty"`
 	// Cursor (caps): the page draws the pointer itself.
 	Cursor bool `json:"cursor,omitempty"`
 }
@@ -363,14 +366,10 @@ func (v *viewer) bridge(ws *websocket.Conn) {
 		sendText(pageEnd{Type: "end", Error: "viewer protocol error: expected the decoder capabilities first"})
 		return
 	}
-	opts.Decode = []string{}
-	for _, c := range first.Decode {
-		if validCodec(c) && !slices.Contains(opts.Decode, c) {
-			opts.Decode = append(opts.Decode, c)
-		}
-	}
-	if len(opts.Decode) == 0 {
-		sendText(pageEnd{Type: "end", Error: "this browser can decode neither AV1 nor H.264 with WebCodecs; use a recent Chrome, Edge, Firefox or Safari"})
+	opts.SetDecodable(first.Decode, first.Decode10)
+	opts.TenBit = opts.TenBit || first.TenBit != nil && *first.TenBit // --10bit, or the page's setting
+	if len(opts.Codecs) == 0 {
+		sendText(pageEnd{Type: "end", Error: "this browser cannot decode AV1, HEVC or H.264 with WebCodecs; use a recent Chrome, Edge, Firefox or Safari"})
 		return
 	}
 	// A page that draws the pointer gets it apart from the video, except
@@ -466,7 +465,10 @@ func (v *viewer) bridge(ws *websocket.Conn) {
 				d := *c.Display
 				reply(c.ID, call(func(ctx context.Context) error { return sess.SetDisplay(ctx, d) }))
 			case c.Type == ctlConfig:
-				sess.Configure(Config{FPS: c.FPS, Bitrate: c.Bitrate, MaxHeight: c.MaxHeight, Scale: c.Scale})
+				sess.Configure(Config{FPS: c.FPS, Bitrate: c.Bitrate, MaxHeight: c.MaxHeight, Scale: c.Scale, TenBit: c.TenBit})
+			case c.Type == ctlDecodeError:
+				codec := c.Codec
+				reply(c.ID, call(func(ctx context.Context) error { return sess.DecodeFailed(ctx, codec) }))
 			case c.Type == ctlType:
 				text := c.Text
 				reply(c.ID, call(func(ctx context.Context) error { return sess.TypeText(ctx, text) }))

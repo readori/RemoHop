@@ -39,6 +39,10 @@
   // Decoder errors with no frame decoded in between, and whether the
   // decoder was moved to software because of them (see newDecoder).
   let decodeErrors = 0, softwareDecode = false;
+  // 10-bit video (the quality menu's "10-bit colour"), remembered on this
+  // device; fallingBack while the host is asked for another codec.
+  let tenBit = false, fallingBack = false;
+  try { tenBit = localStorage.getItem('sd.tenbit') === '1'; } catch (e) { /* storage off */ }
   // swallowed: codes of the page's own shortcuts, kept from the host.
   const meta = new Map(), pressed = new Set(), buttons = new Set(), swallowed = new Set();
   const stats = {decoded: 0, skipped: 0, errors: 0, fps: 0, mbps: 0, latency: 0, rtt: 0, host: null, wf: 0, wb: 0, ws: performance.now(), bytes: 0};
@@ -84,12 +88,53 @@
   function b64(s) { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
   async function supported(c) { try { return (await VideoDecoder.isConfigSupported(c)).supported; } catch (e) { return false; } }
 
+  // The codecs this browser decodes, and those it decodes at 10 bits
+  // (AV1 at 10 bits, HEVC Main 10).
   async function decodable() {
-    const out = [];
+    const out = {decode: [], decode10: []};
     if (typeof VideoDecoder === 'undefined') return out;
-    if (await supported({codec: 'av01.0.08M.08'})) out.push('av1');
-    if (await supported({codec: 'avc1.42001f'})) out.push('h264');
+    for (const [name, codec, codec10] of [['av1', 'av01.0.08M.08', 'av01.0.08M.10'], ['hevc', 'hvc1.1.6.L123.90', 'hvc1.2.4.L123.90'], ['h264', 'avc1.42001f', '']]) {
+      if (!await supported({codec})) continue;
+      out.decode.push(name);
+      if (codec10 && await supported({codec: codec10})) out.decode10.push(name);
+    }
     return out;
+  }
+  // codecLabel names the stream's codec: AV1, HEVC or H.264, 10-bit when
+  // it is, and the codec string.
+  function codecLabel(h) {
+    const c = h.codec || '';
+    const name = c.startsWith('av01') ? 'AV1' : c.startsWith('avc1') ? 'H.264' : /^(hvc1|hev1)/.test(c) ? 'HEVC' : c;
+    return `${name}${h.bit_depth === 10 ? ' ' + SD.t('d.hud.10bit') : ''} (${c})`;
+  }
+  // The host answers a decode_error (see codecFallback).
+  let fallbackDone = null;
+  // codecFallback asks the host for another codec (or for 8 bits instead
+  // of 10) when this browser cannot decode the stream after all; true when
+  // the host switches and a new hello follows, false for a host that
+  // cannot (an older one) or has nothing else.
+  async function codecFallback(h) {
+    if (!h || !h.codec_fallback || fallingBack) return false;
+    fallingBack = true;
+    const r = await new Promise(resolve => {
+      fallbackDone = resolve;
+      send({type: 'decode_error', codec: h.codec});
+      setTimeout(() => resolve({error: 'no answer'}), 15000);
+    });
+    fallbackDone = null; fallingBack = false;
+    if (r.error) return false;
+    toast(h.bit_depth === 10 ? 'd.fallback10' : 'd.fallback', {codec: codecLabel(h)});
+    return true;
+  }
+  // cannotDecode runs when the decoder cannot take the stream: another
+  // codec first, then the next smaller size, and with neither the page
+  // says so instead of retrying forever.
+  async function cannotDecode(h, height) {
+    resetDecoder(); cfg = null;
+    if (await codecFallback(h)) return;
+    if (stepDown(height)) return;
+    ended = true;
+    msg('d.cannot', {codec: h ? codecLabel(h) : ''}, false); if (ws) ws.close();
   }
 
   function resetDecoder() {
@@ -98,22 +143,20 @@
   }
   // A decoder can accept a configuration and then fail on every frame
   // (hardware decoders, Android's in particular). Two errors with no frame
-  // decoded between move it to software; two more ask the host for the
-  // next smaller size; with none left the page says so instead of
-  // retrying forever.
+  // decoded between move it to software; two more (or a decoder that
+  // refuses the configuration in software too) ask the host for another
+  // codec, then for the next smaller size (cannotDecode).
   function newDecoder() {
     decoder = new VideoDecoder({output: onFrame, error: e => {
       stats.errors++; decodeErrors++;
       if (!cfg) return;
-      if (decodeErrors >= 2 && !softwareDecode) {
+      const unsupported = e && e.name === 'NotSupportedError';
+      if (!softwareDecode && (decodeErrors >= 2 || unsupported)) {
         softwareDecode = true;
         cfg = Object.assign({}, cfg, {hardwareAcceleration: 'prefer-software'});
-      } else if (decodeErrors >= 4) {
+      } else if (decodeErrors >= 4 || unsupported) {
         decodeErrors = 0;
-        if (stepDown(cfg.codedHeight)) return;
-        const codec = cfg.codec;
-        resetDecoder(); cfg = null; ended = true;
-        msg('d.cannot', {codec}, false); if (ws) ws.close();
+        cannotDecode(hello, cfg.codedHeight);
         return;
       }
       newDecoder(); decoder.configure(cfg); waitKey = true; requestKey();
@@ -157,9 +200,11 @@
     let t, dec;
     try { [t, dec] = await Promise.all([SD.ticket('ws'), decodable()]); } catch (e) { msg('raw', {s: SD.errVar(e)}, true); return; }
     if (my !== gen) return;
-    if (!dec.length) { msg('d.nocodec', null, false); return; }
+    if (!dec.decode.length) { msg('d.nocodec', null, false); return; }
     openedViewOnly = viewOnly;
-    const params = {t, c: conn, decode: dec.join(','), view_only: viewOnly ? '1' : '0'};
+    const params = {t, c: conn, decode: dec.decode.join(','), view_only: viewOnly ? '1' : '0'};
+    if (dec.decode10.length) params.decode10 = dec.decode10.join(',');
+    if (tenBit) params.ten_bit = '1';
     const mh = +$('d-quality').value; if (mh) params.max_height = mh;
     params.fps = wantFPS();
     // This page draws the host's pointer (see "The remote pointer").
@@ -185,6 +230,7 @@
   function onText(m) {
     if (m.type === 'hello') onHello(m);
     else if (m.type === 'cursor') onCursor(m);
+    else if (m.type === 'decode_error') { if (fallbackDone) fallbackDone(m); }
     else if (m.type === 'audio') onAudio(m);
     else if (m.type === 'audio_end') {
       sound.reset(); au.wanted = false; au.requesting = false;
@@ -248,6 +294,7 @@
       ds.value = String(h.all_displays ? -1 : (h.display || 1));
     }
     ds.hidden = ds.options.length < 2;
+    tenBitOption();
     const want = {codec: h.codec, codedWidth: h.width, codedHeight: h.height, optimizeForLatency: true, hardwareAcceleration: softwareDecode ? 'prefer-software' : 'prefer-hardware'};
     if (h.codec_config) want.description = b64(h.codec_config);
     // The same stream only if the avcC record is the same too: hardware
@@ -259,12 +306,12 @@
     if (!await supported(want)) {
       want.hardwareAcceleration = 'no-preference';
       if (!await supported(want)) {
-        // Too large for this decoder (4K on a phone that tops out at
-        // 1440p, say): ask the host for the next smaller size, which it
-        // sends with a new hello, rather than give up.
+        // Another codec, or a size this decoder takes (4K on a phone that
+        // tops out at 1440p, say), which the host sends with a new hello,
+        // rather than give up.
         configuring = false;
-        if (stepDown(h.height)) return;
-        ended = true; msg('d.cannot', {codec: h.codec}, false); return;
+        cannotDecode(h, h.height);
+        return;
       }
     }
     cfg = want; canvas.width = h.width; canvas.height = h.height; layout();
@@ -565,7 +612,7 @@
     // last 10 s rather than everything since it was last open.
     const recent = recentDeltas(t, h.dropped, stats.skipped);
     if ($('d-hud').hidden) return;
-    $('d-hud').textContent = `${hello.width}×${hello.height} ${hello.codec}\n${hello.encoder}${hello.hardware ? ' (GPU)' : ' (CPU)'} ${((h.bitrate || hello.bitrate || 0) / 1e6).toFixed(0)} Mbit/s\n` +
+    $('d-hud').textContent = `${hello.width}×${hello.height} ${codecLabel(hello)}\n${hello.encoder}${hello.hardware ? ' (GPU)' : ' (CPU)'} ${((h.bitrate || hello.bitrate || 0) / 1e6).toFixed(0)} Mbit/s\n` +
       `${stats.fps.toFixed(0)} fps ${stats.mbps.toFixed(2)} Mbit/s` + (h.pipeline_ms ? ` (${tr('d.hud.encode')} ${h.pipeline_ms.toFixed(0)} ms)` : '') + `\n${tr('d.hud.latency')} ${stats.latency ? stats.latency.toFixed(0) + ' ms' : tr('d.hud.na')} ${tr('d.hud.rtt')} ${stats.rtt.toFixed(1)} ms\n` +
       tr('d.hud.host', {fps: (h.fps || 0).toFixed(0), total: num(h.dropped), recent: recent.dropped}) + (h.restarts ? ' ' + tr('d.hud.restarts', {n: h.restarts}) : '') +
       (stats.skipped ? ' ' + tr('d.hud.skipped', {total: num(stats.skipped), recent: recent.skipped}) : '') + '\n' + tr(inputOK() ? 'd.hud.input' : 'd.hud.viewonly') +
@@ -711,7 +758,31 @@
     } catch (e) { msg('d.askfailed', {msg: SD.errVar(e)}, false); setTimeout(() => { if (c === conn && !ended) msg(null); }, 6000); }
     finally { b.disabled = false; SD.say(b, 'd.askctl'); }
   });
-  $('d-quality').addEventListener('change', () => { const v = +$('d-quality').value; send({type: 'config', max_height: v || -1}); });
+  // The quality menu: a size limit, or "10-bit colour", which switches
+  // 10-bit video on or off (smoother gradients where the host's encoder
+  // and this browser can; the colours stay SDR) and leaves the size as it
+  // was.
+  let qualityValue = $('d-quality').value;
+  function tenBitOption() {
+    const o = $('d-tenbit');
+    if (!o) return;
+    SD.say(o, tenBit ? 'd.q.tenbit.on' : 'd.q.tenbit.off');
+    o.disabled = !(hello && (hello.ten_bit_available || hello.bit_depth === 10));
+    if (o.disabled) SD.sayAttr(o, 'title', 'd.q.tenbit.na'); else { o.removeAttribute('title'); o.removeAttribute('data-i18n-title'); }
+  }
+  tenBitOption();
+  $('d-quality').addEventListener('change', () => {
+    if ($('d-quality').value === 'tenbit') {
+      $('d-quality').value = qualityValue;
+      tenBit = !tenBit;
+      try { localStorage.setItem('sd.tenbit', tenBit ? '1' : '0'); } catch (e) { /* storage off */ }
+      tenBitOption();
+      send({type: 'config', ten_bit: tenBit});
+      return;
+    }
+    qualityValue = $('d-quality').value;
+    const v = +qualityValue; send({type: 'config', max_height: v || -1});
+  });
   $('d-fps').addEventListener('change', () => {
     try { localStorage.setItem('sd.fps', $('d-fps').value); } catch (e) { /* storage off */ }
     send({type: 'config', fps: wantFPS()});

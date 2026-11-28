@@ -22,7 +22,9 @@ import (
 // own browser viewer, re-implemented here because that package's viewer is
 // unexported).
 //
-//	query: c, t, decode, view_only, fps, max_height, display, and cursor=1:
+//	query: c, t, decode (the codecs the page decodes: av1, hevc, h264),
+//	    decode10 (those it decodes at 10 bits), ten_bit=1 (it asks for
+//	    10-bit video), view_only, fps, max_height, display, and cursor=1:
 //	    the page draws the host's pointer itself (see below)
 //	server -> page, text JSON:
 //	    {"type":"hello", ...desktop.Hello, "view_only":bool}
@@ -32,12 +34,14 @@ import (
 //	server -> page, binary: 'V' flags(1, bit0 key) seq(4) pts_us(8) capture_us(8)
 //	    arrival_us(8) payload (big endian; capture and arrival on the gateway
 //	    clock, which the page treats as its own)
-//	page -> server, text JSON: ack{seq}, keyframe, config{fps,bitrate,max_height},
+//	page -> server, text JSON: ack{seq}, keyframe, config{fps,bitrate,max_height,ten_bit},
 //	    display{display}, view_only{on}, and input: move{x,y}, button{button,down,x,y,rel},
 //	    wheel{dx,dy}, key{code,down}, release_all, move_by{dx,dy} (a locked
 //	    mouse; host pixels), and text{text}: type any Unicode text on the
 //	    host (phones and input methods send this); audio{on}: the host's
-//	    sound, answered and sent as desktop_audio.go says
+//	    sound, answered and sent as desktop_audio.go says; decode_error{codec}:
+//	    the page cannot decode the stream, answered with
+//	    {"type":"decode_error","codec","error"} (no error: a new hello follows)
 //
 // The pointer. A page that asks with cursor=1 draws it (a CSS cursor that
 // moves at the local mouse's rate): a host that can then leaves it out of
@@ -66,6 +70,8 @@ type deskCtl struct {
 	Code      string  `json:"code"`
 	Text      string  `json:"text"`
 	Rel       bool    `json:"rel"`
+	TenBit    *bool   `json:"ten_bit"`
+	Codec     string  `json:"codec"`
 }
 
 type deskHello struct {
@@ -97,13 +103,17 @@ func (s *Server) handleDesktopWS(w http.ResponseWriter, r *http.Request) {
 	opts.FPS, _ = strconv.Atoi(q.Get("fps"))
 	opts.MaxHeight, _ = strconv.Atoi(q.Get("max_height"))
 	opts.Display, _ = strconv.Atoi(q.Get("display"))
-	if d := q.Get("decode"); d != "" {
-		for _, c := range strings.Split(d, ",") {
-			if c = strings.TrimSpace(c); c == "av1" || c == "h264" {
-				opts.Decode = append(opts.Decode, c)
+	list := func(k string) []string {
+		var out []string
+		for _, c := range strings.Split(q.Get(k), ",") {
+			if c = strings.TrimSpace(c); c != "" {
+				out = append(out, c)
 			}
 		}
+		return out
 	}
+	opts.SetDecodable(list("decode"), list("decode10"))
+	opts.TenBit = q.Get("ten_bit") == "1"
 	websocket.Server{
 		Handshake: func(*websocket.Config, *http.Request) error { return nil },
 		Handler: func(c *websocket.Conn) {
@@ -159,7 +169,20 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 				// frame before, so a slow decoder kept falling behind).
 				sess.ReportBehind()
 			case "config":
-				sess.Configure(desktop.Config{FPS: m.FPS, Bitrate: m.Bitrate, MaxHeight: m.MaxHeight})
+				sess.Configure(desktop.Config{FPS: m.FPS, Bitrate: m.Bitrate, MaxHeight: m.MaxHeight, TenBit: m.TenBit})
+			case "decode_error":
+				// The page cannot decode the stream: the host moves to
+				// another codec (or back to 8 bits) if it can.
+				codec := m.Codec
+				go func() {
+					dctx, dcancel := context.WithTimeout(ctx, 15*time.Second)
+					defer dcancel()
+					msg := map[string]any{"type": "decode_error", "codec": codec}
+					if err := sess.DecodeFailed(dctx, codec); err != nil {
+						msg["error"] = cli.Sanitize(err.Error())
+					}
+					c.sendJSON(msg)
+				}()
 			case "display":
 				if m.Display != nil && *m.Display >= desktop.DisplayAll && *m.Display <= 64 {
 					sess.Configure(desktop.Config{Display: m.Display})
