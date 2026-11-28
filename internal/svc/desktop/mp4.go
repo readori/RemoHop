@@ -13,10 +13,11 @@ import (
 )
 
 // Recorder saves a session's video to MP4 on the client exactly as it
-// arrives: the AV1 or H.264 frames are remuxed, never re-encoded.
+// arrives: the AV1, HEVC or H.264 frames are remuxed, never re-encoded.
 //
 // The file is a fragmented MP4: an ftyp and a moov that describe the one
-// video track (sample entry av01 with av1C, or avc1 with avcC) and declare
+// video track (sample entry av01 with av1C, avc1 with avcC, or hev1 with
+// hvcC: hev1, as encoders also repeat the parameter sets in band) and declare
 // no samples, then one moof+mdat fragment per frame carrying its decode
 // time, duration, size and sync flag. Nothing has to be patched when the
 // recording ends, so a file is complete after every frame: stopping,
@@ -52,14 +53,14 @@ type Recorder struct {
 }
 
 type recStream struct {
-	h264          bool
+	codec         string // codecAV1, codecHEVC or codecH264
 	width, height int
 	config        []byte
 	fps           int
 }
 
 func (a *recStream) same(b *recStream) bool {
-	return a.h264 == b.h264 && a.width == b.width && a.height == b.height && bytes.Equal(a.config, b.config)
+	return a.codec == b.codec && a.width == b.width && a.height == b.height && bytes.Equal(a.config, b.config)
 }
 
 type recSample struct {
@@ -133,7 +134,7 @@ func (r *Recorder) SetStream(h Hello) error {
 	if len(h.CodecConfig) == 0 || h.Width <= 0 || h.Height <= 0 || h.Width > 65535 || h.Height > 65535 {
 		return r.fail(errors.New("recording: the stream has no codec configuration to record with"))
 	}
-	next := &recStream{h264: h.IsH264(), width: h.Width, height: h.Height, config: bytes.Clone(h.CodecConfig), fps: h.FPS}
+	next := &recStream{codec: codecFamily(h.Codec), width: h.Width, height: h.Height, config: bytes.Clone(h.CodecConfig), fps: h.FPS}
 	switch {
 	case r.stream == nil || !r.wroteHdr:
 		r.stream = next
@@ -172,7 +173,7 @@ func (r *Recorder) WriteFrame(f *Frame) error {
 		return nil
 	}
 	data := f.Data
-	if !r.stream.h264 {
+	if r.stream.codec == codecAV1 {
 		var err error
 		if data, err = stripTemporalDelimiters(f.Data); err != nil {
 			return nil // not a frame a player could use; leave it out
@@ -324,8 +325,11 @@ func writeU32(b *bytes.Buffer, v ...uint32) { b.Write(u32s(v...)) }
 // mp4Header is the ftyp and moov of a recording of stream s.
 func mp4Header(s *recStream) []byte {
 	entryType, configType, brand := "av01", "av1C", "av01"
-	if s.h264 {
+	switch s.codec {
+	case codecH264:
 		entryType, configType, brand = "avc1", "avcC", "avc1"
+	case codecHEVC:
+		entryType, configType, brand = "hev1", "hvcC", "hev1"
 	}
 	ftyp := box("ftyp", []byte("iso5"), u32s(512), []byte("iso5iso6mp41"+brand))
 

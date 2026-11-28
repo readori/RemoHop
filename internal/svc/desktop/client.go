@@ -225,7 +225,23 @@ func (s *Session) ReportBehind() error { return s.send(Control{Type: ctlBehind})
 // negative Bitrate returns to automatic bitrate and a negative MaxHeight
 // removes the height limit. The host restarts its encoder to apply it.
 func (s *Session) Configure(c Config) error {
-	return s.send(Control{Type: ctlConfig, FPS: c.FPS, Bitrate: c.Bitrate, MaxHeight: c.MaxHeight, Scale: c.Scale, Display: c.Display})
+	return s.send(Control{Type: ctlConfig, FPS: c.FPS, Bitrate: c.Bitrate, MaxHeight: c.MaxHeight, Scale: c.Scale, Display: c.Display, TenBit: c.TenBit})
+}
+
+// ErrNoCodecFallback is DecodeFailed's answer for a host that cannot switch
+// codecs (one that predates it).
+var ErrNoCodecFallback = errors.New("desktop: the host cannot switch to another codec")
+
+// DecodeFailed tells the host that the viewer cannot decode the stream
+// whose codec string is codec (Hello.Codec). The host goes back to 8 bits
+// if that stream was 10-bit, or else moves to the next codec the viewer
+// decodes, and follows with a new Hello; an error means it has nothing
+// else to offer and the stream goes on as it was.
+func (s *Session) DecodeFailed(ctx context.Context, codec string) error {
+	if !s.Hello().CodecFallback {
+		return ErrNoCodecFallback
+	}
+	return s.call(ctx, Control{Type: ctlDecodeError, Codec: codec})
 }
 
 // SetDisplay switches the stream to another of the host's monitors (0: the
@@ -450,7 +466,7 @@ func (s *Session) onPong(p pong) {
 	s.rtt, s.offset = best.rtt, best.offset
 }
 
-var codecRE = regexp.MustCompile(`^(av01\.[0-2]\.[0-3][0-9][MH]\.(08|10|12)|avc1\.[0-9a-f]{6})$`)
+var codecRE = regexp.MustCompile(`^(av01\.[0-2]\.[0-3][0-9][MH]\.(08|10|12)|avc1\.[0-9a-f]{6}|hvc1\.[ABC]?[0-9]{1,2}\.[0-9A-F]{1,8}\.[LH][0-9]{1,3}(\.[0-9A-F]{1,2}){0,6})$`)
 
 // maxCodecConfig bounds a codec configuration record (an avcC with its
 // parameter sets, or an av1C with a sequence header, is far smaller).
@@ -465,7 +481,7 @@ func validateHello(h *Hello) error {
 	if !codecRE.MatchString(h.Codec) {
 		return fmt.Errorf("desktop: host sent bad codec %q", h.Codec)
 	}
-	if len(h.CodecConfig) > maxCodecConfig || (h.IsH264() && len(h.CodecConfig) == 0) {
+	if len(h.CodecConfig) > maxCodecConfig || ((h.IsH264() || h.IsHEVC()) && len(h.CodecConfig) == 0) {
 		return errors.New("desktop: host sent a bad codec configuration")
 	}
 	if len(h.Displays) > maxDisplay || h.Display < DisplayAll || h.Display > maxDisplay {
@@ -747,7 +763,7 @@ func Probe(ctx context.Context, conn *peer.Conn) (HostInfo, error) {
 			info.Displays = info.Displays[:maxDisplay]
 		}
 		enc := map[string]string{}
-		for _, c := range []string{codecAV1, codecH264} {
+		for _, c := range []string{codecAV1, codecHEVC, codecH264} {
 			if v := sanitize(info.Encoders[c], 64); v != "" {
 				enc[c] = v
 			}

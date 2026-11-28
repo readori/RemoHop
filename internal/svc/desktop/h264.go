@@ -15,6 +15,11 @@ import (
 // "description" and the MP4 sample entry) and frames as length-prefixed NAL
 // units, the format both take.
 //
+// HEVC leaves ffmpeg in FLV too, as enhanced FLV (hevc.go): a video tag
+// whose first byte has the IsExHeader bit, a packet type and the FourCC
+// hvc1, then the hvcC record (SequenceStart) or a frame (CodedFrames with
+// a composition time, CodedFramesX without).
+//
 // FLV timestamps are 31-bit milliseconds. With -copyts they are the low bits
 // of the wall-clock capture time, which flvTime completes from the host's
 // clock.
@@ -29,6 +34,12 @@ const (
 
 	nalIDR = 5
 	nalSPS = 7
+
+	// Enhanced FLV (hevc): the IsExHeader bit and the packet types.
+	flvExHeader       = 0x80
+	flvExSeqStart     = 0
+	flvExCodedFrames  = 1
+	flvExCodedFramesX = 3
 )
 
 var errBadH264 = errors.New("desktop: malformed H.264 stream")
@@ -36,7 +47,7 @@ var errBadH264 = errors.New("desktop: malformed H.264 stream")
 // flvPacket is one video tag: either the configuration record or a frame.
 type flvPacket struct {
 	config bool
-	data   []byte // avcC, or the access unit as length-prefixed NAL units
+	data   []byte // avcC or hvcC, or the access unit as length-prefixed NAL units
 	ts     uint32 // 31-bit milliseconds
 }
 
@@ -62,7 +73,7 @@ func newFLVReader(r io.Reader) (*flvReader, error) {
 	return &flvReader{r: br}, nil
 }
 
-// next returns the next AVC video packet, skipping other tags.
+// next returns the next AVC or HEVC video packet, skipping other tags.
 func (fr *flvReader) next() (flvPacket, error) {
 	for {
 		var h [11]byte
@@ -90,6 +101,23 @@ func (fr *flvReader) next() (flvPacket, error) {
 		}
 		if _, err := fr.r.Discard(4); err != nil { // PreviousTagSize
 			return flvPacket{}, eofIsUnexpected(err)
+		}
+		if body[0]&flvExHeader != 0 {
+			if string(body[1:5]) != "hvc1" {
+				return flvPacket{}, fmt.Errorf("flv: video codec %q, want hvc1", body[1:5])
+			}
+			switch body[0] & 0x0f {
+			case flvExSeqStart:
+				return flvPacket{config: true, data: body[5:], ts: ts}, nil
+			case flvExCodedFrames:
+				if size < 8 {
+					return flvPacket{}, fmt.Errorf("flv: bad video tag size %d", size)
+				}
+				return flvPacket{data: body[8:], ts: ts}, nil
+			case flvExCodedFramesX:
+				return flvPacket{data: body[5:], ts: ts}, nil
+			}
+			continue // sequence end, metadata: no picture
 		}
 		if body[0]&0x0f != flvCodecAVC {
 			return flvPacket{}, fmt.Errorf("flv: video codec %d, want AVC", body[0]&0x0f)

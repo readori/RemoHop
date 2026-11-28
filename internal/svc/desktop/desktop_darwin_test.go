@@ -181,7 +181,7 @@ func macDecodeLast(t *testing.T, ffmpeg, mp4 string) (w, h int, rgb []byte) {
 	defer cancel()
 	out := mp4 + ".ppm"
 	if b, err := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", mp4,
-		"-update", "1", "-f", "image2", "-c:v", "ppm", out).CombinedOutput(); err != nil {
+		"-update", "1", "-f", "image2", "-c:v", "ppm", "-pix_fmt", "rgb24", out).CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg decode: %v\n%s", err, b)
 	}
 	data, err := os.ReadFile(out)
@@ -326,7 +326,7 @@ func TestMacEncoders(t *testing.T) {
 			}
 			return a
 		}
-		if _, err := testEncode(ctx, ffmpeg, &sw); err != nil {
+		if _, err := testEncode(ctx, ffmpeg, &sw, false); err != nil {
 			t.Errorf("RESULT VideoToolbox fails even with software encoding allowed (the encoder options are at fault): %v", err)
 		} else {
 			t.Logf("RESULT VideoToolbox works only with software encoding allowed: this machine has no hardware H.264 encoder (a virtual machine); the host falls back to the next encoder")
@@ -522,6 +522,21 @@ func TestMacDesktopE2E(t *testing.T) {
 			t.Errorf("asked for AV1, got %s from %s (hardware=%v)", h.Codec, h.Encoder, h.Hardware)
 		}
 	})
+	// HEVC from VideoToolbox (libx265 where it has none), 8 and 10-bit,
+	// as a viewer that decodes HEVC gets it when the host has no hardware
+	// AV1 encoder; the picture is decoded from the recording.
+	for _, tenBit := range []bool{false, true} {
+		t.Run(fmt.Sprintf("HEVC 10-bit %v", tenBit), func(t *testing.T) {
+			if _, err := selectEncoder(context.Background(), ffmpeg, encRequest{codec: codecHEVC}); err != nil {
+				t.Skipf("no HEVC encoder here: %v", err)
+			}
+			_, h := stream(t, Options{FPS: 30, Codec: codecHEVC, TenBit: tenBit})
+			t.Logf("RESULT HEVC: %s from %s (hardware=%v), %d bits, 10-bit available %v", h.Codec, h.Encoder, h.Hardware, max(h.BitDepth, 8), h.TenBitAvailable)
+			if !h.IsHEVC() || (h.BitDepth == 10) != (tenBit && h.TenBitAvailable) {
+				t.Errorf("asked for HEVC (10-bit %v), got %s from %s", tenBit, h.Codec, h.Encoder)
+			}
+		})
+	}
 	t.Run("half size", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()

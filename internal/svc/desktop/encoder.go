@@ -37,19 +37,24 @@ type encParams struct {
 	// The rate-control buffer may then be larger, which is what lets a
 	// key frame or a scroll keep its text sharp.
 	fast bool
+	// tenBit: encode 10 bits per sample (the encoder's pixFmt10 feeds it).
+	tenBit bool
 }
 
 type encoder struct {
 	name string
-	// codec is the family the viewer must decode: codecAV1 or codecH264.
+	// codec is the family the viewer must decode: codecAV1, codecHEVC or
+	// codecH264.
 	codec string
 	hw    bool
 	// preInput are arguments that must precede -i (device setup).
 	preInput func() []string
 	// pixFmt is the filter chain tail that converts to what the encoder
-	// takes.
-	pixFmt string
-	args   func(p encParams) []string
+	// takes; pixFmt10 the same for 10-bit video ("" where the encoder
+	// cannot encode it, or the host does not offer it).
+	pixFmt   string
+	pixFmt10 string
+	args     func(p encParams) []string
 	// version is the encoder library's version when it matters ("" if
 	// unknown or irrelevant) and warning a caveat about this choice that
 	// the client should show.
@@ -94,10 +99,19 @@ func qsvLowDelay(p encParams) string {
 
 func br(p encParams) string { return strconv.FormatInt(p.bitrate, 10) }
 
+// hevcProfile is the HEVC profile for p: Main 10 for 10-bit video.
+func hevcProfile(p encParams) []string {
+	if p.tenBit {
+		return []string{"-profile:v", "main10"}
+	}
+	return []string{"-profile:v", "main"}
+}
+
 // Codec families a session can use.
 const (
 	codecAV1  = "av1"
 	codecH264 = "h264"
+	codecHEVC = "hevc"
 )
 
 // encoders lists what the host knows how to drive; choose ranks them. Every
@@ -108,10 +122,11 @@ const (
 // the host and the viewers take as a key frame.
 var encoders = []*encoder{
 	{
-		name:   "av1_nvenc",
-		codec:  codecAV1,
-		hw:     true,
-		pixFmt: "format=yuv420p",
+		name:     "av1_nvenc",
+		codec:    codecAV1,
+		hw:       true,
+		pixFmt:   "format=yuv420p",
+		pixFmt10: "format=p010le",
 		args: func(p encParams) []string {
 			return []string{"-c:v", "av1_nvenc", "-preset", "p1", "-tune", "ull", "-zerolatency", "1",
 				"-delay", "0", "-rc", "cbr", "-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p),
@@ -119,10 +134,11 @@ var encoders = []*encoder{
 		},
 	},
 	{
-		name:   "av1_qsv",
-		codec:  codecAV1,
-		hw:     true,
-		pixFmt: "format=nv12",
+		name:     "av1_qsv",
+		codec:    codecAV1,
+		hw:       true,
+		pixFmt:   "format=nv12",
+		pixFmt10: "format=p010le",
 		args: func(p encParams) []string {
 			return []string{"-c:v", "av1_qsv", "-preset", "veryfast", "-low_delay_brc", qsvLowDelay(p), "-async_depth", "1",
 				"-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p), "-g", strconv.Itoa(p.gop), "-bf", "0", "-forced_idr", "1"}
@@ -134,16 +150,18 @@ var encoders = []*encoder{
 		hw:       true,
 		preInput: func() []string { return []string{"-vaapi_device", vaapiDevice()} },
 		pixFmt:   "format=nv12,hwupload",
+		pixFmt10: "format=p010,hwupload",
 		args: func(p encParams) []string {
 			return []string{"-c:v", "av1_vaapi", "-rc_mode", "CBR", "-async_depth", "1",
 				"-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p), "-g", strconv.Itoa(p.gop), "-bf", "0"}
 		},
 	},
 	{
-		name:   "av1_amf",
-		codec:  codecAV1,
-		hw:     true,
-		pixFmt: "format=nv12",
+		name:     "av1_amf",
+		codec:    codecAV1,
+		hw:       true,
+		pixFmt:   "format=nv12",
+		pixFmt10: "format=p010le",
 		args: func(p encParams) []string {
 			return []string{"-c:v", "av1_amf", "-usage", "lowlatency", "-quality", "speed", "-rc", "cbr",
 				"-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p), "-g", strconv.Itoa(p.gop),
@@ -153,10 +171,11 @@ var encoders = []*encoder{
 	{
 		// Probed with the settings that are right on every version;
 		// selectEncoder replaces args once it knows the library version.
-		name:   "libsvtav1",
-		codec:  codecAV1,
-		pixFmt: "format=yuv420p",
-		args:   svtPlan{maxPreset: svtSafePreset}.args,
+		name:     "libsvtav1",
+		codec:    codecAV1,
+		pixFmt:   "format=yuv420p",
+		pixFmt10: "format=yuv420p10le",
+		args:     svtPlan{maxPreset: svtSafePreset}.args,
 	},
 	{
 		name:   "libaom-av1",
@@ -167,6 +186,77 @@ var encoders = []*encoder{
 				"-row-mt", "1", "-tiles", "2x2", "-g", strconv.Itoa(p.gop),
 				"-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p), "-aom-params", "tune-content=screen"}
 		},
+	},
+	// HEVC, with the settings of the same family's H.264 encoder. Each
+	// takes p010 (libx265 yuv420p10le) for Main 10.
+	{
+		name:     "hevc_nvenc",
+		codec:    codecHEVC,
+		hw:       true,
+		pixFmt:   "format=yuv420p",
+		pixFmt10: "format=p010le",
+		args: func(p encParams) []string {
+			return append([]string{"-c:v", "hevc_nvenc", "-preset", "p1", "-tune", "ull", "-zerolatency", "1",
+				"-delay", "0", "-rc", "cbr", "-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p),
+				"-g", strconv.Itoa(p.gop), "-bf", "0", "-forced-idr", "1"}, hevcProfile(p)...)
+		},
+	},
+	{
+		name:     "hevc_qsv",
+		codec:    codecHEVC,
+		hw:       true,
+		pixFmt:   "format=nv12",
+		pixFmt10: "format=p010le",
+		args: func(p encParams) []string {
+			return append([]string{"-c:v", "hevc_qsv", "-preset", "veryfast", "-low_delay_brc", qsvLowDelay(p), "-async_depth", "1",
+				"-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p),
+				"-g", strconv.Itoa(p.gop), "-bf", "0", "-forced_idr", "1"}, hevcProfile(p)...)
+		},
+	},
+	{
+		name:     "hevc_vaapi",
+		codec:    codecHEVC,
+		hw:       true,
+		preInput: func() []string { return []string{"-vaapi_device", vaapiDevice()} },
+		pixFmt:   "format=nv12,hwupload",
+		pixFmt10: "format=p010,hwupload",
+		args: func(p encParams) []string {
+			return append([]string{"-c:v", "hevc_vaapi", "-rc_mode", "CBR", "-async_depth", "1",
+				"-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p), "-g", strconv.Itoa(p.gop), "-bf", "0"}, hevcProfile(p)...)
+		},
+	},
+	{
+		// header_insertion_mode idr: parameter sets in front of every key
+		// frame, as the other encoders write them.
+		name:     "hevc_amf",
+		codec:    codecHEVC,
+		hw:       true,
+		pixFmt:   "format=nv12",
+		pixFmt10: "format=p010le",
+		args: func(p encParams) []string {
+			return append([]string{"-c:v", "hevc_amf", "-usage", "ultralowlatency", "-quality", "speed", "-rc", "cbr",
+				"-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p), "-g", strconv.Itoa(p.gop), "-bf", "0",
+				"-header_insertion_mode", "idr"}, hevcProfile(p)...)
+		},
+	},
+	{
+		// macOS VideoToolbox; -allow_sw 0 keeps it a hardware encoder.
+		name:     "hevc_videotoolbox",
+		codec:    codecHEVC,
+		hw:       true,
+		pixFmt:   "format=nv12",
+		pixFmt10: "format=p010le",
+		args: func(p encParams) []string {
+			return append([]string{"-c:v", "hevc_videotoolbox", "-realtime", "1", "-allow_sw", "0",
+				"-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p), "-g", strconv.Itoa(p.gop), "-bf", "0"}, hevcProfile(p)...)
+		},
+	},
+	{
+		name:     "libx265",
+		codec:    codecHEVC,
+		pixFmt:   "format=yuv420p",
+		pixFmt10: "format=yuv420p10le",
+		args:     x265Args,
 	},
 	{
 		name:   "h264_nvenc",
@@ -278,6 +368,25 @@ var encoders = []*encoder{
 				"-b:v", br(p), "-maxrate", br(p), "-g", strconv.Itoa(p.gop), "-bf", "0"}
 		},
 	},
+}
+
+// x265Args runs libx265 for the least delay it has: ultrafast, one frame
+// thread, no lookahead and no B-frames (the zerolatency tune alone left
+// two frames in flight: 74 ms from capture to the viewer at 720p30), closed
+// GOPs of IDR key frames with the parameter sets in front of each, and the
+// frame rate given explicitly for the reason x264's is. Measured on a
+// 4-core x86 box with the bench's changing 1280x720 screen (Xvfb), it took
+// 25 ms from capture to the viewer at 720p30, about libx264's 11 ms plus a
+// frame, but could not keep 720p60 (48 fps) and took 141 ms at 1080p30,
+// where libx264 took 25 and SVT-AV1 87; superfast fell to 22 fps at 720p.
+// So it ranks below libx264 and SVT-AV1 (rank). Profile Main 10 follows
+// from 10-bit input.
+func x265Args(p encParams) []string {
+	buf := strconv.FormatInt(p.bitrate/4, 10)
+	return []string{"-c:v", "libx265", "-preset", "ultrafast", "-tune", "zerolatency",
+		"-g", strconv.Itoa(p.gop), "-keyint_min", strconv.Itoa(p.gop), "-forced-idr", "1",
+		"-b:v", br(p), "-maxrate", br(p), "-bufsize", buf,
+		"-x265-params", "log-level=error:info=0:frame-threads=1:rc-lookahead=0:bframes=0:open-gop=0:scenecut=0:repeat-headers=1:fps=" + strconv.Itoa(p.fps) + "/1"}
 }
 
 // SVT-AV1 in low-delay mode.
@@ -459,9 +568,10 @@ func installHint() string {
 type encRequest struct {
 	// forced names one encoder to use, whatever its rank.
 	forced string
-	// codec restricts the family ("" for either).
+	// codec restricts the family ("" for any).
 	codec string
-	// decode lists the families the viewer can decode (nil: assume any).
+	// decode lists the families the viewer can decode (nil: AV1 and H.264,
+	// what a viewer that does not say can decode; HEVC only when forced).
 	decode []string
 	// exclude names encoders not to use (they failed in this session).
 	exclude []string
@@ -471,15 +581,20 @@ func (r encRequest) allows(codec string) bool {
 	if r.codec != "" && r.codec != codec {
 		return false
 	}
-	return r.decode == nil || slices.Contains(r.decode, codec)
+	if r.decode == nil {
+		return codec != codecHEVC || r.codec == codecHEVC
+	}
+	return slices.Contains(r.decode, codec)
 }
 
 // Encoder classes, from which rank builds the order of preference.
 const (
 	classAV1HW = iota
+	classHEVCHW
 	classSVTFast
 	classH264HW
 	classX264
+	classX265
 	classAOM
 	classSVTSlow
 	classOpenH264
@@ -489,6 +604,10 @@ func classOf(e *encoder, slowSVT bool) int {
 	switch {
 	case e.codec == codecAV1 && e.hw:
 		return classAV1HW
+	case e.codec == codecHEVC && e.hw:
+		return classHEVCHW
+	case e.name == "libx265":
+		return classX265
 	case e.name == "libsvtav1" && slowSVT:
 		return classSVTSlow
 	case e.name == "libsvtav1":
@@ -503,17 +622,20 @@ func classOf(e *encoder, slowSVT bool) int {
 	return classOpenH264
 }
 
-// rank is the order of preference: hardware AV1, then H.264 (hardware,
-// then libx264), then software AV1. Without an AV1 GPU encoder H.264 wins
-// on latency: measured glass-to-glass in the browser viewer on a 4-core
-// CPU-only box, libx264 took a median 20 ms at 720p and 31 ms at 1080p,
-// against 50-56 ms and 61-227 ms for SVT-AV1 1.7, and x264 encodes 2-2.5
-// times as many frames per second as libaom (1080p: 129-158 fps against
-// 61; 4K: 31-35 against 20). Software AV1 is used when the viewer decodes
-// only AV1 or the user forces it (Options.Codec), in the order fast SVT-AV1,
-// libaom, SVT-AV1 at its slow safe preset; libopenh264 is the last resort.
+// rank is the order of preference: hardware AV1, hardware HEVC (better
+// pictures than H.264 at the same bitrate, on the GPUs of the last decade),
+// then H.264 (hardware, then libx264), then software AV1 and HEVC. Without
+// a GPU encoder H.264 wins on latency: measured glass-to-glass in the
+// browser viewer on a 4-core CPU-only box, libx264 took a median 20 ms at
+// 720p and 31 ms at 1080p, against 50-56 ms and 61-227 ms for SVT-AV1 1.7,
+// and x264 encodes 2-2.5 times as many frames per second as libaom (1080p:
+// 129-158 fps against 61; 4K: 31-35 against 20). libx265 is slower still
+// at 1080p (see x265Args). Software AV1 and HEVC are used when the viewer
+// decodes nothing else or the user forces them (Options.Codec), in the
+// order fast SVT-AV1, libx265, libaom, SVT-AV1 at its slow safe preset;
+// libopenh264 is the last resort.
 func rank() []int {
-	return []int{classAV1HW, classH264HW, classX264, classSVTFast, classAOM, classSVTSlow, classOpenH264}
+	return []int{classAV1HW, classHEVCHW, classH264HW, classX264, classSVTFast, classX265, classAOM, classSVTSlow, classOpenH264}
 }
 
 // probed is the outcome of trying one encoder on this machine.
@@ -625,7 +747,7 @@ func probe(ctx context.Context, ffmpeg string, bin binStamp, e *encoder) probed 
 
 // runProbe is probe without the cache.
 func runProbe(ctx context.Context, ffmpeg string, bin binStamp, e *encoder) probed {
-	stderr, err := testEncode(ctx, ffmpeg, e)
+	stderr, err := testEncode(ctx, ffmpeg, e, false)
 	p := probed{enc: e, err: err, at: time.Now(), bin: bin}
 	if err == nil && e.name == "libsvtav1" {
 		v, text, known := parseSVTVersion(stderr)
@@ -664,22 +786,31 @@ func refreshProbes(ffmpeg string) {
 		ctx := context.Background()
 		bin := stampOf(ffmpeg)
 		probeMu.Lock()
-		var stale []*encoder
+		var stale []string
 		for k, p := range probeCache {
 			if k.ffmpeg == ffmpeg && p.err != nil && time.Since(p.at) >= failedProbeLife {
-				if e := lookupEncoder(k.name); e != nil {
-					stale = append(stale, e)
-				}
+				stale = append(stale, k.name)
 			}
 		}
 		probeMu.Unlock()
-		for _, e := range stale {
-			p := runProbe(ctx, ffmpeg, bin, e)
+		for _, name := range stale {
+			base, tenBit := strings.CutSuffix(name, tenBitSuffix)
+			e := lookupEncoder(base)
+			if e == nil {
+				continue
+			}
+			var p probed
+			if tenBit {
+				_, err := testEncode(ctx, ffmpeg, e, true)
+				p = probed{enc: e, err: err, at: time.Now(), bin: bin}
+			} else {
+				p = runProbe(ctx, ffmpeg, bin, e)
+			}
 			probeMu.Lock()
-			probeCache[probeKey{ffmpeg, e.name}] = p
+			probeCache[probeKey{ffmpeg, name}] = p
 			probeMu.Unlock()
 			if p.err == nil {
-				slog.Debug("desktop: an encoder that failed before works now", "encoder", e.name)
+				slog.Debug("desktop: an encoder that failed before works now", "encoder", name)
 			}
 		}
 		refreshKeyForce(ctx, ffmpeg, bin)
@@ -702,10 +833,14 @@ func warmEncoders(ctx context.Context) {
 		return
 	}
 	start := time.Now()
-	e, err := selectEncoder(ctx, ffmpeg, encRequest{})
+	// What a current viewer would allow: every codec.
+	e, err := selectEncoder(ctx, ffmpeg, encRequest{decode: []string{codecAV1, codecHEVC, codecH264}})
 	if ctx.Err() != nil {
 		warming.Store(false) // the host stopped first: the next one tries again
 		return
+	}
+	if err == nil && e.hw && e.pixFmt10 != "" {
+		probeTenBit(ctx, ffmpeg, e)
 	}
 	keyForceWorks(ctx, ffmpeg)
 	if err == nil {
@@ -778,14 +913,18 @@ func selectEncoder(ctx context.Context, ffmpeg string, req encRequest) (*encoder
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	what := "AV1 or H.264"
-	switch {
-	case !req.allows(codecAV1) && !req.allows(codecH264):
+	var names []string
+	for _, c := range []string{codecAV1, codecHEVC, codecH264} {
+		if req.allows(c) {
+			names = append(names, codecName(c))
+		}
+	}
+	if len(names) == 0 {
 		return nil, fmt.Errorf("the viewer cannot decode the requested codec (it decodes %s)", strings.Join(req.decode, ", "))
-	case !req.allows(codecH264):
-		what = "AV1"
-	case !req.allows(codecAV1):
-		what = "H.264"
+	}
+	what := names[len(names)-1]
+	if len(names) > 1 {
+		what = strings.Join(names[:len(names)-1], ", ") + " or " + what
 	}
 	msg := fmt.Sprintf("ffmpeg at %s has no working %s encoder", ffmpeg, what)
 	if len(tried) > 0 {
@@ -795,22 +934,45 @@ func selectEncoder(ctx context.Context, ffmpeg string, req encRequest) (*encoder
 		"), or use a GPU encoder and its driver.")
 }
 
+// codecName is how people know a codec family.
+func codecName(c string) string {
+	switch c {
+	case codecAV1:
+		return "AV1"
+	case codecHEVC:
+		return "HEVC"
+	case codecH264:
+		return "H.264"
+	}
+	return c
+}
+
 // testEncode encodes a few frames of a synthetic source with exactly the
-// options a session would use and returns what the encoder printed.
-func testEncode(ctx context.Context, ffmpeg string, e *encoder) (string, error) {
+// options a session would use (10-bit ones with tenBit) and returns what
+// the encoder printed. HEVC goes into FLV as in a session, which an ffmpeg
+// older than 6.1 cannot do.
+func testEncode(ctx context.Context, ffmpeg string, e *encoder, tenBit bool) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
 	if e.preInput != nil {
 		args = append(args, e.preInput()...)
 	}
-	p := encParams{fps: 30, bitrate: 1_000_000, gop: 60, pixels: 320 * 240}
+	p := encParams{fps: 30, bitrate: 1_000_000, gop: 60, pixels: 320 * 240, tenBit: tenBit}
 	color := e.cpuColor(p.pixels, p.fps)
+	pixFmt := e.pixFmt
+	if tenBit {
+		pixFmt = e.pixFmt10
+	}
 	args = append(args, "-f", "lavfi", "-i", "color=c=gray:s=320x240:r=30,format=bgr0", "-frames:v", "3",
-		"-vf", "scale=flags=bilinear"+color.scaleOpts()+","+e.pixFmt)
+		"-vf", "scale=flags=bilinear"+color.scaleOpts()+","+pixFmt)
 	args = append(args, e.args(p)...)
 	args = append(args, color.encArgs()...)
-	args = append(args, "-f", "null", "-")
+	if e.codec == codecHEVC {
+		args = append(args, "-flvflags", "no_duration_filesize", "-f", "flv", "pipe:1")
+	} else {
+		args = append(args, "-f", "null", "-")
+	}
 	cmd := nowindow.Set(exec.CommandContext(ctx, ffmpeg, args...))
 	// SVT-AV1 prints its version banner at its own "info" level; make sure
 	// an inherited SVT_LOG does not silence it.
@@ -825,6 +987,30 @@ func testEncode(ctx context.Context, ffmpeg string, e *encoder) (string, error) 
 	}
 	return stderr.String(), nil
 }
+
+// probeTenBit reports whether e encodes 10-bit video on this machine,
+// test-encoding once per ffmpeg binary like probe (cached under the
+// encoder's name with "/10").
+func probeTenBit(ctx context.Context, ffmpeg string, e *encoder) error {
+	if e.pixFmt10 == "" {
+		return errors.New("no 10-bit mode")
+	}
+	probeMu.Lock()
+	defer probeMu.Unlock()
+	bin := stampOf(ffmpeg)
+	key := probeKey{ffmpeg, e.name + tenBitSuffix}
+	if p, ok := probeCache[key]; ok && p.bin.current(bin, p.at, failedProbeLife) {
+		return p.err
+	}
+	_, err := testEncode(ctx, ffmpeg, e, true)
+	if ctx.Err() == nil {
+		probeCache[key] = probed{enc: e, err: err, at: time.Now(), bin: bin}
+	}
+	return err
+}
+
+// tenBitSuffix marks the probe cache entries of 10-bit test encodes.
+const tenBitSuffix = "/10"
 
 func orUnknown(s string) string {
 	if s == "" {

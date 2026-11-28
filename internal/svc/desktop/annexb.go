@@ -8,7 +8,8 @@ import "bytes"
 // band, in a codec-config buffer of their own or in front of key frames.
 // The desktop protocol carries what ffmpeg's FLV gives: an avcC record in
 // the Hello and access units as length-prefixed NAL units. The helpers here
-// convert.
+// convert. HEVC's hvcC record is built from Annex B parameter sets the same
+// way (hvccFromNALs in hevc.go).
 
 const (
 	nalPPS = 8

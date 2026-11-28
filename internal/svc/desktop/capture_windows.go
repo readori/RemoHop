@@ -207,12 +207,18 @@ func ddaReason(out string, err error) string {
 // and colorMode). A chain is used only after a
 // test run of ddagrab into the session's encoder works on this machine
 // (cached like the ddagrab probe), and only when the picture is not scaled.
+//
+// The chains are 8-bit: a 10-bit session uses the default chain, which
+// converts to the encoder's 10-bit format on the CPU.
 var ddagrabGPU = map[string]string{
 	"h264_nvenc": "",
+	"hevc_nvenc": "",
 	"av1_nvenc":  "",
 	"h264_amf":   "",
+	"hevc_amf":   "",
 	"av1_amf":    "",
 	"h264_qsv":   "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv",
+	"hevc_qsv":   "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv",
 	"av1_qsv":    "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv",
 }
 

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -203,7 +204,7 @@ func serveProbe(ctx context.Context, s peer.Stream, opts Options, hostOff bool) 
 			info.Input = info.InputError == ""
 			info.Unsupported = unsupportedControls(info.InputError)
 			var firstErr error
-			for _, codec := range []string{codecAV1, codecH264} {
+			for _, codec := range []string{codecAV1, codecHEVC, codecH264} {
 				e, eerr := selectEncoder(ctx, ffmpeg, encRequest{codec: codec})
 				if eerr == nil {
 					info.Encoders[codec] = e.name
@@ -226,7 +227,8 @@ func serveProbe(ctx context.Context, s peer.Stream, opts Options, hostOff bool) 
 }
 
 // encFrame is one frame read from an encoder process: an AV1 temporal unit
-// or an H.264 access unit, or (config) H.264's avcC record.
+// or an H.264 or HEVC access unit, or (config) H.264's avcC or HEVC's hvcC
+// record.
 type encFrame struct {
 	gen    int
 	config bool
@@ -255,7 +257,8 @@ type encProc struct {
 	stderr  *tailBuffer
 	bitrate int64
 	fps     int
-	h264    bool
+	// flv: the encoder writes FLV (H.264, HEVC), not IVF (AV1).
+	flv bool
 
 	// release gives back what the process was started with (its place
 	// at a shared capture).
@@ -375,6 +378,8 @@ type hostSession struct {
 	reduced     bool     // AV1: reduced_still_picture_header
 	avc         *AVCInfo // H.264: from the avcC record
 	avcC        []byte
+	hvc         *HEVCInfo // HEVC: from the hvcC record
+	hvcC        []byte
 	seq         uint32 // last sequence number assigned
 	acked       uint32
 	acks        ackClock
@@ -407,6 +412,14 @@ type hostSession struct {
 	// encWarn says which one it uses instead.
 	excluded []string
 	encWarn  string
+	// decode is what the viewer decodes (Options.decodable), less the
+	// codecs it reported it cannot decode after all (decode_error).
+	decode []string
+	// 10-bit video: tenBitWant is what the viewer asks for, tenBitOK
+	// whether the encoder and the viewer can do it (updateTenBit),
+	// tenBitOff that a 10-bit stream failed in the viewer, and tenBitArgs
+	// that the encoder whose arguments are being built encodes 10 bits.
+	tenBitWant, tenBitOK, tenBitOff, tenBitArgs bool
 	// lastKeyRestart is when a restart was last made to get a key frame.
 	lastKeyRestart time.Time
 	// Key frames on demand (keyforce.go): kfOK if ffmpeg can force them,
@@ -477,15 +490,18 @@ func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff, f
 		inputChanged: make(chan struct{}, 1),
 		cursorFailed: make(chan bool, 1),
 		cursorWant:   opts.Cursor,
+		decode:       opts.decodable(),
+		tenBitWant:   opts.TenBit,
 	}
 	h.inputOff.Store(hostOff)
 	h.cursorAt.Store(&image.Point{spec.x, spec.y})
-	req := encRequest{forced: opts.Encoder, codec: opts.Codec, decode: opts.Decode}
+	req := h.request()
 	h.enc, err = selectEncoder(ctx, ffmpeg, req)
 	if err != nil {
 		return nil, err
 	}
 	h.enc = preferGPUChain(ctx, ffmpeg, spec, h.enc, req)
+	h.updateTenBit(ctx)
 	h.kfOK = !forceKeyOff() && keyForceWorks(ctx, ffmpeg)
 	h.ctx, h.cancel = context.WithCancel(ctx)
 	h.bitrate = h.targetBitrate()
@@ -501,6 +517,27 @@ func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff, f
 		}
 	}
 	return h, nil
+}
+
+// request is what the session asks of the encoder choice now.
+func (h *hostSession) request() encRequest {
+	return encRequest{forced: h.opts.Encoder, codec: h.opts.Codec, decode: h.decode, exclude: h.excluded}
+}
+
+// updateTenBit works out whether the session's encoder can give the viewer
+// 10-bit video: the encoder has a 10-bit mode that works here (a test
+// encode, cached) and the viewer decodes the codec at 10 bits. It probes
+// only for a viewer that can use it.
+func (h *hostSession) updateTenBit(ctx context.Context) {
+	h.tenBitOK = false
+	if h.tenBitOff || h.enc.pixFmt10 == "" || !(h.opts.TenBit || len(h.opts.Codecs10) > 0) || !h.opts.decodes10(h.enc.codec) {
+		return
+	}
+	if err := probeTenBit(ctx, h.ffmpeg, h.enc); err != nil {
+		slog.Debug("desktop: no 10-bit video with this encoder", "encoder", h.enc.name, "err", err)
+		return
+	}
+	h.tenBitOK = true
 }
 
 // preferGPUChain swaps enc for another GPU encoder of the same class whose
@@ -693,7 +730,15 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 	if spec.filter != "" {
 		chain = append(chain, spec.filter)
 	}
-	chain = append(chain, h.scaleFilter(), h.enc.pixFmt)
+	// 10-bit video is converted by swscale, from the captured RGB (or the
+	// capture hub's NV12) to the encoder's 10-bit format: the GPU chains
+	// convert to 8 bits.
+	h.tenBitArgs = h.tenBitWant && h.tenBitOK
+	pixFmt := h.enc.pixFmt
+	if h.tenBitArgs {
+		pixFmt = h.enc.pixFmt10
+	}
+	chain = append(chain, h.scaleFilter(), pixFmt)
 	color := h.cpuColor()
 	h.gpuChain = false
 	// A scaled picture keeps the GPU chain where the chain can scale (Quick
@@ -703,7 +748,7 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 	if k := h.scaleFactor(); k < 1 {
 		sw, sh = int(float64(spec.width)*k)/2*2, int(float64(spec.height)*k)/2*2
 	}
-	if spec.gpu != nil && !h.noGPU && (sw > 0 || h.scaleFactor() >= 1) {
+	if spec.gpu != nil && !h.noGPU && !h.tenBitArgs && (sw > 0 || h.scaleFactor() >= 1) {
 		if c, ok := spec.gpu(h.enc, sw, sh); ok {
 			h.gpuChain, chain, color = true, nil, gpuColor(h.enc)
 			if h.kfArgs != nil {
@@ -722,13 +767,13 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 	// timestamps, which for x11grab are wall-clock: the host then knows
 	// when each frame was captured and the viewer can show true latency.
 	args = append(args, "-copyts", "-fps_mode", "passthrough", "-enc_time_base", "1:1000")
-	args = append(args, h.enc.args(encParams{fps: h.fps, bitrate: h.bitrate, gop: h.gopFrames(), pixels: h.outputPixels(), fast: h.fast})...)
+	args = append(args, h.enc.args(encParams{fps: h.fps, bitrate: h.bitrate, gop: h.gopFrames(), pixels: h.outputPixels(), fast: h.fast, tenBit: h.tenBitArgs})...)
 	args = append(args, color.encArgs()...)
 	if h.kfArgs != nil {
 		args = append(args, "-force_key_frames", kfExpr)
 	}
 	args = append(args, "-flush_packets", "1")
-	if h.enc.codec == codecH264 {
+	if h.enc.codec != codecAV1 {
 		args = append(args, "-flvflags", "no_duration_filesize", "-f", "flv", "pipe:1")
 	} else {
 		args = append(args, "-f", "ivf", "pipe:1")
@@ -819,7 +864,7 @@ func (h *hostSession) startEncoder() error {
 	if kf != nil {
 		kf.start()
 	}
-	p := &encProc{gen: gen, cmd: cmd, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, h264: h.enc.codec == codecH264, release: release, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs}
+	p := &encProc{gen: gen, cmd: cmd, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, flv: h.enc.codec != codecAV1, release: release, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs}
 	h.lastRestart = time.Now()
 	h.restartAt, h.keyOnly = time.Time{}, false
 	if overlap {
@@ -827,7 +872,7 @@ func (h *hostSession) startEncoder() error {
 	} else {
 		h.adopt(p)
 	}
-	slog.Debug("desktop: encoder started", "gen", p.gen, "encoder", h.enc.name, "fps", h.fps, "bitrate", h.bitrate, "gpu_chain", p.gpu, "fast_path", h.fast, "overlap", overlap, "key_frames_on_demand", kf != nil)
+	slog.Debug("desktop: encoder started", "gen", p.gen, "encoder", h.enc.name, "fps", h.fps, "bitrate", h.bitrate, "ten_bit", h.tenBitArgs, "gpu_chain", p.gpu, "fast_path", h.fast, "overlap", overlap, "key_frames_on_demand", kf != nil)
 	go h.readEncoder(p, stdout)
 	return nil
 }
@@ -894,7 +939,8 @@ func (h *hostSession) stopEncoder() {
 	}
 }
 
-// readEncoder pumps one ffmpeg's output (IVF for AV1, FLV for H.264) into
+// readEncoder pumps one ffmpeg's output (IVF for AV1, FLV for H.264 and
+// HEVC) into
 // h.frames. It never stalls ffmpeg for long: the run loop consumes promptly
 // and does its dropping there, so the encoder always works on fresh
 // captures.
@@ -911,7 +957,7 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 	push := func(f encFrame) error {
 		started.Store(true)
 		f.gen, f.readAt = p.gen, time.Now()
-		if p.h264 {
+		if p.flv {
 			// FLV carries 31 bits of the capture time in milliseconds.
 			ms := uint32(f.ptsUS)
 			if us, ok := flvTime(ms, f.readAt.UnixMilli()); ok {
@@ -928,7 +974,7 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 		}
 	}
 	err := func() error {
-		if p.h264 {
+		if p.flv {
 			fr, err := newFLVReader(stdout)
 			if err != nil {
 				return err
@@ -1116,6 +1162,9 @@ func (h *hostSession) ended() error {
 // at it, and (updating the session's codec state) the stream parameters it
 // carries. ok is false for input that is not a frame to send.
 func (h *hostSession) classify(f *encFrame) (key, ok bool) {
+	if h.enc.codec == codecHEVC {
+		return h.classifyHEVC(f)
+	}
 	if h.enc.codec == codecH264 {
 		if f.config {
 			info, err := parseAVCC(f.data)
@@ -1158,6 +1207,43 @@ func (h *hostSession) classify(f *encFrame) (key, ok bool) {
 		f.data = append(buf, f.data[info.tdEnd:]...)
 	}
 	return info.key, h.seqHdr != nil
+}
+
+// classifyHEVC is classify for HEVC: the hvcC record comes first, or is
+// built from the parameter sets in front of the first key frame.
+func (h *hostSession) classifyHEVC(f *encFrame) (key, ok bool) {
+	if f.config {
+		info, err := parseHVCC(f.data)
+		if err != nil {
+			slog.Debug("desktop: bad hvcC from encoder", "err", err)
+			return false, false
+		}
+		h.hvc, h.hvcC = &info, f.data
+		return false, false
+	}
+	if h.hvc == nil {
+		nals, err := splitLengthPrefixed(f.data, 4)
+		if err != nil {
+			return false, false
+		}
+		cfg, err := hvccFromNALs(nals)
+		if err != nil {
+			return false, false // not a key frame with its parameter sets
+		}
+		info, err := parseHVCC(cfg)
+		if err != nil {
+			return false, false
+		}
+		h.hvc, h.hvcC = &info, cfg
+	}
+	key, err := hevcIsKey(f.data, h.hvc.NALLength)
+	if err != nil {
+		slog.Debug("desktop: bad access unit from encoder", "err", err)
+		h.dropped++
+		h.waitKey = true
+		return false, false
+	}
+	return key, true
 }
 
 func (h *hostSession) onFrame(f encFrame) {
@@ -1277,8 +1363,21 @@ func (h *hostSession) sendHello() bool {
 		Generation:  h.gen,
 		Relative:    true,
 		Cursor:      h.proc != nil && h.proc.noCursor,
+
+		TenBitAvailable: h.tenBitOK,
+		CodecFallback:   true,
 	}
-	if h.enc.codec == codecH264 {
+	depth := 8
+	switch h.enc.codec {
+	case codecHEVC:
+		// The level, as for H.264 below.
+		info := *h.hvc
+		if need := hevcLevelFor(info.Width, info.Height, h.fps); need > info.Level {
+			info.Level = need
+		}
+		hello.Width, hello.Height, hello.Codec, hello.CodecConfig = info.Width, info.Height, info.Codec(), h.hvcC
+		depth = info.BitDepth
+	case codecH264:
 		// Some encoders (Quick Sync among them) label 1440p60 with level
 		// 4.2, which a decoder's support check (WebCodecs
 		// isConfigSupported) reads as 1080p at most. The level in the
@@ -1289,13 +1388,17 @@ func (h *hostSession) sendHello() bool {
 			info.Level = need
 		}
 		hello.Width, hello.Height, hello.Codec, hello.CodecConfig = info.Width, info.Height, info.Codec(), h.avcC
-	} else {
+	default:
 		si, err := parseSequenceHeaderOBU(h.seqHdr)
 		if err != nil {
 			slog.Debug("desktop: sequence header", "err", err)
 			return false
 		}
 		hello.Width, hello.Height, hello.Codec, hello.CodecConfig = si.Width, si.Height, si.Codec(), si.av1C(h.seqHdr)
+		depth = si.BitDepth
+	}
+	if depth > 8 {
+		hello.BitDepth = depth
 	}
 	if !h.enqueueJSON(frameHello, hello, false) {
 		return false
@@ -1699,7 +1802,9 @@ func (h *hostSession) fallbackEncoder(why error) bool {
 		return false
 	}
 	h.excluded = append(h.excluded, h.enc.name)
-	next, err := selectEncoder(h.ctx, h.ffmpeg, encRequest{codec: h.opts.Codec, decode: h.opts.Decode, exclude: h.excluded})
+	req := h.request()
+	req.forced = ""
+	next, err := selectEncoder(h.ctx, h.ffmpeg, req)
 	if err != nil {
 		return false
 	}
@@ -1711,12 +1816,69 @@ func (h *hostSession) fallbackEncoder(why error) bool {
 	if h.opts.Bitrate == 0 {
 		h.bitrate = h.targetBitrate()
 	}
+	h.updateTenBit(h.ctx)
 	return true
+}
+
+// onDecodeError handles a viewer that cannot decode the stream whose codec
+// string is codec (see "Decoder failure" in protocol.go): a 10-bit stream
+// goes back to 8 bits; otherwise the codec is left out for the rest of the
+// session and the session moves to the next one the viewer decodes. An
+// error means there is nothing else to try, and the stream goes on.
+func (h *hostSession) onDecodeError(now time.Time, codec string) error {
+	fam := codecFamily(codec)
+	if fam == "" {
+		return fmt.Errorf("unknown codec %q", codec)
+	}
+	deep := codecBitDepth(codec) > 8
+	if fam != h.enc.codec || deep != h.tenBitArgs {
+		return nil // about an earlier stream: the session has moved on
+	}
+	switch {
+	case deep:
+		slog.Debug("desktop: the viewer cannot decode 10-bit video; back to 8 bits", "codec", codec)
+		h.tenBitOff, h.tenBitOK = true, false
+	case h.opts.Encoder != "" || h.opts.Codec != "":
+		return fmt.Errorf("the encoder or codec was chosen by the viewer (%s), so the host has nothing else to offer", h.enc.name)
+	default:
+		decode := h.decode
+		if decode == nil {
+			decode = []string{codecAV1, codecH264}
+		}
+		decode = slices.DeleteFunc(slices.Clone(decode), func(c string) bool { return c == fam })
+		if len(decode) == 0 {
+			return fmt.Errorf("the viewer decodes no codec but %s", codecName(fam))
+		}
+		req := h.request()
+		req.decode = decode
+		next, err := selectEncoder(h.ctx, h.ffmpeg, req)
+		if err != nil {
+			return fmt.Errorf("no other codec: %v", err)
+		}
+		next = preferGPUChain(h.ctx, h.ffmpeg, h.spec, next, req)
+		slog.Debug("desktop: the viewer cannot decode the stream; switching codec", "failed", h.enc.name, "codec", codec, "next", next.name)
+		h.encWarn = fmt.Sprintf("the viewer could not decode %s, so the host uses %s", codecName(fam), next.name)
+		h.decode, h.enc = decode, next
+		h.noGPU = false
+		if h.opts.Bitrate == 0 {
+			h.bitrate = h.targetBitrate()
+		}
+		h.updateTenBit(h.ctx)
+	}
+	// Stop first: the replacement makes a stream of another kind, which
+	// must not be taken for the old one's while both run.
+	h.stopEncoder()
+	h.avc, h.avcC, h.hvc, h.hvcC, h.seqHdr = nil, nil, nil, nil, nil
+	h.waitKey = true
+	h.scheduleRestart(now)
+	return nil
 }
 
 func (h *hostSession) onControl(c Control) {
 	now := time.Now()
 	switch c.Type {
+	case ctlDecodeError:
+		h.reply(c, h.onDecodeError(now, c.Codec))
 	case ctlAck:
 		// Acks for frames not sent yet are ignored; old ones are no-ops.
 		if c.Seq-h.acked <= h.seq-h.acked {
@@ -1758,6 +1920,9 @@ func (h *hostSession) onControl(c Control) {
 		}
 		if c.Display != nil {
 			next.Display = *c.Display
+		}
+		if c.TenBit != nil {
+			h.tenBitWant = *c.TenBit
 		}
 		if err := next.normalize(); err != nil {
 			h.reply(c, err)

@@ -1,6 +1,7 @@
 // Package desktop is the RemoHop remote desktop. The host captures the screen
-// and encodes it with an ffmpeg subprocess, AV1 or H.264 (GPU encoders when
-// present, SVT-AV1, libx264 or libaom otherwise), streams it over the P2P
+// and encodes it with an ffmpeg subprocess, AV1, HEVC or H.264 (GPU encoders
+// when present, SVT-AV1, libx264, libx265 or libaom otherwise; 10-bit where
+// the encoder and the viewer can), streams it over the P2P
 // session, and injects the client's mouse and keyboard input (XTEST on X11,
 // SendInput on Windows), relative movement included for a viewer that
 // locks the mouse. A client that draws the mouse pointer itself gets it

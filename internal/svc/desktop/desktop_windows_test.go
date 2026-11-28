@@ -133,7 +133,7 @@ func decodeLastFrame(t *testing.T, ffmpeg, mp4 string) (w, h int, rgb []byte) {
 	defer cancel()
 	out := filepath.Join(filepath.Dir(mp4), filepath.Base(mp4)+".ppm")
 	if b, err := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", mp4,
-		"-update", "1", "-f", "image2", "-c:v", "ppm", out).CombinedOutput(); err != nil {
+		"-update", "1", "-f", "image2", "-c:v", "ppm", "-pix_fmt", "rgb24", out).CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg decode: %v\n%s", err, b)
 	}
 	data, err := os.ReadFile(out)
