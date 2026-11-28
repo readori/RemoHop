@@ -264,8 +264,28 @@ func uiLang(a *App) string {
 }
 
 var shellText = map[string]map[string]string{
-	"en": {"show": "Show RemoHop", "quit": "Quit RemoHop", "tip": "RemoHop", "controlled": "RemoHop: %s is connected to this computer", "banner": "RemoHop: being controlled"},
-	"zh": {"show": "显示 RemoHop", "quit": "退出 RemoHop", "tip": "RemoHop", "controlled": "RemoHop：%s 正连接到这台电脑", "banner": "RemoHop：正在被控制"},
+	"en": {"show": "Show RemoHop", "quit": "Quit RemoHop", "tip": "RemoHop", "controlled": "RemoHop: %s is connected to this computer", "banner": "RemoHop: being controlled",
+		"ask": "%s asks to connect to this computer.", "askmore": "%s asks for more access.", "unnamed": "Unnamed device %s"},
+	"zh": {"show": "显示 RemoHop", "quit": "退出 RemoHop", "tip": "RemoHop", "controlled": "RemoHop：%s 正连接到这台电脑", "banner": "RemoHop：正在被控制",
+		"ask": "%s 请求连接这台电脑。", "askmore": "%s 请求更多权限。", "unnamed": "未命名设备 %s"},
 }
 
 func st(a *App, key string) string { return shellText[uiLang(a)][key] }
+
+// requestNote is the notification for a connection request: who asks
+// (the name it gave itself, or else the start of its key, as the page
+// shows it) and for what.
+func requestNote(a *App, r Request) string {
+	who := r.Device
+	if who == "" {
+		who = r.Name
+	}
+	if who == "" {
+		k := strings.Split(r.Identity, ":")
+		who = fmt.Sprintf(st(a, "unnamed"), strings.Join(k[:min(2, len(k))], ":"))
+	}
+	if len(r.Access) > 0 || r.Action != "" {
+		return fmt.Sprintf(st(a, "askmore"), who)
+	}
+	return fmt.Sprintf(st(a, "ask"), who)
+}

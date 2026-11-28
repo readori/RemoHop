@@ -562,7 +562,7 @@ class SettingsActivity : AppCompatActivity() {
         info = getString(R.string.device_name) to listOf("" to getString(R.string.info_device_name))
         val c = ui.section(col, null)
         lateinit var f: TextInputLayout
-        f = ui.field(c, getString(R.string.device_name), name, Diag.device(), id = R.id.field_name) { commit("name", it, f) }
+        f = ui.field(c, getString(R.string.device_name), name, Remohopcore.defaultDeviceName(), id = R.id.field_name) { commit("name", it, f) }
         f.counterMaxLength = 64
         f.isCounterEnabled = true
         f.editText?.filters = arrayOf(android.text.InputFilter.LengthFilter(64))

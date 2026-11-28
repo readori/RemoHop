@@ -77,8 +77,10 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 				// Ends when the helper ends the stream (another session
 				// took the console, the layout changed), on release, or
 				// when ffmpeg stops reading.
+				// The service log shows why, since the helper's own
+				// messages do not say which stream ended.
 				if err := st.Copy(pw); err != nil {
-					slog.Debug("desktop: console session capture ended", "err", err)
+					slog.Info("desktop: console session capture ended", "err", err)
 				}
 				pw.Close()
 				st.Close()

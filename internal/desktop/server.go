@@ -153,6 +153,7 @@ func (s *Server) routes() {
 		SID      string `json:"sid"`
 		Version  string `json:"version"`
 		Count    int    `json:"count"`
+		Service  bool   `json:"service"`
 	}
 	post := func(path string, h func(r *http.Request, q req) (any, error)) {
 		s.Post(path, true, func(r *http.Request, b json.RawMessage) (any, error) {
@@ -269,8 +270,8 @@ func (s *Server) routes() {
 		}
 		return map[string]string{"password": pw}, nil
 	})
-	post("/api/diagnostics/export", func(*http.Request, req) (any, error) {
-		path, err := a.ExportDiagnostics(s.shell().Info())
+	post("/api/diagnostics/export", func(r *http.Request, q req) (any, error) {
+		path, err := a.ExportDiagnostics(r.Context(), s.shell().Info(), q.Service)
 		if err != nil {
 			return nil, err
 		}

@@ -50,6 +50,7 @@ var (
 	pCoInitializeEx           = ole32.NewProc("CoInitializeEx")
 	pGetModuleHandleW         = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
 	pFlashWindow              = user32.NewProc("FlashWindow")
+	pFlashWindowEx            = user32.NewProc("FlashWindowEx")
 	pBringWindowToTop         = user32.NewProc("BringWindowToTop")
 	pAllowSetForegroundWindow = user32.NewProc("AllowSetForegroundWindow")
 	pSystemParametersInfoW    = user32.NewProc("SystemParametersInfoW")
@@ -89,6 +90,10 @@ const (
 	nifIcon    = 0x2
 	nifTip     = 0x4
 	nifInfo    = 0x10
+	niifInfo   = 0x1
+
+	flashwAll       = 0x3 // caption and task bar button
+	flashwTimerNoFG = 0xc // until the window comes to the foreground
 
 	mfString    = 0x0
 	mfGrayed    = 0x1
@@ -115,6 +120,15 @@ type wndClassExW struct {
 }
 
 type point struct{ X, Y int32 }
+
+// flashWInfo is FLASHWINFO.
+type flashWInfo struct {
+	Size    uint32
+	Hwnd    uintptr
+	Flags   uint32
+	Count   uint32
+	Timeout uint32
+}
 
 type winMsg struct {
 	Hwnd    uintptr
@@ -424,7 +438,13 @@ func (w *winWindow) Show() {
 	pAllowSetForegroundWindow.Call(uintptr(windows.GetCurrentProcessId()))
 	pBringWindowToTop.Call(w.hwnd)
 	if r, _, _ := pSetForegroundWindow.Call(w.hwnd); r == 0 {
-		pFlashWindow.Call(w.hwnd, 1)
+		// Flash the task bar button until the window comes to the front,
+		// not once: a single flash is easily missed.
+		fi := flashWInfo{Hwnd: w.hwnd, Flags: flashwAll | flashwTimerNoFG}
+		fi.Size = uint32(unsafe.Sizeof(fi))
+		if r, _, _ := pFlashWindowEx.Call(uintptr(unsafe.Pointer(&fi))); r == 0 {
+			pFlashWindow.Call(w.hwnd, 1)
+		}
 	}
 	if w.web != nil {
 		w.web.Focus()
@@ -471,6 +491,22 @@ func (a *winApp) SetTray(t *Tray) error {
 	}
 	a.trayOn = true
 	return nil
+}
+
+// Notify shows a notification from the tray icon (a toast on Windows 10
+// and later). Without a tray icon it does nothing.
+func (a *winApp) Notify(title, text string) {
+	if !a.trayOn {
+		return
+	}
+	n := a.nid()
+	n.Flags = nifInfo
+	ti, _ := windows.UTF16FromString(title)
+	copy(n.InfoTitle[:len(n.InfoTitle)-1], ti)
+	tx, _ := windows.UTF16FromString(text)
+	copy(n.Info[:len(n.Info)-1], tx)
+	n.InfoFlags = niifInfo
+	pShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&n)))
 }
 
 func (a *winApp) removeTray() {

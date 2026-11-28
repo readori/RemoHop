@@ -164,7 +164,8 @@ async function run(browser, phone) {
     await page.mouse.move(2, 2);
     await deliver({type: 'cursor', state: {id: 0, x: p.x, y: p.y, visible: true}});
     await sleep(100);
-    out.pointer = {at, overlay: await page.evaluate(() => window.remohopDesktop.cursor().overlay)};
+    out.pointer = {at, overlay: await page.evaluate(() => window.remohopDesktop.cursor().overlay),
+      cell: await page.evaluate(() => window.remohopDesktop.view().devicePixelsPerStreamPixel / devicePixelRatio)};
     // Outside the part shown: not drawn.
     await deliver({type: 'cursor', state: {id: 0, x: 2, y: 2, visible: true}});
     await sleep(100);

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"sync"
+
+	"github.com/quic-go/quic-go"
 )
 
 // A QUIC connection has a single datagram queue, so services cannot each
@@ -15,6 +17,7 @@ const (
 	DatagramForwardUDP byte = 0x01
 	DatagramVPN        byte = 0x02
 	DatagramMesh       byte = 0x03 // internal/mesh
+	DatagramDesktop    byte = 0x04 // internal/svc/desktop: real-time video
 )
 
 // ErrNoDatagrams is returned when the session cannot carry datagrams (it does
@@ -114,5 +117,17 @@ func (d *DatagramChannel) Receive(ctx context.Context) ([]byte, error) {
 	}
 }
 
-// Overhead is the number of bytes Send adds to a payload.
+// DatagramOverhead is the number of bytes Send adds to a payload.
 const DatagramOverhead = 1
+
+// DatagramTooLarge reports whether err, from Send, says the datagram did
+// not fit the path, and if so the largest payload Send takes now. That
+// limit follows the path's MTU, which QUIC discovers as the session runs:
+// it can grow, and it is smaller again on a path that cannot carry it.
+func DatagramTooLarge(err error) (max int, ok bool) {
+	e, ok := errors.AsType[*quic.DatagramTooLargeError](err)
+	if !ok {
+		return 0, false
+	}
+	return int(e.MaxDatagramPayloadSize) - DatagramOverhead, true
+}

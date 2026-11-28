@@ -181,6 +181,8 @@ h3 { font-size: 14px; line-height: 20px; font-weight: 600; margin: 16px 0 8px; }
 .empty-ic.ok { background: var(--ok-soft); border: 0; color: var(--ok); }
 .empty-t { color: var(--text); font-weight: 600; }
 .empty-t.bad { color: var(--bad); overflow-wrap: anywhere; }
+.empty-row { display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; }
+.empty .help { text-align: left; max-width: 36rem; margin: 8px 0 0; }
 .help { margin: 4px 0 10px; padding: 10px 12px; border-radius: var(--r-2); background: var(--acc-soft); color: var(--text); font-size: 12px; line-height: 17px; }
 .info { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-1); border: 0; background: none; cursor: pointer;
   color: var(--text-3); vertical-align: -5px; padding: 0; flex: none; }

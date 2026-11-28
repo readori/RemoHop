@@ -13,6 +13,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"math/big"
+	mrand "math/rand/v2"
 	"net"
 	"sync"
 	"testing"
@@ -50,6 +51,10 @@ type Options struct {
 	// round trip is twice it: what timing tests use to see how an
 	// operation behaves on a real network rather than on loopback.
 	Latency time.Duration
+	// Loss drops this share of the packets either end sends (0 to 1), each
+	// at random, as a lossy link (Wi-Fi, a phone's radio) would. The
+	// handshake goes through it too, which QUIC copes with.
+	Loss float64
 }
 
 // PairOpts is PairWith with host options.
@@ -65,8 +70,8 @@ func PairOpts(t testing.TB, services *peer.Registry, o Options) (client, host *p
 			t.Fatalf("peertest: listen: %v", err)
 		}
 		var pc net.PacketConn = uc
-		if o.Latency > 0 {
-			pc = newDelayConn(uc, o.Latency)
+		if o.Latency > 0 || o.Loss > 0 {
+			pc = newDelayConn(uc, o.Latency, o.Loss)
 		}
 		return &quic.Transport{Conn: pc}
 	}
@@ -177,10 +182,11 @@ func serverTLS(t testing.TB) *tls.Config {
 }
 
 // delayConn sends every packet a fixed time after it was written, in the
-// order written.
+// order written, and drops a share of them at random.
 type delayConn struct {
 	net.PacketConn
 	delay time.Duration
+	loss  float64
 
 	mu     sync.Mutex
 	closed bool
@@ -193,8 +199,8 @@ type delayed struct {
 	addr net.Addr
 }
 
-func newDelayConn(pc *net.UDPConn, delay time.Duration) *delayConn {
-	c := &delayConn{PacketConn: pc, delay: delay, queue: make(chan delayed, 1<<14)}
+func newDelayConn(pc *net.UDPConn, delay time.Duration, loss float64) *delayConn {
+	c := &delayConn{PacketConn: pc, delay: delay, loss: loss, queue: make(chan delayed, 1<<14)}
 	go func() {
 		for p := range c.queue {
 			if w := time.Until(p.at); w > 0 {
@@ -211,6 +217,9 @@ func (c *delayConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 	defer c.mu.Unlock()
 	if c.closed {
 		return 0, net.ErrClosed
+	}
+	if c.loss > 0 && mrand.Float64() < c.loss {
+		return len(b), nil // lost on the way
 	}
 	select {
 	case c.queue <- delayed{time.Now().Add(c.delay), append([]byte(nil), b...), addr}:
