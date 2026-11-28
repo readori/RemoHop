@@ -87,6 +87,32 @@ async function newPage(b, w, h) {
 }
 
 const control = async (p) => (await fetch(ctl + p)).text();
+// stays is an expression that must hold, sampled in the page every 10 ms,
+// for ms milliseconds.
+const stays = (expr, ms) => `new Promise(res => { const end = Date.now() + ${ms}; const t = setInterval(() => {
+  if (!(${expr})) { clearInterval(t); res(false); } else if (Date.now() > end) { clearInterval(t); res(true); } }, 10); })`;
+// An answered request is gone from the dialog and the queue at once: the
+// host still lists it until its login takes the answer, and the page must
+// not ask about it again (nor let the next answer land on it).
+const answeredStaysGone = `!document.getElementById('dlg-req').open && !document.querySelector('#queue .qcard')`;
+// fits lists what does not fit the page shown: a page that scrolls
+// sideways, and buttons, chips, names and fields that leave the card, row
+// or box they are in.
+const fits = `(() => {
+  const out = [], v = document.querySelector('#main > .view:not([hidden])');
+  if (v.scrollWidth > v.clientWidth + 1) out.push(v.id + ' scrolls sideways');
+  for (const el of v.querySelectorAll('.btn, .chip, .t, .ct, .st, .field, .search, .seg, .kpi-v, .cred .v, .empty-t, p')) {
+    const a = el.getBoundingClientRect(); if (!a.width) continue;
+    const c = el.parentElement.closest('.ffbox, .cred, .item, .peer, .sess, .list-row, .card, .group'); if (!c) continue;
+    const b = c.getBoundingClientRect();
+    if (a.left < b.left - 1 || a.right > b.right + 1) out.push((el.id || el.className) + ' leaves ' + (c.id || c.className));
+  }
+  return out; })()`;
+// columns lists the table heads whose columns do not line up with their
+// rows' cells.
+const columns = `[...document.querySelectorAll('#main .thead')].filter(h => !h.hidden && h.nextElementSibling.querySelector('.peer')).filter(h => {
+  const row = h.nextElementSibling.querySelector('.peer');
+  return [...h.children].slice(1, 3).some((c, i) => Math.abs(c.getBoundingClientRect().left - row.children[i + 1].getBoundingClientRect().left) > 1); }).map(h => h.id)`;
 
 const b = await launch();
 try {
@@ -152,6 +178,10 @@ try {
   await p.eval(`document.getElementById('ff-install').click()`);
   check(await p.waitFor(`document.getElementById('ff-status').textContent === 'Downloading… 50%' && document.getElementById('ff-install').disabled`), 'the download shows its progress');
   await p.shot('computer-ffmpeg-installing');
+  await p.size(480, 720);
+  { const bad = await p.eval(fits); check(bad.length === 0, 'the install button stays in its box in a small window', bad); }
+  await p.shot('computer-ffmpeg-installing-small');
+  await p.size(900, 600);
   await control('/ffmpeg/finish');
   check(await p.waitFor(`document.getElementById('ff').hidden`), 'installed: the notice goes');
 
@@ -166,6 +196,7 @@ try {
   check(await p.eval(`document.activeElement && document.activeElement.id === 'req-deny'`), 'Deny has the focus');
   await p.shot('request');
   await p.eval(`document.getElementById('req-deny').click()`);
+  check(await p.eval(stays(answeredStaysGone, 1500)), 'a denied request does not come back');
   check((await control('/result')).includes('denied'), 'Deny refuses the helper', await control('/result'));
 
   // Again: allowed with control, not files.
@@ -174,6 +205,7 @@ try {
   check(await p.waitFor(`document.querySelectorAll('#queue .qcard').length === 1 && document.getElementById('nav-queue').textContent === '1'`), 'the request waits in the approval queue');
   check(await p.eval(`document.getElementById('req-warn').hidden && document.getElementById('req-chips').textContent.includes('Connected before')`), 'asked before: no longer new');
   await p.eval(`document.getElementById('req-control').click(); document.getElementById('req-allow').click()`);
+  check(await p.eval(stays(answeredStaysGone, 1000)), 'an allowed request does not come back');
   check(await p.waitFor(`document.querySelectorAll('#sessions .sess').length === 1`), 'the helper is connected');
   { const r = await control('/result'); check(r.includes('connected'), 'helper sees the login succeed', r); }
   const chips = () => p.eval(`[...document.querySelectorAll('#sessions .chip')].map(c => c.textContent + '=' + c.getAttribute('aria-pressed')).join(',')`);
@@ -199,6 +231,7 @@ try {
   await p.shot('sessions');
   await p.eval(`document.getElementById('tab-connect').click()`);
   await p.shot('connect');
+  check((await p.eval(columns)).length === 0, 'the address book\'s columns line up with their heads', await p.eval(columns));
   await p.eval(`document.querySelector('#peers .peer .btn').click()`);
   check(await p.waitFor(`document.querySelectorAll('#tabs .tab.host').length === 1 && !document.querySelector('#hostviews .view').hidden`), 'Connect opens a tab');
   check(await p.eval(`document.querySelectorAll('#out-list .list-row').length === 1`), 'Sessions lists the open computer');
@@ -227,6 +260,7 @@ try {
     await p.eval(`document.getElementById('d-askctl').click()`, fc);
     check(await p.waitFor(`document.getElementById('dlg-req').open && document.getElementById('req-title').textContent.includes('asks for more')`), 'Request control asks the owner');
     check(await p.eval(`document.getElementById('req-kv').textContent.includes('control the mouse and keyboard')`), 'and says what for');
+    check(await p.eval(`getComputedStyle(document.getElementById('req-chips')).display === 'none' && ![...document.querySelectorAll('#req-kv dt')].some(d => /[:：]$/.test(d.textContent))`), 'with no empty row and its labels like the others');
     await p.shot('request-access');
     await p.eval(`document.getElementById('req-allow').click()`);
     check(await p.waitFor(`document.getElementById('d-askctl').hidden && !document.getElementById('d-viewonly').checked`, 20000, fc), 'allowed: the viewer takes control');
@@ -351,6 +385,16 @@ try {
   await p.waitFor(`!document.documentElement.dataset.theme && document.getElementById('tab-computer').textContent.includes('Home')`);
   await p.size(480, 720);
   await p.shot('computer-small');
+  // A narrow window: nothing leaves its card and no page scrolls sideways.
+  for (const v of ['computer', 'connect', 'sessions', 'settings', 'guide']) {
+    await p.eval(`document.getElementById('tab-${v}').click()`);
+    await sleep(300);
+    const bad = await p.eval(fits);
+    check(bad.length === 0, v + ' fits a small window', bad);
+    if (v === 'connect') check(await p.waitFor(`(c => c && c.getBoundingClientRect().width > 0)(document.querySelector('#lan .chip.bad'))`, 6000), 'a changed key still shows in a small window');
+  }
+  await p.eval(`document.getElementById('tab-computer').click()`);
+  check(await p.eval(`(k => k[0].getBoundingClientRect().top < k[1].getBoundingClientRect().top)([...document.querySelectorAll('.home .kpi')])`), 'Home\'s counts stack in a small window');
   await p.eval(`document.getElementById('tab-settings').click()`);
   await p.shot('settings-small');
   await p.eval(`document.getElementById('tab-computer').click()`);

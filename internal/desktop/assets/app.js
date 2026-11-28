@@ -173,7 +173,7 @@
       'un.lead': '请设一个强密码。知道这个 ID 和密码的人无需你同意即可连接。',
       'un.pw': '密码', 'un.pw2': '再输一次', 'un.gen': '生成强密码', 'un.admin': 'Windows 会要求管理员授权。',
       'un.mismatch': '两次输入的密码不一致。', 'un.na': '此系统不支持',
-      'un.sessions': '连接', 'un.change': '修改密码', 'un.none': '没有人通过无人值守访问连接。',
+      'un.sessions': '连接列表', 'un.change': '修改密码', 'un.none': '没有人通过无人值守访问连接。',
       'un.pwdone': '密码已修改', 'un.newpw': '新密码',
       'help.un': '没人在电脑前也能连上，开机即可用，使用你设定的强密码。它作为后台服务运行。',
       'tr.title': '已记住的设备', 'tr.rename': '重命名这台设备', 'about.h': '关于', 'about.privacy': '隐私政策', 'about.terms': '使用条款', 'about.licensing': '许可证', 'about.support': '帮助与支持', 'about.telegram': 'Telegram：@remohop', 'tr.forget': '移除', 'tr.control': '控制', 'tr.files': '文件', 'tr.view': '仅查看',
@@ -557,8 +557,11 @@
     return d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en', {dateStyle: 'medium'});
   }
   // avatar is a computer's initial with its presence dot.
+  // initial is the first letter or digit of a name ("[fe80::1]:21118"
+  // starts with a bracket).
+  const initial = s => ((String(s || '').match(/[\p{L}\p{N}]/u) || ['?'])[0]).toUpperCase();
   function avatar(title, online) {
-    const av = document.createElement('div'); av.className = 'avatar'; av.textContent = (title[0] || '?').toUpperCase();
+    const av = document.createElement('div'); av.className = 'avatar'; av.textContent = initial(title);
     const pr = document.createElement('span'); pr.className = 'pres' + (online ? ' online' : ''); av.append(pr);
     return av;
   }
@@ -716,6 +719,7 @@
     $('lan-head').hidden = !list.length;
     $('lan-empty').hidden = list.length > 0;
     $('lan-empty-t').textContent = lanErr ? t('lan.err', {m: lanErr}) : t(lanHosts === null ? 'lan.looking' : 'lan.none');
+    $('lan-empty-t').classList.toggle('bad', !!lanErr);
     for (const h of list) {
       const title = h.name || h.addr;
       const el = document.createElement('div'); el.className = 'peer';
@@ -768,7 +772,7 @@
     const tab = document.createElement('div'); tab.className = 'tab host'; tab.setAttribute('role', 'button'); tab.dataset.view = 'host:' + target;
     tab.tabIndex = 0;
     const hav = document.createElement('span'); hav.className = 'hav';
-    const letter = document.createElement('span'); letter.className = 'hav-l'; letter.textContent = (h.title[0] || '?').toUpperCase();
+    const letter = document.createElement('span'); letter.className = 'hav-l'; letter.textContent = initial(h.title);
     const dot = document.createElement('span'); dot.className = 'dot wait';
     hav.append(letter, dot);
     const name = document.createElement('span'); name.className = 'name lbl'; name.textContent = h.title;
@@ -823,7 +827,9 @@
       pop.append(icon('i-popout')); pop.addEventListener('click', () => popOut(h.target));
       const x = document.createElement('button'); x.type = 'button'; x.className = 'btn text sm'; x.textContent = t('s.disc');
       x.addEventListener('click', () => closeHost(h.target, true));
-      r.append(av, g, sh, pop, x); box.append(r);
+      // The buttons stay together; in a narrow window they move under the name.
+      const acts = document.createElement('div'); acts.className = 'tr-acts'; acts.append(sh, pop, x);
+      r.append(av, g, acts); box.append(r);
     }
   }
   // Popping out moves the host into a window of its own: the window joins
@@ -846,7 +852,7 @@
       h.state = m.state === 'connected' ? 'connected' : m.state === 'closed' ? 'closed' : 'wait';
       if (m.title && typeof m.title === 'string') {
         h.title = m.title.slice(0, 80); h.name.textContent = h.title; h.tab.title = h.title;
-        h.letter.textContent = (h.title[0] || '?').toUpperCase(); h.viewEl.setAttribute('aria-label', h.title);
+        h.letter.textContent = initial(h.title); h.viewEl.setAttribute('aria-label', h.title);
       }
       renderOut();
     } else if (m.type === 'remohop-closed') {
@@ -958,6 +964,7 @@
     if (u.busy) { sub = t('un.busy'); ucls = 'wait'; }
     $('un-status').className = 'status ' + ucls;
     $('un-state').textContent = us; $('un-sub').textContent = u.error ? errText({message: u.error}) : sub;
+    $('un-sub').classList.toggle('bad', !!u.error);
     $('un-switch').checked = !!u.installed; $('un-switch').disabled = !u.available || !!u.busy;
     $('un-open-st').className = 'status ' + ucls; $('un-open-t').textContent = us;
     $('un-manage').hidden = !u.installed || !!u.busy;
@@ -984,7 +991,7 @@
       const r = document.createElement('div'); r.className = 'item';
       r.append(tile('', 'i-device'));
       const g = document.createElement('div'); g.className = 'lbl';
-      const a = document.createElement('div'); a.textContent = d.name || t('req.unknown');
+      const a = document.createElement('div'); a.className = 't'; a.textContent = d.name || t('req.unknown');
       const b = document.createElement('div'); b.className = 'muted small mono';
       b.textContent = keyText(d.identity);
       g.append(a, b);
@@ -1115,7 +1122,7 @@
       for (const x of ss) {
         const r = document.createElement('div'); r.className = 'list-row';
         const g = document.createElement('div'); g.className = 'grow';
-        const a = document.createElement('div'); a.textContent = x.device || x.peer;
+        const a = document.createElement('div'); a.className = 't'; a.textContent = x.device || x.peer;
         const b = document.createElement('div'); b.className = 'muted small'; b.textContent = [x.from, x.path].filter(Boolean).join(' · ');
         g.append(a, b);
         const d = document.createElement('button'); d.type = 'button'; d.className = 'btn text sm'; d.textContent = t('s.disc');
@@ -1135,13 +1142,40 @@
   });
 
   // ---- connection requests ----
-  let reqShown = 0, reqTimer = 0;
+  // reqShown is the request in the dialog. An answer is sent the moment it
+  // is given (Allow, Deny or Esc), for that request, and the request is
+  // kept out of the dialog and the queue from then on: the host lists it
+  // until its login has taken the answer, and a state sent before the
+  // answer may still arrive after it.
+  let reqShown = 0;
+  const answered = new Set();
+  function waiting(s) {
+    const all = s.incoming.requests;
+    for (const n of answered) if (!all.some(r => r.n === n)) answered.delete(n);
+    return all.filter(r => !answered.has(r.n));
+  }
+  function answer(allow) {
+    const n = reqShown, d = $('dlg-req');
+    if (!n) return;
+    reqShown = 0;
+    answered.add(n);
+    const body = {n, allow, control: $('req-control').checked, files: $('req-files').checked, remember: $('req-remember').checked};
+    if (d.open) d.close();
+    api('decide', body).catch(e => {
+      if (e.code === 'gone') return;
+      answered.delete(n); // still waiting: ask again
+      snack(errText(e));
+      if (S) render(S);
+    });
+    // The next request, if one waits, comes up now.
+    if (S) { renderRequests(S); renderQueue(S); }
+  }
   function renderRequests(s) {
-    const list = s.incoming.requests;
+    const list = waiting(s);
     const d = $('dlg-req');
     const cur = list.find(r => r.n === reqShown);
     if (cur) { updateLeft(cur); return; }
-    if (reqShown && d.open) d.close('gone');
+    if (reqShown && d.open) d.close();
     reqShown = 0;
     if (!list.length) return;
     const r = list[0];
@@ -1150,22 +1184,24 @@
     // An action of a session on a grant is answered like a request for
     // more access: allow or deny, nothing to choose.
     const access = (r.access && r.access.length) || r.action;
-    $('req-title').textContent = r.action ? t('req.title.action', {d: who, g: r.grant}) : t(access ? 'req.title.access' : 'req.title', {d: who});
+    const more = r.access && r.access.length;
+    $('req-title').textContent = !more && r.action ? t('req.title.action', {d: who, g: r.grant}) : t(access ? 'req.title.access' : 'req.title', {d: who});
     const chips = $('req-chips'); chips.textContent = '';
     if (!access) {
       const c = document.createElement('span'); c.className = 'chip ' + (r.first_seen ? 'bad' : 'ok'); c.textContent = t(r.first_seen ? 'req.new' : 'req.known'); chips.append(c);
     }
     $('req-warn').hidden = !!access || !r.first_seen;
     const kv = $('req-kv'); kv.textContent = '';
-    const add = (k, v) => { if (!v) return; const dt = document.createElement('dt'); dt.textContent = t(k); const dd = document.createElement('dd'); dd.textContent = v; kv.append(dt, dd); };
+    // Labels as the table's other labels: without the colon the string has
+    // where it stands alone.
+    const add = (k, v) => { if (!v) return; const dt = document.createElement('dt'); dt.textContent = t(k).replace(/[:：]\s*$/, ''); const dd = document.createElement('dd'); dd.textContent = v; kv.append(dt, dd); };
     add('req.device', who); add('req.key', keyText(r.identity)); add('req.from', r.from);
-    if (r.action) add('req.action', r.action);
-    else if (access) add('req.asks', r.access.map(f => t('req.' + f)).filter(Boolean).join(', '));
+    if (more) add('req.asks', r.access.map(f => t('req.' + f)).filter(Boolean).join(', '));
+    else if (r.action) add('req.action', r.action);
     $('req-choice').hidden = !!access; $('req-remember-row').hidden = !!access;
     // An unknown device gets view only unless the user ticks more.
     $('req-control').checked = false; $('req-files').checked = false; $('req-remember').checked = false;
     updateLeft(r);
-    d.returnValue = '';
     if (!d.open) d.showModal();
     $('req-deny').focus();
   }
@@ -1175,7 +1211,7 @@
   // Every request waiting for an answer, the first one also in the dialog,
   // with the time it has left as a bar of cells.
   function renderQueue(s) {
-    const list = s.incoming.requests, total = s.ask_timeout || 60;
+    const list = waiting(s), total = s.ask_timeout || 60;
     for (const id of ['q-count', 'nav-queue']) { $(id).hidden = !list.length; $(id).textContent = list.length; }
     $('queue-empty').hidden = list.length > 0;
     $('k-queue').textContent = list.length;
@@ -1195,9 +1231,10 @@
       const left = document.createElement('span'); left.className = 'qleft'; left.textContent = r.left + ' s';
       top.append(n, chip, left);
       const h = document.createElement('div'); h.className = 'qt';
-      h.textContent = r.action ? t('req.title.action', {d: who, g: r.grant}) : t(access ? 'req.title.access' : 'req.title', {d: who});
+      const more = r.access && r.access.length;
+      h.textContent = !more && r.action ? t('req.title.action', {d: who, g: r.grant}) : t(access ? 'req.title.access' : 'req.title', {d: who});
       const sub = document.createElement('div'); sub.className = 'muted small';
-      sub.textContent = r.action ? r.action : access ? r.access.map(f => t('req.' + f)).filter(Boolean).join(', ') : [r.from, keyText(r.identity)].filter(Boolean).join(' · ');
+      sub.textContent = more ? r.access.map(f => t('req.' + f)).filter(Boolean).join(', ') : r.action ? r.action : [r.from, keyText(r.identity)].filter(Boolean).join(' · ');
       const bar = document.createElement('div'); bar.className = 'runbar'; bar.setAttribute('aria-hidden', 'true');
       const cells = 24, on = Math.max(0, Math.min(cells, Math.round(r.left / total * cells)));
       for (let j = 0; j < cells; j++) { const i = document.createElement('i'); if (j < on) i.className = r.left <= 10 ? 'on low' : 'on'; bar.append(i); }
@@ -1269,15 +1306,10 @@
     $('act-peak').hidden = !any; $('act-peak').textContent = t('act.peak', {n: peak});
     $('act-since').textContent = actFrom > now - ACT_MIN + 1 ? t('act.since', {t: hm(actFrom)}) : '';
   }
-  $('dlg-req').addEventListener('close', async () => {
-    const n = reqShown, v = $('dlg-req').returnValue;
-    if (!n || v === 'gone') return;
-    reqShown = 0;
-    try {
-      await api('decide', {n, allow: v === 'allow', control: $('req-control').checked, files: $('req-files').checked, remember: $('req-remember').checked});
-    } catch (e) { if (e.code !== 'gone') snack(errText(e)); }
-  });
-  $('dlg-req').addEventListener('cancel', ev => { ev.preventDefault(); $('dlg-req').close('deny'); });
+  // Allow and Deny answer the request shown; so does Esc (deny). Closing the
+  // dialog for any other reason (the request went away) answers nothing.
+  $('req-form').addEventListener('submit', ev => { ev.preventDefault(); answer(!!ev.submitter && ev.submitter.value === 'allow'); });
+  $('dlg-req').addEventListener('cancel', ev => { ev.preventDefault(); answer(false); });
 
   // ---- settings ----
   let srvEdited = false;
