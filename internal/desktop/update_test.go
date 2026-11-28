@@ -195,7 +195,7 @@ func TestInstallUpdate(t *testing.T) {
 	files["/v1.0.3/SHA256SUMS.ed25519"] = update.Sign(priv, "v1.0.4", []byte(sums))
 	os.WriteFile(exe, []byte("v1.0.2"), 0o755)
 	a.mu.Lock()
-	a.upd.stage = ""
+	a.upd.stage, a.upd.applying = "", false // a fresh run
 	a.mu.Unlock()
 	if err := a.InstallUpdate(nil); err != nil {
 		t.Fatal(err)

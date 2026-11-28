@@ -44,9 +44,27 @@ The rendezvous server, the language (Chinese, English or the system's), light or
 
 ## Updates
 
-Once a day, and shortly after it starts, the app reads the newest version number from `https://remohop.com/version.json` (the request carries no identifier). When there is a newer release, a bar above the page says so, with **Download** (the download page), **What's new** (the release notes) and × to skip that version. Installed with Homebrew, Scoop, winget or Snap, the bar shows the upgrade command instead (`brew upgrade --cask remohop-quick`, `scoop update remohop`, `winget upgrade RemoHop.RemoHop`, `sudo snap refresh remohop`); from a .deb or .rpm, the system's package manager upgrades it. A copy downloaded from the website, in a folder you can write to, also gets **Upgrade now**: the app downloads the new version from GitHub, accepts it only if the release's signed checksums (an Ed25519 key built into RemoHop) match it, and on macOS only if it is signed by the RemoHop developer, then replaces itself and restarts. It does not upgrade while someone is connected to this computer, and it never downloads or installs anything without that click.
+Once a day, and shortly after it starts, the app reads the newest version number from `https://remohop.com/version.json` (the request carries no identifier). When there is a newer release, a bar above the page says so, with **Download** (the download page), **What's new** (the release notes) and × to skip that version. Installed with Homebrew, Scoop, winget or Snap, the bar shows the upgrade command instead (`brew upgrade --cask remohop-quick`, `scoop update remohop`, `winget upgrade RemoHop.RemoHop`, `sudo snap refresh remohop`); from a .deb or .rpm, the system's package manager upgrades it. A copy downloaded from the website, in a folder you can write to, also gets **Upgrade now**: the app downloads the new version from GitHub, accepts it only if the release's signed checksums (an Ed25519 key built into RemoHop) match it, and on macOS only if it is signed by the RemoHop developer, then replaces itself and restarts. It does not upgrade while someone is connected to this computer. From the Microsoft Store, the Store updates it.
 
-**Settings > Updates** switches the daily check off and has **Check now**. Administrators can switch it off for everyone with the environment variable `REMOHOP_NO_UPDATE_CHECK=1`. With unattended access on, turn it off and on again after upgrading, so that the service runs the new copy.
+**Settings > Updates** switches the daily check off and has **Check now**. Administrators can switch it off for everyone with the environment variable `REMOHOP_NO_UPDATE_CHECK=1`, which also switches off automatic installs.
+
+### Install updates automatically
+
+**Settings > Updates > Install updates automatically** is off until you turn it on (there, or with **Always install automatically** in the update bar). With it on, a copy that can use **Upgrade now** also installs new versions by itself:
+
+- When a check (the daily one or **Check now**) finds a newer release that you did not skip, the app downloads it right away in the background and checks it exactly as **Upgrade now** does: the release's signed checksums, and on macOS the developer's signature. A release that does not check out is never installed. The new program waits next to the old one; nothing is replaced yet.
+- It is put in place, and the app restarts into it, only when nothing is going on for a minute: nobody connected to this computer, no connection request waiting, no computer open in a tab or window here (file transfers run inside those connections), no ffmpeg download and no administrator step under way. The app looks every minute and whenever something changes. It restarts in the tray if its window was there.
+- If that moment never comes, the new version is put in place when you quit RemoHop, so the next start is the new version. Just before, the downloaded program is checked once more.
+- The new version says **Updated to vX.Y.Z** once.
+- A download that fails is shown under **Version** in Settings and tried again at the next check, with no other notice. Skipping the version, or switching the setting off, removes what was downloaded.
+
+The switch cannot be turned on, and its ⓘ says why, for a copy installed by a package manager (Homebrew, Scoop, winget, Snap, .deb, .rpm, Nix, the Microsoft Store: update it there, for example `scoop update remohop`), a copy in a folder you cannot write to (move it to a folder of your own, or use **Download**), quick support, a build without update keys, and when `REMOHOP_NO_UPDATE_CHECK` is set. Each step is written to the app's log (`desktop.log` in the config directory).
+
+### Unattended access after an update
+
+On Windows the unattended-access service runs its own copy of RemoHop, `%ProgramFiles%\RemoHop\remohop.exe`, which only administrators can change, so updating the app does not update it. When that copy is older than the app, the update bar offers **Update the unattended-access service too**: one Windows administrator prompt, then the service is stopped, given the new program and started again, with its ID, password and pairings kept. Nothing happens without that click. (`remohop service install --unattended` from an elevated prompt does the same.)
+
+On macOS and Linux the service (a LaunchAgent, or systemd --user) runs the app's own program file. After an update the app restarts the service, with no prompt, as soon as nobody is connected through it, so that it runs the new version.
 
 ## Window, tray and background
 
