@@ -424,7 +424,7 @@ func TestInstaller(t *testing.T) {
 			}
 			return Found{}, ErrNotFound
 		},
-		Pinned: func() (Build, bool) { return Build{Version: "9.1", Source: "test", Size: 119_467_219}, true },
+		Pinned: func() (Build, bool) { return Build{Version: "9.0.2", Source: "test", Size: 195_110_184}, true },
 		Install: func(ctx context.Context, p Progress) (string, error) {
 			p("downloading", 25, 100)
 			if err := <-release; err != nil {
@@ -435,7 +435,7 @@ func TestInstaller(t *testing.T) {
 		},
 	}
 	st := in.State()
-	if !st.Missing || !st.CanInstall || st.SizeMB != 119 || st.Version != "9.1" {
+	if !st.Missing || !st.CanInstall || st.SizeMB != 195 || st.Version != "9.0.2" {
 		t.Fatalf("before: %+v", st)
 	}
 	if err := in.Start(context.Background()); err != nil {
@@ -481,7 +481,7 @@ func waitFor(t *testing.T, cond func() bool) {
 func TestCommand(t *testing.T) {
 	isolate(t)
 	pinned = func() (Build, bool) {
-		return Build{Version: "9.1", Source: "a test", License: "GPL-3.0", Size: 119_467_219, SHA256: "ab"}, true
+		return Build{Version: "9.0.2", Source: "a test", License: "GPL-3.0", Size: 195_110_184, SHA256: "ab"}, true
 	}
 	run := func(args ...string) (int, string, string) {
 		var out, errb bytes.Buffer
@@ -489,12 +489,12 @@ func TestCommand(t *testing.T) {
 		return code, out.String(), errb.String()
 	}
 	code, out, _ := run("ffmpeg")
-	if code != 0 || !strings.Contains(out, "not found") || !strings.Contains(out, "`remohop ffmpeg install` downloads ffmpeg 9.1 from a test (GPL-3.0, about 119 MB)") {
+	if code != 0 || !strings.Contains(out, "not found") || !strings.Contains(out, "`remohop ffmpeg install` downloads ffmpeg 9.0.2 from a test (GPL-3.0, about 195 MB)") {
 		t.Errorf("status: %d %q", code, out)
 	}
 	code, out, _ = run("ffmpeg", "status", "--json")
 	var st Status
-	if err := json.Unmarshal([]byte(out), &st); code != 0 || err != nil || st.Found != nil || st.Pinned == nil || st.Pinned.SizeMB != 119 {
+	if err := json.Unmarshal([]byte(out), &st); code != 0 || err != nil || st.Found != nil || st.Pinned == nil || st.Pinned.SizeMB != 195 {
 		t.Errorf("status --json: %d %v %q", code, err, out)
 	}
 	t.Setenv(DownloadEnv, "off")
@@ -506,5 +506,133 @@ func TestCommand(t *testing.T) {
 	}
 	if code, _, _ := run("ffmpeg", "install", "extra"); code != cli.ExitUsage {
 		t.Errorf("an extra argument: %d", code)
+	}
+}
+
+// TestInstallReplacesOldPin: a copy installed from another pin is replaced
+// (Install keeps only a copy whose hash is the pin's), with no ".old"
+// left; a new program that does not run gives way to the old one again,
+// with its manifest.
+func TestInstallReplacesOldPin(t *testing.T) {
+	isolate(t)
+	s := newServer(t)
+	s.files["/a.zip"] = makeZip(t, entry{name: "ffmpeg", data: program})
+	b := buildOf(s.files["/a.zip"], "ffmpeg", len(program), s.URL+"/a.zip")
+	dir := t.TempDir()
+	dst := filepath.Join(dir, exeName())
+	oldManifest := []byte(`{"version":"9.1","source":"gyan.dev (release essentials build)","sha256":"b9bbbb3a"}` + "\n")
+	setOld := func() {
+		os.WriteFile(dst, []byte("the old one"), 0o755)
+		os.WriteFile(filepath.Join(dir, manifestName), oldManifest, 0o644)
+	}
+
+	// The new program does not run: the old one is back, and so is its
+	// manifest.
+	setOld()
+	o := testOptions(s, b, dir)
+	o.version = func(context.Context, string) string { return "" }
+	if _, err := Install(context.Background(), o); err == nil || !strings.Contains(err.Error(), "does not run") {
+		t.Fatalf("a program that does not run: %v", err)
+	}
+	if data, _ := os.ReadFile(dst); string(data) != "the old one" {
+		t.Errorf("the old program was not put back: %q", data)
+	}
+	if m, err := readManifest(dir); err != nil || m.Version != "9.1" {
+		t.Errorf("the old manifest: %+v %v", m, err)
+	}
+	if l := leftovers(t, dir); strings.Join(l, ",") != exeName()+","+manifestName {
+		t.Errorf("left in the directory: %v", l)
+	}
+
+	// It runs: replaced, without --force.
+	if _, err := Install(context.Background(), testOptions(s, b, dir)); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(dst); !bytes.Equal(data, program) {
+		t.Errorf("not replaced: %q", data)
+	}
+	if m, err := readManifest(dir); err != nil || m.SHA256 != b.SHA256 {
+		t.Errorf("manifest: %+v %v", m, err)
+	}
+	if l := leftovers(t, dir); strings.Join(l, ",") != exeName()+","+manifestName {
+		t.Errorf("left in the directory: %v", l)
+	}
+}
+
+// TestInstallerUpgrade: when the app starts, RemoHop's copy from an earlier
+// pin (its manifest's hash is not the pin) is replaced in the background,
+// once, without the page showing an install; an ffmpeg the user installed
+// (REMOHOP_FFMPEG, PATH), a copy without a manifest, a copy of the pinned
+// build and switched-off downloads are left alone.
+func TestInstallerUpgrade(t *testing.T) {
+	isolate(t)
+	pin := Build{Version: "9.0.2", Source: "BtbN/FFmpeg-Builds", Size: 195_110_184, SHA256: "693f3e22"}
+	old := Manifest{Version: "9.1", Source: "gyan.dev (release essentials build)", SHA256: "b9bbbb3a"}
+	newInstaller := func(kind Kind, m *Manifest) (*Installer, *atomic.Int32, chan error) {
+		calls := &atomic.Int32{}
+		release := make(chan error)
+		return &Installer{
+			Find:   func() (Found, error) { return Found{Path: "ffmpeg", Kind: kind}, nil },
+			Pinned: func() (Build, bool) { return pin, true },
+			Manifest: func() (Manifest, bool) {
+				if m == nil {
+					return Manifest{}, false
+				}
+				return *m, true
+			},
+			Install: func(ctx context.Context, p Progress) (string, error) {
+				calls.Add(1)
+				return "ffmpeg", <-release
+			},
+		}, calls, release
+	}
+
+	in, calls, release := newInstaller(KindRemoHop, &old)
+	done := make(chan error, 1)
+	m, ok := in.Upgrade(context.Background(), func(err error) { done <- err })
+	if !ok || m.Version != "9.1" {
+		t.Fatalf("an old pin's copy is not replaced: %+v %v", m, ok)
+	}
+	waitFor(t, func() bool { return calls.Load() == 1 })
+	if st := in.State(); st != (UIState{}) {
+		t.Errorf("the page shows the quiet replacement: %+v", st)
+	}
+	if _, ok := in.Upgrade(context.Background(), nil); ok {
+		t.Error("a second replacement while one runs")
+	}
+	release <- errors.New("no network")
+	if err := <-done; err == nil || err.Error() != "no network" {
+		t.Errorf("done heard %v", err)
+	}
+	if _, ok := in.Upgrade(context.Background(), nil); ok || calls.Load() != 1 {
+		t.Errorf("tried again in the same run: %v, %d installs", ok, calls.Load())
+	}
+
+	for _, c := range []struct {
+		name string
+		kind Kind
+		m    *Manifest
+		off  bool
+	}{
+		{"REMOHOP_FFMPEG", KindEnv, &old, false},
+		{"on PATH", KindSystem, &old, false},
+		{"no manifest", KindRemoHop, nil, false},
+		{"the pinned build", KindRemoHop, &Manifest{Version: pin.Version, SHA256: pin.SHA256}, false},
+		{"downloads off", KindRemoHop, &old, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.off {
+				t.Setenv(DownloadEnv, "off")
+			}
+			in, calls, _ := newInstaller(c.kind, c.m)
+			if _, ok := in.Upgrade(context.Background(), nil); ok || calls.Load() != 0 {
+				t.Errorf("replaced: %v, %d installs", ok, calls.Load())
+			}
+		})
+	}
+	// No ffmpeg at all: that is the button's job, not this.
+	none := &Installer{Find: func() (Found, error) { return Found{}, ErrNotFound }, Pinned: func() (Build, bool) { return pin, true }}
+	if _, ok := none.Upgrade(context.Background(), nil); ok {
+		t.Error("installed where there was nothing")
 	}
 }

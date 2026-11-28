@@ -106,7 +106,7 @@ func TestPageInBrowser(t *testing.T) {
 			return ffmpeg.Found{}, ffmpeg.ErrNotFound
 		},
 		Pinned: func() (ffmpeg.Build, bool) {
-			return ffmpeg.Build{Version: "9.1", Source: "gyan.dev (release essentials build)", Size: 119467219}, true
+			return ffmpeg.Build{Version: "9.0.2", Source: "BtbN/FFmpeg-Builds (autobuild-2026-10-31-12-59)", Size: 195110184}, true
 		},
 		Install: func(ctx context.Context, progress ffmpeg.Progress) (string, error) {
 			progress("downloading", 50, 100)

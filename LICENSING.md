@@ -107,8 +107,8 @@ RemoHop does not include or distribute ffmpeg. The remote desktop runs
 on Windows and macOS when the user asks for it (`remohop ffmpeg install`,
 the button in the desktop app and the Quick Support window, or turning on
 unattended access in the desktop app on Windows, for the service), a build that
-the user's computer downloads from its publisher (gyan.dev, BtbN's
-FFmpeg-Builds, Martin Riedl's build server) at an address and SHA-256 pinned
+the user's computer downloads from its publisher (BtbN's FFmpeg-Builds,
+Martin Riedl's build server) at an address and SHA-256 pinned
 in `internal/ffmpeg/builds.go`. Those builds are under the GPL (they include
 libx264), and come with their own license terms and source offers from
 their publishers. Anyone who bundles an ffmpeg build with RemoHop takes on

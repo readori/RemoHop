@@ -8,7 +8,7 @@ import (
 )
 
 // TestPinnedBuilds downloads every pinned build from every mirror (about
-// 440 MB) and checks it as Install does: size, SHA-256, and the program
+// 400 MB) and checks it as Install does: size, SHA-256, and the program
 // inside. It proves the table in builds.go; run it after changing it:
 //
 //	REMOHOP_FFMPEG_DOWNLOAD_TEST=1 go test -run TestPinnedBuilds -v ./internal/ffmpeg

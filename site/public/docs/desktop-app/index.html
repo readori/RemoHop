@@ -102,7 +102,7 @@
 </ul>
 <p>以下情况开关无法打开，它的 ⓘ 会说明原因：用包管理器安装的（Homebrew、Scoop、winget、Snap、.deb、.rpm、Nix、Microsoft Store，请用它升级，比如 <code>scoop update remohop</code>）、放在你没有写权限的文件夹里的（把它移到你自己的文件夹，或者用<strong>下载</strong>）、快速协助、没有内置更新公钥的版本，以及设置了 <code>REMOHOP_NO_UPDATE_CHECK</code> 时。每一步都会写进应用的日志（配置目录里的 <code>desktop.log</code>）。</p>
 <h3 id="更新之后的无人值守访问">更新之后的无人值守访问</h3>
-<p>在 Windows 上，无人值守访问服务运行的是 RemoHop 的另一份副本 <code>%ProgramFiles%\RemoHop\remohop.exe</code>，只有管理员能修改，所以更新应用不会更新它。这份副本比应用旧时，更新提示条会提供<strong>同时更新无人值守访问服务</strong>：Windows 请求一次管理员授权，然后服务停止、换上新程序、再启动，ID、密码和配对都保留。不点这个按钮就什么都不做。（在管理员命令行运行 <code>remohop service install --unattended</code> 效果相同。）</p>
+<p>在 Windows 上，无人值守访问服务运行的是 RemoHop 的另一份副本 <code>%ProgramFiles%\RemoHop\remohop.exe</code>，只有管理员能修改，所以更新应用不会更新它。这份副本比应用旧时，更新提示条会提供<strong>同时更新无人值守访问服务</strong>：Windows 请求一次管理员授权，然后服务停止、换上新程序、再启动，ID、密码和配对都保留。如果服务的 ffmpeg 是 RemoHop 下载的副本，而新版本固定的是另一个版本，同一步会在服务重新启动后替换它（完成前无人值守访问显示“处理中…”）；新副本就位之前一直用旧的。不点这个按钮就什么都不做。（在管理员命令行运行 <code>remohop service install --unattended</code> 效果相同，只是不管 ffmpeg：用 <code>remohop ffmpeg install --service</code> 替换它。）</p>
 <p>在 macOS&nbsp;和&nbsp;Linux 上，服务（LaunchAgent&nbsp;或&nbsp;systemd --user）运行的就是应用自己的程序文件。更新之后，一旦没有人通过服务连接，应用会自动重启服务（不需要授权），让它运行新版本。</p>
 <h2 id="窗口托盘与后台">窗口、托盘与后台</h2>
 <p>关闭窗口后 RemoHop 会留在托盘（macOS 上是菜单栏）中继续运行，别人仍可连接；托盘菜单中的“退出”会结束它和所有连接。再次启动 RemoHop 会显示原来的窗口。系统没有托盘时（不支持 AppIndicator 的 Linux 桌面），关闭窗口即退出。</p>

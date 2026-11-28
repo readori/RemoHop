@@ -62,7 +62,7 @@
 
 ### 更新之后的无人值守访问
 
-在 Windows 上，无人值守访问服务运行的是 RemoHop 的另一份副本 `%ProgramFiles%\RemoHop\remohop.exe`，只有管理员能修改，所以更新应用不会更新它。这份副本比应用旧时，更新提示条会提供**同时更新无人值守访问服务**：Windows 请求一次管理员授权，然后服务停止、换上新程序、再启动，ID、密码和配对都保留。不点这个按钮就什么都不做。（在管理员命令行运行 `remohop service install --unattended` 效果相同。）
+在 Windows 上，无人值守访问服务运行的是 RemoHop 的另一份副本 `%ProgramFiles%\RemoHop\remohop.exe`，只有管理员能修改，所以更新应用不会更新它。这份副本比应用旧时，更新提示条会提供**同时更新无人值守访问服务**：Windows 请求一次管理员授权，然后服务停止、换上新程序、再启动，ID、密码和配对都保留。如果服务的 ffmpeg 是 RemoHop 下载的副本，而新版本固定的是另一个版本，同一步会在服务重新启动后替换它（完成前无人值守访问显示“处理中…”）；新副本就位之前一直用旧的。不点这个按钮就什么都不做。（在管理员命令行运行 `remohop service install --unattended` 效果相同，只是不管 ffmpeg：用 `remohop ffmpeg install --service` 替换它。）
 
 在 macOS 和 Linux 上，服务（LaunchAgent 或 systemd --user）运行的就是应用自己的程序文件。更新之后，一旦没有人通过服务连接，应用会自动重启服务（不需要授权），让它运行新版本。
 
