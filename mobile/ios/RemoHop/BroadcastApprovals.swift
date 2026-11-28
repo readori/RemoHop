@@ -134,7 +134,7 @@ final class BroadcastModel: ObservableObject {
     // MARK: the password setting
 
     func loadPasswordSetting() {
-        let device = UIDevice.current.model
+        let device = AppInfo.modelIdentifier()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         Task.detached {
             try? Core.initialize(deviceName: device, appVersion: version)
@@ -150,7 +150,7 @@ final class BroadcastModel: ObservableObject {
     /// Sets "Reconnect without asking"; a running share follows it within a
     /// second (the extension's host reads the shared configuration).
     func setReadmit(_ minutes: Int) {
-        let device = UIDevice.current.model
+        let device = AppInfo.modelIdentifier()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         readmitMinutes = minutes
         Task.detached {
@@ -177,7 +177,7 @@ final class BroadcastModel: ObservableObject {
     /// the extension apply it at once (BroadcastHost's tick). `done` gets
     /// nil when saved, else the text to show.
     func savePassword(_ password: String, done: @escaping @MainActor (String?) -> Void) {
-        let device = UIDevice.current.model
+        let device = AppInfo.modelIdentifier()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         Task.detached {
             var failure: String?
