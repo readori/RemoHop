@@ -60,8 +60,8 @@ parts:
     build-packages: [curl, ca-certificates]
     override-pull: |
       set -eu
-      VERSION=v1.0.8
-      SUMS_SHA256=9b444152fff09f96eb2b4f5c9a23701d89ebbe1928e19a7d1ec1024a5959349d
+      VERSION=v1.0.9
+      SUMS_SHA256=b07adcd3dd96e0f5bc5c8a15b9bf1a91609c0e2d805c99a3504a56286783534b
       base="https://github.com/readori/RemoHop/releases/download/$VERSION"
       case "$CRAFT_ARCH_BUILD_FOR" in
         amd64 | arm64) ;;
