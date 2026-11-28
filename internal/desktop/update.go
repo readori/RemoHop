@@ -16,8 +16,11 @@ import (
 
 // Checking for a newer release: once shortly after start, then once a day
 // while the app runs. Only the version file is read; the app tells the
-// user and opens the download page (or names the package manager's
-// command), it never installs anything by itself.
+// user and offers "Upgrade now" (or the download page, or the package
+// manager's command). With "Install updates automatically" on, a copy
+// that can upgrade itself also downloads and verifies a newer release at
+// once and puts it in place when nobody uses the app, or when it quits
+// (autoupdate.go).
 const (
 	updateDelay = 30 * time.Second
 	updateEvery = 24 * time.Hour
@@ -51,6 +54,27 @@ type UpdateState struct {
 	Stage        string `json:"stage,omitempty"`
 	Percent      int    `json:"percent"`
 	InstallError string `json:"install_error,omitempty"`
+
+	// AutoInstall: "Install updates automatically" is on (the setting).
+	AutoInstall bool `json:"auto_install"`
+	// AutoBlock says why this copy cannot install updates by itself,
+	// whatever the setting: "managed" (REMOHOP_NO_UPDATE_CHECK),
+	// "package" (a package manager installed it: Method says which),
+	// "readonly" (the user cannot write where it is), "unsupported"
+	// (quick support, an unknown system) or "keys" (no update keys in
+	// this build). Empty: it can.
+	AutoBlock string `json:"auto_block,omitempty"`
+	// Ready is the release downloaded, verified and waiting to be put in
+	// place; Waiting says what it waits for (an activity of
+	// activity.why), empty when nothing holds it.
+	Ready   string `json:"ready,omitempty"`
+	Waiting string `json:"waiting,omitempty"`
+	// AutoError is why the last automatic download failed (it is tried
+	// again at the next check).
+	AutoError string `json:"auto_error,omitempty"`
+	// Updated: this copy is the release the app just put in place of the
+	// old one, and the user has not been told yet.
+	Updated string `json:"updated,omitempty"`
 }
 
 type updateInfo struct {
@@ -62,9 +86,21 @@ type updateInfo struct {
 	method   update.Method
 	plan     update.Plan
 	planOK   bool
+	planWhy  string // why not: "readonly" or "unsupported"
 	stage    string
 	percent  int
 	instErr  string
+
+	// The automatic update (autoupdate.go).
+	staged    string // the verified new program next to the old one, not in place yet
+	stagedTag string
+	stagedSum string    // its SHA-256 (a file; a macOS bundle is checked by its signature)
+	now       bool      // put it in place and restart as soon as it is staged ("Upgrade now")
+	autoErr   string    // the last automatic download's failure
+	applying  bool      // the swap is under way
+	idleSince time.Time // since when nothing has held a staged update
+	waiting   string    // what holds it now
+	tabs      int       // computers open in the page's tabs, as the page says
 }
 
 func executable() string {
@@ -90,7 +126,13 @@ func newUpdateInfo(current string) updateInfo {
 	if u.method.Kind == update.KindDownload {
 		// Writable creates a file next to the program: once, here, not at
 		// every state the page is sent.
-		if p, err := update.PlanFor(runtime.GOOS, runtime.GOARCH, executable()); err == nil && p.Writable() {
+		p, err := update.PlanFor(runtime.GOOS, runtime.GOARCH, executable())
+		switch {
+		case err != nil:
+			u.planWhy = "unsupported"
+		case !p.Writable():
+			u.planWhy = "readonly"
+		default:
 			u.plan, u.planOK = p, true
 		}
 	}
@@ -110,6 +152,7 @@ func (a *App) updateState() UpdateState {
 	a.mu.Lock()
 	u, skip := a.upd, a.settings.SkipVersion
 	auto := a.settings.UpdateCheck == nil || *a.settings.UpdateCheck
+	autoInstall, updatedTo := a.settings.AutoInstall, a.settings.UpdatedTo
 	a.mu.Unlock()
 	st := UpdateState{Auto: auto, Managed: a.updateManaged(), Checking: u.checking, Current: u.current,
 		Latest: u.latest, Error: u.err, Method: u.method}
@@ -119,8 +162,34 @@ func (a *App) updateState() UpdateState {
 	st.Available = u.latest != "" && update.Newer(u.latest, u.current)
 	st.Skipped = st.Available && skip == u.latest
 	st.Stage, st.Percent, st.InstallError = u.stage, u.percent, u.instErr
+	st.AutoBlock = a.autoBlock(u)
 	st.CanInstall = st.Available && u.planOK && len(a.updateKeys()) > 0
+	st.AutoInstall = autoInstall && st.AutoBlock == ""
+	if u.staged != "" {
+		st.Ready, st.Waiting = u.stagedTag, u.waiting
+	}
+	st.AutoError = u.autoErr
+	if updatedTo != "" && updatedTo == u.current {
+		st.Updated = updatedTo
+	}
 	return st
+}
+
+// autoBlock is UpdateState.AutoBlock.
+func (a *App) autoBlock(u updateInfo) string {
+	switch {
+	case a.updateManaged():
+		return "managed"
+	case u.method.Kind != update.KindDownload:
+		return "package"
+	case !u.planOK && u.planWhy != "":
+		return u.planWhy
+	case !u.planOK:
+		return "unsupported"
+	case len(a.updateKeys()) == 0:
+		return "keys"
+	}
+	return ""
 }
 
 // updateKeys are the keys a release must be signed with (a test seam).
@@ -134,82 +203,52 @@ func (a *App) updateKeys() []ed25519.PublicKey {
 // InstallUpdate upgrades this copy to the latest release: downloads its
 // archive, checks it against the release's signed SHA256SUMS (and on macOS
 // the app's code signature), swaps the program, starts the new one and
-// calls done, which quits this one. It refuses while anyone is connected
-// to this computer. Progress and failure are in the state.
+// calls done, which quits this one. A release already downloaded by the
+// automatic update is put in place at once; one being downloaded is put in
+// place when it is ready. It refuses while anyone is connected to this
+// computer. Progress and failure are in the state.
 func (a *App) InstallUpdate(done func()) error {
 	st := a.updateState()
 	if !st.CanInstall {
 		return Errorf("bad_request", "this copy cannot upgrade itself; download the new version")
 	}
-	if st.Stage != "" {
-		return Errorf("busy", "an upgrade is already under way")
-	}
 	if h, err := a.running(); err == nil && len(h.Sessions()) > 0 {
 		return Errorf("busy_sessions", "someone is connected to this computer; disconnect first")
 	}
 	a.mu.Lock()
-	plan, tag := a.upd.plan, a.upd.latest
-	a.upd.stage, a.upd.percent, a.upd.instErr = "verifying", -1, ""
-	a.mu.Unlock()
-	a.wake()
-	go func() {
-		err := a.installUpdate(plan, tag)
-		a.mu.Lock()
-		if err != nil {
-			a.upd.stage, a.upd.instErr = "", err.Error()
-		} else {
-			a.upd.stage = "restarting"
-		}
+	if a.upd.applying || a.upd.stage == "restarting" {
 		a.mu.Unlock()
-		a.wake()
-		if err != nil {
-			a.log.Warn("upgrade failed", "to", tag, "err", err)
-			return
-		}
-		a.log.Info("upgraded; starting the new version", "to", tag)
-		if done != nil {
-			done()
-		}
-	}()
+		return Errorf("busy", "an upgrade is already under way")
+	}
+	if done != nil {
+		a.quit = done
+	}
+	staged := a.upd.staged != "" && a.upd.stagedTag == a.upd.latest
+	downloading := a.upd.stage != ""
+	a.upd.now, a.upd.instErr = true, ""
+	a.mu.Unlock()
+	switch {
+	case staged:
+		a.log.Info("upgrade: putting the downloaded release in place", "to", st.Latest)
+		go a.applyStaged(true)
+	case downloading:
+		a.log.Info("upgrade: it goes in place as soon as the download is verified", "to", st.Latest)
+	default:
+		a.startDownload(st.Latest, false)
+	}
+	a.wake()
 	return nil
 }
 
-func (a *App) installUpdate(plan update.Plan, tag string) error {
-	f := update.Fetcher{Client: a.cfg.UpdateClient, Base: a.cfg.UpdateBase}
-	staged, err := update.Download(a.ctx, f, a.updateKeys(), tag, plan, func(stage string, pct int) {
-		a.mu.Lock()
-		a.upd.stage, a.upd.percent = stage, pct
-		a.mu.Unlock()
-		a.wake()
-	})
-	if err != nil {
-		return err
-	}
-	if plan.Bundle {
-		if err := update.VerifyBundle(staged); err != nil {
-			os.RemoveAll(staged)
-			return err
-		}
-	}
-	if err := update.Install(plan, staged); err != nil {
-		os.RemoveAll(staged)
-		return err
-	}
-	if a.cfg.UpdateRestart != nil {
-		return a.cfg.UpdateRestart(plan)
-	}
-	return restartInto(plan)
-}
-
-// restartInto starts the upgraded program with this one's arguments. The
-// new one waits for this one to let go of the one-app lock
-// (WaitLockEnv) instead of showing this one's window.
-func restartInto(plan update.Plan) error {
+// restartInto starts the upgraded program with args. The new one waits
+// for this one to let go of the one-app lock (WaitLockEnv) instead of
+// showing this one's window.
+func restartInto(plan update.Plan, args []string) error {
 	exe := plan.Target
 	if plan.Bundle {
 		exe = filepath.Join(plan.Target, "Contents", "MacOS", filepath.Base(executable()))
 	}
-	cmd := exec.Command(exe, os.Args[1:]...)
+	cmd := exec.Command(exe, args...)
 	cmd.Env = append(os.Environ(), WaitLockEnv+"=1")
 	if err := cmd.Start(); err != nil {
 		return err
@@ -218,11 +257,32 @@ func restartInto(plan update.Plan) error {
 	return nil
 }
 
+// restartArgs are the arguments the upgraded program starts with: this
+// one's, in the tray (--hidden) when this one's window is hidden there,
+// with its window when it is shown. With no arguments (a double-clicked
+// RemoHop.exe or RemoHop.app) the program runs the app.
+func restartArgs(args []string, hidden bool) []string {
+	out := make([]string, 0, len(args)+2)
+	for _, a := range args {
+		if a != "--hidden" && a != "-hidden" && a != "--hidden=true" {
+			out = append(out, a)
+		}
+	}
+	if !hidden {
+		return out
+	}
+	if len(out) == 0 {
+		return []string{"app", "--hidden"}
+	}
+	return append(out, "--hidden")
+}
+
 // WaitLockEnv tells a starting app to wait for the running one to quit
 // (an upgrade restarting it) rather than show that one's window.
 const WaitLockEnv = "REMOHOP_UPGRADE_RESTART"
 
-// cleanupUpdate removes what an earlier upgrade left (the old program).
+// cleanupUpdate removes what an earlier upgrade left (the old program, a
+// staged one that never went in place).
 func (a *App) cleanupUpdate() {
 	a.mu.Lock()
 	plan, ok := a.upd.plan, a.upd.planOK
@@ -262,7 +322,9 @@ func (a *App) updateLoop() {
 	}
 }
 
-// CheckUpdate reads the version file now. The outcome is in the state.
+// CheckUpdate reads the version file now. The outcome is in the state;
+// a newer release is downloaded at once when the app installs updates
+// automatically.
 func (a *App) CheckUpdate(ctx context.Context) {
 	a.mu.Lock()
 	if a.upd.checking {
@@ -297,6 +359,7 @@ func (a *App) CheckUpdate(ctx context.Context) {
 		a.log.Info("a newer release is available", "current", current, "latest", r.Version)
 	}
 	a.wake()
+	a.maybeAutoDownload()
 }
 
 // SetUpdateAuto switches the daily check on or off.
@@ -319,7 +382,16 @@ func (a *App) SkipUpdate(version string) error {
 			return Errorf("bad_request", "not a release version")
 		}
 	}
-	return a.update(func(s *Settings) { s.SkipVersion = version })
+	if err := a.update(func(s *Settings) { s.SkipVersion = version }); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	skipStaged := version != "" && a.upd.stagedTag == version
+	a.mu.Unlock()
+	if skipStaged {
+		a.discardStaged("the user skipped " + version)
+	}
+	return nil
 }
 
 // UpdateLink is the page to open for target: "download" (the website's

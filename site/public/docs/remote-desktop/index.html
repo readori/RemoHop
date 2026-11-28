@@ -78,6 +78,9 @@ remohop dev desktop --bench --bench-duration 20s</code></pre>
 <p><strong>关键帧。</strong> 查看端需要关键帧时（解码器启动或恢复，或被控机在慢速链路上丢了帧），被控机让正在运行的编码器直接出一个关键帧，而不是另起一个编码器：ffmpeg 的 <code>zmq</code> 滤镜通过私有临时目录里的 Unix 套接字接收请求，下一帧即编码为关键帧。在 Linux 上用 libx264 实测（请求随机落在帧周期内，命令 <code>REMOHOP_KEYFRAME_REPORT=1 go test ./internal/svc/desktop -run TestKeyframeReportXvfb -v</code>），从请求到收到关键帧的等待：30&nbsp;fps 时由中位数 120&nbsp;ms（p95 143&nbsp;ms）降到 19&nbsp;ms（p95 34&nbsp;ms），60&nbsp;fps 时由 89&nbsp;ms（95&nbsp;ms）降到 11&nbsp;ms（19&nbsp;ms），编码器 CPU 占用没有增加；紧接着的第二次请求最多等半秒，而不是重启编码器时的两秒间隔。这需要带 <code>zmq</code> 滤镜的 ffmpeg（<code>ffmpeg -hide_banner -filters | grep zmq</code>；它依赖 libzmq，Ubuntu 的 ffmpeg 自带）。没有该滤镜、编码器忽略强制关键帧（实测 ffmpeg&nbsp;6.1 下的 SVT-AV1 1.7；Media Foundation&nbsp;和&nbsp;AMF 可能也是），或在被控机上设置了 <code>REMOHOP_FORCE_KEYFRAMES=0</code> 时，关键帧仍像以前一样靠重启编码器获得。更改分辨率、帧率、码率或显示器始终会重启编码器。目前只验证了 libx264&nbsp;和&nbsp;libaom（Linux）；GPU 编码器、macOS&nbsp;和&nbsp;Windows 尚未测试。</p>
 </li>
 <li>
+<p><strong>编码器没有输出时。</strong> 采集或编码器可能启动后什么也不输出（在 Windows 上，桌面复制要等屏幕有变化才给第一帧，或者显示器已关闭）。重启后的新编码器卡住时，被控端最多等 8&nbsp;秒就放弃它，期间旧编码器继续出画面；然后先停掉旧编码器再重启，回到上次能出画面的设置，再逐一尝试：用 CPU 代替 GPU 处理链、用 GDI 采集代替桌面复制（Windows）、不用按需关键帧、把指针画进视频、换下一个编码器，并在“统计”里说明换成了什么。只有全部失败才结束会话，错误信息会列出试过的办法（见<a href="/en/docs/troubleshooting/#ffmpeg-and-encoders">故障排查</a>，英文）。</p>
+</li>
+<li>
 <p><strong>查看器。</strong> 页面上有按钮可以发送浏览器自己会拦截的组合键（Ctrl+Alt+Del、Alt+Tab、Windows 键），还可以输入任意 Unicode 文本、切换画质预设（原始分辨率，或最高 2160p 到 480p）、选择帧率、切换显示器、锁定远程屏幕、传输剪贴板、上传文件、音频和录制。帧率可选“自动”、30、60、90、120 或 144&nbsp;fps；“自动”在显示器刷新率达到 90&nbsp;Hz 及以上时按刷新率请求（最高 120），否则用 60，选择立即生效并记在本设备上。<strong>统计</strong>按钮会在画面上叠加分辨率、编码格式（AV1、HEVC&nbsp;或&nbsp;H.264，以及是否 10&nbsp;位）和编码器（GPU&nbsp;或&nbsp;CPU）、码率、延迟和往返时间、被控端帧率，以及被控端丢帧和本端跳过的帧数（累计和近 10&nbsp;秒）。</p>
 </li>
 <li>
@@ -96,7 +99,7 @@ remohop dev desktop --bench --bench-duration 20s</code></pre>
 <thead><tr><th scope="col">被控机</th><th scope="col">如何采集输出</th></tr></thead>
 <tbody>
 <tr><td>Linux</td><td>运行 <code>remohop</code> 的进程能连上 PulseAudio，或带 <code>pipewire-pulse</code> 的 PipeWire（录制默认输出的 monitor），且 ffmpeg 带 libpulse&nbsp;与&nbsp;libopus。已在 PulseAudio null sink 上测试。</td></tr>
-<tr><td>Windows</td><td>ffmpeg 若带 WASAPI loopback 则用它，否则用 DirectShow 回环设备：<code>virtual-audio-capturer</code>（免费的 screen-capture-recorder 驱动）或声卡启用后的“立体声混音”。每个候选项使用前都会试运行。未在真实 Windows 机器上验证。</td></tr>
+<tr><td>Windows</td><td>无需安装任何东西，也不需要“立体声混音”：<code>remohop</code> 自己用 WASAPI loopback 录制默认输出，再把声音通过管道交给 ffmpeg（需带 libopus）。没有声音播放时发送静音，流不会中断；默认输出改变（插上耳机、选了别的设备）或有应用以独占模式占用设备时，会自动重新打开新的默认输出，期间发送静音。只有 WASAPI 失败时才尝试 DirectShow 回环设备（<code>virtual-audio-capturer</code> 或已启用的“立体声混音”）。声音处理部分已在 Linux 上做单元测试；WASAPI 调用本身尚未在真实 Windows 机器上运行过，无人值守服务（会话 0）中的采集也未验证。</td></tr>
 <tr><td>macOS</td><td>macOS 无法录制自身的输出：需安装 BlackHole 之类的回环驱动，在“音频 MIDI 设置”中创建包含扬声器和 BlackHole 的“多输出设备”并设为输出，还要给 <code>remohop</code> 麦克风权限。没有这类设备时 <code>--audio</code> 会如实说明；绝不会自动选用麦克风。未在真实 Mac 上验证。</td></tr>
 </tbody>
 </table>

@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -394,5 +395,46 @@ func TestViewerTenBitXvfb(t *testing.T) {
 	}
 	if last := string(res.Off.Sent[len(res.Off.Sent)-1]); !strings.Contains(last, `"ten_bit":false`) {
 		t.Errorf("last message %s", last)
+	}
+}
+
+// The viewer page's layout at 1280x820, 900x640, 800x600 and a phone's
+// 390x760: the picture fills the window and stays in it, every control
+// stays in it, and the stats, the "screen unavailable" banner and the Type
+// box sit under the toolbar however many rows it wraps to (they used to
+// sit at fixed places, under its second row).
+func TestViewerLayoutXvfb(t *testing.T) {
+	startXvfb(t, 640, 480)
+	type box struct{ L, T, R, B float64 }
+	var res []struct {
+		W, H                               float64
+		Picture, Bar, Hud, Paused, Typebox box
+		Bars                               []box
+		Scroll                             float64
+	}
+	runViewerCheck(t, Options{FPS: 15}, "layout", &res)
+	if len(res) != 4 {
+		t.Fatalf("%d sizes checked", len(res))
+	}
+	inside := func(b box, w, h float64) bool { return b.L >= -1 && b.T >= -1 && b.R <= w+1 && b.B <= h+1 }
+	for _, r := range res {
+		where := fmt.Sprintf("%vx%v", r.W, r.H)
+		p := r.Picture
+		if !inside(p, r.W, r.H) || (math.Abs(p.R-p.L-r.W) > 1.5 && math.Abs(p.B-p.T-r.H) > 1.5) {
+			t.Errorf("%s: the picture %+v does not fit the window", where, p)
+		}
+		for _, b := range r.Bars {
+			if !inside(b, r.W, r.H) {
+				t.Errorf("%s: a control %+v leaves the window", where, b)
+			}
+		}
+		for name, b := range map[string]box{"stats": r.Hud, "banner": r.Paused, "Type box": r.Typebox} {
+			if b.T < r.Bar.B || !inside(b, r.W, r.H) {
+				t.Errorf("%s: the %s %+v is not under the toolbar %+v, inside the window", where, name, b, r.Bar)
+			}
+		}
+		if r.Scroll > 0 {
+			t.Errorf("%s: the page scrolls sideways by %v", where, r.Scroll)
+		}
 	}
 }

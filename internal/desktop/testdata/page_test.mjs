@@ -421,6 +421,34 @@ try {
   // A checked choice in a settings list is shown by its radio alone: the
   // wizard's card ring must not reach it.
   check(await p.eval(`getComputedStyle(document.querySelector('#srv-panel .opt:has(input:checked)')).boxShadow === 'none'`), 'the chosen server has no card ring in Settings');
+  // Install updates automatically: off where this copy cannot replace
+  // itself, with the reason behind its ⓘ and no fine print.
+  check(await p.eval(`document.getElementById('upd').hidden`), 'no update bar while up to date');
+  await p.eval(`document.getElementById('sg-upd').scrollIntoView()`);
+  check(await p.eval(`document.getElementById('upd-ai').disabled && !document.getElementById('upd-ai').checked`), 'a copy that cannot replace itself: the switch is off and disabled');
+  check(await p.eval(`!document.querySelector('#upd-ai-row .note, #upd-ai-row .small') && document.getElementById('h-upd-ai').hidden`), 'no fine print under the switch');
+  await p.eval(`document.querySelector('[data-help="h-upd-ai"]').click()`);
+  check(await p.waitFor(`!document.getElementById('h-upd-ai').hidden && document.getElementById('upd-ai-why').textContent.includes('cannot replace itself')`), 'its ⓘ says why');
+  await control('/update/scoop');
+  check(await p.waitFor(`document.getElementById('upd-ai-why').textContent.includes('scoop update remohop')`), 'a Scoop copy: its ⓘ gives the command');
+  await p.shot('settings-updates-blocked');
+  await control('/update/newer');
+  check(await p.waitFor(`!document.getElementById('upd').hidden && !document.getElementById('upd-ai').disabled`), 'a newer release: the bar, and the switch can be turned on');
+  check(await p.eval(`document.getElementById('upd-ai-why').textContent.includes('quit RemoHop')`), 'its ⓘ says when it installs');
+  check(await p.eval(`!document.getElementById('upd-install').hidden && !document.getElementById('upd-always').hidden && document.getElementById('upd-always').textContent === 'Always install automatically'`), 'the bar offers Upgrade now and Always install automatically');
+  await p.shot('update-bar');
+  await p.eval(`document.getElementById('upd-always').click()`);
+  check(await p.waitFor(`document.getElementById('upd-ai').checked && document.getElementById('upd-always').hidden`), 'Always install automatically turns the switch on');
+  check(await p.waitFor(`document.getElementById('upd-status').textContent.includes('did not work')`), 'a failed automatic download shows in Settings');
+  check(await p.eval(`!document.getElementById('upd-how').textContent.includes('did not work')`), 'and not in the bar');
+  await p.shot('settings-updates-auto');
+  await p.eval(`document.getElementById('upd-ai').click()`);
+  check(await p.waitFor(`!document.getElementById('upd-ai').checked && !document.getElementById('upd-always').hidden`), 'the switch turns off');
+  await control('/update/updated');
+  check(await p.waitFor(`!document.getElementById('snack').hidden && document.getElementById('snack').textContent === 'Updated to v1.0.2'`), 'the new version says it was updated');
+  let told = false;
+  for (let i = 0; i < 50 && !told; i++) { told = await control('/update/told') === 'true'; if (!told) await sleep(100); }
+  check(told, 'and the app knows it was told');
   // Inside the unattended ID and password dialog, the copy and show
   // buttons stay in their cards: the dialog's footer style is for its own
   // footer only.
@@ -442,7 +470,13 @@ try {
   await p.waitFor(`!document.documentElement.dataset.theme`);
   await p.shot('computer-zh');
   await p.eval(`document.getElementById('tab-settings').click()`);
+  check(await p.waitFor(`document.getElementById('upd-ai-l').textContent === '自动安装更新' && document.getElementById('upd-always').textContent === '以后自动安装' && !document.getElementById('upd-always').hidden`), 'Install updates automatically in Chinese');
+  check(await p.eval(`document.getElementById('upd-ai-why').textContent.includes('退出 RemoHop')`), 'its ⓘ in Chinese');
   await p.shot('settings-zh');
+  await p.eval(`document.getElementById('sg-upd').scrollIntoView()`);
+  await p.shot('settings-updates-zh');
+  await control('/update/none');
+  await p.waitFor(`document.getElementById('upd').hidden`);
   await p.eval(`document.getElementById('v-settings').scrollTop = 1e6`);
   await p.shot('settings-zh-end');
   await p.eval(`document.getElementById('v-settings').scrollTop = 0`);

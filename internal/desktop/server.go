@@ -84,6 +84,11 @@ func NewServer(app *App, log *slog.Logger) (*Server, error) {
 	}
 	s := &Server{Server: ls, app: app, log: log, ui: noUI{}}
 	app.onGateway = ls.SetFrameSrc
+	app.quit = func() { s.shell().Quit() }
+	app.hidden = func() bool {
+		v, ok := s.shell().(interface{ Visible() bool })
+		return ok && !v.Visible()
+	}
 	s.routes()
 	return s, nil
 }
@@ -147,6 +152,7 @@ func (s *Server) routes() {
 		Refresh  bool   `json:"refresh"`
 		SID      string `json:"sid"`
 		Version  string `json:"version"`
+		Count    int    `json:"count"`
 		Service  bool   `json:"service"`
 	}
 	post := func(path string, h func(r *http.Request, q req) (any, error)) {
@@ -278,6 +284,10 @@ func (s *Server) routes() {
 	})
 	post("/api/update/auto", func(_ *http.Request, q req) (any, error) { return nil, a.SetUpdateAuto(q.On) })
 	post("/api/update/skip", func(_ *http.Request, q req) (any, error) { return nil, a.SkipUpdate(q.Version) })
+	post("/api/update/auto-install", func(_ *http.Request, q req) (any, error) { return nil, a.SetAutoInstall(q.On) })
+	post("/api/update/seen", func(*http.Request, req) (any, error) { return nil, a.UpdateSeen() })
+	post("/api/update/service", func(r *http.Request, _ req) (any, error) { return nil, a.UpdateService(r.Context()) })
+	post("/api/tabs", func(_ *http.Request, q req) (any, error) { a.SetOpenTabs(q.Count); return nil, nil })
 	post("/api/update/install", func(_ *http.Request, _ req) (any, error) {
 		return nil, a.InstallUpdate(func() { s.shell().Quit() })
 	})

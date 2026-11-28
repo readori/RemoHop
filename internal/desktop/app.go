@@ -81,6 +81,11 @@ type Config struct {
 	UpdateKeys    []ed25519.PublicKey
 	UpdateRestart func(update.Plan) error
 	UpdatePlan    *update.Plan // what an upgrade replaces (tests); default: this program
+	// Installing updates automatically (autoupdate.go): how long nothing
+	// must go on before a downloaded release goes in place (default a
+	// minute; negative: at once) and how often the app looks (a minute).
+	UpdateIdle     time.Duration
+	UpdateIdlePoll time.Duration
 	// FFmpeg finds and installs the ffmpeg screen sharing needs; nil
 	// means the real one.
 	FFmpeg *ffmpeg.Installer
@@ -143,6 +148,16 @@ type App struct {
 	lanAt time.Time
 
 	upd updateInfo
+	// quit ends the app (the shell's Quit, set by the UI server); hidden
+	// reports whether its window is in the tray. An upgrade restarts
+	// with them.
+	quit   func()
+	hidden func() bool
+	// testActivity replaces activityNow in tests.
+	testActivity func() activity
+	// svcRestarted: the background service was looked at after an
+	// upgrade (autoLoop's goroutine only).
+	svcRestarted bool
 
 	ffmpeg *ffmpeg.Installer
 }
@@ -260,6 +275,12 @@ func (a *App) Start() error {
 	if !a.cfg.NoUpdateCheck {
 		go a.updateLoop()
 	}
+	go a.autoLoop()
+	a.mu.Lock()
+	if to := a.settings.UpdatedTo; to != "" && to == a.upd.current {
+		a.log.Info("update: this is the version put in place", "version", to)
+	}
+	a.mu.Unlock()
 	return nil
 }
 

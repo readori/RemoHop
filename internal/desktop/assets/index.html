@@ -82,6 +82,8 @@
   <div class="grow"><b id="upd-title"></b> <span class="small" id="upd-how"></span> <code class="upd-cmd" id="upd-cmd" hidden></code></div>
   <button class="btn sm tonal" id="upd-copy" data-copy="upd-cmd" data-t="copy" hidden>Copy</button>
   <button class="btn sm" id="upd-install" data-t="upd.install" hidden>Upgrade now</button>
+  <button class="btn sm tonal" id="upd-svc" hidden><span data-t="upd.svc.do">Update the unattended-access service too</span><svg class="i uac" aria-hidden="true"><use href="#i-shield"/></svg></button>
+  <button class="btn sm text" id="upd-always" data-t="upd.always" hidden>Always install automatically</button>
   <button class="btn sm" id="upd-get" data-t="upd.get">Download</button>
   <button class="btn sm text" id="upd-notes" data-t="upd.notes">What's new</button>
   <button class="icon-btn" id="upd-skip" data-ta="upd.skip" aria-label="Skip this version"><svg class="i"><use href="#i-close"/></svg></button>
@@ -344,10 +346,14 @@
       </div>
 
       <h3 class="gh" id="sg-upd"><span data-t="upd.h">Updates</span> <button class="info" data-help="h-upd" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h3>
-      <div class="help" id="h-upd" hidden><span data-t="upd.privacy">Only the latest version number is read from remohop.com; nothing about this computer is sent, and nothing is installed without you.</span> <button type="button" class="link glink" data-guide="settings"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
+      <div class="help" id="h-upd" hidden><span data-t="upd.privacy">Only the latest version number is read from remohop.com; nothing about this computer is sent. A new version is installed only when you click Upgrade now, or when you turn on Install updates automatically.</span> <button type="button" class="link glink" data-guide="settings"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
       <div class="group">
         <label class="item"><span class="tile"><svg class="i"><use href="#i-refresh"/></svg></span><span class="lbl" data-t="upd.auto">Check for updates automatically (once a day)</span>
           <input type="checkbox" class="switch" id="upd-auto" role="switch"></label>
+        <label class="item" id="upd-ai-row"><span class="tile"><svg class="i"><use href="#i-bolt"/></svg></span><span class="lbl" id="upd-ai-l" data-t="upd.ai">Install updates automatically</span>
+          <button type="button" class="info" data-help="h-upd-ai" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button>
+          <input type="checkbox" class="switch" id="upd-ai" role="switch" aria-labelledby="upd-ai-l"></label>
+        <div class="help in" id="h-upd-ai" hidden><span id="upd-ai-why"></span> <button type="button" class="link glink" data-guide="settings"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
         <div class="item"><span class="tile"><svg class="i"><use href="#i-download"/></svg></span><span class="lbl"><span data-t="upd.version">Version</span><span class="note" id="upd-status"></span></span><button class="btn sm tonal" id="upd-now" data-t="upd.now">Check now</button></div>
       </div>
 

@@ -182,7 +182,9 @@ An AI agent can work on a computer through RemoHop with less than full access. O
 - **Rendezvous server**: official, your own, or none ([First start](#start-first)).
 - **Language** and **Theme**: Auto follows the system.
 - **Start automatically**: RemoHop starts in the tray when you sign in.
-- **Updates**: once a day RemoHop reads the newest version number from remohop.com. Nothing about this computer is sent, and nothing is installed without you. When there is a newer version, a bar above the page offers **Upgrade now** or **Download**, and **What's new**.
+- **Updates**: once a day RemoHop reads the newest version number from remohop.com. Nothing about this computer is sent. When there is a newer version, a bar above the page offers **Upgrade now** or **Download**, **Always install automatically**, and **What's new**.
+- **Install updates automatically** (off at first): when a check finds a newer version, RemoHop downloads it and checks its signature at once. It installs it and restarts only when nobody is connected to this computer, no request is waiting and no computer is open here; otherwise when you quit RemoHop. Then it says **Updated to** the new version. A failed download shows under **Version** and is tried again at the next check. The switch is off when RemoHop cannot replace itself: installed with a package manager (update it there, for example `scoop update remohop`), in a folder you cannot write, or switched off by your administrator; its ⓘ says which.
+- **Unattended access** on Windows runs its own copy of RemoHop. After an update, the bar offers **Update the unattended-access service too** (Windows asks for an administrator). On macOS and Linux RemoHop restarts the service by itself once nobody is connected through it.
 - **Diagnostic logs**: **Export** saves a text file to your Downloads folder, to send to support when something does not work. Passwords, tokens and keys are removed. It goes nowhere unless you send it.
 
 ## Troubleshooting {#trouble}
