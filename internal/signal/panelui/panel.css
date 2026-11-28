@@ -105,6 +105,8 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 .tab[aria-current="page"] { background: var(--card); border-color: var(--line); color: var(--text); font-weight: 600; box-shadow: var(--sh-1); }
 .tab .ic { width: 18px; height: 18px; }
 .tab .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Inside the ring, not around it: the scrolling nav would clip the sides. */
+.tab:focus-visible { outline-offset: -2px; }
 .count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-pill); font: 600 11px/1 var(--sans);
   font-variant-numeric: tabular-nums; background: var(--hover); color: var(--text-2); }
 .count.warn { background: var(--warn-soft); color: var(--warn); }
@@ -127,7 +129,6 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
 /* ---- page header ---- */
 .ph { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
 .ph h1 { font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -.015em; margin: 4px 0 2px; }
-.lead { margin: 0; color: var(--text-2); }
 .ph-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .err-bar { margin: -6px 0 16px; padding: 10px 14px; border-radius: var(--r-3); background: var(--bad-soft); color: var(--bad); font-weight: 500; }
 
@@ -136,7 +137,6 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
 .card-h { display: flex; align-items: center; gap: 12px; min-height: 32px; margin-bottom: 14px; }
 .card-h.pad { padding: 16px 18px 0; }
 .ct { font-size: 15px; line-height: 22px; font-weight: 600; margin: 0; letter-spacing: -.005em; }
-.cs { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
 .grid { display: grid; gap: 16px; margin-top: 16px; }
 .grid.kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; }
@@ -173,9 +173,15 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
 .empty-ic svg.i { width: 20px; height: 20px; }
 .empty-ic.ok { background: var(--ok-soft); border: 0; color: var(--ok); }
 .empty-t { color: var(--text); font-weight: 600; }
-.privacy { display: flex; align-items: flex-start; gap: 10px; margin-top: 16px; padding: 12px 14px; border-radius: var(--r-3); background: var(--acc-soft); border: 1px solid var(--acc-line); color: var(--text); font-size: 13px; line-height: 18px; }
-.privacy svg.i { width: 18px; height: 18px; color: var(--acc-text); margin-top: 0; }
-.privacy p { margin: 0; }
+.chip, .count { flex: none; }
+/* Help: an explanation stays behind its ⓘ until clicked (no fine print). */
+.info { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-1); border: 0; background: none; cursor: pointer;
+  color: var(--text-3); vertical-align: -4px; padding: 0; margin-left: 2px; }
+.info:hover, .info[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.info svg.i { width: 15px; height: 15px; }
+.help { margin: 0 0 14px; padding: 10px 12px; border-radius: var(--r-2); background: var(--acc-soft); color: var(--text); font-size: 12px; line-height: 17px; }
+.ph + .help { margin: -8px 0 20px; }
+.card.table > .help { margin: 0 18px; }
 
 /* ---- the welcome band ---- */
 .hero { display: flex; align-items: stretch; gap: 24px; padding: 20px 22px; background: linear-gradient(115deg, var(--hero-a), var(--hero-b) 62%); flex-wrap: wrap; }
@@ -199,11 +205,14 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
 .kpi-ic.warn { background: var(--warn-soft); color: var(--warn); }
 .kpi-ic.bad { background: var(--bad-soft); color: var(--bad); }
 .kpi-ic.n { background: var(--card-2); color: var(--text-2); border: 1px solid var(--line); }
-.kpi-row { display: flex; align-items: flex-end; gap: 10px; margin-top: 8px; }
+.kpi-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 8px; }
 .kpi-v { font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kpi-v small { font-size: 15px; font-weight: 500; color: var(--text-2); letter-spacing: 0; margin-left: 4px; }
 .kpi-s { font-size: 12px; line-height: 16px; color: var(--text-2); min-height: 16px; }
-.kpi .spark { flex: 1; min-width: 60px; height: 40px; }
+.kpi .spark { flex: 1 1 60px; min-width: 60px; height: 40px; }
+/* A budget line under a meter: the words, then its state (below them when narrow). */
+.budget { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.budget .sub { white-space: nowrap; }
 .spark svg { display: block; width: 100%; height: 40px; }
 .spark path.l { fill: none; stroke: var(--c1); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
 .spark path.a { fill: var(--c1-soft); stroke: none; }
@@ -228,7 +237,7 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
 .chart .dot { stroke: var(--card); stroke-width: 2; }
 .chart .hit { fill: transparent; }
 .chart .bar:hover { opacity: .85; }
-.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 10px; min-height: 16px; font-size: 12px; color: var(--text-2); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 10px; min-height: 16px; font-size: 12px; line-height: 16px; color: var(--text-2); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
 .chart-empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; color: var(--text-2); font-size: 13px; }
@@ -258,6 +267,7 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
 .dmeter rect.on.warn { fill: var(--warn-fill); }
 .dmeter rect.on.bad { fill: var(--bad-fill); }
 .bar-m { height: 8px; border-radius: var(--r-pill); background: var(--dm-0); overflow: hidden; }
+#ov-mem .bar-m { margin-top: 10px; }
 .bar-m i { display: block; height: 100%; border-radius: var(--r-pill); background: var(--acc); min-width: 2px; }
 .bar-m i.warn { background: var(--warn-fill); } .bar-m i.bad { background: var(--bad-fill); } .bar-m i.zero { min-width: 0; }
 
@@ -265,8 +275,8 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
 .stat-list { display: flex; flex-direction: column; }
 .stat-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
 .stat-row:first-child { border-top: 0; padding-top: 2px; }
-.stat-row .k { flex: 1; min-width: 0; color: var(--text-2); }
-.stat-row .v { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat-row .k { flex: 1 1 0; min-width: 40%; color: var(--text-2); }
+.stat-row .v { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .big-v { font-size: 30px; line-height: 36px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .big-v small { font-size: 14px; color: var(--text-2); font-weight: 500; margin-left: 4px; letter-spacing: 0; }
 .sub { font-size: 12px; line-height: 16px; color: var(--text-2); }
@@ -304,8 +314,6 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
 .reason-group h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; }
 .reason-group h4 .n { margin-left: auto; font-variant-numeric: tabular-nums; }
 .reason { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; padding: 4px 0; color: var(--text-2); }
-.reason .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reason .count { flex: none; }
 
 /* logs */
 .logs { margin-top: 14px; }
@@ -323,6 +331,8 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
   .grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .reason-table { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kvgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Three cards in two columns: the third takes the whole row, not half of it. */
+  .grid.three > :nth-child(3):last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 1000px) {
   .grid.two-one, .grid.two { grid-template-columns: minmax(0, 1fr); }
@@ -332,7 +342,11 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
 @media (max-width: 900px) {
   .side { width: 68px; padding-left: 10px; padding-right: 10px; }
   .brand { justify-content: center; padding: 2px 0 4px; }
-  .brand-t, .nav-sec, .tab .lbl, .tab .count, .srv-t, .side-foot { display: none; }
+  .brand-t, .nav-sec, .tab .lbl, .srv-t, .side-foot { display: none; }
+  /* A count becomes a dot on its icon (the number stays for screen readers). */
+  .tab { position: relative; }
+  .tab .count { position: absolute; top: 6px; left: calc(50% + 4px); width: 8px; height: 8px; min-width: 0; padding: 0; font-size: 0; border: 2px solid var(--bg); box-sizing: content-box; }
+  .tab .count.ok { background: var(--ok-fill); } .tab .count.warn { background: var(--warn-fill); } .tab .count.bad { background: var(--bad-fill); }
   .srv-card { justify-content: center; padding: 6px; border: 0; background: none; box-shadow: none; }
   .tab { justify-content: center; padding: 0; }
   .foot-m { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
@@ -353,7 +367,8 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
   .grid.three { grid-template-columns: minmax(0, 1fr); }
   .grid.kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .grid.kpis .card { padding: 12px; }
-  .kpi-h { font-size: 12px; gap: 8px; align-items: flex-start; }
+  /* Room for two lines of title, so that the numbers of a row line up. */
+  .kpi-h { font-size: 12px; line-height: 16px; gap: 8px; align-items: flex-start; min-height: 32px; }
   .kpi-ic { width: 26px; height: 26px; }
   .kpi-v { font-size: 26px; line-height: 32px; }
   .kpi .spark { display: none; }
@@ -369,6 +384,9 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
   .tbl .tr { grid-template-columns: minmax(0, 1.6fr) minmax(0, .9fr) minmax(0, .8fr); padding: 10px 16px; }
   .tbl .tr > :nth-child(2) { display: none; }
   .card-h.pad { padding: 14px 16px 0; flex-wrap: wrap; }
+  .card.table > .help { margin: 0 16px; }
+  /* The title keeps room; controls beside it go to the next line instead. */
+  .card-h.pad > .grow { min-width: 160px; }
   .log { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 16px; gap: 4px 10px; }
   .log .body { grid-column: 1 / -1; }
   .chart { height: 200px; }

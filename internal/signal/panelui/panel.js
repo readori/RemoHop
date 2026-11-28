@@ -9,7 +9,7 @@
     en: {
       brandSub: 'Signal panel', server: 'Rendezvous server', secMonitor: 'Monitor', secService: 'Service', secOps: 'Operations',
       pOverview: 'Overview', pTrends: 'Trends', pRelay: 'Relay', pLimits: 'Limits', pHealth: 'Health',
-      auto: 'Auto', light: 'Light', dark: 'Dark', refresh: 'Refresh', r24h: '24 hours', r7d: '7 days',
+      auto: 'Auto', light: 'Light', dark: 'Dark', refresh: 'Refresh', more: 'More about this', r24h: '24 hours', r7d: '7 days',
       leadOverview: 'The server at a glance: who is online, connections, the relay and its budget.',
       leadTrends: 'Sampled every minute: 24 hours at one-minute resolution, 7 days at 15 minutes.',
       leadRelay: 'Sessions the server relays when two peers cannot connect directly. It only ever passes ciphertext.',
@@ -69,9 +69,9 @@
       kBurst: 'Burst per address', kRefill: 'Refill per second', kConc: 'At once, server', kConcSrc: 'At once, per address',
       kWSMax: 'Bridges', kWSPer: 'Per address', kWSRate: 'Per bridge', kWSTotal: 'All bridges', kWSIdle: 'Idle timeout', kWSRealIP: 'Client address from proxy header',
       yes: 'yes', no: 'no', wsOff: 'The websocket bridge is off (--ws-listen).', days: '{n} days',
-      hErr: 'Errors, last hour', hWarn: 'Warnings, last hour', hErrSub: 'of the {n} records kept', hMemSub: 'heap {h}', hGoSub: 'running now',
-      logTitle: 'Recent log records', logSub: 'The last {n} of each kind, newest first', logWarn: 'Warnings and errors', logInfo: 'Info',
-      logNoneT: 'Nothing to report', logNoneS: 'Warnings and errors the server logs will appear here.', logNoneInfoS: 'Hosts coming and going, relay sessions and summaries appear here.',
+      hErr: 'Errors', hWarn: 'Warnings', hErrSub: 'of the {n} records kept', hMemSub: 'heap {h}', hGoSub: 'running now',
+      logTitle: 'Recent log records', logSub: 'The last {n} of each kind, newest first.', logWarn: 'Warnings and errors', logInfo: 'Info',
+      logNoneT: 'Nothing to report',
       logOffT: 'Log records are not collected', logOffS: 'Start the server with --panel to keep recent records.',
       lv_error: 'Error', lv_warn: 'Warning', lv_info: 'Info',
       logPrivacy: 'Addresses, host IDs, keys and email addresses are removed from these records before they reach the panel. The full log stays in the system journal.',
@@ -80,7 +80,7 @@
     zh: {
       brandSub: '汇合服务器面板', server: '汇合服务器', secMonitor: '监控', secService: '服务', secOps: '运维',
       pOverview: '概览', pTrends: '趋势', pRelay: '中继', pLimits: '限额', pHealth: '健康',
-      auto: '自动', light: '浅色', dark: '深色', refresh: '刷新', r24h: '24 小时', r7d: '7 天',
+      auto: '自动', light: '浅色', dark: '深色', refresh: '刷新', more: '了解更多', r24h: '24 小时', r7d: '7 天',
       leadOverview: '服务器一览：在线主机、连接、中继及其流量预算。',
       leadTrends: '每分钟采样一次：最近 24 小时按分钟，最近 7 天按 15 分钟。',
       leadRelay: '两端无法直连时由服务器中继的会话。服务器只转发密文。',
@@ -139,9 +139,9 @@
       kBurst: '每地址突发', kRefill: '每秒补充', kConc: '同时（全服务器）', kConcSrc: '同时（每地址）',
       kWSMax: '桥数量', kWSPer: '每地址', kWSRate: '每个桥', kWSTotal: '全部桥', kWSIdle: '空闲超时', kWSRealIP: '从代理头获取客户端地址',
       yes: '是', no: '否', wsOff: 'WebSocket 桥未开启（--ws-listen）。', days: '{n} 天',
-      hErr: '最近一小时错误', hWarn: '最近一小时警告', hErrSub: '共保留 {n} 条', hMemSub: '堆 {h}', hGoSub: '当前运行中',
-      logTitle: '最近的日志', logSub: '每类保留最近 {n} 条，最新在前', logWarn: '警告和错误', logInfo: '信息',
-      logNoneT: '一切正常', logNoneS: '服务器记录的警告和错误会显示在这里。', logNoneInfoS: '主机上下线、中继会话和汇总会显示在这里。',
+      hErr: '错误', hWarn: '警告', hErrSub: '共保留 {n} 条', hMemSub: '堆 {h}', hGoSub: '当前运行中',
+      logTitle: '最近的日志', logSub: '每类保留最近 {n} 条，最新在前。', logWarn: '警告和错误', logInfo: '信息',
+      logNoneT: '一切正常',
       logOffT: '未收集日志', logOffS: '用 --panel 启动服务器即可保留最近的日志。',
       lv_error: '错误', lv_warn: '警告', lv_info: '信息',
       logPrivacy: '这些记录在送到面板之前已去除地址、主机 ID、密钥和邮箱。完整日志仍在系统日志中。',
@@ -531,15 +531,40 @@
     const e = h('div', 'empty');
     const i = h('div', 'empty-ic' + (ok ? ' ok' : ''));
     i.appendChild(icon(ic));
-    append(e, i, h('div', 'empty-t', title), h('div', '', sub));
+    append(e, i, h('div', 'empty-t', title), sub ? h('div', '', sub) : null);
     return e;
   }
-  function cardHead(ic, title, sub, extra) {
+  // helpOpen remembers which ⓘ are open, as cards are drawn anew on
+  // every refresh.
+  const helpOpen = new Set();
+  function infoButton(id) {
+    const b = h('button', 'info');
+    b.type = 'button';
+    b.dataset.help = id;
+    b.setAttribute('aria-expanded', String(helpOpen.has(id)));
+    b.setAttribute('aria-label', t('more'));
+    b.title = t('more');
+    b.appendChild(icon('info'));
+    return b;
+  }
+  // cardHead makes a card's header; with help (an id and its text) the
+  // title gets an ⓘ, and the box it opens is hd.help, for the caller to
+  // place after the header.
+  function cardHead(ic, title, help, extra) {
     const hd = h('div', 'card-h');
     const tl = h('span', 'tile');
     tl.appendChild(icon(ic));
     const g = h('div', 'grow');
-    append(g, h('h3', 'ct', title), sub ? h('p', 'cs', sub) : null);
+    const ct = h('h3', 'ct');
+    append(ct, h('span', '', title));
+    if (help) {
+      ct.appendChild(document.createTextNode(' '));
+      ct.appendChild(infoButton(help.id));
+      hd.help = h('div', 'help', help.text);
+      hd.help.id = help.id;
+      hd.help.hidden = !helpOpen.has(help.id);
+    }
+    g.appendChild(ct);
     append(hd, tl, g, extra || null);
     return hd;
   }
@@ -583,7 +608,7 @@
   function renderShell() {
     const p = PAGES[state.page];
     $('ph-title').textContent = t(p.title);
-    $('ph-lead').textContent = t(p.lead);
+    $('ph-lead').textContent = t(p.lead) + (state.page === 'overview' ? ' ' + t('privacy') : '');
     const now = new Date();
     $('ph-eyebrow').textContent = t(p.sec) + ' · ' + now.toLocaleDateString(loc(), { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' +
       now.toLocaleTimeString(loc(), { hour: '2-digit', minute: '2-digit' });
@@ -607,6 +632,7 @@
     const ov = state.ov;
     if (!ov) return;
     $('srv-sub').textContent = (ov.version || '–') + ' · ' + fmtDur(ov.uptime_s);
+    $('srv-sub').title = $('srv-sub').textContent;
     const lvl = healthLevel();
     $('srv-dot').className = 'pres ' + (lvl === 'none' ? 'ok' : lvl);
     const hb = $('nav-health');
@@ -620,6 +646,7 @@
     rb.textContent = ov.relay ? fmtNum(ov.relay.active) : '';
     const v = ov.viewer || {};
     const meIc = $('me-ic');
+    $('me-t').title = v.via === 'cloudflare' && v.email ? v.email : '';
     if (v.via === 'cloudflare') {
       $('me-t').textContent = v.email || t('meCloudflare');
       $('me-s').textContent = t('meCloudflare');
@@ -716,8 +743,8 @@
       if (r.budget_bytes > 0) {
         const frac = r.month_bytes / r.budget_bytes;
         rc.appendChild(dmeter(frac, frac >= 1 ? 'bad' : frac >= .8 ? 'warn' : ''));
-        const row = h('div', 'kpi-h');
-        append(row, h('span', 'sub grow', t('relOf', { b: fmtBytes(r.budget_bytes) }) + ' · ' + fmtPct(frac * 100)),
+        const row = h('div', 'budget');
+        append(row, h('span', 'sub', t('relOf', { b: fmtBytes(r.budget_bytes) }) + ' · ' + fmtPct(frac * 100)),
           chip(t('st_' + r.budget_state), r.budget_state === 'normal' ? 'ok' : r.budget_state === 'half_rate' ? 'warn' : 'bad', true));
         rc.appendChild(row);
       } else {
@@ -786,8 +813,8 @@
       const fmt = tr.fmt || fmtNum;
       const pk = chip('');
       const head = cardHead(tr.id === 'thr' || tr.id === 'sess' ? 'relay' : tr.id === 'look' ? 'search' : tr.id === 'regs' ? 'key' : tr.id === 'conns' ? 'link' : 'monitor',
-        t(tr.title), t(tr.sub), pk);
-      c.appendChild(head);
+        t(tr.title), { id: 'h-tr-' + tr.id, text: t(tr.sub) }, pk);
+      append(c, head, head.help);
       // A single series needs no legend (the title names it); its line
       // keeps the charts of a row level.
       c.appendChild(legend(series) || h('div', 'legend'));
@@ -797,7 +824,7 @@
       pk.hidden = !r.peak;
       pk.textContent = t('peak', { v: fmt(r.peak) });
       // Counts are per interval: say which.
-      if (tr.counter) head.querySelector('.cs').textContent = t(tr.sub) + ' · ' + t('perInterval', { d: fmtEvery(r.step * 1000) });
+      if (tr.counter) head.help.textContent = t(tr.sub) + ' · ' + t('perInterval', { d: fmtEvery(r.step * 1000) });
     });
     // Refusals.
     const series = GROUPS.map(g => ({ label: t(g.label), cls: g.cls, get: p => sumOf(p.c, g.reasons) }));
@@ -849,13 +876,12 @@
     mi.appendChild(icon('db'));
     append(mh, mi, h('span', '', t('relMonth')));
     mc.appendChild(mh);
-    const mv = h('div', 'kpi-v mt16', fmtBytes(u.bytes));
-    mc.appendChild(mv);
+    mc.appendChild(append(h('div', 'kpi-row'), h('div', 'kpi-v', fmtBytes(u.bytes))));
     if (u.budget > 0) {
       const frac = u.bytes / u.budget;
       mc.appendChild(dmeter(frac, frac >= 1 ? 'bad' : frac >= .8 ? 'warn' : ''));
-      const row = h('div', 'kpi-h');
-      append(row, h('span', 'sub grow', t('relOf', { b: fmtBytes(u.budget) }) + ' · ' + fmtPct(u.pct || 0)),
+      const row = h('div', 'budget');
+      append(row, h('span', 'sub', t('relOf', { b: fmtBytes(u.budget) }) + ' · ' + fmtPct(u.pct || 0)),
         chip(t('st_' + u.state), u.state === 'normal' ? 'ok' : u.state === 'half_rate' ? 'warn' : 'bad', true));
       mc.appendChild(row);
     } else {
@@ -868,9 +894,9 @@
     ai.appendChild(icon('relay'));
     append(ah, ai, h('span', '', t('relActive')));
     ac.appendChild(ah);
-    const av = h('div', 'kpi-v mt16', fmtNum(r.active));
+    const av = h('div', 'kpi-v', fmtNum(r.active));
     av.appendChild(h('small', '', '/ ' + fmtNum(pol.max_sessions)));
-    ac.appendChild(av);
+    ac.appendChild(append(h('div', 'kpi-row'), av));
     const af = pol.max_sessions ? r.active / pol.max_sessions : 0;
     ac.appendChild(dmeter(af, af > .85 ? 'bad' : af > .6 ? 'warn' : ''));
     ac.appendChild(h('div', 'kpi-s', t('relActiveSub', { n: fmtNum(pol.max_sessions) })));
@@ -1032,7 +1058,7 @@
     }
     const recs = (state.logLevel === 'info' ? hl.info : hl.warnings) || [];
     if (!recs.length) {
-      box.appendChild(emptyState('check', t('logNoneT'), state.logLevel === 'info' ? t('logNoneInfoS') : t('logNoneS'), true));
+      box.appendChild(emptyState('check', t('logNoneT'), null, true));
       return;
     }
     const today = new Date().toDateString();
@@ -1109,6 +1135,15 @@
       void b.offsetWidth;
       b.classList.add('spin');
       load();
+    });
+    // An ⓘ opens its explanation in place.
+    document.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-help]');
+      const box = b && $(b.dataset.help);
+      if (!box) return;
+      box.hidden = !box.hidden;
+      if (box.hidden) helpOpen.delete(box.id); else helpOpen.add(box.id);
+      b.setAttribute('aria-expanded', String(!box.hidden));
     });
     window.addEventListener('hashchange', route);
     window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(render, 120); });
