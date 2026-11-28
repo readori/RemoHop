@@ -83,8 +83,12 @@ type BenchResult struct {
 	LocalDrops     uint64  `json:"local_drops"`
 	// Restarts counts encoder restarts during the run (a stable run has
 	// none beyond start-up).
-	Restarts int          `json:"encoder_restarts"`
-	Audio    *AudioResult `json:"audio,omitempty"`
+	Restarts int `json:"encoder_restarts"`
+	// Transport is how the video travelled at the end; Realtime what
+	// arrived in real-time mode over the whole session.
+	Transport string        `json:"transport,omitempty"`
+	Realtime  RealtimeStats `json:"realtime"`
+	Audio     *AudioResult  `json:"audio,omitempty"`
 }
 
 // AudioResult is the audio half of a benchmark.
@@ -231,6 +235,8 @@ func Bench(ctx context.Context, conn *peer.Conn, opts Options, bo BenchOptions) 
 		res.Restarts = lastStats.Restarts
 	}
 	res.LocalDrops = sess.LocalDrops()
+	res.Realtime = sess.Realtime()
+	res.Transport = res.Realtime.Transport
 	if aud != nil {
 		audMu.Lock()
 		res.Audio = &AudioResult{Source: aud.Hello().Source, Packets: audPackets,
@@ -253,6 +259,12 @@ func (r BenchResult) String() string {
 	fmt.Fprintf(&b, "  latency        capture to received: %s\n", r.Latency)
 	fmt.Fprintf(&b, "  host pipeline  capture to encoded %.1f ms; round trip %.2f ms\n", r.HostPipelineMS, r.RTTMS)
 	fmt.Fprintf(&b, "  drops          %d on the host, %d locally; %d encoder restarts\n", r.HostDropped, r.LocalDrops, r.Restarts)
+	switch rt := r.Realtime; r.Transport {
+	case TransportRealtime:
+		fmt.Fprintf(&b, "  transport      real-time (QUIC datagrams): %.1f %% of shards lost, %d frames rebuilt from parity, %d lost\n", rt.LossPct(), rt.Recovered, rt.Lost)
+	case TransportStream:
+		fmt.Fprintf(&b, "  transport      stream\n")
+	}
 	if a := r.Audio; a != nil {
 		fmt.Fprintf(&b, "  audio          %s: %d packets, %.0f kbit/s, capture to received: %s, %d dropped\n", a.Source, a.Packets, a.BitrateKbps, a.Latency, a.Dropped)
 	}

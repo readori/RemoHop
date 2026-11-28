@@ -59,6 +59,14 @@ type Session struct {
 	events chan Event
 	done   chan struct{}
 
+	// Real-time mode (realtime.go): rt receives the video datagrams and
+	// order puts frames from both transports in sequence; both are nil
+	// on a session that has no datagrams. dmu orders deliveries (it is
+	// taken before mu): frames of one generation after its Hello.
+	rt    *rtReceiver
+	order *rtOrder
+	dmu   sync.Mutex
+
 	mu          sync.Mutex
 	hello       Hello
 	err         error
@@ -68,6 +76,9 @@ type Session struct {
 	dropping    bool
 	droppedHigh uint32 // highest sequence number dropped locally
 	localDrops  uint64
+	// lossDrop: dropping is for frames lost on the way, not for an
+	// application behind; those are counted in rtStats, not localDrops.
+	lossDrop    bool
 	lastKeyReq  time.Time
 	behindLater *time.Timer // a deferred "behind" (see onVideo)
 	viewOnly    bool
@@ -85,6 +96,15 @@ type Session struct {
 	cursorNew    bool
 	cursorReady  chan struct{}
 
+	// Real-time mode: the transport the host uses now and since when,
+	// whether the host's latest stats say it sends video, and what
+	// arrived (rtReported: as of the last report to the host).
+	transport   string
+	transportAt time.Time
+	hostSends   bool
+	rtStats     RealtimeStats
+	rtReported  RealtimeStats
+
 	closeOnce sync.Once
 }
 
@@ -100,12 +120,32 @@ func Open(ctx context.Context, conn *peer.Conn, opts Options) (*Session, error) 
 	if err := opts.normalize(); err != nil {
 		return nil, err
 	}
+	// A session that can receive datagrams offers real-time mode (and
+	// can switch to it later even if it asks for the stream now).
+	var rt *rtReceiver
+	opts.RealtimeID = 0
+	if d, err := rtDemuxOf(conn); err == nil {
+		id, in := d.register()
+		rt = newRTReceiver(d, id, in)
+		opts.RealtimeID = id
+		if opts.Transport == "" {
+			opts.Transport = TransportAuto
+		}
+	}
 	s, err := conn.Open(ctx, ServiceName, opts)
 	if err != nil {
+		if rt != nil {
+			rt.d.unregister(rt.id)
+		}
 		return nil, err
 	}
 	sess := &Session{s: s, opts: opts, events: make(chan Event, eventQueue), done: make(chan struct{}),
 		viewOnly: opts.ViewOnly, waiting: map[uint32]chan Reply{}, cursorReady: make(chan struct{}, 1)}
+	if rt != nil {
+		rt.s = sess
+		sess.rt, sess.order = rt, newRTOrder()
+		go rt.run()
+	}
 	first := make(chan error, 1)
 	go sess.readLoop(first)
 	select {
@@ -216,6 +256,43 @@ func (s *Session) Ack(seq uint32) error {
 
 // RequestKeyframe asks for a key frame soon (decoder error, joining late).
 func (s *Session) RequestKeyframe() error { return s.send(Control{Type: ctlKeyframe}) }
+
+// ErrNoTransport is SetTransport's answer for a host that predates
+// real-time mode, or a session without datagrams.
+var ErrNoTransport = errors.New("desktop: this session cannot switch the video's transport")
+
+// SetTransport switches the video to another transport (TransportAuto,
+// TransportRealtime or TransportStream; see realtime.go) and waits for the
+// host to accept it. HostStats.Transport and Realtime().Transport follow.
+func (s *Session) SetTransport(ctx context.Context, transport string) error {
+	if !validTransport(transport) || transport == "" {
+		return fmt.Errorf("desktop: unknown transport %q", transport)
+	}
+	if s.rt == nil || s.Hello().Transport == "" {
+		return ErrNoTransport
+	}
+	if err := s.call(ctx, Control{Type: ctlTransport, Transport: transport}); err != nil {
+		return err
+	}
+	if transport == TransportStream {
+		s.mu.Lock()
+		if s.transport != TransportStream {
+			s.transport, s.transportAt = TransportStream, time.Now()
+		}
+		s.mu.Unlock()
+	}
+	return nil
+}
+
+// Realtime reports what arrived in real-time mode, and the transport the
+// host uses now.
+func (s *Session) Realtime() RealtimeStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.rtStats
+	r.Transport = s.transport
+	return r
+}
 
 // ReportBehind tells the host the consumer (a decoder that cannot keep up)
 // is skipping to the next key frame, so it sends one and slows down.
@@ -487,6 +564,9 @@ func validateHello(h *Hello) error {
 	if len(h.Displays) > maxDisplay || h.Display < DisplayAll || h.Display > maxDisplay {
 		return errors.New("desktop: host sent a bad display list")
 	}
+	if !validTransport(h.Transport) || h.Transport == TransportAuto {
+		h.Transport = ""
+	}
 	h.Encoder = sanitize(h.Encoder, 64)
 	h.InputError = sanitize(h.InputError, 300)
 	h.Warning = sanitize(h.Warning, 600)
@@ -587,18 +667,28 @@ func (s *Session) readLoop(first chan<- error) {
 				fail(err)
 				return
 			}
+			s.dmu.Lock()
 			s.mu.Lock()
 			s.hello = h
 			s.hostNoInput = !h.Input
+			if h.Transport != s.transport {
+				s.transport, s.transportAt = h.Transport, time.Now()
+			}
 			s.mu.Unlock()
+			if gotHello {
+				// Hellos must not be lost; make room by discarding queued
+				// video, which the new stream parameters supersede anyway.
+				s.pushHello(&h)
+			}
+			s.dmu.Unlock()
+			if s.rt != nil {
+				s.rt.wake() // frames that waited for this Hello
+			}
 			if !gotHello {
 				gotHello = true
 				first <- nil
 				continue
 			}
-			// Hellos must not be lost; make room by discarding queued
-			// video, which the new stream parameters supersede anyway.
-			s.pushHello(&h)
 		case frameVideo:
 			if !gotHello {
 				continue
@@ -608,10 +698,24 @@ func (s *Session) readLoop(first chan<- error) {
 				fail(err)
 				return
 			}
-			s.onVideo(hdr, payload[frameHeaderLen:])
+			if s.order == nil {
+				s.onVideo(hdr, payload[frameHeaderLen:])
+				continue
+			}
+			// In order with the frames that come as datagrams.
+			s.dmu.Lock()
+			s.offerFrame(rtReady{hdr: hdr, data: payload[frameHeaderLen:], gen: -1}, time.Now())
+			s.dmu.Unlock()
+			s.rt.wake()
 		case frameStats:
 			var st HostStats
 			if json.Unmarshal(payload, &st) == nil {
+				s.mu.Lock()
+				s.hostSends = st.FPS >= 1 || st.InFlight > 0
+				if (st.Transport == TransportRealtime || st.Transport == TransportStream) && st.Transport != s.transport {
+					s.transport, s.transportAt = st.Transport, time.Now()
+				}
+				s.mu.Unlock()
 				select {
 				case s.events <- Event{Stats: &st}:
 				default:
@@ -656,18 +760,27 @@ func (s *Session) pushHello(h *Hello) {
 		select {
 		case ev := <-s.events:
 			if ev.Frame != nil {
-				s.noteDrop(ev.Frame.Seq)
+				s.noteDrop(ev.Frame.Seq, false)
 			}
 		default:
 		}
 	}
 }
 
-func (s *Session) noteDrop(seq uint32) {
+// noteDrop notes that frame seq was dropped (lost on the way, with net),
+// so the frames after it are dropped up to the next key frame.
+func (s *Session) noteDrop(seq uint32, net bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.dropping {
+		s.lossDrop = false
+	}
 	s.dropping = true
-	s.localDrops++
+	if net {
+		s.lossDrop = true
+	} else if !s.lossDrop {
+		s.localDrops++
+	}
 	if seq-s.droppedHigh < 1<<31 {
 		s.droppedHigh = seq
 	}
@@ -685,18 +798,18 @@ func (s *Session) onVideo(h frameHeader, data []byte) {
 	dropping := s.dropping
 	s.mu.Unlock()
 	if dropping && !f.Key {
-		s.noteDrop(f.Seq)
+		s.noteDrop(f.Seq, false)
 		return
 	}
 	select {
 	case s.events <- Event{Frame: f}:
 		if f.Key {
 			s.mu.Lock()
-			s.dropping = false
+			s.dropping, s.lossDrop = false, false
 			s.mu.Unlock()
 		}
 	default:
-		s.noteDrop(f.Seq)
+		s.noteDrop(f.Seq, false)
 		s.behind()
 	}
 }

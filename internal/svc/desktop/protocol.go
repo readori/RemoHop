@@ -86,6 +86,13 @@ import (
 // restarts with the next codec the client decodes. The control is
 // answered with a Reply; an error means there is nothing else to try and
 // the stream goes on as it was. A client never sends it to an older host.
+//
+// Real-time mode. The video frames can travel as QUIC datagrams instead,
+// with forward error correction, while everything else stays on the
+// stream; see realtime.go. A client offers it with Options.RealtimeID and
+// Options.Transport, the host's Hello.Transport says whether it took it,
+// and the "transport" and "rt_report" controls go only to a host that set
+// Hello.Transport.
 
 // ServiceName is the peer service the host registers.
 const ServiceName = "desktop"
@@ -196,6 +203,15 @@ type Options struct {
 	// then leave it out of the video and send its shape and position
 	// instead (Hello.Cursor says whether it does).
 	Cursor bool `json:"cursor,omitempty"`
+	// Transport is how the client wants the video sent: TransportAuto
+	// (the default: as datagrams where the path carries them),
+	// TransportRealtime (as datagrams wherever the session has them) or
+	// TransportStream (on the stream). See realtime.go.
+	Transport string `json:"transport,omitempty"`
+	// RealtimeID, when not zero, says the client receives video
+	// datagrams on this session and names its stream in them. Open sets
+	// it; it is not for applications to choose.
+	RealtimeID uint32 `json:"rt_id,omitempty"`
 
 	// ManualAck makes the client application acknowledge frames itself
 	// with Session.Ack (the browser viewer acks after decoding). By default
@@ -238,6 +254,9 @@ func (o *Options) normalize() error {
 	}
 	if o.Encoder != "" && !knownEncoder(o.Encoder) {
 		return fmt.Errorf("unknown encoder %q", o.Encoder)
+	}
+	if !validTransport(o.Transport) {
+		return fmt.Errorf("unknown transport %q (want auto, realtime or stream)", o.Transport)
 	}
 	if !validCodec(o.Codec) && o.Codec != "" {
 		return fmt.Errorf("unknown codec %q (want av1, hevc or h264)", o.Codec)
@@ -394,6 +413,11 @@ type Hello struct {
 	// Relative is true when the host takes relative pointer movement
 	// (InputMoveBy) and buttons that act where the pointer is (Rel).
 	Relative bool `json:"relative,omitempty"`
+	// Transport is how the video is sent now: TransportRealtime (as
+	// datagrams) or TransportStream. A host that sets it takes the
+	// "transport" and "rt_report" controls; an older host leaves it empty
+	// and streams.
+	Transport string `json:"transport,omitempty"`
 }
 
 // IsH264 reports whether the stream is H.264.
@@ -466,6 +490,13 @@ type HostStats struct {
 	// Ctrl+Alt+Del, which only the unattended service can capture.
 	Paused   string  `json:"paused,omitempty"`
 	WindowMS float64 `json:"window_ms,omitempty"`
+	// Transport is the video's transport now (TransportRealtime or
+	// TransportStream; "" from an older host). In real-time mode LossPct
+	// is the share of shards the client reports lost (smoothed) and
+	// FECPct the parity the host adds to the data, both in percent.
+	Transport string  `json:"transport,omitempty"`
+	LossPct   float64 `json:"loss_pct,omitempty"`
+	FECPct    float64 `json:"fec_pct,omitempty"`
 }
 
 type pong struct {
@@ -499,6 +530,11 @@ type Control struct {
 	// decode.
 	Codec string `json:"codec,omitempty"`
 
+	// transport: the transport wanted (Options.Transport); rt_report:
+	// what arrived.
+	Transport string    `json:"transport,omitempty"`
+	RT        *rtReport `json:"rt,omitempty"`
+
 	// host controls
 	Text string `json:"text,omitempty"` // type
 	On   bool   `json:"on,omitempty"`   // block_input, blackout
@@ -531,6 +567,11 @@ const (
 	// ctlDecodeError: the client cannot decode the stream whose codec
 	// string is Codec; only to a host whose Hello sets CodecFallback.
 	ctlDecodeError = "decode_error"
+	// ctlTransport: switch the video to Transport; ctlRTReport: the
+	// client's report of the shards that arrived. Only to a host whose
+	// Hello sets Transport (see realtime.go).
+	ctlTransport = "transport"
+	ctlRTReport  = "rt_report"
 	// Host controls; each is answered with a Reply.
 	ctlType       = ControlType
 	ctlLock       = ControlLock
