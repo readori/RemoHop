@@ -794,7 +794,7 @@ func (h *hostSession) startEncoder() error {
 	release := func() {}
 	if spec.attach != nil {
 		// The screen comes from a capture shared between sessions.
-		stdin, rel, err := spec.attach(h.fps)
+		stdin, rel, err := spec.attach(h.fps, !h.cursorArgs)
 		if err != nil {
 			closeKF()
 			return err

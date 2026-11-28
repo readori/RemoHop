@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,6 +29,11 @@ import (
 // frames: the hub never waits for a reader. The capture runs at the
 // highest frame rate a session asked for and sessions that want less get
 // every Nth frame. It stops shortly after the last session leaves.
+//
+// The capture leaves the mouse pointer out while every session draws it
+// itself (cursor.go) and draws it in as soon as one session needs it in
+// the picture; a session that asked for no pointer then reads a picture
+// with one (hubShowsCursor), until the last session that needs it leaves.
 
 const (
 	// hubLinger keeps the capture running across an encoder restart.
@@ -58,6 +64,7 @@ type hubRun struct {
 	cmd    *exec.Cmd
 	stderr *tailBuffer
 	fps    int
+	cursor bool // the picture shows the mouse pointer
 	frames int
 	err    error
 	ended  bool
@@ -66,8 +73,9 @@ type hubRun struct {
 type captureHub struct {
 	key    string // in hubs.m
 	ffmpeg string
-	// input builds the capture arguments (ending with -i) for a rate.
-	input func(fps int) []string
+	// input builds the capture arguments (ending with -i) for a rate,
+	// with or without the mouse pointer.
+	input func(fps int, cursor bool) []string
 	env   []string
 	w, h  int
 	size  int // bytes per frame
@@ -84,6 +92,7 @@ type hubSub struct {
 	w      *os.File
 	latest chan *hubFrame
 	fps    int
+	cursor bool      // the reader needs the pointer in the picture
 	due    time.Time // when the reader's next frame is due (see take)
 	done   chan struct{}
 	once   sync.Once
@@ -108,8 +117,10 @@ func hubInput(w, h, fps int) []string {
 // capture if needed. It returns the pipe the session's ffmpeg reads (the
 // caller closes its copy once that process has it) and a function that
 // ends the subscription. w and h must be the capture's size in pixels;
-// odd sizes lose their last row or column.
-func attachCapture(key, ffmpeg string, input func(fps int) []string, env []string, w, h, fps int) (*os.File, func(), error) {
+// odd sizes lose their last row or column. cursor says the session needs
+// the mouse pointer in the picture; one that does not may still get it
+// (see hubShowsCursor).
+func attachCapture(key, ffmpeg string, input func(fps int, cursor bool) []string, env []string, w, h, fps int, cursor bool) (*os.File, func(), error) {
 	w, h = w&^1, h&^1
 	if w <= 0 || h <= 0 {
 		return nil, nil, errors.New("the size of the screen is unknown")
@@ -127,7 +138,7 @@ func attachCapture(key, ffmpeg string, input func(fps int) []string, env []strin
 	// Twice: a capture that was already on its way out when this session
 	// joined (its display went away, say) is started afresh once.
 	for attempt := 1; ; attempt++ {
-		pr, release, retry, err := hub.join(fps)
+		pr, release, retry, err := hub.join(fps, cursor)
 		if err == nil {
 			return pr, release, nil
 		}
@@ -140,25 +151,30 @@ func attachCapture(key, ffmpeg string, input func(fps int) []string, env []strin
 // join subscribes to the capture, starting it if needed, and waits for a
 // frame captured after joining. retry reports that the capture had been
 // delivering and ended just now.
-func (hub *captureHub) join(fps int) (pr *os.File, release func(), retry bool, err error) {
+func (hub *captureHub) join(fps int, cursor bool) (pr *os.File, release func(), retry bool, err error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return nil, nil, false, err
 	}
-	sub := &hubSub{hub: hub, w: pw, fps: fps, latest: make(chan *hubFrame, 1), done: make(chan struct{})}
+	sub := &hubSub{hub: hub, w: pw, fps: fps, cursor: cursor, latest: make(chan *hubFrame, 1), done: make(chan struct{})}
 	hub.mu.Lock()
 	if hub.idle != nil {
 		hub.idle.Stop()
 		hub.idle = nil
 	}
-	if hub.run != nil && hub.run.fps < fps {
-		// A faster viewer joined: capture again at its rate. The others
-		// keep their pipes and see a short pause.
-		killGroup(hub.run.cmd)
-		hub.run = nil
+	want, rate := cursor || hub.cursorWanted(), fps
+	if hub.run != nil {
+		rate = max(rate, hub.run.fps)
+		if hub.run.fps < fps || hub.run.cursor != want {
+			// A faster viewer joined, or the pointer goes into the
+			// picture or out of it: capture again. The others keep their
+			// pipes and see a short pause.
+			killGroup(hub.run.cmd)
+			hub.run = nil
+		}
 	}
 	if hub.run == nil {
-		if err := hub.start(fps); err != nil {
+		if err := hub.start(rate, want); err != nil {
 			hub.mu.Unlock()
 			pr.Close()
 			pw.Close()
@@ -196,10 +212,42 @@ func (hub *captureHub) join(fps int) (pr *os.File, release func(), retry bool, e
 	}
 }
 
+// cursorWanted reports whether a reader needs the pointer in the picture;
+// h.mu is held.
+func (h *captureHub) cursorWanted() bool {
+	for s := range h.subs {
+		if s.cursor {
+			return true
+		}
+	}
+	return false
+}
+
+// hubShowsCursor reports whether a shared capture for key (as given to
+// attachCapture) that has readers draws the mouse pointer into its
+// picture: a session reading it without the pointer then has one in its
+// picture anyway.
+func hubShowsCursor(key string) bool {
+	hubs.mu.Lock()
+	defer hubs.mu.Unlock()
+	for k, h := range hubs.m {
+		if !strings.HasPrefix(k, key+"|") {
+			continue
+		}
+		h.mu.Lock()
+		shown := len(h.subs) > 0 && h.run != nil && h.run.cursor
+		h.mu.Unlock()
+		if shown {
+			return true
+		}
+	}
+	return false
+}
+
 // start launches the capture; h.mu is held.
-func (h *captureHub) start(fps int) error {
+func (h *captureHub) start(fps int, cursor bool) error {
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-fflags", "nobuffer", "-probesize", "32", "-analyzeduration", "0"}
-	args = append(args, h.input(fps)...)
+	args = append(args, h.input(fps, cursor)...)
 	// The size is forced so that the stream is exactly the frames readers
 	// expect, whatever the device delivers.
 	args = append(args, "-an", "-vf", fmt.Sprintf("scale=%d:%d:flags=fast_bilinear%s,format=nv12", h.w, h.h, hubColor.scaleOpts()),
@@ -210,13 +258,13 @@ func (h *captureHub) start(fps int) error {
 	if err != nil {
 		return err
 	}
-	run := &hubRun{cmd: cmd, stderr: &tailBuffer{max: 8 << 10}, fps: fps}
+	run := &hubRun{cmd: cmd, stderr: &tailBuffer{max: 8 << 10}, fps: fps, cursor: cursor}
 	cmd.Stderr = run.stderr
 	if err := startGroup(cmd); err != nil {
 		return fmt.Errorf("start ffmpeg: %w", err)
 	}
 	h.run = run
-	slog.Debug("desktop: shared capture started", "size", fmt.Sprintf("%dx%d", h.w, h.h), "fps", fps)
+	slog.Debug("desktop: shared capture started", "size", fmt.Sprintf("%dx%d", h.w, h.h), "fps", fps, "cursor", cursor)
 	go h.read(run, stdout)
 	return nil
 }
@@ -321,6 +369,20 @@ func (s *hubSub) close() {
 		h := s.hub
 		h.mu.Lock()
 		delete(h.subs, s)
+		var drop []*hubSub
+		if s.cursor && len(h.subs) > 0 && h.run != nil && h.run.cursor && !h.cursorWanted() {
+			// The last reader that needed the pointer in the picture
+			// left; the others draw it themselves.
+			killGroup(h.run.cmd)
+			fps := h.run.fps
+			h.run = nil
+			if err := h.start(fps, false); err != nil {
+				slog.Debug("desktop: shared capture failed to start again", "err", err)
+				for o := range h.subs {
+					drop = append(drop, o)
+				}
+			}
+		}
 		if len(h.subs) == 0 && h.run != nil && h.idle == nil {
 			h.idle = time.AfterFunc(hubLinger, func() {
 				h.mu.Lock()
@@ -345,6 +407,9 @@ func (s *hubSub) close() {
 			})
 		}
 		h.mu.Unlock()
+		for _, o := range drop {
+			o.close() // their sessions notice and start again
+		}
 		close(s.done)
 		s.w.Close()
 		select {

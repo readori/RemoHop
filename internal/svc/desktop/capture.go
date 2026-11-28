@@ -42,8 +42,15 @@ type captureSpec struct {
 	// ffmpeg reads the screen from the returned pipe (input then describes
 	// that stream), fed by a capture shared with other sessions; see
 	// capture_hub.go. The caller closes its copy of the pipe once ffmpeg
-	// runs and calls release when that ffmpeg is done.
-	attach func(fps int) (stdin *os.File, release func(), err error)
+	// runs and calls release when that ffmpeg is done. cursor is false
+	// when the session reads noCursor: the pointer is wanted out of the
+	// picture.
+	attach func(fps int, cursor bool) (stdin *os.File, release func(), err error)
+	// cursorShown, when set, reports whether the picture shows the
+	// pointer although the session asked for none: a capture shared with
+	// a session that needs it there. The pointer reader then reports it
+	// hidden, so that the client does not draw a second one.
+	cursorShown func() bool
 	// gpu, when set, returns a filter chain that feeds enc straight from
 	// the capture device's GPU frames, replacing filter, the scaling and
 	// the encoder's pixel format conversion, and whether that works on
