@@ -20,13 +20,13 @@ The sidebar on the left has **Home**, **Connect** and **Sessions**, then every c
 
 The app asks for the language (or follows the system) and the **rendezvous server**, the service that introduces computers to each other by ID: the official one (`signal.remohop.com`), your own ([Self-hosting](self-hosting.md)), or none for now. Without a server you connect by address (`host:port`), and this computer is reachable by address on its own network. Settings changes the choice later; it is the same setting as `remohop config set signal`.
 
-A box on that page lets others connect at once. Otherwise incoming connections stay off until you switch them on.
+A box on that page lets others connect at once. Otherwise incoming connections stay off until you switch them on. The first time they are on, Windows Firewall asks about network access: **Allow access** lets other computers on this network find this one; without it, connecting by ID usually still works.
 
 ## Connect
 
 Type a 9-digit ID, a name you gave a computer, or `host:port`, or pick one of **Saved computers** (the ones you connected to or paired with, and your account's devices), each with whether it is online. Its menu (⋮) renames it, forgets it, saves its Wake-on-LAN MAC address and wakes it.
 
-**On this network** lists the computers on the same local network that run RemoHop with incoming connections on (or `remohop host`, or quick support), found without any server: their name, address, ID if they have one and key fingerprint, and whether they are saved here. **Connect** opens the address. The list is refreshed every few seconds while Connect is shown, and not at all otherwise. A computer that claims the ID of a saved one but has another key is marked **Key changed**: it may be an impostor. This computer is found the same way by the others while incoming connections are on; `remohop config lan-discovery off` stops that ([Find hosts on this network](quick-start.md#find-hosts-on-this-network)).
+**On this network** lists the computers on the same local network that run RemoHop with incoming connections on (or `remohop host`, or quick support), found without any server: their name, address, ID if they have one and key fingerprint, and whether they are saved here. **Connect** opens the address. The list is refreshed every few seconds while Connect is shown, and not at all otherwise. A computer that claims the ID of a saved one but has another key is marked **Key changed**: it may be an impostor. When nothing answers, the ⓘ beside it says why that may be: a computer answers only while RemoHop runs on it with incoming connections on and its firewall lets RemoHop through (on Windows, on a network it treats as public, it may not answer at all). This computer is found the same way by the others while incoming connections are on; `remohop config lan-discovery off` stops that ([Find hosts on this network](quick-start.md#find-hosts-on-this-network)).
 
 Each computer opens **in the window**, listed in the sidebar under *Open computers*, with the familiar Desktop, Terminal, Files, Clipboard and Info tabs ([remote desktop](remote-desktop.md), [browser client](web-gateway.md)). It asks for the password if nothing is remembered for it. With **Remember this computer** ticked, the app pairs with it, or, where the computer does not pair (quick support, another desktop app), saves its password on this device and logs in with it next time, until the password changes. The eye button in the field shows what you typed; in **Saved computers**, ⋮ shows or deletes a saved password. ⧉ moves the computer into a window of its own; × disconnects and closes it. **Home** also has a *Quick connect* field and the computers seen online most recently. A connection that drops (sleep, a new network) comes back by itself.
 
@@ -41,6 +41,8 @@ Each computer opens **in the window**, listed in the sidebar under *Open compute
 ## Settings
 
 The rendezvous server, the language (Chinese, English or the system's), light or dark (or the system's), and **Start automatically** (RemoHop starts in the tray when you sign in, without its window).
+
+**Support › Diagnostic logs › Export** saves a diagnostic report to the Downloads folder: a text file with the app's version, the system, its state and the end of its log, with passwords, tokens and keys removed (IDs, names and addresses stay). It goes nowhere unless you send it. With unattended access on, Export first offers to include the end of the unattended-access service's log too (the same redaction): on Windows that log is readable by administrators only, so including it asks for one (one UAC prompt); if the prompt is cancelled, the report is saved without it and says so.
 
 ## Updates
 

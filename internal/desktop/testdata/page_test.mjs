@@ -88,6 +88,14 @@ async function newPage(b, w, h) {
       fs.mkdirSync(shots, {recursive: true});
       fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from(data, 'base64'));
     },
+    // click clicks the element with the mouse, as a person does (press and
+    // release where it is on the screen), not with element.click().
+    async click(sel) {
+      const [x, y] = await page.eval(`(e => { e.scrollIntoView({block: 'center'}); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })(document.querySelector(${JSON.stringify(sel)}))`);
+      await s('Input.dispatchMouseEvent', {type: 'mouseMoved', x, y});
+      await s('Input.dispatchMouseEvent', {type: 'mousePressed', x, y, button: 'left', clickCount: 1});
+      await s('Input.dispatchMouseEvent', {type: 'mouseReleased', x, y, button: 'left', clickCount: 1});
+    },
     // frameContext returns an execution context in the first child frame.
     async frameContext() {
       const {frameTree} = await s('Page.getFrameTree');
@@ -138,6 +146,12 @@ try {
   await p.shot('wizard-1');
   await p.eval(`document.querySelector('#wiz-lang [data-lang=zh]').click()`);
   await p.shot('wizard-1-zh');
+  // A state sent before Done (here: ffmpeg went missing) keeps the
+  // language picked in the wizard.
+  await control('/ffmpeg/missing');
+  await sleep(1200);
+  check(await p.eval(`document.documentElement.lang === 'zh-CN' && document.getElementById('wiz-next').textContent === '下一步'`), 'a state sent during the wizard keeps the language picked there');
+  await control('/ffmpeg/have');
   await p.eval(`document.querySelector('#wiz-lang [data-lang=""]').click()`);
   await p.eval(`document.getElementById('wiz-next').click()`);
   await p.eval(`document.querySelector('input[name=wsrv][value=custom]').checked = true; document.getElementById('wiz-addr').value = 'not a server'`);
@@ -148,8 +162,20 @@ try {
   await p.shot('wizard-2');
   await p.eval(`document.getElementById('wiz-done').click()`);
   check(await p.waitFor(`document.getElementById('wiz-err').textContent.includes('not a server address')`), 'a bad server address is refused');
-  await p.eval(`document.getElementById('wiz-addr').value = ${JSON.stringify(signal)}; document.getElementById('wiz-done').click()`);
-  check(await p.waitFor(`!document.getElementById('bar').hidden && !document.getElementById('v-connect').hidden`), 'after the wizard: the Connect tab');
+  // With "Let others connect" ticked, one click on Done opens Home at once,
+  // with the mouse as a person clicks: the host's first start takes three
+  // seconds here (browser_test.go) and nothing waits for it.
+  await p.eval(`document.getElementById('wiz-addr').value = ${JSON.stringify(signal)}`);
+  await p.click('#wiz-incoming');
+  check(await p.eval(`document.getElementById('wiz-incoming').checked`), 'the box is ticked with a click');
+  await p.click('#wiz-done');
+  check(await p.waitFor(`document.getElementById('v-wizard').hidden && !document.getElementById('bar').hidden && !document.getElementById('v-computer').hidden`, 2000), 'one click on Done opens Home at once');
+  check(await p.waitFor(`/^\\d{3} \\d{3} \\d{3}$/.test(document.getElementById('in-id').textContent)`), 'and incoming connections come on');
+  // Off again, for what follows.
+  await p.eval(`document.getElementById('incoming').click()`);
+  check(await p.waitFor(`document.getElementById('creds').hidden`), 'switched off on Home');
+  await p.eval(`document.getElementById('tab-connect').click()`);
+  check(await p.waitFor(`!document.getElementById('v-connect').hidden`), 'the Connect tab');
   check(await p.eval(`!document.getElementById('peers-empty').hidden`), 'no saved computers yet');
   await p.shot('connect-empty');
 
@@ -160,6 +186,14 @@ try {
   check(await p.eval(`(c => c && c.title.includes('500 600 700'))(document.querySelector('#lan .chip.bad'))`), 'a computer claiming a saved ID with another key is flagged');
   check(await p.eval(`!window.__y && !document.querySelector('#lan img')`), 'a hostile name is shown as text');
   await p.shot('connect-lan');
+  // Nothing answers: ⓘ says a firewall may be why.
+  await control('/lan/none?on=1');
+  check(await p.waitFor(`!document.getElementById('lan-empty').hidden && !document.getElementById('lan-why').hidden`, 8000), 'nothing answered: an ⓘ beside it');
+  await p.eval(`document.getElementById('lan-why').click()`);
+  check(await p.eval(`!document.getElementById('h-lan-none').hidden && document.getElementById('h-lan-none').textContent.includes('firewall')`), 'it says a firewall may keep computers from answering');
+  await p.shot('connect-lan-none');
+  await control('/lan/none?on=0');
+  check(await p.waitFor(`document.querySelectorAll('#lan .peer').length === 2 && document.getElementById('lan-why').hidden && document.getElementById('h-lan-none').hidden`, 8000), 'computers found again: no ⓘ');
   await p.eval(`document.querySelector('#lan .peer .btn').click()`);
   check(await p.waitFor(`document.querySelector('#tabs .tab.host[data-view="host:192.0.2.10:21118"] .name').textContent === 'studio'`), 'Connect opens its address in a tab');
   await p.eval(`document.querySelector('#tabs .tab.host .x[aria-label="Disconnect and close"]').click()`);
@@ -277,6 +311,18 @@ try {
     check(await p.eval(`document.getElementById('req-kv').textContent.includes('control the mouse and keyboard')`), 'and says what for');
     check(await p.eval(`getComputedStyle(document.getElementById('req-chips')).display === 'none' && ![...document.querySelectorAll('#req-kv dt')].some(d => /[:：]$/.test(d.textContent))`), 'with no empty row and its labels like the others');
     await p.shot('request-access');
+    await p.eval(`document.getElementById('req-deny').click()`);
+    check(await p.eval(stays(answeredStaysGone, 1000)), 'a denied request for control does not come back');
+    check(await p.waitFor(`!document.getElementById('d-askctl').disabled && document.getElementById('d-viewonly').checked`, 10000, fc), 'denied: the viewer still only watches');
+    await sleep(10500); // the host's cool-down after a refusal
+    await p.eval(`document.getElementById('d-askctl').click()`, fc);
+    check(await p.waitFor(`document.getElementById('dlg-req').open && document.getElementById('req-title').textContent.includes('asks for more')`), 'asked again after a refusal: the owner is asked again');
+    check(await p.eval(`document.querySelectorAll('#queue .qcard').length === 1`), 'and it waits in the queue');
+    // Nobody answers: it times out, and asking again asks again.
+    check(await p.waitFor(`!document.getElementById('dlg-req').open && !document.querySelector('#queue .qcard')`, 30000), 'an unanswered request times out');
+    check(await p.waitFor(`!document.getElementById('d-askctl').disabled`, 10000, fc), 'the viewer can ask again');
+    await p.eval(`document.getElementById('d-askctl').click()`, fc);
+    check(await p.waitFor(`document.getElementById('dlg-req').open && document.getElementById('req-title').textContent.includes('asks for more')`), 'asked again after a timeout: the owner is asked again');
     await p.eval(`document.getElementById('req-allow').click()`);
     check(await p.waitFor(`document.getElementById('d-askctl').hidden && !document.getElementById('d-viewonly').checked`, 20000, fc), 'allowed: the viewer takes control');
     await p.shot('console-control');
@@ -343,6 +389,32 @@ try {
   await p.eval(`document.getElementById('tab-settings').click()`);
   check(await p.waitFor(`!document.getElementById('v-settings').hidden && document.querySelector('input[name=srv][value=custom]').checked`), 'Settings show the server choice');
   await p.shot('settings');
+  // Export saves the report at once; with unattended access on, a dialog
+  // first offers the service's log too. (The page's call is caught here:
+  // no file is written.)
+  await p.eval(`window.__diag = []; window.__fetch = window.fetch; window.fetch = (u, o) => String(u).endsWith('api/diagnostics/export')
+    ? (window.__diag.push(JSON.parse(o.body)), Promise.resolve(new Response('{"path":"x"}', {status: 200}))) : window.__fetch(u, o)`);
+  await p.eval(`document.getElementById('diag-export').click()`);
+  check(await p.waitFor(`window.__diag.length === 1 && window.__diag[0].service === false && !document.getElementById('dlg-diag').open`), 'Export saves the report at once');
+  await control('/unattended/fake?on=1');
+  await p.waitFor(`!document.getElementById('un-creds').hidden`);
+  await p.eval(`document.getElementById('diag-export').click()`);
+  check(await p.waitFor(`document.getElementById('dlg-diag').open && document.getElementById('diag-svc').checked && document.getElementById('dlg-diag').textContent.includes("Include the unattended-access service's log")`), 'with unattended access on, Export offers the service\'s log');
+  await p.shot('diag-dialog');
+  await p.eval(`document.getElementById('dlg-diag').querySelector('[value=cancel]').click()`);
+  check(await p.eval(stays(`window.__diag.length === 1`, 500)), 'Cancel exports nothing');
+  await p.eval(`document.getElementById('diag-export').click()`);
+  await p.s('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+  await p.s('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+  check(await p.waitFor(`!document.getElementById('dlg-diag').open`) && await p.eval(stays(`window.__diag.length === 1`, 500)), 'nor does Esc');
+  await p.eval(`document.getElementById('diag-export').click()`);
+  await p.eval(`document.getElementById('diag-ok').click()`);
+  check(await p.waitFor(`window.__diag.length === 2 && window.__diag[1].service === true`), 'Export with the service\'s log asks for it');
+  await p.eval(`document.getElementById('diag-export').click()`);
+  await p.eval(`document.getElementById('diag-svc').click(); document.getElementById('diag-ok').click()`);
+  check(await p.waitFor(`window.__diag.length === 3 && window.__diag[2].service === false`), 'and without it, does not');
+  await p.eval(`window.fetch = window.__fetch`);
+  await control('/unattended/fake?on=0');
   await p.eval(`document.getElementById('srv-row').click()`);
   check(await p.waitFor(`!document.getElementById('srv-panel').hidden && document.getElementById('srv-val').textContent !== ''`), 'the server row opens its choices');
   await p.shot('settings-server');

@@ -21,6 +21,7 @@ import (
 	"github.com/readori/RemoHop/internal/config"
 	"github.com/readori/RemoHop/internal/ffmpeg"
 	"github.com/readori/RemoHop/internal/hostd"
+	"github.com/readori/RemoHop/internal/redact"
 	"github.com/readori/RemoHop/internal/signal"
 )
 
@@ -365,6 +366,8 @@ type elevatedResult struct {
 	FFmpeg      *ffmpeg.Plan `json:"ffmpeg,omitempty"`
 	FFmpegError string       `json:"ffmpeg_error,omitempty"`
 	FFmpegNote  string       `json:"ffmpeg_note,omitempty"`
+	// Log is the end of the service's log, redacted (logs).
+	Log string `json:"log,omitempty"`
 }
 
 // elevated runs `<this program> desktop-unattended <op>` as administrator
@@ -465,7 +468,7 @@ func (a *App) readElevated(op, result string) (elevatedResult, error) {
 	return r, nil
 }
 
-const unattendedUsage = `Usage: desktop-unattended enable|disable|status|disconnect|password|ffmpeg --result FILE
+const unattendedUsage = `Usage: desktop-unattended enable|disable|status|disconnect|password|ffmpeg|logs --result FILE
                           [--password-file FILE] [--id N] [--reveal]
 
 The administrator steps of the desktop app's "Unattended access" (Windows),
@@ -473,8 +476,9 @@ which the app starts elevated, one at a time, when the user asks: install
 the RemoHop service with --unattended and set its password (enable), remove
 it (disable), report its ID and sessions (status; with --reveal also its
 password, which the user asked to see), end a session (disconnect,
---id 0 for all), change its password (password) or install ffmpeg for it
-(ffmpeg). Enable installs ffmpeg for the service too when it has none (as
+--id 0 for all), change its password (password), install ffmpeg for it
+(ffmpeg) or report the end of its log, redacted, for a diagnostic report
+(logs). Enable installs ffmpeg for the service too when it has none (as
 ffmpeg does): it writes its result with "more" first, then the final one.
 Not meant to be typed.
 `
@@ -496,7 +500,7 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 	pwFile := fs.String("password-file", "", "")
 	id := fs.Int("id", 0, "")
 	reveal := fs.Bool("reveal", false, "")
-	known := map[string]bool{"enable": true, "disable": true, "status": true, "disconnect": true, "password": true, "ffmpeg": true}
+	known := map[string]bool{"enable": true, "disable": true, "status": true, "disconnect": true, "password": true, "ffmpeg": true, "logs": true}
 	if err := fs.Parse(args[1:]); err != nil || *result == "" || !known[op] {
 		env.Errorf("%s", unattendedUsage)
 		return cli.ExitUsage
@@ -529,6 +533,19 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 			return nil
 		case "disable":
 			return runService(ctx, "uninstall")
+		case "logs":
+			// Redacted here: the result goes into the user's run
+			// directory, and the log is the administrators' only.
+			path := filepath.Join(dir, "service.log")
+			if _, err := os.Stat(path); err != nil {
+				return errors.New("the service has no log")
+			}
+			lines := tail(path, serviceLogLines)
+			for i, l := range lines {
+				lines[i] = redact.Text(cli.Sanitize(l))
+			}
+			r.Log = strings.Join(lines, "\n")
+			return nil
 		case "status":
 			if st, _ := hostd.ReadStatus(dir); st != nil {
 				r.ID = st.ID

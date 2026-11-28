@@ -229,7 +229,9 @@
         <div class="thead mono" id="lan-head" hidden><span data-t="col.name">Computer</span><span data-t="col.id">ID</span><span data-t="col.key">Key fingerprint</span><span></span></div>
         <div class="peers" id="lan"></div>
         <div class="empty" id="lan-empty"><span class="empty-ic"><svg class="i"><use href="#i-search"/></svg></span>
-          <div class="empty-t" id="lan-empty-t" data-t="lan.looking">Looking for computers on this network…</div></div>
+          <div class="empty-row"><div class="empty-t" id="lan-empty-t" data-t="lan.looking">Looking for computers on this network…</div>
+            <button class="info" id="lan-why" data-help="h-lan-none" aria-expanded="false" data-ta="more" hidden><svg class="i"><use href="#i-info"/></svg></button></div>
+          <div class="help" id="h-lan-none" hidden><span data-t="help.lannone">A computer answers here when RemoHop runs on it with incoming connections on, and its firewall lets RemoHop through. On Windows that is the Allow you give when Windows asks, the first time incoming connections are switched on there; on a network Windows treats as public it may not answer at all. Connecting by its ID still works.</span> <button type="button" class="link glink" data-guide="lan"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div></div>
       </section>
       <div class="sec-h">
         <h2 class="st"><span data-t="c.saved">Saved computers</span> <span class="count" id="peers-count"></span> <button class="info" data-help="h-saved" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h2>
@@ -354,7 +356,7 @@
         <div class="item"><span class="tile"><svg class="i"><use href="#i-diag"/></svg></span><span class="lbl" data-t="diag.h">Diagnostic logs</span>
           <button class="info" data-help="h-diag" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button>
           <button class="btn sm tonal" id="diag-export" data-t="diag.export">Export</button></div>
-        <div class="help in" id="h-diag" hidden><span data-t="diag.help">A text file with the app's version, the system, its state and its recent log, to send to support when something does not work. Passwords, tokens and keys are removed; IDs, names and addresses stay. It is saved in your Downloads folder and goes nowhere unless you send it.</span> <button type="button" class="link glink" data-guide="trouble-more"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
+        <div class="help in" id="h-diag" hidden><span data-t="diag.help">A text file with the app's version, the system, its state and its recent log (and, if you choose, the unattended-access service's), to send to support when something does not work. Passwords, tokens and keys are removed; IDs, names and addresses stay. It is saved in your Downloads folder and goes nowhere unless you send it.</span> <button type="button" class="link glink" data-guide="trouble-more"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
         <button class="item" id="set-guide" data-guide="start"><span class="tile"><svg class="i"><use href="#i-book"/></svg></span><span class="lbl" data-t="guide.open">User guide</span><svg class="i chev"><use href="#i-chev"/></svg></button>
         <button class="item" data-page="support"><span class="tile"><svg class="i"><use href="#i-help"/></svg></span><span class="lbl" data-t="about.support">Help and support</span><svg class="i chev"><use href="#i-chev"/></svg></button>
         <button class="item" data-page="telegram"><span class="tile"><svg class="i"><use href="#i-telegram"/></svg></span><span class="lbl">Telegram</span><span class="val mono">@remohop</span><svg class="i chev"><use href="#i-chev"/></svg></button>
@@ -421,6 +423,15 @@
     <p class="err" id="un-err"></p>
     <p class="muted small" id="un-wait" hidden data-t="un.wait">Turning on… Windows asks for administrator permission first; then it takes a few seconds.</p>
     <div class="acts"><button class="btn text" value="cancel" data-t="cancel">Cancel</button><button class="btn" value="ok" id="un-ok"><span id="un-ok-t" data-t="un.enable">Turn on</span><svg class="i uac" aria-hidden="true"><use href="#i-shield"/></svg></button></div>
+  </form>
+</dialog>
+
+<!-- the diagnostic report, when unattended access is on -->
+<dialog id="dlg-diag" aria-labelledby="diag-title">
+  <form method="dialog" class="dlg">
+    <h2 id="diag-title" data-t="diag.title">Export a diagnostic report</h2>
+    <label class="check" id="diag-svc-l"><input type="checkbox" id="diag-svc" checked><span data-t="diag.svc">Include the unattended-access service's log</span><svg class="i uac" aria-hidden="true"><use href="#i-shield"/></svg></label>
+    <div class="acts"><button class="btn text" value="cancel" data-t="cancel">Cancel</button><button class="btn" value="ok" id="diag-ok" data-t="diag.export">Export</button></div>
   </form>
 </dialog>
 

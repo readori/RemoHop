@@ -2,6 +2,9 @@ package desktop
 
 import (
 	"bufio"
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,11 +22,25 @@ import (
 // folder, and goes through the same redaction as the mobile apps' report:
 // no passwords, tokens or keys. Host IDs, names and addresses stay.
 
-// diagLogLines bounds how much of desktop.log goes into a report.
-const diagLogLines = 3000
+// diagLogLines bounds how much of desktop.log goes into a report, and
+// serviceLogLines how much of the unattended-access service's log.
+const (
+	diagLogLines    = 3000
+	serviceLogLines = 2000
+)
+
+// serviceLogPart is the unattended-access service's log in a report, when
+// the user asked for it: its last lines, or why they are not there.
+type serviceLogPart struct {
+	asked bool
+	lines []string
+	why   string
+}
 
 // DiagnosticsReport builds the report's text.
-func (a *App) DiagnosticsReport(ui UIInfo) string {
+func (a *App) DiagnosticsReport(ui UIInfo) string { return a.diagnosticsReport(ui, serviceLogPart{}) }
+
+func (a *App) diagnosticsReport(ui UIInfo, svc serviceLogPart) string {
 	st := a.State()
 	un := a.UnattendedState()
 	var b strings.Builder
@@ -68,17 +85,39 @@ func (a *App) DiagnosticsReport(ui UIInfo) string {
 		b.WriteString(redact.Text(l))
 		b.WriteByte('\n')
 	}
+	if svc.asked {
+		b.WriteString("\n---- unattended-access service log ----\n")
+		if svc.why != "" {
+			b.WriteString("(not included: " + svc.why + ")\n")
+		}
+		for _, l := range svc.lines {
+			b.WriteString(redact.Text(l))
+			b.WriteByte('\n')
+		}
+	}
 	return redact.Text(b.String())
 }
 
 // ExportDiagnostics writes the report to the user's Downloads folder (or the
 // temporary directory) and shows it in the file manager. It returns the
-// file's path.
-func (a *App) ExportDiagnostics(ui UIInfo) (string, error) {
+// file's path. withService adds the end of the unattended-access service's
+// log (ServiceLog); a report is written even when that cannot be read, and
+// says why it is not there.
+func (a *App) ExportDiagnostics(ctx context.Context, ui UIInfo, withService bool) (string, error) {
+	var svc serviceLogPart
+	if withService {
+		svc.asked = true
+		lines, err := a.ServiceLog(ctx)
+		if err != nil {
+			a.log.Info("the service's log is not in the diagnostic report", "err", err)
+			svc.why = err.Error()
+		}
+		svc.lines = lines
+	}
 	dir := downloadsDir()
 	name := "remohop-diagnostics-" + time.Now().Format("20060102-150405") + ".txt"
 	path := filepath.Join(dir, name)
-	text := a.DiagnosticsReport(ui)
+	text := a.diagnosticsReport(ui, svc)
 	if runtime.GOOS == "windows" {
 		text = strings.ReplaceAll(text, "\n", "\r\n") // Notepad on older Windows
 	}
@@ -130,4 +169,50 @@ func nonEmpty(s, def string) string {
 		return def
 	}
 	return s
+}
+
+// ServiceLog returns the last lines of the unattended-access service's log,
+// redacted. On Windows the log (service.log in %ProgramData%\RemoHop) is
+// readable by administrators only, so an administrator step reads it (one
+// UAC prompt). On macOS and Linux the service is the user's own, and its
+// log is read here (`remohop service logs --user`).
+func (a *App) ServiceLog(ctx context.Context) ([]string, error) {
+	if runtime.GOOS == "windows" {
+		r, err := a.elevatedResult(ctx, "logs", "")
+		if err != nil {
+			return nil, err
+		}
+		return splitLog(r.Log), nil
+	}
+	c := cli.Lookup("service")
+	if c == nil {
+		return nil, errors.New("this program cannot manage services")
+	}
+	var out, errb bytes.Buffer
+	if code := c.Run(ctx, &cli.Env{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb},
+		[]string{"logs", "--user", "-n", fmt.Sprint(serviceLogLines)}); code != 0 {
+		msg := strings.TrimSpace(errb.String())
+		if msg == "" {
+			msg = "the service's log could not be read"
+		}
+		return nil, errors.New(cli.Sanitize(msg))
+	}
+	lines := splitLog(out.String())
+	for i, l := range lines {
+		lines[i] = redact.Text(l)
+	}
+	return lines, nil
+}
+
+// splitLog splits a log's text into lines, the last n at most.
+func splitLog(s string) []string {
+	s = strings.TrimRight(s, "\r\n")
+	if s == "" {
+		return nil
+	}
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	if len(lines) > serviceLogLines {
+		lines = lines[len(lines)-serviceLogLines:]
+	}
+	return lines
 }

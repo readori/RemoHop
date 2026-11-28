@@ -31,6 +31,7 @@
       'lan.saved': 'Saved as {t}', 'lan.conflict': 'Key changed', 'lan.err': 'Could not look at this network: {m}',
       'lan.conflict.tip': 'Its key is not the one saved for {t}: it may be another computer pretending to be it.',
       'help.lan': 'Computers on this network running RemoHop with incoming connections on, found without a server. Connect uses their address; their key is checked when you connect, as always.',
+      'help.lannone': 'A computer answers here when RemoHop runs on it with incoming connections on, and its firewall lets RemoHop through. On Windows that is the Allow you give when Windows asks, the first time incoming connections are switched on there; on a network Windows treats as public it may not answer at all. Connecting by its ID still works.',
       'sess.eyebrow': 'Sessions and approvals',
       'q.title': 'Needs you', 'q.none': 'Nothing needs you', 'q.open': 'Answer in the dialog', 'q.next': 'Waiting its turn',
       'sess.none': 'Nobody is connected to this computer.',
@@ -95,7 +96,8 @@
       'upd.st.verifying': 'Checking the release signature…', 'upd.st.downloading': 'Downloading… {p}', 'upd.st.installing': 'Installing…', 'upd.st.restarting': 'Restarting…',
       'upd.failed': 'The upgrade did not work: {m}', 'err.busy_sessions': 'Someone is connected to this computer. Disconnect them first, then upgrade.', 'upd.notes': "What's new", 'upd.skip': 'Skip this version',
       'upd.h': 'Updates', 'diag.h': 'Diagnostic logs', 'diag.label': 'Save a diagnostic report', 'diag.export': 'Export', 'diag.saved': 'Saved: {p}',
-      'diag.help': 'A text file with the app\'s version, the system, its state and its recent log, to send to support when something does not work. Passwords, tokens and keys are removed; IDs, names and addresses stay. It is saved in your Downloads folder and goes nowhere unless you send it.', 'upd.auto': 'Check for updates automatically (once a day)', 'upd.now': 'Check now', 'upd.checking': 'Checking…',
+      'diag.title': 'Export a diagnostic report', 'diag.svc': 'Include the unattended-access service\'s log',
+      'diag.help': 'A text file with the app\'s version, the system, its state and its recent log (and, if you choose, the unattended-access service\'s), to send to support when something does not work. Passwords, tokens and keys are removed; IDs, names and addresses stay. It is saved in your Downloads folder and goes nowhere unless you send it.', 'upd.auto': 'Check for updates automatically (once a day)', 'upd.now': 'Check now', 'upd.checking': 'Checking…',
       'upd.latest': 'Up to date ({v}) · checked {t}', 'upd.avail': '{v} is available · checked {t}', 'upd.never': 'Not checked yet',
       'upd.fail': 'Could not check (no connection to remohop.com?)', 'upd.managed': 'Switched off by the administrator ({e})',
       'upd.dev': 'Development build ({v}): not compared with releases',
@@ -128,6 +130,7 @@
       'lan.saved': '已保存为 {t}', 'lan.conflict': '密钥已变', 'lan.err': '无法查找本网络：{m}',
       'lan.conflict.tip': '它的密钥与为 {t} 保存的不同：可能是另一台电脑在冒充它。',
       'help.lan': '本网络中运行 RemoHop 并允许连接的电脑，无需服务器即可找到。“连接”使用它的地址；连接时照常核对它的密钥。',
+      'help.lannone': '一台电脑要在这里应答，需要它正在运行 RemoHop、允许连接，并且防火墙放行 RemoHop。在 Windows 上，就是那台电脑第一次允许连接时，Windows 询问的那一次选“允许”；在 Windows 视为公用的网络中，它可能完全不应答。用 ID 连接仍然可以。',
       'sess.eyebrow': '会话与审批',
       'q.title': '待你处理', 'q.none': '没有待处理的请求', 'q.open': '请在对话框中回答', 'q.next': '排队中',
       'sess.none': '没有人连接这台电脑。',
@@ -192,7 +195,8 @@
       'upd.st.verifying': '正在校验发布签名…', 'upd.st.downloading': '正在下载… {p}', 'upd.st.installing': '正在安装…', 'upd.st.restarting': '正在重启…',
       'upd.failed': '升级没有成功：{m}', 'err.busy_sessions': '有人正连接着这台电脑。请先断开，再升级。', 'upd.notes': '更新内容', 'upd.skip': '跳过这个版本',
       'upd.h': '更新', 'diag.h': '诊断日志', 'diag.label': '保存诊断报告', 'diag.export': '导出', 'diag.saved': '已保存：{p}',
-      'diag.help': '一个文本文件，包含应用版本、系统、运行状态和最近的日志，遇到问题时发给支持团队。密码、令牌和密钥会被去掉，ID、名称和地址会保留。文件保存在“下载”文件夹里，你不发送就不会离开这台电脑。', 'upd.auto': '自动检查更新（每天一次）', 'upd.now': '立即检查', 'upd.checking': '正在检查…',
+      'diag.title': '导出诊断报告', 'diag.svc': '包含无人值守访问服务的日志',
+      'diag.help': '一个文本文件，包含应用版本、系统、运行状态和最近的日志（也可以选择包含无人值守访问服务的日志），遇到问题时发给支持团队。密码、令牌和密钥会被去掉，ID、名称和地址会保留。文件保存在“下载”文件夹里，你不发送就不会离开这台电脑。', 'upd.auto': '自动检查更新（每天一次）', 'upd.now': '立即检查', 'upd.checking': '正在检查…',
       'upd.latest': '已是最新版本（{v}）· {t} 检查', 'upd.avail': '{v} 已发布 · {t} 检查', 'upd.never': '还没有检查过',
       'upd.fail': '检查失败（连不上 remohop.com？）', 'upd.managed': '已被管理员关闭（{e}）',
       'upd.dev': '开发版本（{v}），不与正式版比较',
@@ -462,6 +466,10 @@
   });
   const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  // reportLater reports an error like an uncaught one, without stopping
+  // the caller.
+  const reportLater = e => { if (window.reportError) window.reportError(e); else setTimeout(() => { throw e; }); };
+
   // ---- state ----
   let S = null, S0theme;
   function render(s) {
@@ -474,18 +482,22 @@
       try { h.iframe.contentWindow.postMessage({type: 'remohop-theme', theme: s.theme || ''}, h.origin); } catch (e) { /* not loaded yet */ }
     }
     S0theme = s.theme;
-    if ((s.lang || sysLang()) !== lang || first) applyLang(s.lang);
+    // During the wizard the language is the one picked there: it is saved
+    // only with Done, and a state sent before that must not undo it.
+    const want = !s.setup && wizLang !== null ? wizLang : s.lang;
+    if ((want || sysLang()) !== lang || first) applyLang(want);
     $('bar').hidden = !s.setup;
     if (!s.setup) { for (const el of document.querySelectorAll('#main > .view')) el.hidden = el.id !== 'v-wizard'; renderWizard(); return; }
     // The app opens on Home, which has this computer's ID and password for
     // someone who is here to be helped and quick connect for everyone
     // else; right after the first-run wizard it opens where that left off.
     if (first || !$('v-wizard').hidden) show(view);
-    renderComputer(s);
-    renderSettings(s);
-    renderRequests(s);
-    renderQueue(s);
-    sampleActivity(); renderActivity();
+    // Each part on its own: a part that fails must not keep the others,
+    // above all a connection request's dialog, from showing. The error is
+    // reported like any other script error.
+    for (const part of [renderComputer, renderSettings, renderRequests, renderQueue, () => { sampleActivity(); renderActivity(); }]) {
+      try { part(s); } catch (e) { reportLater(e); }
+    }
     if (s.smoke && s.smoke !== lastSmoke) { lastSmoke = s.smoke; smokeView(s.smoke); }
   }
   let lastSmoke = '';
@@ -515,16 +527,30 @@
   $('wiz-next').addEventListener('click', () => { $('wiz-1').hidden = true; $('wiz-2').hidden = false; $('wiz-s2').className = 'on'; });
   $('wiz-back').addEventListener('click', () => { $('wiz-1').hidden = false; $('wiz-2').hidden = true; $('wiz-s2').className = ''; });
   $('wiz-addr').addEventListener('focus', () => { document.querySelector('input[name=wsrv][value=custom]').checked = true; });
+  // Done answers at once: it is disabled and says it is working until the
+  // choices are saved, and the app opens as soon as they are. Switching
+  // incoming connections on starts the host, which can take a while the
+  // first time (a key to make, the firewall asking): it goes on after the
+  // wizard has closed, and nothing waits for the state to come back first.
   $('wiz-done').addEventListener('click', async () => {
+    const done = $('wiz-done');
+    if (done.disabled) return;
     const mode = document.querySelector('input[name=wsrv]:checked').value;
+    const incoming = $('wiz-incoming').checked;
     $('wiz-err').textContent = '';
+    done.disabled = $('wiz-back').disabled = true; done.setAttribute('aria-busy', 'true'); done.textContent = t('un.busy');
     try {
       await api('setup', {mode, addr: $('wiz-addr').value, lang: wizLang});
-      if ($('wiz-incoming').checked) { await api('incoming', {on: true}); view = 'computer'; } else view = 'connect';
-      // The new state may have arrived before the answer did.
-      if (S && S.setup) show(view);
+    } catch (e) {
+      $('wiz-err').textContent = errText(e);
+      return;
+    } finally {
+      done.disabled = $('wiz-back').disabled = false; done.removeAttribute('aria-busy'); done.textContent = t('done');
     }
-    catch (e) { $('wiz-err').textContent = errText(e); }
+    view = incoming ? 'computer' : 'connect';
+    if (incoming) api('incoming', {on: true}).catch(e => snack(errText(e)));
+    if (!S.setup) render(Object.assign({}, S, {setup: true, lang: wizLang}));
+    else show(view);
   });
 
   // ---- connect ----
@@ -720,6 +746,10 @@
     $('lan-empty').hidden = list.length > 0;
     $('lan-empty-t').textContent = lanErr ? t('lan.err', {m: lanErr}) : t(lanHosts === null ? 'lan.looking' : 'lan.none');
     $('lan-empty-t').classList.toggle('bad', !!lanErr);
+    // Nothing answered: ⓘ says why that may be (a firewall).
+    const none = !list.length && lanHosts !== null && !lanErr;
+    $('lan-why').hidden = !none;
+    if (!none) { $('h-lan-none').hidden = true; $('lan-why').setAttribute('aria-expanded', 'false'); }
     for (const h of list) {
       const title = h.name || h.addr;
       const el = document.createElement('div'); el.className = 'peer';
@@ -1359,11 +1389,21 @@
     $('upd-get').className = u.can_install ? 'btn sm text' : 'btn sm';
     $('upd-skip').disabled = !!u.stage;
   }
-  $('diag-export').addEventListener('click', async () => {
+  // With unattended access on, the report can also have the service's
+  // log: a dialog asks (on Windows reading it asks for an administrator).
+  async function exportDiag(service) {
     $('diag-export').disabled = true;
-    try { const r = await api('diagnostics/export'); snack(t('diag.saved', {p: r.path})); }
+    try { const r = await api('diagnostics/export', {service}); snack(t('diag.saved', {p: r.path})); }
     catch (e) { snack(errText(e)); } finally { $('diag-export').disabled = false; }
+  }
+  $('diag-export').addEventListener('click', () => {
+    if (!(S && S.unattended && S.unattended.installed)) { exportDiag(false); return; }
+    $('diag-svc').checked = true;
+    $('diag-svc-l').title = S.unattended.needs_admin ? t('un.admin') : '';
+    $('dlg-diag').returnValue = '';
+    $('dlg-diag').showModal();
   });
+  $('dlg-diag').addEventListener('close', () => { if ($('dlg-diag').returnValue === 'ok') exportDiag($('diag-svc').checked); });
   for (const b of document.querySelectorAll('[data-page]')) b.addEventListener('click', () => api('open-page', {target: b.dataset.page, lang}).catch(e => snack(errText(e))));
   $('upd-auto').addEventListener('change', ev => api('update/auto', {on: ev.target.checked}).catch(e => snack(errText(e))));
   $('upd-now').addEventListener('click', () => api('update/check').catch(e => snack(errText(e))));
@@ -1420,7 +1460,7 @@
       const j = await r.json(); csrf = j.csrf; render(j.state);
     } catch (e) { snack(t('err.offline')); setTimeout(start, 2000); return; }
     const es = new EventSource(base + 'api/events');
-    es.onmessage = ev => { try { render(JSON.parse(ev.data)); } catch (e) { /* ignore */ } };
+    es.onmessage = ev => { let s; try { s = JSON.parse(ev.data); } catch (e) { return; } render(s); };
     loadPeers(false);
   }
   start();

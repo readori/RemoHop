@@ -123,10 +123,22 @@ func TestPageInBrowser(t *testing.T) {
 	// that claims a saved ID with another key and has a hostile name, and
 	// this computer itself, which is not listed.
 	var lanLooks atomic.Int32
+	var lanNone atomic.Bool // nothing answers
+	var started atomic.Bool
 	app, srv := startApp(t, "", func(c *Config) {
 		c.FFmpeg = fakeFFmpeg
+		// The host's first start is slow, as on a computer that makes its
+		// key and has the firewall ask: the wizard must not wait for it.
+		c.Host = func(*hostd.Config) {
+			if !started.Swap(true) {
+				time.Sleep(3 * time.Second)
+			}
+		}
 		c.LANBrowse = func(context.Context, string) ([]dial.LANHost, error) {
 			lanLooks.Add(1)
+			if lanNone.Load() {
+				return nil, nil
+			}
 			return []dial.LANHost{
 				{Host: lan.Host{Name: "studio", Addr: netip.MustParseAddrPort("192.0.2.10:21118"), ID: "418203775", Fingerprint: "9b2e:771c:0aa4:d3f1:1234"},
 					Saved: []dial.LANSaved{{Target: "418203775", Alias: "studio", Paired: true}}},
@@ -171,6 +183,26 @@ func TestPageInBrowser(t *testing.T) {
 			ffMu.Unlock()
 			fakeFFmpeg.Refresh()
 			app.wake()
+		case "/ffmpeg/have":
+			ffMu.Lock()
+			ffHave = true
+			ffMu.Unlock()
+			fakeFFmpeg.Refresh()
+			app.wake()
+		case "/unattended/fake":
+			// The page as with unattended access on (on=1), or as it is.
+			u := &unattended
+			u.mu.Lock()
+			if r.URL.Query().Get("on") == "1" {
+				u.st = UnattendedState{Available: true, Installed: true, Running: true, ID: "123 456 789"}
+				u.at = time.Now().Add(time.Hour)
+			} else {
+				u.at = time.Time{}
+			}
+			u.mu.Unlock()
+			app.wake()
+		case "/lan/none":
+			lanNone.Store(r.URL.Query().Get("on") == "1")
 		case "/ffmpeg/finish":
 			close(ffFinish)
 		case "/result":

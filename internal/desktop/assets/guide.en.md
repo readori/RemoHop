@@ -20,7 +20,7 @@ RemoHop connects you to your other computers, and lets someone you trust connect
 
 1. Unzip the download and double-click **RemoHop.exe**.
 2. RemoHop is not code-signed yet, so Windows SmartScreen may warn the first time. Click **More info**, then **Run anyway**.
-3. Windows Firewall may ask about network access. Either answer works on most networks.
+3. Windows Firewall asks about network access the first time incoming connections are switched on. Click **Allow access**: without it, other computers on this network do not find this one (connecting by its ID usually still works).
 
 ### macOS {#start-mac}
 
@@ -59,6 +59,8 @@ On the same network, or without a server, type the address and port, like `192.1
 ### On this network {#lan}
 
 **On this network** lists the computers near you that run RemoHop with incoming connections on. No server and no typing: click **Connect** beside one. The list is refreshed every few seconds while Connect is shown.
+
+A computer that is not listed may still be there: RemoHop must run on it with incoming connections on, and its firewall must let RemoHop through (on Windows, **Allow access** when Windows asks; on a network Windows treats as public it may not answer at all). Connecting by its ID still works.
 
 A computer marked **Key changed** claims to be one you saved, with another key. It may be an impostor: do not connect until you have checked with its owner (see [Key changed](#trouble-key)).
 
