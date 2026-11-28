@@ -36,7 +36,7 @@ remohop dev desktop --bench --bench-duration 20s
   | 被控机 | 如何采集输出 |
   |---|---|
   | Linux | 运行 `remohop` 的进程能连上 PulseAudio，或带 `pipewire-pulse` 的 PipeWire（录制默认输出的 monitor），且 ffmpeg 带 libpulse 与 libopus。已在 PulseAudio null sink 上测试。 |
-  | Windows | ffmpeg 若带 WASAPI loopback 则用它，否则用 DirectShow 回环设备：`virtual-audio-capturer`（免费的 screen-capture-recorder 驱动）或声卡启用后的“立体声混音”。每个候选项使用前都会试运行。未在真实 Windows 机器上验证。 |
+  | Windows | 无需安装任何东西，也不需要“立体声混音”：`remohop` 自己用 WASAPI loopback 录制默认输出，再把声音通过管道交给 ffmpeg（需带 libopus）。没有声音播放时发送静音，流不会中断；默认输出改变（插上耳机、选了别的设备）或有应用以独占模式占用设备时，会自动重新打开新的默认输出，期间发送静音。只有 WASAPI 失败时才尝试 DirectShow 回环设备（`virtual-audio-capturer` 或已启用的“立体声混音”）。声音处理部分已在 Linux 上做单元测试；WASAPI 调用本身尚未在真实 Windows 机器上运行过，无人值守服务（会话 0）中的采集也未验证。 |
   | macOS | macOS 无法录制自身的输出：需安装 BlackHole 之类的回环驱动，在“音频 MIDI 设置”中创建包含扬声器和 BlackHole 的“多输出设备”并设为输出，还要给 `remohop` 麦克风权限。没有这类设备时 `--audio` 会如实说明；绝不会自动选用麦克风。未在真实 Mac 上验证。 |
 
   被控机上的 `REMOHOP_DESKTOP_AUDIO_SOURCE` 可指定其他音源（PulseAudio 源、DirectShow 设备、AVFoundation 设备名或序号）。
