@@ -21,7 +21,6 @@
   <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M9 20h6M12 16v4"/></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
-  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 3v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9v-5z"/><path d="M9 12l2 2 4-4"/></symbol>
   <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></symbol>
@@ -79,8 +78,7 @@
         <header class="ph">
           <div class="grow">
             <div class="eyebrow" id="ph-eyebrow">–</div>
-            <h1 id="ph-title">Overview</h1>
-            <p class="lead" id="ph-lead"></p>
+            <h1><span id="ph-title">Overview</span> <button type="button" class="info" data-help="h-page" aria-expanded="false" data-ta="more" aria-label="More about this"><svg class="i"><use href="#i-info"/></svg></button></h1>
           </div>
           <div class="ph-tools">
             <div class="seg pill" id="range" role="group" aria-label="Range" hidden>
@@ -90,6 +88,7 @@
             <button type="button" class="icon-btn bordered" id="refresh" data-ta="refresh" aria-label="Refresh"><svg class="i"><use href="#i-refresh"/></svg></button>
           </div>
         </header>
+        <div class="help" id="h-page" hidden><span id="ph-lead"></span></div>
         <div class="err-bar" id="err" role="alert" hidden></div>
 
         <!-- Overview -->
@@ -110,11 +109,13 @@
           <div class="grid kpis" id="kpis"></div>
           <div class="grid two-one">
             <div class="card">
-              <div class="card-h"><span class="tile"><svg class="i"><use href="#i-trend"/></svg></span><div class="grow"><h3 class="ct" data-t="actTitle">Hosts online and connections</h3><p class="cs" id="act-sub" data-t="actSub">Last 24 hours, one point a minute</p></div></div>
+              <div class="card-h"><span class="tile"><svg class="i"><use href="#i-trend"/></svg></span><div class="grow"><h3 class="ct"><span data-t="actTitle">Hosts online and connections</span> <button type="button" class="info" data-help="h-act" aria-expanded="false" data-ta="more" aria-label="More about this"><svg class="i"><use href="#i-info"/></svg></button></h3></div></div>
+              <div class="help" id="h-act" hidden><span id="act-sub"></span></div>
               <div class="chart" id="ov-chart"></div>
             </div>
             <div class="card">
-              <div class="card-h"><span class="tile"><svg class="i"><use href="#i-ban"/></svg></span><div class="grow"><h3 class="ct" data-t="refTitle">Refusals today</h3><p class="cs" data-t="refSub">What the limits turned away, by kind</p></div></div>
+              <div class="card-h"><span class="tile"><svg class="i"><use href="#i-ban"/></svg></span><div class="grow"><h3 class="ct"><span data-t="refTitle">Refusals today</span> <button type="button" class="info" data-help="h-ref" aria-expanded="false" data-ta="more" aria-label="More about this"><svg class="i"><use href="#i-info"/></svg></button></h3></div></div>
+              <div class="help" id="h-ref" hidden><span data-t="refSub">What the limits turned away, by kind</span></div>
               <div id="ov-donut"></div>
             </div>
           </div>
@@ -123,14 +124,14 @@
             <div class="card" id="ov-mem"></div>
             <div class="card" id="ov-extra"></div>
           </div>
-          <div class="privacy"><svg class="i"><use href="#i-shield"/></svg><p data-t="privacy">Counts and aggregates only. This panel never lists IP addresses, host IDs, account emails or keys, just as the server's own summaries hold counts, not addresses.</p></div>
         </section>
 
         <!-- Trends -->
         <section class="view" id="v-trends" data-page="trends" hidden>
           <div class="grid two" id="trend-grid"></div>
           <div class="card mt16">
-            <div class="card-h"><span class="tile"><svg class="i"><use href="#i-ban"/></svg></span><div class="grow"><h3 class="ct" data-t="trRefusals">Refusals by kind</h3><p class="cs" id="tr-ref-sub"></p></div></div>
+            <div class="card-h"><span class="tile"><svg class="i"><use href="#i-ban"/></svg></span><div class="grow"><h3 class="ct"><span data-t="trRefusals">Refusals by kind</span> <button type="button" class="info" data-help="h-trref" aria-expanded="false" data-ta="more" aria-label="More about this"><svg class="i"><use href="#i-info"/></svg></button></h3></div></div>
+            <div class="help" id="h-trref" hidden><span id="tr-ref-sub"></span></div>
             <div class="chart tall" id="tr-refusals"></div>
             <div class="reason-table" id="tr-reasons"></div>
           </div>
@@ -143,16 +144,19 @@
             <div class="grid three" id="relay-kpis"></div>
             <div class="grid two-one">
               <div class="card">
-                <div class="card-h"><span class="tile"><svg class="i"><use href="#i-db"/></svg></span><div class="grow"><h3 class="ct" data-t="byDay">Relayed per day</h3><p class="cs" id="rel-days-sub"></p></div><span class="chip" id="rel-peak" hidden></span></div>
+                <div class="card-h"><span class="tile"><svg class="i"><use href="#i-db"/></svg></span><div class="grow"><h3 class="ct"><span data-t="byDay">Relayed per day</span> <button type="button" class="info" data-help="h-days" aria-expanded="false" data-ta="more" aria-label="More about this"><svg class="i"><use href="#i-info"/></svg></button></h3></div><span class="chip" id="rel-peak" hidden></span></div>
+                <div class="help" id="h-days" hidden><span id="rel-days-sub"></span></div>
                 <div class="chart" id="rel-days"></div>
               </div>
               <div class="card">
-                <div class="card-h"><span class="tile"><svg class="i"><use href="#i-ban"/></svg></span><div class="grow"><h3 class="ct" data-t="relRefused">Refused relay requests</h3><p class="cs" data-t="relRefusedSub">Today and since the server started</p></div></div>
+                <div class="card-h"><span class="tile"><svg class="i"><use href="#i-ban"/></svg></span><div class="grow"><h3 class="ct"><span data-t="relRefused">Refused relay requests</span> <button type="button" class="info" data-help="h-relref" aria-expanded="false" data-ta="more" aria-label="More about this"><svg class="i"><use href="#i-info"/></svg></button></h3></div></div>
+                <div class="help" id="h-relref" hidden><span data-t="relRefusedSub">Today and since the server started</span></div>
                 <div id="rel-reasons"></div>
               </div>
             </div>
             <div class="card mt16">
-              <div class="card-h"><span class="tile"><svg class="i"><use href="#i-key"/></svg></span><div class="grow"><h3 class="ct" data-t="policy">Policy</h3><p class="cs" data-t="policySub">What the relay allows, as the server applies it</p></div></div>
+              <div class="card-h"><span class="tile"><svg class="i"><use href="#i-key"/></svg></span><div class="grow"><h3 class="ct"><span data-t="policy">Policy</span> <button type="button" class="info" data-help="h-policy" aria-expanded="false" data-ta="more" aria-label="More about this"><svg class="i"><use href="#i-info"/></svg></button></h3></div></div>
+              <div class="help" id="h-policy" hidden><span data-t="policySub">What the relay allows, as the server applies it</span></div>
               <dl class="kvgrid" id="rel-policy"></dl>
             </div>
           </div>
@@ -161,11 +165,13 @@
         <!-- Limits -->
         <section class="view" id="v-limits" data-page="limits" hidden>
           <div class="card">
-            <div class="card-h"><span class="tile"><svg class="i"><use href="#i-gauge"/></svg></span><div class="grow"><h3 class="ct" data-t="closeness">How close the server is to each limit</h3><p class="cs" data-t="closenessSub">Right now. For per-address limits, the busiest address (which one is not shown).</p></div></div>
+            <div class="card-h"><span class="tile"><svg class="i"><use href="#i-gauge"/></svg></span><div class="grow"><h3 class="ct"><span data-t="closeness">How close the server is to each limit</span> <button type="button" class="info" data-help="h-close" aria-expanded="false" data-ta="more" aria-label="More about this"><svg class="i"><use href="#i-info"/></svg></button></h3></div></div>
+            <div class="help" id="h-close" hidden><span data-t="closenessSub">Right now. For per-address limits, the busiest address (which one is not shown).</span></div>
             <div class="gauges" id="gauges"></div>
           </div>
           <div class="card table mt16">
-            <div class="card-h pad"><span class="tile"><svg class="i"><use href="#i-clock"/></svg></span><div class="grow"><h3 class="ct" data-t="rates">Rate limits</h3><p class="cs" data-t="ratesSub">Token buckets: a burst, then one more every interval</p></div></div>
+            <div class="card-h pad"><span class="tile"><svg class="i"><use href="#i-clock"/></svg></span><div class="grow"><h3 class="ct"><span data-t="rates">Rate limits</span> <button type="button" class="info" data-help="h-rates" aria-expanded="false" data-ta="more" aria-label="More about this"><svg class="i"><use href="#i-info"/></svg></button></h3></div></div>
+            <div class="help" id="h-rates" hidden><span data-t="ratesSub">Token buckets: a burst, then one more every interval</span></div>
             <div class="tbl" id="rates"></div>
           </div>
           <div class="grid three mt16">
@@ -181,14 +187,14 @@
           <div class="card table mt16">
             <div class="card-h pad">
               <span class="tile"><svg class="i"><use href="#i-pulse"/></svg></span>
-              <div class="grow"><h3 class="ct" data-t="logTitle">Recent log records</h3><p class="cs" id="log-sub"></p></div>
-              <div class="seg pill" id="log-filter" role="group">
+              <div class="grow"><h3 class="ct"><span data-t="logTitle">Recent log records</span> <button type="button" class="info" data-help="h-log" aria-expanded="false" data-ta="more" aria-label="More about this"><svg class="i"><use href="#i-info"/></svg></button></h3></div>
+              <div class="seg pill" id="log-filter" role="group" aria-label="Log records">
                 <button type="button" data-v="warn" data-t="logWarn">Warnings and errors</button><button type="button" data-v="info" data-t="logInfo">Info</button>
               </div>
             </div>
+            <div class="help" id="h-log" hidden><span id="log-sub"></span> <span data-t="logPrivacy">Addresses, host IDs, keys and email addresses are removed from these records before they reach the panel. The full log stays in the system journal.</span></div>
             <div class="logs" id="logs"></div>
           </div>
-          <div class="privacy"><svg class="i"><use href="#i-shield"/></svg><p data-t="logPrivacy">Addresses, host IDs, keys and email addresses are removed from these records before they reach the panel. The full log stays in the system journal.</p></div>
         </section>
 
         <footer class="foot-m">
