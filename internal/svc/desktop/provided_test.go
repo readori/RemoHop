@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -517,6 +518,38 @@ func TestProvidedRefusesAV1(t *testing.T) {
 	json.Unmarshal(v2.next(frameInfo).payload, &info)
 	if info.OS != "android" || info.Encoders[codecH264] != "test-mediacodec" || info.Input || info.ScreenHeight != 2400 {
 		t.Fatalf("probe %+v", info)
+	}
+}
+
+// A device that streams H.264 only takes a client that decodes HEVC too,
+// and refuses one that forces HEVC or decodes nothing but HEVC.
+func TestProvidedCodecs(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		codecs      []string
+		codec       string
+		wantRefusal bool
+	}{
+		{"hevc and h264", []string{"hevc", "h264"}, "", false},
+		{"hevc forced", []string{"hevc", "h264"}, "hevc", true},
+		{"hevc only", []string{"hevc"}, "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src := newFakeSource()
+			sc := newTestScreen(src, nil)
+			o := Options{FPS: 10, Codec: c.codec}
+			o.SetDecodable(c.codecs, nil)
+			v := openPViewer(t, sc, o)
+			if c.wantRefusal {
+				var m errorMsg
+				json.Unmarshal(v.next(frameError).payload, &m)
+				if !strings.Contains(m.Error, "H.264 only") {
+					t.Fatalf("refusal %q", m.Error)
+				}
+				return
+			}
+			waitStart(t, src)
+		})
 	}
 }
 

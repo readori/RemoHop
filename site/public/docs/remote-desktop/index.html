@@ -61,17 +61,24 @@ remohop dev screenshot -R 0,0,800,600 -o /tmp/corner.png</code></pre>
 <pre tabindex="0"><code class="language-bash">remohop dev desktop
 remohop dev desktop --max-height 1080 --fps 30
 remohop dev desktop --codec h264 --record meeting.mp4
+remohop dev desktop --codec hevc --10bit
 remohop dev desktop --audio --display all
 remohop dev desktop --bench --bench-duration 20s</code></pre>
 <ul>
 <li>
-<p><strong>编码。</strong> 被控机有 GPU AV1 编码器时用 AV1；否则用低延迟的 H.264，能硬件编码就硬件编码，不能则用 libx264。在只有 CPU 的主机上，H.264 的延迟约为软件 AV1 的一半或更低。<code>--codec av1</code> 强制使用 AV1。</p>
+<p><strong>编码。</strong> 页面先通过 WebCodecs 询问浏览器能解码哪些编码，被控机在其中挑选自己能编码的最佳一种：被控机有 GPU AV1 编码器时用 AV1；其次，有 GPU HEVC 编码器（NVENC、Quick Sync、VAAPI、AMF、VideoToolbox）时用 HEVC（H.265），同样码率下比 H.264 更清晰；否则用低延迟的 H.264，能硬件编码就硬件编码，不能则用 libx264。在只有 CPU 的主机上，H.264 的延迟约为软件 AV1 的一半或更低，libx265 在 1080p 下还要更慢（见“性能数据”），所以软件 AV1&nbsp;和&nbsp;HEVC 只用于什么别的都解码不了的浏览器。<code>--codec av1</code>、<code>--codec hevc</code> 或 <code>--codec h264</code> 强制使用某种编码，<code>--encoder</code> 强制使用某个 ffmpeg 编码器。HEVC 需要被控机上的 ffmpeg 为 6.1 或更新版本（它通过增强型 FLV 传输），还需要能解码它的浏览器，而大多数浏览器只有在有硬件 HEVC 解码器时才能解码（Safari&nbsp;和&nbsp;macOS 应用可以；Chrome&nbsp;和&nbsp;Edge 在电脑有硬件解码器时可以，近几年的大多数 Windows 电脑和 Mac 都有）；无头 Chromium 不能。不认识 HEVC 的旧版客户端和被控机之间、以及它们与新版之间，照旧使用 AV1&nbsp;和&nbsp;H.264。手机应用自己的屏幕共享仍然只用 H.264。</p>
+</li>
+<li>
+<p><strong>10&nbsp;位色彩。</strong> 画质菜单里的“10&nbsp;位色彩”（命令行用 <code>--10bit</code>）请求每个采样 10&nbsp;位而不是 8&nbsp;位，能消除渐变中的色带（深色壁纸、照片、阴影）。它默认关闭，选择记在本设备上；只有被控机的编码器有 10&nbsp;位模式、且浏览器能解码时才可选：上面那些 GPU 编码器输出的 HEVC Main 10 或 10&nbsp;位 AV1，或者本来就在用的 libx265&nbsp;和&nbsp;SVT-AV1（H.264 不支持）。色彩仍是 SDR BT.709，和 8&nbsp;位时完全一样：这不是 HDR。10&nbsp;位画面由 CPU 从采集到的屏幕转换而来，所以在 Windows 上 10&nbsp;位会话不走零拷贝的 GPU 路径，分辨率高时会多占 CPU；macOS 被控机采集的是 8&nbsp;位 4:2:0（共享采集），在那里 10&nbsp;位只能去掉编码器自己带来的色带。统计信息会在编码名称旁显示“10-bit”。已在 Linux 上用 libx265&nbsp;和&nbsp;SVT-AV1 验证，并在无头 Chromium 中验证了 10&nbsp;位 AV1（颜色与屏幕相差不超过 2 级）；GPU 编码器的 10&nbsp;位模式尚未测试。</p>
+</li>
+<li>
+<p><strong>浏览器解码不了时。</strong> 浏览器可能声称能解码某种编码，实际却失败（硬件解码器拒绝某个分辨率或配置）。这时页面会请被控机换一种编码，而不是显示黑屏：10&nbsp;位视频先退回 8&nbsp;位；否则被控机在本次会话剩余时间里不再使用这种编码，改用浏览器能解码的下一种并重启编码器。之后页面才会请求更小的分辨率，全都不行时才提示无法解码。旧版被控机不能换编码，页面会像以前一样直接请求更小的分辨率。</p>
 </li>
 <li>
 <p><strong>关键帧。</strong> 查看端需要关键帧时（解码器启动或恢复，或被控机在慢速链路上丢了帧），被控机让正在运行的编码器直接出一个关键帧，而不是另起一个编码器：ffmpeg 的 <code>zmq</code> 滤镜通过私有临时目录里的 Unix 套接字接收请求，下一帧即编码为关键帧。在 Linux 上用 libx264 实测（请求随机落在帧周期内，命令 <code>REMOHOP_KEYFRAME_REPORT=1 go test ./internal/svc/desktop -run TestKeyframeReportXvfb -v</code>），从请求到收到关键帧的等待：30&nbsp;fps 时由中位数 120&nbsp;ms（p95 143&nbsp;ms）降到 19&nbsp;ms（p95 34&nbsp;ms），60&nbsp;fps 时由 89&nbsp;ms（95&nbsp;ms）降到 11&nbsp;ms（19&nbsp;ms），编码器 CPU 占用没有增加；紧接着的第二次请求最多等半秒，而不是重启编码器时的两秒间隔。这需要带 <code>zmq</code> 滤镜的 ffmpeg（<code>ffmpeg -hide_banner -filters | grep zmq</code>；它依赖 libzmq，Ubuntu 的 ffmpeg 自带）。没有该滤镜、编码器忽略强制关键帧（实测 ffmpeg&nbsp;6.1 下的 SVT-AV1 1.7；Media Foundation&nbsp;和&nbsp;AMF 可能也是），或在被控机上设置了 <code>REMOHOP_FORCE_KEYFRAMES=0</code> 时，关键帧仍像以前一样靠重启编码器获得。更改分辨率、帧率、码率或显示器始终会重启编码器。目前只验证了 libx264&nbsp;和&nbsp;libaom（Linux）；GPU 编码器、macOS&nbsp;和&nbsp;Windows 尚未测试。</p>
 </li>
 <li>
-<p><strong>查看器。</strong> 页面上有按钮可以发送浏览器自己会拦截的组合键（Ctrl+Alt+Del、Alt+Tab、Windows 键），还可以输入任意 Unicode 文本、切换画质预设（原始分辨率，或最高 2160p 到 480p）、选择帧率、切换显示器、锁定远程屏幕、传输剪贴板、上传文件、音频和录制。帧率可选“自动”、30、60、90、120 或 144&nbsp;fps；“自动”在显示器刷新率达到 90&nbsp;Hz 及以上时按刷新率请求（最高 120），否则用 60，选择立即生效并记在本设备上。<strong>统计</strong>按钮会在画面上叠加分辨率、编码格式和编码器（GPU&nbsp;或&nbsp;CPU）、码率、延迟和往返时间、被控端帧率，以及被控端丢帧和本端跳过的帧数（累计和近 10&nbsp;秒）。</p>
+<p><strong>查看器。</strong> 页面上有按钮可以发送浏览器自己会拦截的组合键（Ctrl+Alt+Del、Alt+Tab、Windows 键），还可以输入任意 Unicode 文本、切换画质预设（原始分辨率，或最高 2160p 到 480p）、选择帧率、切换显示器、锁定远程屏幕、传输剪贴板、上传文件、音频和录制。帧率可选“自动”、30、60、90、120 或 144&nbsp;fps；“自动”在显示器刷新率达到 90&nbsp;Hz 及以上时按刷新率请求（最高 120），否则用 60，选择立即生效并记在本设备上。<strong>统计</strong>按钮会在画面上叠加分辨率、编码格式（AV1、HEVC&nbsp;或&nbsp;H.264，以及是否 10&nbsp;位）和编码器（GPU&nbsp;或&nbsp;CPU）、码率、延迟和往返时间、被控端帧率，以及被控端丢帧和本端跳过的帧数（累计和近 10&nbsp;秒）。</p>
 </li>
 <li>
 <p><strong>鼠标指针。</strong> 页面自己绘制远程鼠标指针，作为画面上的光标，因此它按本机鼠标自身的速率跟手移动，而不是随下一帧视频才到达。被控机在视频中不画指针，而是在指针形状变化时发送形状（带热点的图像，只发送一次，之后用 ID 指代），在位置或显隐变化时发送位置和显隐；页面按画面在屏幕上的大小缩放形状，在高像素密度屏幕上也保持清晰。当被控机上的程序自己移动了指针、鼠标在画面之外、或者会话是只读的时候，页面还会在被控机报告的位置画出指针；它从不移动你自己的指针。远程程序隐藏的指针（游戏、视频播放器）在画面上也会隐藏。Windows 被控机（GetCursorInfo；会反色屏幕的单色指针，例如文本输入的 I 形光标，画成带白色轮廓的黑色）、Linux X11 被控机（XFixes）和 macOS 被控机（位置来自 Quartz 事件，形状来自 NSCursor 的当前系统指针并按显示器的 Retina 缩放比例生成，采集时关闭 AVFoundation 的 <code>capture_cursor</code>；需要屏幕录制权限，采集本来就需要它）支持这一功能。macOS 没有公开的方法判断程序是否隐藏了指针，所以在 Mac 上被游戏隐藏的指针可能仍会画出来；这时请改用鼠标锁定。同一台 Mac 的两个查看端共用一个采集：只要其中一个需要视频里有指针（旧版查看端、录制中），两者的视频里都会有指针，另一个页面则隐藏自己画的指针。macOS 部分在 Linux 上编译并做了单元测试，尚未在真实 Mac 上运行。桌面应用的“桌面”标签页和浏览器客户端（<code>remohop web</code>）也以同样方式绘制指针。Windows 服务的控制台采集（登录和锁屏界面、UAC 提示）以及旧版被控机仍把指针画在视频里；被控机读不到指针时（两秒后回退）以及录制期间的视频也是如此。Windows 部分在 Linux 上交叉编译并做了单元测试，尚未在真实 Windows 机器上运行；那里的指针图像大小与 Windows 按指针大小设置和显示缩放生成的一致。</p>
@@ -111,13 +118,18 @@ remohop dev desktop --bench --bench-duration 20s</code></pre>
 <tr><td>H.264 libx264，60&nbsp;fps</td><td>60.0</td><td>2.4&nbsp;Mbit/s</td><td>5.9&nbsp;ms，8.5&nbsp;ms</td></tr>
 <tr><td>H.264 libx264，30&nbsp;fps</td><td>30.0</td><td>1.5&nbsp;Mbit/s</td><td>6.7&nbsp;ms，9.0&nbsp;ms</td></tr>
 <tr><td>AV1 SVT-AV1（软件），30&nbsp;fps</td><td>30.0</td><td>1.7&nbsp;Mbit/s</td><td>70.0&nbsp;ms，72.1&nbsp;ms</td></tr>
+<tr><td>AV1 SVT-AV1（软件），10&nbsp;位，30&nbsp;fps</td><td>30.0</td><td>3.4&nbsp;Mbit/s</td><td>75.2&nbsp;ms，84.1&nbsp;ms</td></tr>
+<tr><td>HEVC libx265，30&nbsp;fps</td><td>29.9</td><td>3.2&nbsp;Mbit/s</td><td>57.3&nbsp;ms，133.2&nbsp;ms</td></tr>
+<tr><td>HEVC libx265，10&nbsp;位，30&nbsp;fps</td><td>29.4</td><td>3.1&nbsp;Mbit/s</td><td>134.9&nbsp;ms，193.0&nbsp;ms</td></tr>
+<tr><td>HEVC libx265，60&nbsp;fps</td><td>31.4</td><td>3.1&nbsp;Mbit/s</td><td>100.4&nbsp;ms，180.9&nbsp;ms</td></tr>
 </tbody>
 </table>
 </div>
+<p>HEVC 和 10&nbsp;位的几行是之后在同一容器中测得的，当时还有其他任务共用 CPU（同一时间 libx264 在 30&nbsp;fps 下为 14.9&nbsp;ms，p95 25.0）；libx265 对此很敏感：在空闲时 720p30 为 25&nbsp;ms（p95 32&nbsp;ms），1080p30 为 141&nbsp;ms，而同条件下 libx264 为 25&nbsp;ms、SVT-AV1 为 87&nbsp;ms。它在 4&nbsp;核上跟不上 720p 的 60&nbsp;fps，被控机会降低帧率。因此软件 HEVC 的优先级排在 libx264&nbsp;和&nbsp;SVT-AV1 之后；HEVC 主要面向 GPU 编码器，而这里没有 GPU。</p>
 <p>这些数字止于帧到达查看器进程的时刻，而 x11grab 在抓取时才给帧打时间戳，比屏幕变化最多晚一个帧周期。从屏幕变化到画面出现的真实数字在无头 Chromium&nbsp;157 中测得（H.264，800x300，30&nbsp;fps；测试让远程屏幕上的一块区域闪烁，页面里的 <code>requestAnimationFrame</code> 循环记录画布何时显示出来，所以包含最多 33&nbsp;ms 的抓取等待和最多 16&nbsp;ms 的检测误差）：40 次闪烁的中位数 31&nbsp;ms，p95 为 47&nbsp;ms（<code>go test ./internal/svc/desktop -run TestViewerPageXvfb -v</code>）。96&nbsp;kbit/s 的音频每秒增加 50&nbsp;个包；它的采集时间是根据包的到达时间估计的（被控机假定采集加编码流水线为 37&nbsp;ms），所以采集到接收均值 47&nbsp;ms 主要就是这个假设，并非独立测量。真实链路还要加上自己的往返时间，GPU 编码器会改变编码部分的数字。</p>
 </li>
 </ul>
-<p>查看器只监听 <code>127.0.0.1</code>，地址中带有随机路径，按 Ctrl-C 结束。被控机需要带 H.264&nbsp;或&nbsp;AV1 编码器的 ffmpeg（见 <a href="#屏幕共享与-ffmpeg">屏幕共享与 ffmpeg</a> 和 <a href="/en/docs/troubleshooting/#ffmpeg-and-encoders">troubleshooting.md</a>）。</p>
+<p>查看器只监听 <code>127.0.0.1</code>，地址中带有随机路径，按 Ctrl-C 结束。被控机需要带 H.264、HEVC&nbsp;或&nbsp;AV1 编码器的 ffmpeg（见 <a href="#屏幕共享与-ffmpeg">屏幕共享与 ffmpeg</a> 和 <a href="/en/docs/troubleshooting/#ffmpeg-and-encoders">troubleshooting.md</a>）。</p>
 <p>macOS 被控端采集需要“屏幕录制”权限，输入需要“辅助功能”权限。macOS 同一时间只把屏幕交给一个采集进程，所以一台 macOS 被控端的所有会话共用一路采集；如果共享采集在某台 Mac 上工作不正常，可在被控端设置 <code>REMOHOP_MAC_DIRECT_CAPTURE=1</code> 关闭它（每个会话各自采集）。</p>
 <h2 id="屏幕共享与-ffmpeg">屏幕共享与 ffmpeg</h2>
 <p>被控机（共享屏幕的那台电脑）用 ffmpeg 编码屏幕画面，ffmpeg 作为独立程序运行。被控机按下面的顺序查找：</p>

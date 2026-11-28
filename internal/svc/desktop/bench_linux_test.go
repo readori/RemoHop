@@ -153,6 +153,10 @@ func TestBenchReportXvfb(t *testing.T) {
 		{"h264 60 fps", Options{FPS: 60, Codec: codecH264}},
 		{"h264 30 fps", Options{FPS: 30, Codec: codecH264}},
 		{"av1 30 fps", Options{FPS: 30, Codec: codecAV1}},
+		{"hevc 60 fps", Options{FPS: 60, Codec: codecHEVC}},
+		{"hevc 30 fps", Options{FPS: 30, Codec: codecHEVC}},
+		{"hevc 10-bit 30 fps", Options{FPS: 30, Codec: codecHEVC, TenBit: true}},
+		{"av1 10-bit 30 fps", Options{FPS: 30, Codec: codecAV1, TenBit: true}},
 	} {
 		res, err := Bench(ctx, client, tc.o, BenchOptions{Duration: 10 * time.Second})
 		if err != nil {

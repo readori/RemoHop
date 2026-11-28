@@ -33,17 +33,26 @@ func nextFrame(t *testing.T, ctx context.Context, s *Session) (*Frame, *Hello) {
 	}
 }
 
-// TestPipelineXvfb runs the real host pipeline for each codec: geometry and
-// codec string in the hello, a key frame first, frames in sequence, the
-// stream recorded to MP4 and decoded by ffmpeg to the painted colours, and
-// a key frame on request.
+// TestPipelineXvfb runs the real host pipeline for each codec, and 10-bit
+// where it has a 10-bit mode: geometry and codec string in the hello, a
+// key frame first, frames in sequence, the stream recorded to MP4 and
+// decoded by ffmpeg to the painted colours, and a key frame on request.
 func TestPipelineXvfb(t *testing.T) {
-	for _, tc := range []struct{ codec, prefix string }{{codecAV1, "av01.0."}, {codecH264, "avc1."}} {
-		t.Run(tc.codec, func(t *testing.T) { testPipeline(t, tc.codec, tc.prefix) })
+	for _, tc := range []struct {
+		name, codec, prefix string
+		tenBit              bool
+	}{
+		{"av1", codecAV1, "av01.0.", false},
+		{"h264", codecH264, "avc1.", false},
+		{"hevc", codecHEVC, "hvc1.1.6.", false},
+		{"hevc-10bit", codecHEVC, "hvc1.2.4.", true},
+		{"av1-10bit", codecAV1, "av01.0.", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testPipeline(t, tc.codec, tc.prefix, tc.tenBit) })
 	}
 }
 
-func testPipeline(t *testing.T, codec, prefix string) {
+func testPipeline(t *testing.T, codec, prefix string, tenBit bool) {
 	x := startXvfb(t, 640, 480)
 	paint(t, x,
 		rect{0, 0, 320, 480, 0xff0000},
@@ -54,7 +63,7 @@ func testPipeline(t *testing.T, codec, prefix string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 
-	sess, err := Open(ctx, client, Options{FPS: 30, Codec: codec})
+	sess, err := Open(ctx, client, Options{FPS: 30, Codec: codec, TenBit: tenBit})
 	if err != nil {
 		if strings.Contains(err.Error(), "no working") {
 			t.Skipf("no %s encoder here: %v", codec, err)
@@ -63,14 +72,20 @@ func testPipeline(t *testing.T, codec, prefix string) {
 	}
 	defer sess.Close()
 	h := sess.Hello()
-	t.Logf("hello: %dx%d %s %s config %d bytes", h.Width, h.Height, h.Codec, h.Encoder, len(h.CodecConfig))
+	t.Logf("hello: %dx%d %s %s config %d bytes, %d bits", h.Width, h.Height, h.Codec, h.Encoder, len(h.CodecConfig), max(h.BitDepth, 8))
+	if tenBit && !h.TenBitAvailable {
+		t.Skipf("%s has no 10-bit mode here", h.Encoder)
+	}
+	if wantDepth := map[bool]int{false: 0, true: 10}[tenBit]; h.BitDepth != wantDepth || codecBitDepth(h.Codec) != max(wantDepth, 8) || !h.CodecFallback {
+		t.Fatalf("bit depth %d (%s), want %d; fallback %v", h.BitDepth, h.Codec, wantDepth, h.CodecFallback)
+	}
 	if h.Width != 640 || h.Height != 480 {
 		t.Fatalf("geometry %dx%d, want 640x480", h.Width, h.Height)
 	}
 	if !strings.HasPrefix(h.Codec, prefix) || !codecRE.MatchString(h.Codec) || h.Encoder == "" || h.FPS != 30 || len(h.CodecConfig) == 0 {
 		t.Fatalf("bad hello %+v", h)
 	}
-	if h.IsH264() != (codec == codecH264) {
+	if codecFamily(h.Codec) != codec {
 		t.Fatalf("asked for %s, got %s", codec, h.Codec)
 	}
 	if !h.Input {

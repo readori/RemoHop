@@ -18,7 +18,7 @@ import (
 func init() {
 	cli.Register(&cli.Command{
 		Name:    "desktop",
-		Summary: "view and control the remote screen in your browser (AV1/H.264, P2P)",
+		Summary: "view and control the remote screen in your browser (AV1/HEVC/H.264, P2P)",
 		Remote:  true,
 		Usage: `Usage: remohop <ID> desktop [flags]
 
@@ -28,12 +28,17 @@ and streams it over the end-to-end encrypted P2P session; the browser
 decodes it with WebCodecs.
 
 Codec: AV1 when the host has a GPU AV1 encoder (NVENC, QSV, VAAPI, AMF);
-otherwise low-latency H.264, hardware-encoded where available (NVENC, QSV,
-VAAPI, AMF, VideoToolbox, Media Foundation), else libx264, which on a
-CPU-only host has about half the delay of software AV1 or less. Software
-AV1 (SVT-AV1, libaom) is used when the browser decodes only AV1 or with
---codec av1. The page tells the host what the browser can decode before
-the stream starts. The video travels over the same session as
+else HEVC when it has a GPU HEVC encoder (NVENC, QSV, VAAPI, AMF,
+VideoToolbox) and the browser decodes HEVC; otherwise low-latency H.264,
+hardware-encoded where available (NVENC, QSV, VAAPI, AMF, VideoToolbox,
+Media Foundation), else libx264, which on a CPU-only host has about half
+the delay of software AV1 or less. Software AV1 (SVT-AV1, libaom) and HEVC
+(libx265) are used when the browser decodes nothing else or with --codec.
+The page tells the host what the browser can decode before the stream
+starts; if the browser then fails to decode it, the page asks the host
+for the next codec. 10-bit video (--10bit, or "10-bit colour" in the
+page's quality menu) gives smoother gradients where the host's GPU
+encoder and the browser support it (HEVC Main 10, AV1 at 10 bits). The video travels over the same session as
 everything else: directly between the two machines, unless the session had to
 fall back to a relay the rendezvous operator enabled.
 
@@ -92,11 +97,14 @@ Flags:
                     frame rate, bitrate and capture-to-receive latency
   --bench-duration D  length of the measured period (default 10s)
   --view-only       never send mouse or keyboard input
-  --codec C         force the codec: av1 or h264
+  --codec C         force the codec: av1, hevc or h264
   --encoder NAME    force an ffmpeg encoder (av1_nvenc, av1_qsv, av1_vaapi,
-                    av1_amf, libsvtav1, libaom-av1, h264_nvenc, h264_qsv,
-                    h264_vaapi, h264_amf, h264_videotoolbox, h264_mf,
-                    libx264, libopenh264)
+                    av1_amf, libsvtav1, libaom-av1, hevc_nvenc, hevc_qsv,
+                    hevc_vaapi, hevc_amf, hevc_videotoolbox, libx265,
+                    h264_nvenc, h264_qsv, h264_vaapi, h264_amf,
+                    h264_videotoolbox, h264_mf, libx264, libopenh264)
+  --10bit           ask for 10-bit video where the encoder and the browser
+                    can (smoother gradients; the colours stay SDR)
   --record FILE     record the session to FILE (.mp4), created mode 0600
   --force           let --record replace an existing file
   --port P          local port for the viewer (default: random)
@@ -104,11 +112,12 @@ Flags:
   --json            print the viewer URL and stream parameters as JSON
   -b, --background  keep running in the background (see remohop ps / remohop stop)
 
-Host requirements: ffmpeg (6.0+ recommended) with an AV1 or H.264 encoder
-and an X11 session on Linux (Windows: ddagrab capture; macOS: AVFoundation,
-which needs the Screen Recording permission, with input when remohop has the
-Accessibility permission; the sessions of a macOS host share one capture,
-REMOHOP_MAC_DIRECT_CAPTURE=1 on the host turns that off).
+Host requirements: ffmpeg (6.0+ recommended; 6.1+ for HEVC) with an AV1,
+HEVC or H.264 encoder and an X11 session on Linux (Windows: ddagrab
+capture; macOS: AVFoundation, which needs the Screen Recording permission,
+with input when remohop has the Accessibility permission; the sessions of
+a macOS host share one capture, REMOHOP_MAC_DIRECT_CAPTURE=1 on the host
+turns that off).
 Set REMOHOP_DESKTOP_VIEW_ONLY=1 on the host to refuse input on every session.
 
 Examples:
@@ -178,7 +187,8 @@ func runDesktop(ctx context.Context, env *cli.Env, args []string) int {
 	fs.DurationVar(&benchD, "bench-duration", 10*time.Second, "length of the --bench measurement")
 	fs.BoolVar(&opts.ViewOnly, "view-only", false, "no input")
 	fs.StringVar(&encName, "encoder", "", "force an encoder")
-	fs.StringVar(&opts.Codec, "codec", "", "force a codec (av1, h264)")
+	fs.StringVar(&opts.Codec, "codec", "", "force a codec (av1, hevc, h264)")
+	fs.BoolVar(&opts.TenBit, "10bit", false, "ask for 10-bit video")
 	fs.StringVar(&record, "record", "", "record to an MP4 file")
 	fs.BoolVar(&force, "force", false, "replace an existing recording file")
 	fs.IntVar(&port, "port", 0, "viewer port")
@@ -380,7 +390,7 @@ func parseDisplay(s string) (int, error) {
 
 func encoderList(info HostInfo) string {
 	var parts []string
-	for _, c := range []string{codecAV1, codecH264} {
+	for _, c := range []string{codecAV1, codecHEVC, codecH264} {
 		if e := info.Encoders[c]; e != "" {
 			parts = append(parts, c+" ("+e+")")
 		}

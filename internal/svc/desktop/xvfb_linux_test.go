@@ -134,8 +134,9 @@ func decodeLast(t *testing.T, ivf string) (w, h int, rgb []byte) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	out := filepath.Join(filepath.Dir(ivf), "last.ppm")
+	// rgb24: a 10-bit stream would otherwise become a 16-bit PPM.
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", ivf,
-		"-update", "1", "-f", "image2", "-c:v", "ppm", out)
+		"-update", "1", "-f", "image2", "-c:v", "ppm", "-pix_fmt", "rgb24", out)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg decode: %v\n%s", err, b)
 	}

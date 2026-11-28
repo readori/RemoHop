@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,8 +102,9 @@ func TestViewerColorsXvfb(t *testing.T) {
 	paint(t, x, rs...)
 	pts, _ := json.Marshal(points)
 	ffmpeg, _ := ffmpegPath()
-	// "limited": the conversion used above fullRangeRate.
-	cases := []struct{ name, enc string }{{"h264", "libx264"}, {"h264-limited", "libx264"}, {"av1", "libsvtav1"}, {"av1-aom", "libaom-av1"}}
+	// "limited": the conversion used above fullRangeRate; "10bit": 10-bit
+	// video (still SDR BT.709), which Chromium decodes in software for AV1.
+	cases := []struct{ name, enc string }{{"h264", "libx264"}, {"h264-limited", "libx264"}, {"av1", "libsvtav1"}, {"av1-aom", "libaom-av1"}, {"av1-10bit", "libsvtav1"}}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			if !hasEncoder(t, ffmpeg, c.enc) {
@@ -120,9 +122,13 @@ func TestViewerColorsXvfb(t *testing.T) {
 				Codec         string
 				Px            [][3]int
 			}
-			runViewerCheck(t, Options{FPS: 15, Encoder: c.enc}, "colors", &res, "POINTS="+string(pts))
+			tenBit := strings.HasSuffix(c.name, "-10bit")
+			runViewerCheck(t, Options{FPS: 15, Encoder: c.enc, TenBit: tenBit}, "colors", &res, "POINTS="+string(pts))
 			if res.Width != w || len(res.Px) != len(colors) {
 				t.Fatalf("result %+v", res)
+			}
+			if tenBit != (codecBitDepth(res.Codec) == 10) {
+				t.Fatalf("codec %s for 10-bit %v", res.Codec, tenBit)
 			}
 			worst := 0
 			var report []string
@@ -252,4 +258,141 @@ func TestViewerDecodeFailureXvfb(t *testing.T) {
 			t.Errorf("%d key frame requests sent", keys)
 		}
 	})
+}
+
+// decoderConfig is one VideoDecoder configuration the page made.
+type decoderConfig struct {
+	Codec   string
+	HW      string
+	Desc    []int
+	DescLen int
+	Refused bool
+}
+
+// codecMsg is a caps or decode_error message the page sent.
+type codecMsg struct {
+	Type     string   `json:"type"`
+	Decode   []string `json:"decode"`
+	Decode10 []string `json:"decode10"`
+	TenBit   bool     `json:"ten_bit"`
+	Codec    string   `json:"codec"`
+}
+
+// A browser that cannot decode the codec the host picked after all (here
+// a decoder that refuses H.264, as one that only claimed it would) asks
+// the host for another one instead of showing a black picture: the host
+// leaves H.264 out and the page decodes the next codec, AV1. The page also
+// told the host it decodes HEVC (WebCodecs faked to say so: headless
+// Chromium has no HEVC decoder).
+func TestViewerCodecFallbackXvfb(t *testing.T) {
+	x := startXvfb(t, 320, 240)
+	animate(t, x, 320, 240)
+	ffmpeg, _ := ffmpegPath()
+	if !hasEncoder(t, ffmpeg, "libx264") || !hasEncoder(t, ffmpeg, "libsvtav1") {
+		t.Skip("needs libx264 and libsvtav1")
+	}
+	var res struct {
+		Stats struct {
+			Decoded int
+			Hello   Hello
+		}
+		HUD, Toast string
+		Configs    []decoderConfig
+		Sent       []codecMsg
+	}
+	runViewerCheck(t, Options{FPS: 15}, "fallback", &res, "FAILCODEC=avc1", "FAKEHEVC=1")
+	t.Logf("hello %s (%s), configs %+v, sent %+v, toast %q", res.Stats.Hello.Codec, res.Stats.Hello.Encoder, res.Configs, res.Sent, res.Toast)
+	if len(res.Sent) < 2 || res.Sent[0].Type != "caps" || strings.Join(res.Sent[0].Decode, ",") != "av1,hevc,h264" || strings.Join(res.Sent[0].Decode10, ",") != "av1,hevc" {
+		t.Fatalf("caps %+v", res.Sent)
+	}
+	if res.Sent[1].Type != "decode_error" || !strings.HasPrefix(res.Sent[1].Codec, "avc1.") {
+		t.Fatalf("no decode_error for H.264: %+v", res.Sent)
+	}
+	if !strings.HasPrefix(res.Stats.Hello.Codec, "av01.") || res.Stats.Decoded <= 10 {
+		t.Fatalf("after the fallback: %s, %d frames decoded", res.Stats.Hello.Codec, res.Stats.Decoded)
+	}
+	if !strings.Contains(res.HUD, "AV1 (av01.") || !strings.Contains(res.Stats.Hello.Warning, "could not decode H.264") {
+		t.Errorf("stats %q, warning %q", res.HUD, res.Stats.Hello.Warning)
+	}
+	if !strings.Contains(res.Toast, "switches to another codec") {
+		t.Errorf("toast %q", res.Toast)
+	}
+}
+
+// An HEVC stream reaches the browser's decoder as WebCodecs needs it: the
+// hvc1 codec string and the hvcC record as description. Headless Chromium
+// cannot decode HEVC, so the decoder fails; with the codec forced there is
+// nothing to fall back to, and the page says it cannot decode HEVC.
+func TestViewerHEVCXvfb(t *testing.T) {
+	requireX265(t)
+	x := startXvfb(t, 320, 240)
+	animate(t, x, 320, 240)
+	var res struct {
+		Stats struct {
+			Hello Hello
+		}
+		Configs []decoderConfig
+		Msg     string
+		Sent    []codecMsg
+	}
+	runViewerCheck(t, Options{FPS: 15, Codec: codecHEVC}, "hevc", &res, "FAKEHEVC=1")
+	t.Logf("hello %s, configs %+v, sent %+v, msg %q", res.Stats.Hello.Codec, res.Configs, res.Sent, res.Msg)
+	var hevc *decoderConfig
+	for i, c := range res.Configs {
+		if strings.HasPrefix(c.Codec, "hvc1.") {
+			hevc = &res.Configs[i]
+			break
+		}
+	}
+	h := res.Stats.Hello
+	if hevc == nil || hevc.Codec != h.Codec || hevc.DescLen != len(h.CodecConfig) || len(hevc.Desc) == 0 || hevc.Desc[0] != 1 {
+		t.Fatalf("HEVC configuration %+v for hello %s with a %d-byte hvcC", hevc, h.Codec, len(h.CodecConfig))
+	}
+	if _, err := parseHVCC(h.CodecConfig); err != nil {
+		t.Fatalf("hvcC: %v", err)
+	}
+	sentErr := false
+	for _, m := range res.Sent {
+		sentErr = sentErr || m.Type == "decode_error" && m.Codec == h.Codec
+	}
+	if !sentErr || !strings.Contains(res.Msg, "cannot decode the stream (HEVC (hvc1.") {
+		t.Errorf("decode_error sent %v, message %q", sentErr, res.Msg)
+	}
+}
+
+// 10-bit video in the browser: AV1 at 10 bits (Chromium decodes it in
+// software), named in Stats, with the quality menu's option on; switched
+// off there, the host goes back to 8 bits and the choice is remembered.
+func TestViewerTenBitXvfb(t *testing.T) {
+	x := startXvfb(t, 320, 240)
+	animate(t, x, 320, 240)
+	ffmpeg, _ := ffmpegPath()
+	if !hasEncoder(t, ffmpeg, "libsvtav1") {
+		t.Skip("needs libsvtav1")
+	}
+	type state struct {
+		Hello    Hello
+		HUD      string
+		Option   string
+		Disabled bool
+		Stored   string
+		Sent     []json.RawMessage
+	}
+	var res struct{ On, Off state }
+	runViewerCheck(t, Options{FPS: 15, Encoder: "libsvtav1"}, "tenbit", &res, "TENBIT=1")
+	t.Logf("on: %s %q %q; off: %s %q stored %q", res.On.Hello.Codec, res.On.HUD, res.On.Option, res.Off.Hello.Codec, res.Off.Option, res.Off.Stored)
+	if res.On.Hello.BitDepth != 10 || !strings.HasSuffix(res.On.Hello.Codec, ".10") || !strings.Contains(res.On.HUD, "AV1 10-bit (av01.") ||
+		res.On.Option != "10-bit colour: on" || res.On.Disabled {
+		t.Errorf("10-bit on: %+v", res.On)
+	}
+	if res.Off.Hello.BitDepth != 0 || !strings.HasSuffix(res.Off.Hello.Codec, ".08") || res.Off.Option != "10-bit colour: off" || res.Off.Stored != "0" {
+		t.Errorf("10-bit off: %+v", res.Off)
+	}
+	var caps codecMsg
+	if len(res.Off.Sent) == 0 || json.Unmarshal(res.Off.Sent[0], &caps) != nil || !caps.TenBit || !slices.Contains(caps.Decode10, "av1") {
+		t.Errorf("caps %s", res.Off.Sent)
+	}
+	if last := string(res.Off.Sent[len(res.Off.Sent)-1]); !strings.Contains(last, `"ten_bit":false`) {
+		t.Errorf("last message %s", last)
+	}
 }

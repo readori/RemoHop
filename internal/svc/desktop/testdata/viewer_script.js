@@ -65,6 +65,51 @@ const checks = {
                                  sent: window.__sent.filter(m => m.type === 'keyframe' || m.type === 'config')}));
   },
 
+  // A decoder that refuses the first codec (FAILCODEC): the page asks the
+  // host for another one and shows that. What it sent, what it configured
+  // and what it shows.
+  async fallback(page) {
+    await until(page, 'video after the fallback', () => {
+      const s = window.remohop.stats();
+      return s.decoded > 10 && s.hello && !s.hello.codec.startsWith(window.__failCodec);
+    }, null, 60000);
+    await page.click('#bhud');
+    await sleep(600);
+    return page.evaluate(() => ({stats: window.remohop.stats(), hud: document.getElementById('hud').textContent,
+                                 configs: window.__configs, toast: document.getElementById('toast').textContent,
+                                 sent: window.__sent.filter(m => m.type === 'caps' || m.type === 'decode_error')}));
+  },
+
+  // An HEVC stream in a browser that says it decodes HEVC (FAKEHEVC), or
+  // cannot after all: what the decoder was configured with and what the
+  // page did then.
+  async hevc(page) {
+    await until(page, 'an HEVC configuration', () => window.__configs.some(c => /^hvc1/.test(c.codec)));
+    await sleep(+process.env.WAIT || 3000);
+    return page.evaluate(() => ({stats: window.remohop.stats(), configs: window.__configs,
+                                 msg: document.getElementById('msg').classList.contains('hidden') ? '' : document.getElementById('msgtext').textContent,
+                                 sent: window.__sent.filter(m => m.type === 'caps' || m.type === 'decode_error')}));
+  },
+
+  // 10-bit video with the setting on (TENBIT=1 stores it first): the
+  // stream, the Stats line and the quality menu's option, then the option
+  // switched off and the stream that follows.
+  async tenbit(page) {
+    await until(page, '10-bit video', () => { const s = window.remohop.stats(); return s.decoded > 10 && s.hello && s.hello.bit_depth === 10; });
+    await page.click('#bhud');
+    await sleep(600);
+    const on = await page.evaluate(() => ({hello: window.remohop.stats().hello, hud: document.getElementById('hud').textContent,
+                                           option: document.getElementById('otenbit').textContent, disabled: document.getElementById('otenbit').disabled}));
+    await page.selectOption('#squal', 'tenbit');
+    await until(page, '8-bit video', () => { const s = window.remohop.stats(); return s.hello && !s.hello.bit_depth; }, null, 20000);
+    const decoded = await page.evaluate(() => window.remohop.stats().decoded);
+    await until(page, 'frames after the switch', d => window.remohop.stats().decoded > d + 10, decoded);
+    const off = await page.evaluate(() => ({hello: window.remohop.stats().hello, option: document.getElementById('otenbit').textContent,
+                                            stored: localStorage.getItem('remohop.tenbit'),
+                                            sent: window.__sent.filter(m => m.type === 'caps' || m.type === 'config')}));
+    return {on, off};
+  },
+
   // A key held down: Playwright marks a second keydown of a held key as a
   // repeat, as browsers do for the keyboard's autorepeat.
   async repeat(page) {
@@ -209,6 +254,50 @@ const checks = {
       };
       Document.prototype.exitPointerLock = function () { locked = null; changed(); };
     });
+  }
+  // Every decoder configuration, for the checks above.
+  await page.addInitScript(() => {
+    window.__configs = [];
+    const Real = window.VideoDecoder;
+    if (!Real) return;
+    const configure = Real.prototype.configure;
+    Real.prototype.configure = function (c) {
+      window.__configs.push({codec: c.codec, hw: c.hardwareAcceleration, desc: c.description ? Array.from(c.description.slice(0, 4)) : null,
+                             descLen: c.description ? c.description.byteLength : 0});
+      return configure.call(this, c);
+    };
+  });
+  if (process.env.TENBIT) await page.addInitScript(() => localStorage.setItem('remohop.tenbit', '1'));
+  // FAKEHEVC: WebCodecs says it decodes HEVC, Main 10 included (headless
+  // Chromium has no HEVC decoder; configuring one fails).
+  if (process.env.FAKEHEVC) {
+    await page.addInitScript(() => {
+      const Real = window.VideoDecoder;
+      const check = Real.isConfigSupported.bind(Real);
+      Real.isConfigSupported = c => /^(hvc1|hev1)\./.test(c.codec) ? Promise.resolve({supported: true, config: c}) : check(c);
+    });
+  }
+  // FAILCODEC: a decoder that accepts codec strings starting with it and
+  // then refuses them, as a decoder does with a configuration it cannot
+  // take.
+  if (process.env.FAILCODEC) {
+    await page.addInitScript(prefix => {
+      window.__failCodec = prefix;
+      const Real = window.VideoDecoder;
+      window.VideoDecoder = class extends Real {
+        constructor(init) { super(init); this.fakeError = init.error; }
+        configure(c) {
+          if (c.codec.startsWith(prefix)) {
+            window.__configs.push({codec: c.codec, hw: c.hardwareAcceleration, refused: true});
+            setTimeout(() => this.fakeError(new DOMException('fake: unsupported configuration', 'NotSupportedError')), 0);
+            return;
+          }
+          return super.configure(c);
+        }
+        decode(chunk) { if (this.state === 'configured') return super.decode(chunk); }
+      };
+      window.VideoDecoder.isConfigSupported = Real.isConfigSupported.bind(Real);
+    }, process.env.FAILCODEC);
   }
   if (process.env.FAIL) {
     await page.addInitScript(mode => {

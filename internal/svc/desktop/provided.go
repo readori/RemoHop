@@ -468,7 +468,7 @@ func (sc *Screen) Serve(ctx context.Context, c *peer.Conn, s peer.Stream, raw js
 	if err == nil {
 		err = opts.normalize()
 	}
-	if err == nil && (opts.Codec == codecAV1 || len(opts.Decode) > 0 && !slices.Contains(opts.Decode, codecH264)) {
+	if d := opts.decodable(); err == nil && (opts.Codec != "" && opts.Codec != codecH264 || len(d) > 0 && !slices.Contains(d, codecH264)) {
 		err = errors.New("this device streams H.264 only, which the viewer cannot decode")
 	}
 	if err != nil {

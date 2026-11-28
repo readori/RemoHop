@@ -248,8 +248,8 @@ func TestViewerCapsXvfb(t *testing.T) {
 	go v.serve()
 	defer v.close()
 	for _, tc := range []struct{ first, want string }{
-		{`{"type":"caps","decode":[]}`, "neither AV1 nor H.264"},
-		{`{"type":"caps","decode":["vp9"]}`, "neither AV1 nor H.264"},
+		{`{"type":"caps","decode":[]}`, "cannot decode AV1, HEVC or H.264"},
+		{`{"type":"caps","decode":["vp9"]}`, "cannot decode AV1, HEVC or H.264"},
 		{`{"type":"move","x":1,"y":1}`, "capabilities first"},
 	} {
 		ws := dialViewer(t, v)

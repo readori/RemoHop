@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,6 +27,10 @@ import (
 type fakeDesktop struct {
 	hello desktop.Hello
 	input chan desktop.Control
+	// ctl gets the config and decode_error controls; decode_error is
+	// answered with decodeErr.
+	ctl       chan desktop.Control
+	decodeErr string
 
 	mu   sync.Mutex
 	opts []desktop.Options
@@ -39,7 +44,7 @@ type fakeDesktop struct {
 func newFakeDesktop(t *testing.T, hello desktop.Hello) (*fakeDesktop, *peer.Registry) {
 	t.Helper()
 	hello.Width, hello.Height, hello.Codec = 64, 64, "av01.0.04M.08"
-	f := &fakeDesktop{hello: hello, input: make(chan desktop.Control, 64), audioDone: make(chan struct{}, 4)}
+	f := &fakeDesktop{hello: hello, input: make(chan desktop.Control, 64), ctl: make(chan desktop.Control, 64), audioDone: make(chan struct{}, 4)}
 	reg := peer.HostServices.Wrapped(func(_ string, h peer.Handler) peer.Handler { return h })
 	reg.Handle(desktop.ServiceName, f.serve)
 	reg.Handle(desktop.AudioServiceName, f.serveAudio)
@@ -75,6 +80,17 @@ func (f *fakeDesktop) serve(ctx context.Context, c *peer.Conn, s peer.Stream, re
 		switch ctl.Type {
 		case desktop.InputMove, desktop.InputMoveBy, desktop.InputButton, desktop.InputKey, desktop.InputWheel, desktop.InputReleaseAll:
 			f.input <- ctl
+		case "config":
+			f.ctl <- ctl
+		case "decode_error":
+			f.ctl <- ctl
+			f.mu.Lock()
+			refusal := f.decodeErr
+			f.mu.Unlock()
+			b, _ := json.Marshal(desktop.Reply{ID: ctl.ID, Type: ctl.Type, Error: refusal})
+			if err := wire.WriteFrame(s, 'R', b); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -145,6 +161,59 @@ func openDesk(t *testing.T, r *rig, params ...string) *websocket.Conn {
 	ws := r.dialWS(t, "desktop/ws", r.q(append([]string{"decode", "av1"}, params...)...))
 	t.Cleanup(func() { ws.Close() })
 	return ws
+}
+
+// The page's codecs reach the host: every codec it decodes in Codecs, the
+// old list without HEVC in Decode for older hosts, the 10-bit ones and
+// whether it asks for 10 bits. A decode_error goes to a host that can
+// switch codecs and its answer comes back; an older host is not asked.
+// The 10-bit switch goes as a config control.
+func TestDesktopBridgeCodecs(t *testing.T) {
+	f, reg := newFakeDesktop(t, desktop.Hello{Input: true, CodecFallback: true})
+	r := newRigServing(t, peertest.Options{}, reg)
+	ws := r.dialWS(t, "desktop/ws", r.q("decode", "av1,hevc,vp9,h264", "decode10", "hevc", "ten_bit", "1"))
+	t.Cleanup(func() { ws.Close() })
+	readControl(t, ws, "hello")
+	o := f.asked()
+	if len(o) != 1 || strings.Join(o[0].Codecs, ",") != "av1,hevc,h264" || strings.Join(o[0].Decode, ",") != "av1,h264" ||
+		strings.Join(o[0].Codecs10, ",") != "hevc" || !o[0].TenBit {
+		t.Fatalf("asked %+v", o)
+	}
+	sendTerm(t, ws, map[string]any{"type": "decode_error", "codec": "av01.0.04M.08"})
+	if m := readControl(t, ws, "decode_error"); m["codec"] != "av01.0.04M.08" || m["error"] != nil {
+		t.Fatalf("answer %v", m)
+	}
+	if c := <-f.ctl; c.Type != "decode_error" || c.Codec != "av01.0.04M.08" {
+		t.Fatalf("host got %+v", c)
+	}
+	sendTerm(t, ws, map[string]any{"type": "config", "ten_bit": false})
+	if c := <-f.ctl; c.Type != "config" || c.TenBit == nil || *c.TenBit {
+		t.Fatalf("host got %+v", c)
+	}
+	f.mu.Lock()
+	f.decodeErr = "no other codec"
+	f.mu.Unlock()
+	sendTerm(t, ws, map[string]any{"type": "decode_error", "codec": "av01.0.04M.08"})
+	if m := readControl(t, ws, "decode_error"); m["error"] == nil || !strings.Contains(m["error"].(string), "no other codec") {
+		t.Fatalf("answer %v", m)
+	}
+
+	old, reg2 := newFakeDesktop(t, desktop.Hello{Input: true})
+	r2 := newRigServing(t, peertest.Options{}, reg2)
+	ws2 := openDesk(t, r2)
+	readControl(t, ws2, "hello")
+	sendTerm(t, ws2, map[string]any{"type": "decode_error", "codec": "av01.0.04M.08"})
+	if m := readControl(t, ws2, "decode_error"); m["error"] == nil || !strings.Contains(m["error"].(string), "cannot switch") {
+		t.Fatalf("older host: %v", m)
+	}
+	select {
+	case c := <-old.ctl:
+		t.Fatalf("an older host was sent %+v", c)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if o := old.asked(); len(o) != 1 || len(o[0].Codecs) != 1 || strings.Join(o[0].Decode, ",") != "av1" {
+		t.Fatalf("asked %+v", o)
+	}
 }
 
 // A page that draws the pointer asks for it and gets it (shape and state)

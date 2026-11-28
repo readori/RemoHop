@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,50 +53,7 @@ window.SD = {tabs: {}, t: k => k, ticket: async () => 'tk', errVar: e => String(
 // "Actual size" is sharp on a HiDPI screen, the quality menu reaches 1440p
 // and 2160p, and an ended session keeps its technical detail under Details.
 func TestDesktopTabBrowser(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("node not installed")
-	}
-	if err := exec.Command("node", "-e", "require('playwright')").Run(); err != nil {
-		t.Skip("the playwright module is not available to node (NODE_PATH)")
-	}
-	page := desktopPage(t)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/desktop.js", "/style.css", "/i18n.js":
-			http.ServeFile(w, r, filepath.Join("assets", r.URL.Path[1:]))
-		case "/pointer.js", "/audio.js":
-			w.Header().Set("Content-Type", "text/javascript")
-			if r.URL.Path == "/audio.js" {
-				w.Write(desktop.AudioJS)
-			} else {
-				w.Write(desktop.PointerJS)
-			}
-		default:
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			fmt.Fprint(w, page)
-		}
-	})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &http.Server{Handler: mux}
-	go srv.Serve(ln)
-	defer srv.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "node", filepath.Join("testdata", "desktop_js.js"))
-	cmd.Env = append(os.Environ(), "PAGE_URL=http://"+ln.Addr().String()+"/")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("browser script: %v\n%s\n%s", err, stdout.String(), stderr.String())
-	}
-	_, j, ok := strings.Cut(stdout.String(), "RESULT ")
-	if !ok {
-		t.Fatalf("no result:\n%s\n%s", stdout.String(), stderr.String())
-	}
+	j := runDesktopScript(t, "desktop_js.js")
 	type state struct {
 		ViewOnly, ViewOnlyDisabled bool
 		Monitors                   int
@@ -168,7 +126,7 @@ func TestDesktopTabBrowser(t *testing.T) {
 	if res.Fatal != "" || len(res.Errors) > 0 {
 		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
 	}
-	if strings.Join(res.Quality, ",") != "0,2160,1440,1080,720,480" {
+	if strings.Join(res.Quality, ",") != "0,2160,1440,1080,720,480,tenbit" {
 		t.Errorf("quality menu %v", res.Quality)
 	}
 	if f := res.First; !f.ViewOnly || !f.ViewOnlyDisabled || f.Monitors != 3 || f.MonitorsHidden {
@@ -231,6 +189,113 @@ func TestDesktopTabBrowser(t *testing.T) {
 	if strings.Contains(res.Ended.Text, "DISPLAY is not set") || res.Ended.Details != "DISPLAY is not set; X display :0: refused" {
 		t.Errorf("ended: %+v", res.Ended)
 	}
+}
+
+// The console's codecs in a real browser: it tells the gateway it decodes
+// HEVC, Main 10 too, where WebCodecs says so (faked here: headless
+// Chromium has no HEVC decoder); an HEVC stream it then cannot decode
+// makes it ask the host for another codec instead of showing a black
+// picture, and an older host, which cannot switch, gets the old message.
+// A 10-bit stream shows in Stats, and "10-bit colour" in the quality menu
+// asks for it, now and in the next session, keeping the size limit.
+func TestDesktopTabCodecs(t *testing.T) {
+	j := runDesktopScript(t, "desktop_codecs.js")
+	var res struct {
+		Fatal                  string
+		Errors                 []string
+		URL, URL2              string
+		DecodeError            struct{ Codec string }
+		Toast, HUD             string
+		OptionBefore, OptionOn struct {
+			Text     string
+			Disabled bool
+			Quality  string
+		}
+		Configs     []map[string]any
+		Stored      string
+		OldHost     string
+		OldHostSent []map[string]any
+	}
+	if err := json.Unmarshal([]byte(j), &res); err != nil {
+		t.Fatalf("%v: %s", err, j)
+	}
+	if res.Fatal != "" || len(res.Errors) > 0 {
+		t.Fatalf("%s %v", res.Fatal, res.Errors)
+	}
+	t.Logf("%+v", res)
+	q, _ := url.Parse(res.URL)
+	if d := q.Query(); d.Get("decode") != "av1,hevc,h264" || d.Get("decode10") != "av1,hevc" || d.Has("ten_bit") {
+		t.Errorf("first session %s", res.URL)
+	}
+	if res.DecodeError.Codec != "hvc1.1.6.L30.90" || !strings.HasPrefix(res.Toast, "d.fallback ") {
+		t.Errorf("fallback: %+v, toast %q", res.DecodeError, res.Toast)
+	}
+	if !strings.Contains(res.HUD, "AV1 d.hud.10bit (av01.0.04M.10)") {
+		t.Errorf("stats %q", res.HUD)
+	}
+	if res.OptionBefore.Text != "d.q.tenbit.off" || res.OptionBefore.Disabled || res.OptionOn.Text != "d.q.tenbit.on" || res.OptionOn.Quality != "720" {
+		t.Errorf("option %+v then %+v", res.OptionBefore, res.OptionOn)
+	}
+	if len(res.Configs) != 2 || res.Configs[1]["ten_bit"] != true || res.Stored != "1" {
+		t.Errorf("configs %v, stored %q", res.Configs, res.Stored)
+	}
+	if q, _ := url.Parse(res.URL2); q.Query().Get("ten_bit") != "1" || q.Query().Get("max_height") != "720" {
+		t.Errorf("next session %s", res.URL2)
+	}
+	if !strings.HasPrefix(res.OldHost, "d.cannot") || len(res.OldHostSent) > 0 {
+		t.Errorf("older host: %q, sent %v", res.OldHost, res.OldHostSent)
+	}
+}
+
+// runDesktopScript serves the desktop panel (desktopPage) and runs a
+// Playwright script of testdata against it, returning its RESULT.
+func runDesktopScript(t *testing.T, script string) string {
+	t.Helper()
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not installed")
+	}
+	if err := exec.Command("node", "-e", "require('playwright')").Run(); err != nil {
+		t.Skip("the playwright module is not available to node (NODE_PATH)")
+	}
+	page := desktopPage(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/desktop.js", "/style.css", "/i18n.js":
+			http.ServeFile(w, r, filepath.Join("assets", r.URL.Path[1:]))
+		case "/pointer.js", "/audio.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			if r.URL.Path == "/audio.js" {
+				w.Write(desktop.AudioJS)
+			} else {
+				w.Write(desktop.PointerJS)
+			}
+		default:
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, page)
+		}
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", filepath.Join("testdata", script))
+	cmd.Env = append(os.Environ(), "PAGE_URL=http://"+ln.Addr().String()+"/")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("browser script: %v\n%s\n%s", err, stdout.String(), stderr.String())
+	}
+	_, j, ok := strings.Cut(stdout.String(), "RESULT ")
+	if !ok {
+		t.Fatalf("no result:\n%s\n%s", stdout.String(), stderr.String())
+	}
+	return j
 }
 
 // pagePointer is window.remohopDesktop.cursor().

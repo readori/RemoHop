@@ -58,6 +58,7 @@ button.on{background:#7a2020;border-color:#c44}
     <option value="clear">Clear (sharp, 30 fps)</option>
     <option value="balanced">Balanced</option>
     <option value="smooth">Smooth (60 fps, ≤720p)</option>
+    <option value="tenbit" id="otenbit" disabled>10-bit colour: off</option>
   </select>
   <select id="sdisp" title="Monitor to show" class="hidden"></select>
   <button id="block" title="Lock the remote screen">Lock</button>
@@ -108,7 +109,11 @@ button.on{background:#7a2020;border-color:#c44}
   // Decoder errors with no frame decoded in between, and whether the
   // decoder was moved to software because of them (see newDecoder).
   let decodeErrors = 0, softwareDecode = false;
-  let decodable = null;             // codecs this browser decodes, probed once
+  let decodable = null;             // {decode, decode10}: codecs this browser decodes, probed once
+  // 10-bit video ("10-bit colour" in the quality menu), remembered on this
+  // device; fallingBack while the host is asked for another codec.
+  let tenBit = false, fallingBack = false;
+  try { tenBit = localStorage.getItem('remohop.tenbit') === '1'; } catch (e) { /* no storage */ }
   let nextID = 1, recording = false, toastTimer = null;
   const pendingReq = new Map();     // request id -> callback(reply)
   let skippedSeq = -1;              // newest frame skipped but not yet acked
@@ -152,24 +157,68 @@ button.on{background:#7a2020;border-color:#c44}
     toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 5000);
   }
 
-  // The codecs this browser can decode, asked of WebCodecs before the
-  // session starts so the host picks one of them.
+  // The codecs this browser can decode, and those it decodes at 10 bits
+  // (AV1 at 10 bits, HEVC Main 10), asked of WebCodecs before the session
+  // starts so the host picks one of them. The levels are what 1080p60
+  // needs.
   async function probeDecoders() {
     if (decodable) return decodable;
-    const out = [];
+    const out = {decode: [], decode10: []};
     if (typeof VideoDecoder !== 'undefined') {
-      const tries = {av1: 'av01.0.08M.08', h264: 'avc1.64002a'};
-      for (const [name, codec] of Object.entries(tries)) {
-        for (const hw of ['prefer-hardware', 'no-preference']) {
-          if (await supported({codec, codedWidth: 1920, codedHeight: 1080, hardwareAcceleration: hw, optimizeForLatency: true})) {
-            out.push(name);
-            break;
-          }
-        }
+      const tries = [['av1', 'av01.0.08M.08', 'av01.0.08M.10'], ['hevc', 'hvc1.1.6.L123.90', 'hvc1.2.4.L123.90'], ['h264', 'avc1.64002a', '']];
+      for (const [name, codec, codec10] of tries) {
+        if (!await decodes(codec)) continue;
+        out.decode.push(name);
+        if (codec10 && await decodes(codec10)) out.decode10.push(name);
       }
     }
     decodable = out;
     return out;
+  }
+  async function decodes(codec) {
+    for (const hw of ['prefer-hardware', 'no-preference']) {
+      if (await supported({codec, codedWidth: 1920, codedHeight: 1080, hardwareAcceleration: hw, optimizeForLatency: true})) return true;
+    }
+    return false;
+  }
+
+  // codecLabel names the stream's codec for people: AV1, HEVC or H.264,
+  // 10-bit when it is, and the codec string.
+  function codecLabel(h) {
+    const c = h.codec || '';
+    const name = c.startsWith('av01') ? 'AV1' : c.startsWith('avc1') ? 'H.264' : /^(hvc1|hev1)/.test(c) ? 'HEVC' : c;
+    return `${name}${h.bit_depth === 10 ? ' 10-bit' : ''} (${c})`;
+  }
+
+  // codecFallback asks the host for another codec (or for 8 bits instead
+  // of 10) when this browser cannot decode the stream after all. It
+  // resolves true when the host switches (a new hello follows), false for
+  // a host that cannot (an older one) or has nothing else.
+  async function codecFallback(h) {
+    if (!h || !h.codec_fallback || fallingBack) return false;
+    fallingBack = true;
+    const r = await request({type: 'decode_error', codec: h.codec});
+    fallingBack = false;
+    if (r.error) { console.warn('no other codec:', r.error); return false; }
+    toast(`This browser cannot decode ${codecLabel(h)}; the host switches to ${h.bit_depth === 10 ? '8-bit video' : 'another codec'}`);
+    return true;
+  }
+
+  // cannotDecode runs when the decoder cannot take the stream: another
+  // codec first, then the next smaller size (the host follows with a new
+  // hello either way), and with neither the page says so instead of
+  // retrying forever.
+  async function cannotDecode(h, height, why) {
+    resetDecoder();
+    cfg = null;
+    if (await codecFallback(h)) return;
+    const next = fallbackHeights.find(v => v < height);
+    if (next && height > 480) {
+      send({type: 'config', max_height: next});
+      toast(`This browser cannot decode ${h.width}×${h.height}; asking the host for ${next}p`);
+      return;
+    }
+    fatal(`This browser cannot decode the stream (${codecLabel(h)})${why ? ': ' + why : ''}`);
   }
 
   // Skipped frames are acknowledged only once the decoder has caught up:
@@ -209,10 +258,10 @@ button.on{background:#7a2020;border-color:#c44}
     ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
     ws.onopen = async () => {
-      const decode = await probeDecoders();
+      const {decode, decode10} = await probeDecoders();
       // cursor: this page draws the remote pointer itself (see "The
       // remote pointer" below).
-      send({type: 'caps', decode, cursor: true});
+      send({type: 'caps', decode, decode10, ten_bit: tenBit, cursor: true});
     };
     ws.onmessage = e => {
       if (typeof e.data === 'string') onText(JSON.parse(e.data));
@@ -279,30 +328,24 @@ button.on{background:#7a2020;border-color:#c44}
 
   // A decoder can accept a configuration and then fail on every frame
   // (hardware decoders, Android's in particular). Two errors with no frame
-  // decoded between move it to software; two more ask the host for the
-  // next smaller size; with none left the page says so instead of
-  // retrying forever.
+  // decoded between move it to software; two more (or a decoder that
+  // refuses the configuration in software too) ask the host for another
+  // codec, then for the next smaller size; with none left the page says
+  // so instead of retrying forever (cannotDecode).
   function newDecoder() {
     decoder = new VideoDecoder({output: onFrame, error: e => {
       st.errors++;
       decodeErrors++;
       console.warn('decoder error', e);
       if (!cfg) return;
-      if (decodeErrors >= 2 && !softwareDecode) {
+      const unsupported = e && e.name === 'NotSupportedError';
+      if (!softwareDecode && (decodeErrors >= 2 || unsupported)) {
         softwareDecode = true;
         cfg = {...cfg, hardwareAcceleration: 'prefer-software'};
         toast('The hardware video decoder fails here; decoding in software');
-      } else if (decodeErrors >= 4) {
+      } else if (decodeErrors >= 4 || unsupported) {
         decodeErrors = 0;
-        const next = fallbackHeights.find(v => v < cfg.codedHeight);
-        resetDecoder();
-        if (next && cfg.codedHeight > 480) {
-          cfg = null;
-          send({type: 'config', max_height: next});
-          toast(`This browser fails to decode ${hello.width}×${hello.height}; asking the host for ${next}p`);
-        } else {
-          fatal(`This browser cannot decode the stream (${hello ? hello.codec : ''}): ${e && e.message || e}`);
-        }
+        cannotDecode(hello, cfg.codedHeight, e && e.message || String(e));
         return;
       }
       // The decoder is closed after an error: rebuild it and resync on a
@@ -326,8 +369,19 @@ button.on{background:#7a2020;border-color:#c44}
     return out;
   }
 
+  // The 10-bit option says whether it is on, and is offered where the
+  // host can switch this session to 10-bit (its encoder and this browser
+  // can both do it).
+  function tenBitOption() {
+    const o = $('otenbit');
+    o.textContent = '10-bit colour: ' + (tenBit ? 'on' : 'off');
+    o.disabled = !(hello && (hello.ten_bit_available || hello.bit_depth === 10));
+    o.title = o.disabled ? 'Unavailable: needs an encoder with a 10-bit mode on the host (a GPU HEVC or AV1 encoder) and a browser that decodes HEVC Main 10 or 10-bit AV1' : '';
+  }
+
   // Enable the controls the host offers, and say why the others are off.
   function updateControls(h) {
+    tenBitOption();
     canInput = h.input && !h.view_only;
     inputOK = canInput && !viewOnly;
     if (cur.locked && (!inputOK || !h.relative)) document.exitPointerLock();
@@ -380,9 +434,10 @@ button.on{background:#7a2020;border-color:#c44}
     }
     const want = {codec: h.codec, codedWidth: h.width, codedHeight: h.height,
                   optimizeForLatency: true, hardwareAcceleration: softwareDecode ? 'prefer-software' : 'prefer-hardware'};
-    // H.264 frames arrive as length-prefixed NAL units: the avcC record
-    // as description tells the decoder so (no Annex-B start codes).
-    if (h.codec.startsWith('avc1')) want.description = bytesOf(h.codec_config);
+    // H.264 and HEVC frames arrive as length-prefixed NAL units: the avcC
+    // or hvcC record as description tells the decoder so (no Annex-B start
+    // codes).
+    if (/^(avc1|hvc1|hev1)/.test(h.codec)) want.description = bytesOf(h.codec_config);
     const sameDesc = (a, b) => (!a && !b) || (a && b && a.length === b.length && a.every((v, i) => v === b[i]));
     if (cfg && cfg.codec === want.codec && cfg.codedWidth === want.codedWidth &&
         cfg.codedHeight === want.codedHeight && sameDesc(cfg.description, want.description) &&
@@ -395,17 +450,8 @@ button.on{background:#7a2020;border-color:#c44}
       want.hardwareAcceleration = 'no-preference';
       if (!await supported(want)) {
         configuring = false;
-        // Too large for this decoder: ask the host for the next smaller
-        // size (it follows with a new hello) before giving up.
-        const next = fallbackHeights.find(v => v < h.height);
-        if (next && h.height > 480) {
-          resetDecoder();
-          cfg = null;
-          send({type: 'config', max_height: next});
-          toast(`This browser cannot decode ${h.width}×${h.height}; asking the host for ${next}p`);
-          return;
-        }
-        fatal(`This browser cannot decode ${h.codec} with WebCodecs.`);
+        // Another codec, or else a smaller size, before giving up.
+        cannotDecode(h, h.height, 'WebCodecs does not support it here');
         return;
       }
     }
@@ -672,7 +718,7 @@ button.on{background:#7a2020;border-color:#c44}
     if (!hello || $('hud').classList.contains('hidden')) return;
     const h = st.host || {};
     $('hud').textContent =
-      `${hello.width}×${hello.height}  ${hello.codec}\n` +
+      `${hello.width}×${hello.height}  ${codecLabel(hello)}\n` +
       `${hello.encoder}${hello.hardware ? ' (GPU)' : ' (CPU)'}  target ${((h.bitrate || hello.bitrate) / 1e6).toFixed(1)} Mbit/s\n` +
       `${st.fps.toFixed(0)} fps  ${st.mbps.toFixed(2)} Mbit/s\n` +
       `latency ${st.latency ? st.latency.toFixed(0) + ' ms' : 'n/a'}  rtt ${st.rtt.toFixed(1)} ms  decode ${st.decodeMs.toFixed(1)} ms\n` +
@@ -754,6 +800,17 @@ button.on{background:#7a2020;border-color:#c44}
     const q = $('squal').value;
     $('squal').value = '';
     if (!q || !hello) return;
+    if (q === 'tenbit') {
+      // Smoother gradients where the host's encoder and this browser can;
+      // the colours stay the same (SDR).
+      tenBit = !tenBit;
+      try { localStorage.setItem('remohop.tenbit', tenBit ? '1' : '0'); } catch (e) { /* no storage */ }
+      tenBitOption();
+      send({type: 'config', ten_bit: tenBit});
+      toast(tenBit ? '10-bit colour on' : '10-bit colour off');
+      canvas.focus();
+      return;
+    }
     const w = hello.screen_width || hello.width, h = hello.screen_height || hello.height;
     const presets = {
       // Twice the automatic bits per pixel of a fast path, at half the frame rate.

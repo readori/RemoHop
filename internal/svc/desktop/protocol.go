@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"strconv"
+	"strings"
 )
 
 // Wire protocol of the "desktop" service.
@@ -17,8 +20,8 @@ import (
 //	                       or the host's owner switches input off or on
 //	                       (Hello.Input; the encoder is restarted for it)
 //	  'V' video            frameHeaderLen-byte header + one frame: an AV1
-//	                       temporal unit, or an H.264 access unit as
-//	                       length-prefixed NAL units (as in MP4)
+//	                       temporal unit, or an H.264 or HEVC access unit
+//	                       as length-prefixed NAL units (as in MP4)
 //	  'S' JSON HostStats   about once a second
 //	  'P' JSON pong        answer to a ping, for clock-offset estimation
 //	  'R' JSON Reply       outcome of a control that carried an id
@@ -26,8 +29,8 @@ import (
 //	                       only after a Hello with Cursor set (see below)
 //	  'E' JSON {"error"}   fatal error; the host closes the stream after it
 //	client -> host: wire JSON messages (Control)
-//	  ack, keyframe, behind, config, ping, cursor, input events, and the
-//	  host controls type, lock, block_input and blackout
+//	  ack, keyframe, behind, config, ping, cursor, decode_error, input
+//	  events, and the host controls type, lock, block_input and blackout
 //
 // A request with Probe set is answered with one 'I' frame (JSON HostInfo)
 // and nothing is captured.
@@ -59,6 +62,30 @@ import (
 // instead of moving it first. Like every input event they need the
 // session to have input; an older host ignores them, so a client sends
 // them only to a host that says it takes them.
+//
+// Codecs. The host encodes AV1, HEVC or H.264 and picks among the codecs
+// the client says it decodes. Options.Decode, the original list, names
+// only "av1" and "h264": a host that predates HEVC refuses any other name
+// as unknown. A client that decodes HEVC lists every codec in
+// Options.Codecs as well, which such a host ignores, and keeps HEVC out of
+// Decode. A host that knows Codecs uses it instead of Decode; a client
+// that sends neither gets AV1 or H.264, never HEVC, as before.
+//
+// 10-bit. A client that decodes some codecs at 10 bits per sample lists
+// them in Options.Codecs10 and asks for it with Options.TenBit (or later
+// with a config control). The host encodes 10-bit only where the encoder
+// it uses can and the client decodes that codec at 10 bits; the choice of
+// encoder stays the same. Hello.TenBitAvailable says whether the session
+// could switch to 10-bit, Hello.BitDepth what the stream is. The colours
+// stay SDR BT.709: 10 bits only make gradients smoother.
+//
+// Decoder failure. A host that sets Hello.CodecFallback takes a
+// "decode_error" control naming the codec string the client failed to
+// decode: if that stream was 10-bit the host goes back to 8 bits,
+// otherwise it leaves that codec out for the rest of the session and
+// restarts with the next codec the client decodes. The control is
+// answered with a Reply; an error means there is nothing else to try and
+// the stream goes on as it was. A client never sends it to an older host.
 
 // ServiceName is the peer service the host registers.
 const ServiceName = "desktop"
@@ -144,13 +171,25 @@ type Options struct {
 	// of the host's automatic choice.
 	Encoder string `json:"encoder,omitempty"`
 
-	// Codec restricts the video codec to "av1" or "h264"; empty lets the
-	// host choose (AV1 with a GPU AV1 encoder, else H.264; software AV1 only
-	// for a viewer that decodes nothing else).
+	// Codec restricts the video codec to "av1", "hevc" or "h264"; empty
+	// lets the host choose (AV1 with a GPU AV1 encoder, else HEVC with a
+	// GPU HEVC encoder, else H.264; software AV1 or HEVC only for a viewer
+	// that decodes nothing else). A host that predates HEVC refuses "hevc".
 	Codec string `json:"codec,omitempty"`
-	// Decode lists the codecs the viewer can decode ("av1", "h264"); empty
-	// means both. The host never picks a codec outside it.
+	// Decode lists the codecs the viewer can decode, of "av1" and "h264"
+	// only (see "Codecs" above); empty means both. The host never picks a
+	// codec outside it.
 	Decode []string `json:"decode,omitempty"`
+	// Codecs lists every codec the viewer can decode, "hevc" included. A
+	// host that knows it uses it instead of Decode. SetDecodable fills
+	// both.
+	Codecs []string `json:"codecs,omitempty"`
+	// Codecs10 lists the codecs the viewer decodes at 10 bits per sample
+	// (HEVC Main 10, AV1 Main at 10 bits). With TenBit and no list, any.
+	Codecs10 []string `json:"codecs_10bit,omitempty"`
+	// TenBit asks for 10-bit video where the encoder and the viewer allow
+	// it (see "10-bit" above); off by default.
+	TenBit bool `json:"ten_bit,omitempty"`
 	// Probe asks only for the host's HostInfo; see Probe.
 	Probe bool `json:"probe,omitempty"`
 	// Cursor says the client draws the mouse pointer itself: the host may
@@ -201,20 +240,60 @@ func (o *Options) normalize() error {
 		return fmt.Errorf("unknown encoder %q", o.Encoder)
 	}
 	if !validCodec(o.Codec) && o.Codec != "" {
-		return fmt.Errorf("unknown codec %q (want av1 or h264)", o.Codec)
+		return fmt.Errorf("unknown codec %q (want av1, hevc or h264)", o.Codec)
 	}
-	if len(o.Decode) > 8 {
-		return errors.New("too many decodable codecs")
-	}
-	for _, c := range o.Decode {
-		if !validCodec(c) {
-			return fmt.Errorf("unknown codec %q (want av1 or h264)", c)
+	for _, list := range [][]string{o.Decode, o.Codecs, o.Codecs10} {
+		if len(list) > 8 {
+			return errors.New("too many decodable codecs")
+		}
+		for _, c := range list {
+			if !validCodec(c) {
+				return fmt.Errorf("unknown codec %q (want av1, hevc or h264)", c)
+			}
 		}
 	}
 	return nil
 }
 
-func validCodec(c string) bool { return c == codecAV1 || c == codecH264 }
+func validCodec(c string) bool { return c == codecAV1 || c == codecH264 || c == codecHEVC }
+
+// SetDecodable records what the viewer decodes: codecs (any of "av1",
+// "hevc", "h264") and, of those, the ones it decodes at 10 bits. It fills
+// Codecs, and Decode for hosts that predate HEVC (see "Codecs" above).
+// Unknown names and repeats are left out.
+func (o *Options) SetDecodable(codecs, codecs10 []string) {
+	o.Codecs, o.Decode, o.Codecs10 = nil, nil, nil
+	for _, c := range codecs {
+		if validCodec(c) && !slices.Contains(o.Codecs, c) {
+			o.Codecs = append(o.Codecs, c)
+			if c != codecHEVC {
+				o.Decode = append(o.Decode, c)
+			}
+		}
+	}
+	for _, c := range codecs10 {
+		if slices.Contains(o.Codecs, c) && !slices.Contains(o.Codecs10, c) {
+			o.Codecs10 = append(o.Codecs10, c)
+		}
+	}
+}
+
+// decodable is the list of codecs the viewer decodes, nil if it did not
+// say (AV1 and H.264 then; see encRequest.allows).
+func (o Options) decodable() []string {
+	if len(o.Codecs) > 0 {
+		return slices.Clone(o.Codecs)
+	}
+	return slices.Clone(o.Decode)
+}
+
+// decodes10 reports whether the viewer decodes codec at 10 bits.
+func (o Options) decodes10(codec string) bool {
+	if len(o.Codecs10) == 0 {
+		return o.TenBit
+	}
+	return slices.Contains(o.Codecs10, codec)
+}
 
 // DisplayInfo is one monitor of the host, in screen pixels.
 type DisplayInfo struct {
@@ -244,8 +323,8 @@ type HostInfo struct {
 	ScreenWidth  int           `json:"screen_width,omitempty"`
 	ScreenHeight int           `json:"screen_height,omitempty"`
 	Displays     []DisplayInfo `json:"displays,omitempty"`
-	// Encoders maps each codec the host can encode ("av1", "h264") to the
-	// encoder it would use.
+	// Encoders maps each codec the host can encode ("av1", "hevc",
+	// "h264") to the encoder it would use.
 	Encoders map[string]string `json:"encoders"`
 	// Input reports whether a session could send input; InputError says
 	// why not.
@@ -263,13 +342,22 @@ type Hello struct {
 	FPS     int   `json:"fps"`
 	Bitrate int64 `json:"bitrate"`
 	// Codec is the WebCodecs codec string: av01.P.LLT.DD for AV1,
-	// avc1.PPCCLL for H.264.
+	// avc1.PPCCLL for H.264, hvc1.P.C.TLL.CC for HEVC.
 	Codec string `json:"codec"`
 	// CodecConfig is the codec's MP4 configuration record: av1C for AV1,
-	// avcC for H.264 (which is also the WebCodecs "description" that makes
-	// a decoder take length-prefixed NAL units).
+	// avcC for H.264, hvcC for HEVC (for the last two also the WebCodecs
+	// "description" that makes a decoder take length-prefixed NAL units).
 	CodecConfig []byte `json:"codec_config,omitempty"`
-	Encoder     string `json:"encoder"`
+	// BitDepth is 10 for a 10-bit stream; 0 means 8.
+	BitDepth int `json:"bit_depth,omitempty"`
+	// TenBitAvailable says the session can switch to 10-bit (or is
+	// 10-bit): the encoder can and the client decodes the codec at 10
+	// bits. A config control with TenBit switches.
+	TenBitAvailable bool `json:"ten_bit_available,omitempty"`
+	// CodecFallback says the host takes the "decode_error" control (see
+	// "Decoder failure" above). Older hosts do not set it.
+	CodecFallback bool   `json:"codec_fallback,omitempty"`
+	Encoder       string `json:"encoder"`
 	// Hardware is true for GPU encoders.
 	Hardware bool `json:"hardware"`
 	// ScreenWidth/ScreenHeight are the captured area in host pixels, when
@@ -308,8 +396,46 @@ type Hello struct {
 	Relative bool `json:"relative,omitempty"`
 }
 
-// IsH264 reports whether the stream is H.264 (otherwise it is AV1).
-func (h Hello) IsH264() bool { return len(h.Codec) > 4 && h.Codec[:4] == "avc1" }
+// IsH264 reports whether the stream is H.264.
+func (h Hello) IsH264() bool { return codecFamily(h.Codec) == codecH264 }
+
+// IsHEVC reports whether the stream is HEVC.
+func (h Hello) IsHEVC() bool { return codecFamily(h.Codec) == codecHEVC }
+
+// codecBitDepth is the bit depth a WebCodecs codec string announces: the
+// last field of an AV1 one, 10 for the Main 10 profile of HEVC, else 8.
+func codecBitDepth(codec string) int {
+	switch codecFamily(codec) {
+	case codecAV1:
+		if f := strings.Split(codec, "."); len(f) >= 4 {
+			if d, err := strconv.Atoi(f[3]); err == nil {
+				return d
+			}
+		}
+	case codecHEVC:
+		if f := strings.Split(codec, "."); len(f) >= 2 && strings.TrimLeft(f[1], "ABC") == "2" {
+			return 10
+		}
+	}
+	return 8
+}
+
+// codecFamily is the codec ("av1", "hevc", "h264") of a WebCodecs codec
+// string, or "".
+func codecFamily(codec string) string {
+	if len(codec) < 5 || codec[4] != '.' {
+		return ""
+	}
+	switch codec[:4] {
+	case "av01":
+		return codecAV1
+	case "avc1":
+		return codecH264
+	case "hvc1", "hev1":
+		return codecHEVC
+	}
+	return ""
+}
 
 // Reply is the host's answer to a control sent with an id.
 type Reply struct {
@@ -367,6 +493,11 @@ type Control struct {
 	MaxHeight int     `json:"max_height,omitempty"`
 	Scale     float64 `json:"scale,omitempty"`
 	Display   *int    `json:"display,omitempty"`
+	TenBit    *bool   `json:"ten_bit,omitempty"`
+
+	// decode_error: the codec string of the stream the client failed to
+	// decode.
+	Codec string `json:"codec,omitempty"`
 
 	// host controls
 	Text string `json:"text,omitempty"` // type
@@ -397,6 +528,9 @@ const (
 	// off to draw it into the video again. The host restarts its encoder
 	// to apply it; the next Hello says what it does.
 	ctlCursor = "cursor"
+	// ctlDecodeError: the client cannot decode the stream whose codec
+	// string is Codec; only to a host whose Hello sets CodecFallback.
+	ctlDecodeError = "decode_error"
 	// Host controls; each is answered with a Reply.
 	ctlType       = ControlType
 	ctlLock       = ControlLock
@@ -470,4 +604,7 @@ type Config struct {
 	// Display switches to another monitor (see Options.Display; DisplayAll
 	// shows every monitor); nil keeps the current one.
 	Display *int
+	// TenBit switches 10-bit video on or off (see Hello.TenBitAvailable);
+	// nil keeps it as it is.
+	TenBit *bool
 }

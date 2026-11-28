@@ -161,3 +161,205 @@ func TestAutoBitrateHighFrameRate(t *testing.T) {
 		t.Fatalf("4K144 fast: %d, want the cap", got)
 	}
 }
+
+// TestSelectCodecHEVC covers HEVC in the choice: a GPU HEVC encoder after
+// a GPU AV1 one and before H.264, only for a viewer that says it decodes
+// HEVC (an older viewer, or one that does not say, gets exactly what it
+// got before), libx265 only when nothing better qualifies.
+func TestSelectCodecHEVC(t *testing.T) {
+	everything := []string{"av1_nvenc", "libsvtav1", "libaom-av1", "hevc_nvenc", "hevc_vaapi", "libx265", "h264_nvenc", "h264_vaapi", "libx264"}
+	noAV1HW := []string{"libsvtav1", "libaom-av1", "hevc_nvenc", "hevc_vaapi", "libx265", "h264_nvenc", "h264_vaapi", "libx264"}
+	sw := []string{"libsvtav1", "libaom-av1", "libx265", "libx264"}
+	all, legacy := []string{"av1", "hevc", "h264"}, []string{"av1", "h264"}
+	cases := []struct {
+		name   string
+		works  []string
+		req    encRequest
+		want   string
+		errHas string
+	}{
+		{"gpu av1 first", everything, encRequest{decode: all}, "av1_nvenc", ""},
+		{"gpu hevc before gpu h264", noAV1HW, encRequest{decode: all}, "hevc_nvenc", ""},
+		{"second gpu hevc encoder", []string{"hevc_vaapi", "h264_nvenc", "libx264"}, encRequest{decode: all}, "hevc_vaapi", ""},
+		{"old viewer: gpu h264 as before", noAV1HW, encRequest{decode: legacy}, "h264_nvenc", ""},
+		{"silent viewer: gpu h264 as before", noAV1HW, encRequest{}, "h264_nvenc", ""},
+		{"viewer without hevc", noAV1HW, encRequest{decode: []string{"h264"}}, "h264_nvenc", ""},
+		{"cpu only: x264 before x265", sw, encRequest{decode: all}, "libx264", ""},
+		{"cpu only, no h264 decoder: fast svt before x265", sw, encRequest{decode: []string{"av1", "hevc"}}, "libsvtav1", ""},
+		{"hevc-only viewer: x265", sw, encRequest{decode: []string{"hevc"}}, "libx265", ""},
+		{"forced hevc, silent viewer (the Go API)", noAV1HW, encRequest{codec: "hevc"}, "hevc_nvenc", ""},
+		{"forced hevc in software", sw, encRequest{codec: "hevc", decode: all}, "libx265", ""},
+		{"forced hevc the viewer cannot decode", sw, encRequest{codec: "hevc", decode: legacy}, "", "cannot decode"},
+		{"after h264 failed in the viewer", noAV1HW, encRequest{decode: []string{"av1", "hevc"}, exclude: []string{"hevc_nvenc"}}, "hevc_vaapi", ""},
+		{"nothing works", nil, encRequest{decode: all}, "", "no working AV1, HEVC or H.264 encoder"},
+		{"nothing works, hevc only", nil, encRequest{decode: []string{"hevc"}}, "", "no working HEVC encoder"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e, err := selectEncoder(context.Background(), fakeFFmpeg(t, everything, c.works, "1.7.0"), c.req)
+			if c.errHas != "" {
+				if err == nil || !strings.Contains(err.Error(), c.errHas) {
+					t.Fatalf("error %v, want %q", err, c.errHas)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e.name != c.want {
+				t.Fatalf("selected %s, want %s", e.name, c.want)
+			}
+		})
+	}
+}
+
+// Each HEVC encoder runs for low delay: no B-frames, CBR with the
+// session's buffer, the key frame interval asked for, IDR key frames where
+// the encoder has a switch for them, and Main 10 with a 10-bit input
+// format when asked.
+func TestHEVCEncoderArgs(t *testing.T) {
+	p := encParams{fps: 60, bitrate: 8_000_000, gop: 600, pixels: 1920 * 1080}
+	want := map[string][]string{
+		"hevc_nvenc":        {"-preset p1", "-tune ull", "-zerolatency 1", "-delay 0", "-rc cbr", "-bf 0", "-forced-idr 1", "-g 600", "-bufsize 800000"},
+		"hevc_qsv":          {"-preset veryfast", "-low_delay_brc 1", "-async_depth 1", "-bf 0", "-forced_idr 1", "-g 600"},
+		"hevc_vaapi":        {"-rc_mode CBR", "-async_depth 1", "-bf 0", "-g 600"},
+		"hevc_amf":          {"-usage ultralowlatency", "-quality speed", "-rc cbr", "-bf 0", "-header_insertion_mode idr", "-g 600"},
+		"hevc_videotoolbox": {"-realtime 1", "-allow_sw 0", "-bf 0", "-g 600"},
+		"libx265":           {"-preset ultrafast", "-tune zerolatency", "-forced-idr 1", "-g 600", "-keyint_min 600", "-bufsize 2000000"},
+	}
+	for name, parts := range want {
+		e := lookupEncoder(name)
+		if e == nil || e.codec != codecHEVC || e.pixFmt == "" || e.pixFmt10 == "" || e.hw != (name != "libx265") {
+			t.Fatalf("%s: %+v", name, e)
+		}
+		for _, tenBit := range []bool{false, true} {
+			p.tenBit = tenBit
+			args := strings.Join(e.args(p), " ")
+			if !strings.HasPrefix(args, "-c:v "+name+" ") || !strings.Contains(args, "-b:v 8000000") {
+				t.Errorf("%s: %s", name, args)
+			}
+			for _, w := range parts {
+				if !strings.Contains(args, w) {
+					t.Errorf("%s: no %q in %s", name, w, args)
+				}
+			}
+			if name == "libx265" {
+				// x265 takes its profile from the input format.
+				for _, w := range []string{"frame-threads=1", "rc-lookahead=0", "bframes=0", "open-gop=0", "scenecut=0", "repeat-headers=1", "fps=60/1"} {
+					if !strings.Contains(args, w) {
+						t.Errorf("libx265: no %q in %s", w, args)
+					}
+				}
+				continue
+			}
+			profile := "-profile:v main"
+			if tenBit {
+				profile = "-profile:v main10"
+			}
+			if !strings.HasSuffix(args, profile) {
+				t.Errorf("%s (10-bit %v): %s, want %s", name, tenBit, args, profile)
+			}
+		}
+	}
+	if e := lookupEncoder("hevc_vaapi"); e.preInput == nil || !strings.HasSuffix(e.pixFmt10, "hwupload") || !strings.Contains(e.pixFmt10, "p010") {
+		t.Errorf("hevc_vaapi: %+v", e)
+	}
+	// 10-bit modes: GPU AV1 encoders and SVT-AV1 too, never H.264.
+	for _, e := range encoders {
+		if ten := e.pixFmt10 != ""; ten != (e.codec == codecHEVC || e.codec == codecAV1 && e.name != "libaom-av1") {
+			t.Errorf("%s: 10-bit mode %q", e.name, e.pixFmt10)
+		}
+	}
+}
+
+// fakeFFmpeg10 is fakeFFmpeg whose test encodes of 10-bit video (a 10-bit
+// pixel format in the arguments) succeed only for works10, and which
+// counts the 10-bit test encodes in a file next to it.
+func fakeFFmpeg10(t *testing.T, listed, works, works10 []string) (ffmpeg, count string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a POSIX shell")
+	}
+	dir := t.TempDir()
+	count = filepath.Join(dir, "count10")
+	var list strings.Builder
+	for _, e := range listed {
+		list.WriteString(" V....D " + e + " some encoder\n")
+	}
+	script := "#!/bin/sh\n" +
+		"case \"$*\" in *-encoders*) cat <<'LIST'\nEncoders:\n ------\n" + list.String() + "LIST\nexit 0;; esac\n" +
+		"enc=; prev=\nfor a in \"$@\"; do [ \"$prev\" = -c:v ] && enc=$a; prev=$a; done\n" +
+		"ok=\" " + strings.Join(works, " ") + " \"\n" +
+		"case \"$*\" in *p010*|*10le*) echo x >> '" + count + "'; ok=\" " + strings.Join(works10, " ") + " \";; esac\n" +
+		"case \"$ok\" in *\" $enc \"*) exit 0;; esac\necho \"$enc: cannot initialise\" >&2\nexit 1\n"
+	ffmpeg = filepath.Join(dir, "ffmpeg")
+	if err := os.WriteFile(ffmpeg, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return ffmpeg, count
+}
+
+// 10-bit video is offered where the session's encoder has a 10-bit mode
+// that works here and the viewer decodes the codec at 10 bits; the test
+// encode runs once per binary.
+func TestTenBitAvailable(t *testing.T) {
+	listed := []string{"hevc_nvenc", "hevc_qsv", "h264_nvenc", "libx264"}
+	cases := []struct {
+		name    string
+		works   []string
+		works10 []string
+		opts    Options
+		want    bool
+	}{
+		{"hevc main 10", listed, []string{"hevc_nvenc"}, Options{Codecs: []string{"hevc", "h264"}, Codecs10: []string{"hevc"}}, true},
+		{"asked for, without a list (the Go API)", listed, []string{"hevc_nvenc"}, Options{Codec: "hevc", TenBit: true}, true},
+		{"viewer decodes hevc at 8 bits only", listed, []string{"hevc_nvenc"}, Options{Codecs: []string{"hevc", "h264"}, Codecs10: []string{"av1"}}, false},
+		{"viewer says nothing about 10 bits", listed, []string{"hevc_nvenc"}, Options{Codecs: []string{"hevc", "h264"}}, false},
+		{"encoder has no 10-bit mode here", listed, nil, Options{Codecs: []string{"hevc", "h264"}, Codecs10: []string{"hevc"}}, false},
+		{"h264 has no 10-bit mode", []string{"libx264"}, []string{"libx264"}, Options{Codecs: []string{"h264"}, Codecs10: []string{"h264"}, TenBit: true}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ffmpeg, count := fakeFFmpeg10(t, listed, c.works, c.works10)
+			h := &hostSession{ffmpeg: ffmpeg, opts: c.opts, decode: c.opts.decodable(), tenBitWant: c.opts.TenBit}
+			var err error
+			if h.enc, err = selectEncoder(context.Background(), ffmpeg, h.request()); err != nil {
+				t.Fatal(err)
+			}
+			h.updateTenBit(context.Background())
+			if h.tenBitOK != c.want {
+				t.Fatalf("encoder %s: 10-bit available %v, want %v", h.enc.name, h.tenBitOK, c.want)
+			}
+			h.updateTenBit(context.Background())
+			if b, _ := os.ReadFile(count); len(b) > 2 {
+				t.Errorf("%d 10-bit test encodes, want at most one", len(b)/2)
+			}
+		})
+	}
+}
+
+// The real ffmpeg's libx265 passes its test encodes, 8 and 10-bit, into
+// FLV as a session writes it (ffmpeg 6.1 and newer).
+func TestProbeHEVCRealFFmpeg(t *testing.T) {
+	ffmpeg, err := ffmpegPath()
+	if err != nil {
+		t.Skip("no ffmpeg")
+	}
+	names, err := listEncoders(context.Background(), ffmpeg)
+	if err != nil || !names["libx265"] {
+		t.Skip("ffmpeg has no libx265")
+	}
+	e, err := selectEncoder(context.Background(), ffmpeg, encRequest{decode: []string{"hevc"}})
+	if err != nil {
+		if strings.Contains(err.Error(), "flv") {
+			t.Skipf("this ffmpeg cannot write HEVC into FLV (before 6.1): %v", err)
+		}
+		t.Fatal(err)
+	}
+	if e.codec != codecHEVC {
+		t.Fatalf("selected %s", e.name)
+	}
+	if err := probeTenBit(context.Background(), ffmpeg, lookupEncoder("libx265")); err != nil {
+		t.Errorf("libx265 Main 10: %v", err)
+	}
+}
