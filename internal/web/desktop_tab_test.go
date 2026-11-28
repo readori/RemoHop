@@ -444,6 +444,7 @@ func TestDesktopTabZoom(t *testing.T) {
 		Pointer struct {
 			At      []float64
 			Overlay *struct{ X, Y float64 }
+			Cell    float64 // one stream pixel, in CSS pixels
 		}
 		PointerOutside *struct{ X, Y float64 }
 	}
@@ -518,8 +519,10 @@ func TestDesktopTabZoom(t *testing.T) {
 	if r := res.Desktop.Reshown; r == nil || math.Abs(r.Px.X-W/2) > 4 || math.Abs(r.Px.Y-H/2) > 4 || r.Keyframes < 1 || r.ModeKeyframes < 1 {
 		t.Errorf("shown again: %+v (want the middle of the picture drawn, key frames asked for)", r)
 	}
-	if p := res.Desktop.Pointer; p.Overlay == nil || math.Abs(p.Overlay.X-p.At[0]) > 1.5 || math.Abs(p.Overlay.Y-p.At[1]) > 1.5 || res.Desktop.PointerOutside != nil {
-		t.Errorf("remote pointer at 4x: drawn at %+v, want %v; outside the part shown: %+v", p.Overlay, p.At, res.Desktop.PointerOutside)
+	// The point asked about lies somewhere in its stream pixel, which at
+	// 4x spans more than one CSS pixel: within a pixel of it.
+	if p := res.Desktop.Pointer; p.Overlay == nil || math.Abs(p.Overlay.X-p.At[0]) > math.Max(1.5, p.Cell+0.5) || math.Abs(p.Overlay.Y-p.At[1]) > math.Max(1.5, p.Cell+0.5) || res.Desktop.PointerOutside != nil {
+		t.Errorf("remote pointer at 4x: drawn at %+v, want %v (a stream pixel is %v CSS pixels); outside the part shown: %+v", p.Overlay, p.At, p.Cell, res.Desktop.PointerOutside)
 	}
 	if a := res.App; !a.App || a.Zoom < 2 || a.MobileZoom != a.Zoom || a.Transform != "" || a.PageScale != 1 || len(a.Errors) > 0 {
 		t.Errorf("pinch in the phone apps (remohop-mobile.js): %+v", a)
