@@ -24,8 +24,9 @@ import "strings"
 //     colour description at all, and an unlabelled limited-range BT.709
 //     stream is exactly what a browser assumes), and for the GPU chains of
 //     Quick Sync and AMF, whose converters are told to produce it.
-//   - colorRGB601: NVENC fed RGB textures (the zero-copy chain) converts
-//     itself with BT.601 at limited range and writes that matrix into the
+//   - colorRGB601: NVENC fed RGB textures (the zero-copy chain), and Quick
+//     Sync's encoder fed them unconverted (qsvDirectChain), convert
+//     themselves with BT.601 at limited range and writes that matrix into the
 //     stream; browsers ignore a matrix that comes without primaries and
 //     transfer, so those are labelled too, and then honour BT.601.
 type colorMode int
@@ -93,11 +94,16 @@ func (e *encoder) cpuColor(pixels, fps int) colorMode {
 // cpuColor). A variable so tests can choose.
 var fullRangeRate = 1920 * 1080 * 30
 
-// gpuColor is what the capture's GPU chain (captureSpec.gpu) hands e: NVENC
-// converts RGB textures itself; the other chains are set up to convert to
-// limited-range BT.709 (see ddagrabGPU).
-func gpuColor(e *encoder) colorMode {
-	if strings.HasSuffix(e.name, "_nvenc") {
+// qsvDirectChain hands Quick Sync's encoder the captured BGRA textures
+// mapped into its device, unconverted: the encoder converts them itself.
+const qsvDirectChain = "hwmap=derive_device=qsv,format=qsv"
+
+// gpuColor is what the capture's GPU chain (captureSpec.gpu), chain, hands e:
+// NVENC, and Quick Sync's encoder fed qsvDirectChain, convert RGB textures
+// themselves; the other chains are set up to convert to limited-range
+// BT.709 (see ddagrabGPU).
+func gpuColor(e *encoder, chain string) colorMode {
+	if strings.HasSuffix(e.name, "_nvenc") || (strings.HasSuffix(e.name, "_qsv") && chain == qsvDirectChain) {
 		return colorRGB601
 	}
 	return colorLimited
