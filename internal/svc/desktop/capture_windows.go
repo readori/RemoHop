@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -225,36 +226,50 @@ func ddaReason(out string, err error) string {
 // encoder. At 1440p and 4K that round trip is what keeps 60 fps out of
 // reach and adds milliseconds to every frame. NVENC and AMF encode BGRA
 // D3D11 textures themselves (ffmpeg's own ddagrab example feeds h264_nvenc
-// directly); Quick Sync needs the frames mapped into its device and
-// converted to NV12 by its video processor. NVENC converts RGB with BT.601
+// directly); Quick Sync takes the frames mapped into its device, converted
+// to NV12 by its video processor or, where that processor cannot make the
+// NV12 texture (Skylake's HD 520: "Could not create the texture
+// (80070057)"), as they are: the encoder converts BGRA itself
+// (qsvDirectChain). NVENC and Quick Sync's encoder convert RGB with BT.601
 // at limited range, Quick Sync's processor is told to produce limited-range
-// BT.709 and AMF's encoder converts as its colour options say (gpuColor
-// and colorMode). A chain is used only after a
-// test run of ddagrab into the session's encoder works on this machine
-// (cached like the ddagrab probe), and only when the picture is not scaled.
+// BT.709 and AMF's encoder converts as its colour options say (gpuColor and
+// colorMode). A chain is used only after a test run of ddagrab into the
+// session's encoder works on this machine (cached like the ddagrab probe;
+// the alternatives are tried in order), and only when the picture is not
+// scaled or the chain can scale.
 //
 // The chains are 8-bit: a 10-bit session uses the default chain, which
 // converts to the encoder's 10-bit format on the CPU.
-var ddagrabGPU = map[string]string{
-	"h264_nvenc": "",
-	"hevc_nvenc": "",
-	"av1_nvenc":  "",
-	"h264_amf":   "",
-	"hevc_amf":   "",
-	"av1_amf":    "",
-	"h264_qsv":   "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv",
-	"hevc_qsv":   "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv",
-	"av1_qsv":    "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv",
+var ddagrabGPU = map[string][]string{
+	"h264_nvenc": {""},
+	"hevc_nvenc": {""},
+	"av1_nvenc":  {""},
+	"h264_amf":   {""},
+	"hevc_amf":   {""},
+	"av1_amf":    {""},
+	"h264_qsv":   {qsvVPPChain, qsvDirectChain},
+	"hevc_qsv":   {qsvVPPChain, qsvDirectChain},
+	"av1_qsv":    {qsvVPPChain, qsvDirectChain},
 }
+
+const qsvVPPChain = "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv"
 
 type gpuKey struct {
 	ffmpeg, enc string
 	idx         int
 }
 
+// gpuProbe is what the test runs found for one encoder: the chain that
+// works (problem ""), or why none did.
+type gpuProbe struct {
+	chain   string
+	problem string
+	at      time.Time
+}
+
 var (
 	gpuMu    sync.Mutex
-	gpuCache = map[gpuKey]ddaProbe{}
+	gpuCache = map[gpuKey]gpuProbe{}
 )
 
 // ddagrabGPUChain returns the filter chain that feeds e from ddagrab's GPU
@@ -262,12 +277,8 @@ var (
 // (zero: all of it), and whether that works here. REMOHOP_WIN_GPU_CHAIN=0
 // turns it off.
 func ddagrabGPUChain(idx int, e *encoder, w, h int, crop Region) (string, bool) {
-	chain, known := ddagrabGPU[e.name]
+	chains, known := ddagrabGPU[e.name]
 	if !known || os.Getenv("REMOHOP_WIN_GPU_CHAIN") == "0" {
-		return "", false
-	}
-	scaled, ok := scaleGPUChain(chain, w, h, crop)
-	if !ok {
 		return "", false
 	}
 	ffmpeg, err := ffmpegPath()
@@ -277,9 +288,31 @@ func ddagrabGPUChain(idx int, e *encoder, w, h int, crop Region) (string, bool) 
 	gpuMu.Lock()
 	defer gpuMu.Unlock()
 	k := gpuKey{ffmpeg, e.name, idx}
-	if p, ok := gpuCache[k]; ok && (p.problem == "" || time.Since(p.at) < failedProbeLife) {
-		return scaled, p.problem == ""
+	p, ok := gpuCache[k]
+	if !ok || (p.problem != "" && time.Since(p.at) >= failedProbeLife) {
+		p = gpuProbe{at: time.Now()}
+		for _, chain := range chains {
+			problem := probeGPUChain(ffmpeg, idx, e, chain)
+			if problem == "" {
+				p.chain, p.problem = chain, ""
+				break
+			}
+			slog.Debug("desktop: GPU chain does not work here", "encoder", e.name, "chain", chain, "problem", problem)
+			if p.problem == "" {
+				p.problem = problem // the first chain's reason is the informative one
+			}
+		}
+		gpuCache[k] = p
 	}
+	if p.problem != "" {
+		return "", false
+	}
+	return scaleGPUChain(p.chain, w, h, crop)
+}
+
+// probeGPUChain test-runs ddagrab through chain into e and returns why it
+// does not work ("" if it does). A variable for tests.
+var probeGPUChain = func(ffmpeg string, idx int, e *encoder, chain string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error",
@@ -288,15 +321,13 @@ func ddagrabGPUChain(idx int, e *encoder, w, h int, crop Region) (string, bool) 
 		args = append(args, "-vf", chain)
 	}
 	args = append(args, e.args(encParams{fps: 10, bitrate: 2_000_000, gop: 20})...)
-	args = append(args, gpuColor(e).encArgs()...)
+	args = append(args, gpuColor(e, chain).encArgs()...)
 	args = append(args, "-f", "null", "-")
 	out, err := nowindow.Set(exec.CommandContext(ctx, ffmpeg, args...)).CombinedOutput()
-	p := ddaProbe{at: time.Now()}
 	if err != nil {
-		p.problem = lastLine(string(out), err.Error())
+		return lastLine(string(out), err.Error())
 	}
-	gpuCache[k] = p
-	return scaled, p.problem == ""
+	return ""
 }
 
 // forgetGPUChain records that a session's encoder failed on the GPU chain,
@@ -307,6 +338,6 @@ func forgetGPUChain(idx int, e *encoder) {
 		return
 	}
 	gpuMu.Lock()
-	gpuCache[gpuKey{ffmpeg, e.name, idx}] = ddaProbe{problem: "failed in a session", at: time.Now()}
+	gpuCache[gpuKey{ffmpeg, e.name, idx}] = gpuProbe{problem: "failed in a session", at: time.Now()}
 	gpuMu.Unlock()
 }

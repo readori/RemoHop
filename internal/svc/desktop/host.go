@@ -959,7 +959,7 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 	}
 	if spec.gpu != nil && !h.noGPU && !h.tenBitArgs && (sw > 0 || h.scaleFactor() >= 1) {
 		if c, ok := spec.gpu(h.enc, sw, sh, h.roiArgs); ok {
-			h.gpuChain, chain, color = true, nil, gpuColor(h.enc)
+			h.gpuChain, chain, color = true, nil, gpuColor(h.enc, c)
 			if h.kfArgs != nil {
 				chain = append(chain, h.kfArgs.filters())
 			}

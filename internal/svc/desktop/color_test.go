@@ -18,7 +18,7 @@ func TestArgsColor(t *testing.T) {
 			return "", false
 		}
 		if c, ok := map[string]string{"h264_nvenc": "", "h264_amf": "",
-			"h264_qsv": "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv"}[e.name]; ok {
+			"h264_qsv": qsvVPPChainForTest, "hevc_qsv": qsvDirectChain}[e.name]; ok {
 			return c, true
 		}
 		return "", false
@@ -42,6 +42,10 @@ func TestArgsColor(t *testing.T) {
 			[]string{"-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"}},
 		{"h264_qsv", captureSpec{filter: "hwdownload,format=bgra", gpu: gpu}, 1, []string{"vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv"},
 			[]string{"-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"}},
+		// Quick Sync fed BGRA (where its video processor cannot make NV12):
+		// the encoder converts, as NVENC does.
+		{"hevc_qsv", captureSpec{filter: "hwdownload,format=bgra", gpu: gpu}, 1, []string{"hwmap=derive_device=qsv,format=qsv"},
+			[]string{"-colorspace", "bt470bg", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"}},
 		// Scaled: the GPU chain is not used, swscale converts.
 		{"h264_nvenc", captureSpec{filter: "hwdownload,format=bgra", gpu: gpu}, 0.5, []string{"hwdownload,format=bgra", "out_range=pc", "format=yuv420p"},
 			[]string{"-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "pc"}},
@@ -78,6 +82,21 @@ func TestArgsColor(t *testing.T) {
 		if want := strings.Join(c.wantColor, " "); !strings.Contains(args, want) {
 			t.Errorf("%s (scale %g): args %q lack %q", c.enc, c.scale, args, want)
 		}
+	}
+}
+
+const qsvVPPChainForTest = "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv"
+
+// Quick Sync's BGRA chain has no video processor: it cannot scale or crop.
+func TestScaleQSVDirectChain(t *testing.T) {
+	if c, ok := scaleGPUChain(qsvDirectChain, 0, 0, Region{}); !ok || c != qsvDirectChain {
+		t.Errorf("unscaled: %q %v", c, ok)
+	}
+	if _, ok := scaleGPUChain(qsvDirectChain, 1280, 720, Region{}); ok {
+		t.Error("scaled: works")
+	}
+	if _, ok := scaleGPUChain(qsvDirectChain, 0, 0, Region{X: 10, Y: 10, W: 100, H: 100}); ok {
+		t.Error("cropped: works")
 	}
 }
 
