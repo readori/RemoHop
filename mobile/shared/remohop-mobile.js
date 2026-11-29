@@ -383,6 +383,19 @@
   const key = (code, down) => send({type: 'key', code, down});
   function press(code, extra) {
     const mods = [...sticky, ...(extra || [])];
+    // Ctrl+Alt+Del on a host that cannot raise it (a Windows computer
+    // whose policy does not let the service send it, a host outside the
+    // unattended service): the host said why in its hello, as the page's
+    // own Ctrl+Alt+Del button shows it. Nothing is sent: the keys alone do
+    // nothing there.
+    if (code === 'Delete' && mods.some(m => m.startsWith('Control')) && mods.some(m => m.startsWith('Alt'))) {
+      const no = desk.hello && (desk.hello.unsupported || {}).ctrl_alt_del;
+      if (no) {
+        toast('Ctrl+Alt+Del: ' + no, 8000);
+        if (sticky.size) { sticky.clear(); renderSticky(); }
+        return;
+      }
+    }
     for (const m of mods) key(m, true);
     key(code, true); key(code, false);
     for (const m of mods.reverse()) key(m, false);
@@ -407,7 +420,7 @@
   const css = (el, o) => { for (const k of Object.keys(o)) el.style[k] = o[k]; return el; };
 
   let toastEl = null, toastTimer = 0;
-  function toast(text) {
+  function toast(text, ms) {
     if (!toastEl) {
       toastEl = css(document.createElement('div'), {position: 'fixed', left: '50%', top: 'calc(env(safe-area-inset-top, 0px) + 64px)', transform: 'translateX(-50%)',
         maxWidth: '90vw', padding: '8px 14px', borderRadius: '8px', background: 'rgba(20,20,20,.92)', color: '#fff',
@@ -417,7 +430,7 @@
     }
     toastEl.textContent = text; toastEl.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 2600);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms || 2600);
   }
 
   let canvas = null, stage = null, bar = null, input = null, kbdBtn = null, renderSticky = () => {};
