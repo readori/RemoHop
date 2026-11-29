@@ -193,10 +193,11 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 
 	sess, err := s.openDesktop(ctx, conn, c, opts)
 	if err != nil {
-		if conn.Context().Err() != nil {
+		_, refused := errors.AsType[*peer.RemoteError](err)
+		_, answered := errors.AsType[*apiError](err)
+		if conn.Context().Err() != nil || ctx.Err() == nil && !refused && !answered && connEnding(conn) {
 			c.sendJSON(connEnded(conn))
 		} else if ctx.Err() == nil {
-			_, refused := errors.AsType[*peer.RemoteError](err)
 			ae := classify(err)
 			c.sendJSON(map[string]any{"type": "end", "error": ae.Message, "code": ae.Code, "refused": refused})
 		}
@@ -308,7 +309,7 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 	for {
 		ev, err := sess.Next(ctx)
 		if err != nil {
-			if conn.Context().Err() != nil {
+			if conn.Context().Err() != nil || ctx.Err() == nil && connEnding(conn) {
 				c.sendJSON(connEnded(conn))
 			} else if ctx.Err() == nil {
 				reason := "the remote session ended"
@@ -394,6 +395,26 @@ func waitingMessage(st desktop.HostStats) map[string]any {
 		return map[string]any{"type": "waiting", "reason": "host", "detail": cli.Sanitize(st.Paused)}
 	}
 	return nil
+}
+
+// connEndGrace is how long a desktop stream that failed waits for its
+// connection to say whether it ended too (connEnding).
+const connEndGrace = time.Second
+
+// connEnding reports whether the connection to the host ended, waiting a
+// moment for it to say so: when the connection drops, the desktop stream
+// on it can fail a little before the connection itself is marked closed,
+// and the page must be told the connection was lost (it comes back by
+// itself), not that the remote session ended.
+func connEnding(conn *peer.Conn) bool {
+	t := time.NewTimer(connEndGrace)
+	defer t.Stop()
+	select {
+	case <-conn.Context().Done():
+		return true
+	case <-t.C:
+		return false
+	}
 }
 
 // connEnded is the page's "end" when the connection to the host ended
