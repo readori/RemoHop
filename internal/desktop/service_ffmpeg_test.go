@@ -155,22 +155,34 @@ func TestElevatedStepMore(t *testing.T) {
 	}
 }
 
-// TestServiceFFmpegRefreshOnly: the update step only replaces the
-// service's copy from an earlier pin; a service without ffmpeg, or with one
-// of its own, gets nothing from it and the step reports nothing about it.
-func TestServiceFFmpegRefreshOnly(t *testing.T) {
+// TestServiceFFmpegUpdate: the update step looks after the service's
+// ffmpeg as enabling does. A service without one (from before RemoHop
+// installed it) gets one where there is a build, and otherwise the step
+// says it has none (here: no build for this system), which the app shows;
+// one with its own ffmpeg keeps it, and nothing is downloaded.
+func TestServiceFFmpegUpdate(t *testing.T) {
 	sys := t.TempDir()
 	ff := filepath.Join(sys, "ffmpeg")
 	if err := os.WriteFile(ff, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"", sys} {
-		fakeServiceFFmpeg(t, path)
-		var r elevatedResult
-		started := false
-		serviceFFmpeg(context.Background(), &r, true, func() { started = true })
-		if started || r.FFmpeg != nil || r.FFmpegError != "" {
-			t.Errorf("PATH %q: %+v, download started %v", path, r, started)
-		}
+	app, _ := startApp(t, "")
+
+	fakeServiceFFmpeg(t, "")
+	var r elevatedResult
+	started := false
+	serviceFFmpeg(context.Background(), &r, func() { started = true })
+	if started || r.FFmpeg == nil || r.FFmpeg.Found != nil || r.FFmpeg.Why == "" {
+		t.Errorf("no ffmpeg: %+v, download started %v", r, started)
+	}
+	if problem := app.serviceFFmpegResult(r, nil); problem == nil || !strings.Contains(problem.Error(), "cannot share the screen") {
+		t.Errorf("a service left without ffmpeg is not shown: %v", problem)
+	}
+
+	fakeServiceFFmpeg(t, sys)
+	r = elevatedResult{}
+	serviceFFmpeg(context.Background(), &r, func() { started = true })
+	if started || r.FFmpeg == nil || r.FFmpeg.Found == nil || r.FFmpeg.Found.Path != ff || r.FFmpegError != "" {
+		t.Errorf("its own ffmpeg: %+v, download started %v", r, started)
 	}
 }

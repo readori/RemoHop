@@ -115,7 +115,7 @@
       'upd.how.ready': 'Downloaded and verified. It is installed when RemoHop is not in use, or when you quit it.',
       'upd.ready': '{v} is downloaded · it is installed when RemoHop is not in use',
       'upd.autofail': 'The automatic update to {v} did not work ({m}); it is tried again at the next check',
-      'upd.done': 'Updated to {v}', 'upd.svc': 'The unattended-access service still runs {v}.', 'upd.svc.do': 'Update the unattended-access service too',
+      'upd.done': 'Updated to {v}', 'upd.svc': 'The unattended-access service still runs {v}.', 'upd.svc.do': 'Update the unattended-access service too', 'un.upd': 'Update the service',
       'upd.svc.ok': 'The unattended-access service runs this version now', 'err.auto_blocked': 'This copy cannot install updates by itself.',
       'h.closeq': 'Disconnect from {t}?', 'h.popout': 'Open in a window', 'h.close': 'Disconnect and close',
       'err.no_server': 'Enter the server address.', 'err.bad_server': 'That is not a server address (like signal.example.com:21116).',
@@ -229,7 +229,7 @@
       'upd.how.ready': '已下载并校验。RemoHop 空闲时，或者你退出它时，会自动安装。',
       'upd.ready': '{v} 已下载 · RemoHop 空闲时自动安装',
       'upd.autofail': '自动更新到 {v} 没有成功（{m}），下次检查时会再试',
-      'upd.done': '已更新到 {v}', 'upd.svc': '无人值守访问服务仍在运行 {v}。', 'upd.svc.do': '同时更新无人值守访问服务',
+      'upd.done': '已更新到 {v}', 'upd.svc': '无人值守访问服务仍在运行 {v}。', 'upd.svc.do': '同时更新无人值守访问服务', 'un.upd': '更新服务',
       'upd.svc.ok': '无人值守访问服务已是这个版本', 'err.auto_blocked': '这个版本无法自动安装更新。',
       'h.closeq': '断开与 {t} 的连接？', 'h.popout': '在新窗口中打开', 'h.close': '断开并关闭',
       'err.no_server': '请输入服务器地址。', 'err.bad_server': '这不是服务器地址（例如 signal.example.com:21116）。',
@@ -1024,6 +1024,12 @@
     let us = t('un.off'), sub = '', ucls = 'bad';
     if (!u.available) { sub = t('un.na'); ucls = ''; }
     if (u.installed) { us = t('un.on'); sub = u.running ? t('un.runok') : t('un.stopped'); ucls = u.running ? 'ok' : 'wait'; }
+    // The Windows service still runs an older copy of the program (the app
+    // was upgraded): said here too, with its button, where it stays (the
+    // banner can be dismissed, and gives way to an app update). An old
+    // service may lack what the app's version fixed, ffmpeg of its own
+    // for screen sharing among them.
+    if (u.installed && u.outdated) { sub = t('upd.svc', {v: u.outdated}); ucls = 'wait'; }
     if (u.busy) { sub = t('un.busy'); ucls = 'wait'; }
     $('un-status').className = 'status ' + ucls;
     $('un-state').textContent = us; $('un-sub').textContent = u.error ? errText({message: u.error}) : sub;
@@ -1031,11 +1037,12 @@
     $('un-switch').checked = !!u.installed; $('un-switch').disabled = !u.available || !!u.busy;
     $('un-open-st').className = 'status ' + ucls; $('un-open-t').textContent = us;
     $('un-manage').hidden = !u.installed || !!u.busy;
+    $('un-upd').hidden = !u.outdated;
     $('svc-row').hidden = !u.installed;
     // Buttons that make Windows ask for an administrator carry its shield,
     // and say so when hovered (no fine print under them).
     document.documentElement.classList.toggle('needs-admin', !!u.needs_admin);
-    for (const id of ['un-sess', 'un-pw', 'un-ok', 'un-idget', 'un-reveal']) $(id).title = u.needs_admin ? t('un.admin') : '';
+    for (const id of ['un-sess', 'un-pw', 'un-upd', 'un-ok', 'un-idget', 'un-reveal']) $(id).title = u.needs_admin ? t('un.admin') : '';
     // The service's own ID and password (another ID than this app's on
     // Windows). The password shows only when asked for, and hides again.
     $('un-creds').hidden = !u.installed; $('un-creds-off').hidden = !!u.installed;
@@ -1481,7 +1488,7 @@
   $('upd-auto').addEventListener('change', ev => api('update/auto', {on: ev.target.checked}).catch(e => snack(errText(e))));
   $('upd-ai').addEventListener('change', ev => api('update/auto-install', {on: ev.target.checked}).catch(e => { ev.target.checked = !ev.target.checked; snack(errText(e)); }));
   $('upd-always').addEventListener('click', () => api('update/auto-install', {on: true}).catch(e => snack(errText(e))));
-  $('upd-svc').addEventListener('click', () => api('update/service').then(() => snack(t('upd.svc.ok'))).catch(e => snack(errText(e))));
+  for (const id of ['upd-svc', 'un-upd']) $(id).addEventListener('click', () => api('update/service').then(() => snack(t('upd.svc.ok'))).catch(e => snack(errText(e))));
   $('upd-now').addEventListener('click', () => api('update/check').catch(e => snack(errText(e))));
   $('upd-install').addEventListener('click', () => api('update/install').catch(e => snack(errText(e))));
   $('upd-get').addEventListener('click', () => api('update/open', {target: 'download', lang}).catch(e => snack(errText(e))));

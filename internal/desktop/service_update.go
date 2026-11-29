@@ -23,7 +23,8 @@ import (
 // as it was: the app reads the copy's version and, when it is older, offers
 // one action, "Update the unattended-access service too", which runs the
 // administrator step "update" (one UAC prompt). Nothing is done without it.
-// The same step replaces the service's copy of ffmpeg when RemoHop
+// The same step installs the service's copy of ffmpeg when it has none (a
+// service from before RemoHop installed one), and replaces it when RemoHop
 // installed it from an earlier pin than this program's (see serviceFFmpeg).
 //
 // macOS and Linux: the per-user service (LaunchAgent, systemd --user) runs
@@ -83,8 +84,8 @@ func (a *App) UpdateService(ctx context.Context) error {
 	var err error
 	if runtime.GOOS == "windows" {
 		a.log.Info("asking an administrator to update the unattended-access service", "from", st.Outdated)
-		// The step may go on replacing the service's ffmpeg, from an
-		// earlier pin, after the service is up again: then this returns,
+		// The step may go on installing or replacing the service's
+		// ffmpeg after the service is up again: then this returns,
 		// and unattended access shows "Working" until it ends.
 		var r elevatedResult
 		r, err = a.elevatedStep(ctx, "update", "", func(r elevatedResult, err error) {
@@ -94,7 +95,7 @@ func (a *App) UpdateService(ctx context.Context) error {
 			a.setServiceID(r.ID)
 		}
 		if err == nil && r.More {
-			a.log.Info("the unattended-access service runs this version now; replacing its ffmpeg")
+			a.log.Info("the unattended-access service runs this version now; installing its ffmpeg")
 			return nil
 		}
 	} else {
