@@ -469,10 +469,28 @@ func (e *env) desktopDDAGrab(t *testing.T) {
 	if len(log) < from {
 		from = 0
 	}
-	if since := log[from:]; !strings.Contains(since, `capture="ddagrab (console session)"`) {
-		t.Errorf("the service did not capture with ddagrab in the console session:\n%s", tail(since, 60))
-	} else {
+	since := log[from:]
+	if strings.Contains(since, `capture="ddagrab (console session)"`) {
 		t.Logf("RESULT desktop frames through ffmpeg with ddagrab in the console session, started by the service")
+		return
+	}
+	why := ""
+	for _, l := range strings.Split(since, "\n") {
+		if strings.Contains(l, "capturing the console session through the helper") {
+			why = l
+		}
+	}
+	switch {
+	case why == "":
+		t.Errorf("the service neither captured with ddagrab in the console session nor said why not:\n%s", tail(since, 60))
+	case strings.Contains(why, "can be changed by accounts") || strings.Contains(why, "secure desktop") || strings.Contains(why, "input desktop"):
+		t.Errorf("the service did not use ddagrab in the console session: %s", why)
+	default:
+		// Desktop Duplication itself does not work on this machine (a
+		// CI runner has no D3D11 device): the helper's capture took
+		// over, as it should.
+		t.Logf("RESULT ddagrab in the console session does not work here; the helper's capture took over: %s", why)
+		t.Skip("Desktop Duplication does not work on this machine")
 	}
 }
 
