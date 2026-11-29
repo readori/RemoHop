@@ -48,6 +48,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/readori/RemoHop/internal/svc/screenshot"
@@ -417,10 +418,6 @@ func sasRestore(c SASChange, cur uint32, present bool) bool {
 const SASPolicyHint = `Windows lets services send Ctrl+Alt+Del only if the policy "Disable or enable software Secure Attention Sequence" ` +
 	`is Enabled for Services: HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System, SoftwareSASGeneration=1`
 
-// copyFrames reads a frame stream (after its header) from src and writes
-// every frame to dst, repeating the last one where the helper said it did
-// not change. frameSize is the size of one frame. It returns nil when the
-// helper ends the stream normally.
 // ErrStreamClosed is what Stream.Copy returns once the service closed the
 // stream itself.
 var ErrStreamClosed = errors.New("unattended: the stream was closed")
@@ -439,46 +436,68 @@ func (c countWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// copyFrames reads a frame stream (after its header) from src and writes
+// its frames to dst, repeating the last one where the helper said it did
+// not change. frameSize is the size of one frame. It returns nil when the
+// helper ends the stream normally.
+//
+// Reading and writing are apart: src is read as fast as the helper sends,
+// and dst (ffmpeg) gets the newest picture whenever it has taken the last
+// one. When dst is slower than the capture, the frames and repeats it had
+// no time for are dropped (CaptureStats.Dropped), rather than queued: a
+// repeat is 5 bytes in the pipe but a whole frame for ffmpeg, so a run of
+// them used to sit in the pipe ahead of the next changed frame, and the
+// delay grew without bound.
+//
 // stats, if set, gets each CaptureStats the helper sends, with the service's
 // side added: how long writing frames to dst took (FeedMS) and reading
 // them from src (IPCMS), over the same stretch.
 func copyFrames(dst io.Writer, src io.Reader, frameSize int, stats func(CaptureStats)) error {
-	var frame, buf []byte
-	var feed, ipc time.Duration
-	var fed int
+	f := newFeeder(dst)
+	defer f.stop()
+	var buf []byte
+	var ipc time.Duration
+	haveFrame := false
 	for {
 		readAt := time.Now()
 		typ, b, err := readMsg(src, buf)
 		if err != nil {
 			return err
 		}
-		if typ == msgFrame {
-			ipc += time.Since(readAt)
+		if err := f.failed(); err != nil {
+			return err
 		}
 		switch typ {
 		case msgStats:
+			buf = b
 			var st CaptureStats
 			if json.Unmarshal(b, &st) == nil && stats != nil {
+				feed, fed, dropped := f.take()
 				if fed > 0 {
 					st.FeedMS = ms(feed) / float64(fed)
 				}
 				if st.Frames > 0 {
 					st.IPCMS = ms(ipc) / float64(st.Frames)
 				}
+				st.Dropped = dropped
 				stats(st)
 			}
-			feed, ipc, fed = 0, 0, 0
-			continue
+			ipc = 0
 		case msgFrame:
+			ipc += time.Since(readAt)
 			if len(b) != frameSize {
 				return fmt.Errorf("unattended: frame of %d bytes, want %d", len(b), frameSize)
 			}
-			// Swap: the buffer just read becomes the current frame.
-			frame, buf = b, frame
+			// The buffer just read becomes the newest frame; the one it
+			// replaces is read into next.
+			buf = f.frame(b)
+			haveFrame = true
 		case msgSame:
-			if frame == nil {
+			buf = b
+			if !haveFrame {
 				return errors.New("unattended: stream repeated a frame before sending one")
 			}
+			f.repeat()
 		case msgEnd:
 			var r reply
 			if err := json.Unmarshal(b, &r); err != nil {
@@ -488,12 +507,125 @@ func copyFrames(dst io.Writer, src io.Reader, frameSize int, stats func(CaptureS
 		default:
 			return fmt.Errorf("unattended: unexpected message %q in a frame stream", typ)
 		}
-		writeAt := time.Now()
-		if _, err := dst.Write(frame); err != nil {
-			return err
+	}
+}
+
+// feeder writes the newest frame to its writer from a goroutine of its own
+// (copyFrames). Three buffers go round: the reader's, the newest frame
+// (next), and the one being written (cur).
+type feeder struct {
+	w    io.Writer
+	wake chan struct{}
+	quit chan struct{}
+	done chan struct{}
+
+	mu      sync.Mutex
+	next    []byte // the newest frame, if fresh
+	fresh   bool   // next is newer than cur
+	pending bool   // a write is wanted (a new frame or a repeat)
+	err     error
+	feed    time.Duration
+	fed     int
+	dropped int
+}
+
+func newFeeder(w io.Writer) *feeder {
+	f := &feeder{w: w, wake: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{})}
+	go f.run()
+	return f
+}
+
+// frame hands over a new frame and returns a buffer to read the next into.
+func (f *feeder) frame(b []byte) []byte {
+	f.mu.Lock()
+	if f.pending {
+		f.dropped++
+	}
+	b, f.next = f.next, b
+	f.fresh, f.pending = true, true
+	f.mu.Unlock()
+	f.poke()
+	return b
+}
+
+// repeat asks for the last frame again.
+func (f *feeder) repeat() {
+	f.mu.Lock()
+	if f.pending {
+		f.dropped++
+	}
+	f.pending = true
+	f.mu.Unlock()
+	f.poke()
+}
+
+func (f *feeder) poke() {
+	select {
+	case f.wake <- struct{}{}:
+	default:
+	}
+}
+
+// failed is the writer's error, once it has one.
+func (f *feeder) failed() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.err
+}
+
+// take returns and resets the write timings and the dropped count.
+func (f *feeder) take() (feed time.Duration, fed, dropped int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	feed, fed, dropped = f.feed, f.fed, f.dropped
+	f.feed, f.fed, f.dropped = 0, 0, 0
+	return
+}
+
+// stop ends the writer once its current write returns, and waits for
+// that: when ffmpeg no longer reads, the session's stall handling ends it,
+// which fails the write.
+func (f *feeder) stop() {
+	close(f.quit)
+	<-f.done
+}
+
+func (f *feeder) run() {
+	defer close(f.done)
+	var cur []byte
+	for {
+		select {
+		case <-f.quit:
+			return
+		case <-f.wake:
 		}
-		feed += time.Since(writeAt)
-		fed++
+		f.mu.Lock()
+		if !f.pending {
+			f.mu.Unlock()
+			continue
+		}
+		if f.fresh {
+			cur, f.next = f.next, cur
+			f.fresh = false
+		}
+		f.pending = false
+		f.mu.Unlock()
+		at := time.Now()
+		_, err := f.w.Write(cur)
+		f.mu.Lock()
+		f.feed += time.Since(at)
+		f.fed++
+		if err != nil {
+			f.err = err
+		}
+		again := f.pending
+		f.mu.Unlock()
+		if err != nil {
+			return
+		}
+		if again {
+			f.poke()
+		}
 	}
 }
 
@@ -518,6 +650,9 @@ type CaptureStats struct {
 	GrabMaxMS float64 `json:"grab_max_ms"`
 	CmpMS     float64 `json:"cmp_ms"`
 	WriteMS   float64 `json:"write_ms"`
+	// Dropped is set by the service: frames and repeats it did not write
+	// to ffmpeg because a newer one came first (ffmpeg was behind).
+	Dropped int `json:"dropped,omitempty"`
 	// Service side: reading a changed frame from the pipe (IPCMS) and
 	// writing a frame into ffmpeg (FeedMS), on average.
 	IPCMS  float64 `json:"ipc_ms,omitempty"`

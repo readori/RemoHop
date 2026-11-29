@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -201,25 +202,50 @@ func TestDesktopKind(t *testing.T) {
 	}
 }
 
+// stepWriter records frames and says when it took one.
+type stepWriter struct {
+	mu     sync.Mutex
+	frames [][]byte
+	took   chan struct{}
+}
+
+func (w *stepWriter) Write(b []byte) (int, error) {
+	w.mu.Lock()
+	w.frames = append(w.frames, append([]byte(nil), b...))
+	w.mu.Unlock()
+	w.took <- struct{}{}
+	return len(b), nil
+}
+
 func TestCopyFrames(t *testing.T) {
 	const size = 8
 	f1, f2 := bytes.Repeat([]byte{1}, size), bytes.Repeat([]byte{2}, size)
-	var src bytes.Buffer
-	writeMsg(&src, msgFrame, f1)
-	writeMsg(&src, msgSame, nil)
-	writeMsg(&src, msgFrame, f2)
-	writeMsg(&src, msgSame, nil)
-	writeMsg(&src, msgSame, nil)
-	writeJSON(&src, msgEnd, reply{})
-	var dst bytes.Buffer
-	if err := copyFrames(&dst, &src, size, nil); err != nil {
+	// One message at a time, each written before the next comes: every
+	// frame and repeat reaches ffmpeg.
+	pr, pw := io.Pipe()
+	w := &stepWriter{took: make(chan struct{}, 10)}
+	done := make(chan error, 1)
+	go func() { done <- copyFrames(w, pr, size, nil) }()
+	for _, m := range []struct {
+		typ byte
+		b   []byte
+	}{{msgFrame, f1}, {msgSame, nil}, {msgFrame, f2}, {msgSame, nil}, {msgSame, nil}} {
+		writeMsg(pw, m.typ, m.b)
+		select {
+		case <-w.took:
+		case <-time.After(5 * time.Second):
+			t.Fatal("not written")
+		}
+	}
+	writeJSON(pw, msgEnd, reply{})
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	want := bytes.Join([][]byte{f1, f1, f2, f2, f2}, nil)
-	if !bytes.Equal(dst.Bytes(), want) {
-		t.Fatalf("got %v\nwant %v", dst.Bytes(), want)
+	if got, want := bytes.Join(w.frames, nil), bytes.Join([][]byte{f1, f1, f2, f2, f2}, nil); !bytes.Equal(got, want) {
+		t.Fatalf("got %v\nwant %v", got, want)
 	}
 
+	var src bytes.Buffer
 	// The end carries the helper's reason.
 	src.Reset()
 	writeMsg(&src, msgFrame, f1)
@@ -326,11 +352,65 @@ func TestCopyFramesStats(t *testing.T) {
 	if err := copyFrames(&dst, &src, size, func(c CaptureStats) { got = append(got, c) }); err != nil {
 		t.Fatal(err)
 	}
-	if dst.Len() != 3*size {
-		t.Errorf("wrote %d bytes, want 3 frames", dst.Len())
+	if dst.Len()%size != 0 || dst.Len() > 3*size {
+		t.Errorf("wrote %d bytes, want up to 3 frames", dst.Len())
 	}
 	if len(got) != 1 || got[0].Loops != 2 || got[0].GrabMS != 40 || got[0].FeedMS < 0 || got[0].FPS() != 2 {
 		t.Errorf("stats: %+v", got)
+	}
+}
+
+// slowWriter takes a frame only when told to.
+type slowWriter struct {
+	mu     sync.Mutex
+	frames [][]byte
+	go_    chan struct{}
+	took   chan struct{}
+}
+
+func (w *slowWriter) Write(b []byte) (int, error) {
+	w.took <- struct{}{}
+	<-w.go_
+	w.mu.Lock()
+	w.frames = append(w.frames, append([]byte(nil), b...))
+	w.mu.Unlock()
+	return len(b), nil
+}
+
+// TestCopyFramesBehind: while ffmpeg is busy with a frame, the repeats and
+// frames that come meanwhile do not queue up: it gets the newest picture
+// next, once, and the rest count as dropped.
+func TestCopyFramesBehind(t *testing.T) {
+	const size = 8
+	f1, f2, f3 := bytes.Repeat([]byte{1}, size), bytes.Repeat([]byte{2}, size), bytes.Repeat([]byte{3}, size)
+	pr, pw := io.Pipe()
+	w := &slowWriter{go_: make(chan struct{}), took: make(chan struct{}, 100)}
+	var got []CaptureStats
+	done := make(chan error, 1)
+	go func() { done <- copyFrames(w, pr, size, func(c CaptureStats) { got = append(got, c) }) }()
+	writeMsg(pw, msgFrame, f1)
+	<-w.took // ffmpeg is busy with f1
+	for range 50 {
+		writeMsg(pw, msgSame, nil)
+	}
+	writeMsg(pw, msgFrame, f2)
+	for range 50 {
+		writeMsg(pw, msgSame, nil)
+	}
+	writeMsg(pw, msgFrame, f3)
+	writeJSON(pw, msgStats, CaptureStats{Window: 1, Frames: 3, Same: 100})
+	w.go_ <- struct{}{} // f1 done
+	<-w.took
+	w.go_ <- struct{}{} // the next one
+	writeJSON(pw, msgEnd, reply{})
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(w.frames) != 2 || !bytes.Equal(w.frames[0], f1) || !bytes.Equal(w.frames[1], f3) {
+		t.Errorf("wrote %v, want f1 then f3", w.frames)
+	}
+	if len(got) != 1 || got[0].Dropped != 101 {
+		t.Errorf("stats: %+v, want 101 dropped", got)
 	}
 }
 
