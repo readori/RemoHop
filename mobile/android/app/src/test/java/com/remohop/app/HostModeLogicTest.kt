@@ -184,6 +184,52 @@ class HostModeLogicTest {
         assertNull(HostRequest.parse("{"))
     }
 
+    @Test fun requestDeadline() {
+        val now = 1_800_000_000_000L
+        // The core's deadline is what the countdown follows, whenever the state was parsed.
+        val r = HostRequest.parse("""{"n":3,"identity":"SHA256:x","left":60,"deadline":${now + 7_500}}""", now - 30_000)!!
+        assertEquals(now + 7_500, r.deadline)
+        assertEquals(8, r.secondsLeft(now))
+        assertEquals(1, r.secondsLeft(now + 7_000))
+        assertFalse(r.expired(now + 7_499))
+        assertTrue(r.expired(now + 7_500))
+        assertEquals(0, r.secondsLeft(now + 60_000))
+        // An older core gives only the seconds left: counted from when it was parsed.
+        val old = HostRequest.parse("""{"n":4,"identity":"SHA256:x","left":12}""", now)!!
+        assertEquals(now + 12_000, old.deadline)
+        assertEquals(12, old.secondsLeft(now))
+        // A state's requests are parsed the same way.
+        val s = HostState.parse("""{"on":true,"phase":"ready","requests":[{"n":5,"left":60,"deadline":${now + 1000}}]}""", now)
+        assertEquals(now + 1000, s.requests.single().deadline)
+    }
+
+    @Test fun returningRequest() {
+        val back = HostRequest.parse("""{"n":6,"identity":"SHA256:x","left":60,"returning":true,"control":true}""")!!
+        assertTrue(back.returning)
+        assertTrue(back.control)
+        // Allow on the notification only for a device allowed earlier in this sharing.
+        assertTrue(back.allowFromNotification)
+        val fresh = HostRequest.parse("""{"n":7,"identity":"SHA256:x","left":60,"first_seen":true}""")!!
+        assertFalse(fresh.returning || fresh.control || fresh.allowFromNotification)
+        // A connected session asking for control: always through the dialog.
+        val access = HostRequest.parse("""{"n":8,"identity":"SHA256:x","left":60,"access":["input"],"session":2,"returning":true}""")!!
+        assertFalse(access.allowFromNotification)
+    }
+
+    @Test fun sessionDuration() {
+        val now = 1_800_000_000_000L
+        // Counted from when it connected, so it moves between two states.
+        val s = HostState.parse("""{"on":true,"phase":"ready","sessions":[{"id":1,"label":"iPhone","seconds":39,"since":${now - 39_000},"control":false}]}""", now)
+        val x = s.sessions.single()
+        assertEquals(39, x.secondsAt(now))
+        assertEquals(59, x.secondsAt(now + 20_000))
+        assertEquals("1 min", HostTime.duration(x.secondsAt(now + 21_000)))
+        // An older core: from the seconds it gave, at parsing.
+        val old = HostState.parse("""{"on":true,"phase":"ready","sessions":[{"id":2,"label":"x","seconds":10}]}""", now).sessions.single()
+        assertEquals(15, old.secondsAt(now + 5_000))
+        assertEquals(0, old.secondsAt(now - 60_000))
+    }
+
     @Test fun durations() {
         assertEquals("45 s", HostTime.duration(45))
         assertEquals("3 min", HostTime.duration(200))

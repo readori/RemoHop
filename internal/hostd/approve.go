@@ -34,6 +34,10 @@ type Approval struct {
 	Device string    `json:"device,omitempty"`
 	Auth   auth.Kind `json:"auth"`
 	Since  time.Time `json:"since"`
+	// Deadline is when the request is refused if nobody has answered it:
+	// the host's AskTimeout after it started waiting, or later when its
+	// owner asked for a little more time (ExtendApproval).
+	Deadline time.Time `json:"deadline"`
 	// Grant and Action are set when an action of a granted session (not a
 	// login) waits for approval: the grant's name and what is asked, e.g.
 	// "exec: git push".
@@ -46,6 +50,7 @@ type Approval struct {
 	Session int            `json:"session,omitempty"`
 
 	decide chan decision
+	extend chan struct{}
 }
 
 // decision is the owner's answer to an Approval. With limited set, an
@@ -93,6 +98,35 @@ func (h *Host) DecideWith(n int, allow bool, features []perm.Feature) error {
 	}
 	_, err := h.decide(n, decision{allow: allow, limited: true, features: features})
 	return err
+}
+
+// ExtendApproval gives pending request n at least d more before it is
+// refused for want of an answer, and returns its new deadline. It is for an
+// owner who has started to answer and needs a moment longer: a phone asks
+// its owner to allow screen recording in a system prompt of its own after
+// they tapped Allow. A wait never grows beyond the host's AskTimeout plus
+// DefaultAskTimeout from when it started.
+func (h *Host) ExtendApproval(n int, d time.Duration) (time.Time, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, a := range h.approvals {
+		if a.N != n {
+			continue
+		}
+		want := time.Now().Add(d)
+		if limit := a.Since.Add(askTimeout(h.cfg) + DefaultAskTimeout); want.After(limit) {
+			want = limit
+		}
+		if want.After(a.Deadline) {
+			a.Deadline = want
+			select {
+			case a.extend <- struct{}{}:
+			default:
+			}
+		}
+		return a.Deadline, nil
+	}
+	return time.Time{}, fmt.Errorf("no pending request %d (it may have timed out)", n)
 }
 
 func (h *Host) decide(n int, d decision) (Approval, error) {
@@ -182,6 +216,8 @@ func (h *Host) wait(ctx context.Context, done <-chan struct{}, a *Approval) (out
 	}
 	h.nextApproval++
 	a.N = h.nextApproval
+	a.Deadline = time.Now().Add(askTimeout(h.cfg))
+	a.extend = make(chan struct{}, 1)
 	h.approvals = append(h.approvals, a)
 	h.mu.Unlock()
 	defer func() {
@@ -203,26 +239,33 @@ func (h *Host) wait(ctx context.Context, done <-chan struct{}, a *Approval) (out
 	if h.cfg.OnApproval != nil {
 		h.cfg.OnApproval(*a)
 	}
-	timeout := h.cfg.AskTimeout
-	if timeout <= 0 {
-		timeout = DefaultAskTimeout
-	}
-	t := time.NewTimer(timeout)
+	// The deadline was set before the owner was told, so that what they
+	// are shown (a countdown) never runs past it.
+	h.mu.Lock()
+	t := time.NewTimer(time.Until(a.Deadline))
+	h.mu.Unlock()
 	defer t.Stop()
 	outcome = "timeout"
 	err = errors.New("nobody answered at the host")
-	select {
-	case d = <-a.decide:
-		if d.allow {
-			outcome, err = "allowed", nil
-		} else {
-			outcome, err = "denied", errors.New("denied at the host")
+	for {
+		select {
+		case d = <-a.decide:
+			if d.allow {
+				outcome, err = "allowed", nil
+			} else {
+				outcome, err = "denied", errors.New("denied at the host")
+			}
+		case <-a.extend:
+			h.mu.Lock()
+			t.Reset(time.Until(a.Deadline))
+			h.mu.Unlock()
+			continue
+		case <-t.C:
+		case <-done:
+			outcome, err = "client-left", errors.New("client went away")
+		case <-ctx.Done():
+			outcome, err = "host-stopped", ctx.Err()
 		}
-	case <-t.C:
-	case <-done:
-		outcome, err = "client-left", errors.New("client went away")
-	case <-ctx.Done():
-		outcome, err = "host-stopped", ctx.Err()
+		return outcome, d, err
 	}
-	return outcome, d, err
 }

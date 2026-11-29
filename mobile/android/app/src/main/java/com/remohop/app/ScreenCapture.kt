@@ -80,6 +80,7 @@ object ScreenCapture : ScreenSource {
             }
         }, handler)
         Diag.log("screen: screen sharing allowed")
+        HostMode.screenShared(true)
         if (running) restart()
     }
 
@@ -297,6 +298,7 @@ object ScreenCapture : ScreenSource {
         val p = projection
         projection = null
         if (stopProjection) runCatching { p?.stop() }
+        if (p != null) HostMode.screenShared(false)
     }
 
     // ---- the display ----

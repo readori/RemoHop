@@ -1,12 +1,15 @@
 package com.remohop.app
 
 import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -27,12 +30,21 @@ import com.google.android.material.R as M
  * connected device's request for control), like the desktop app's: who
  * asks (name, key fingerprint, address, a "new device" mark), the scam
  * warning, what the device may do (it sees the screen; control is a tick,
- * possible only while the accessibility service is on), Allow and Deny,
- * and the countdown after which the core refuses by itself.
+ * possible only while the accessibility service is on, and ticked already
+ * for a device that had control earlier in this sharing), Allow and Deny,
+ * and the countdown after which the core refuses by itself. The countdown
+ * follows the core's own deadline for the request, ticking here between
+ * two states; when it runs out the dialog says the request has expired,
+ * and nothing it would have started (screen sharing) starts.
  *
  * Allowing a login starts the screen sharing first: Android asks the owner
  * for consent to capture the screen (every sharing, as Android 14
- * requires); refused, the request is denied.
+ * requires); refused, the request is denied. While that prompt is up the
+ * core holds the request a little longer (HostMode.hold).
+ *
+ * Opened with [EXTRA_ALLOW] (the notification's Allow, offered only for a
+ * device allowed earlier in this sharing), it allows at once, with the
+ * control the device had, and shows only the screen sharing prompt.
  */
 class ApprovalActivity : AppCompatActivity() {
     private var n = 0
@@ -40,18 +52,39 @@ class ApprovalActivity : AppCompatActivity() {
     private var left: TextView? = null
     private var control: MaterialCheckBox? = null
     private var controlNote: View? = null
+    private var mayText: View? = null
     private var answered = false
     private var pendingControl = false
+    private var consentShowing = false
+    /** The request no longer waits and the dialog says so. */
+    private var over = false
     private lateinit var ui: SettingsUi
+    private val main = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            tick()
+            if (!over && !answered) main.postDelayed(this, TICK_MS)
+        }
+    }
+
+    /** The request this dialog is for (0 before it shows one). */
+    val showing: Int get() = n
 
     private val listener: (HostState) -> Unit = { s -> onState(s) }
 
     private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        consentShowing = false
         val data = r.data
         if (r.resultCode == RESULT_OK && data != null) {
-            Diag.log("screen: the owner allowed screen capture")
-            HostService.project(this, r.resultCode, data)
-            decide(true, pendingControl)
+            if (stillWaiting()) {
+                Diag.log("screen: the owner allowed screen capture")
+                HostService.project(this, r.resultCode, data)
+                decide(true, pendingControl)
+            } else {
+                // Too late: the device was refused meanwhile. Nothing is shared.
+                Diag.log("screen: the owner allowed screen capture after the request had expired; nothing is shared")
+                showOver()
+            }
         } else {
             Diag.log("screen: the owner did not allow screen capture")
             Toast.makeText(this, R.string.hm_consent_denied, Toast.LENGTH_LONG).show()
@@ -68,10 +101,19 @@ class ApprovalActivity : AppCompatActivity() {
         Core.init(this)
         ui = SettingsUi(this)
         n = savedInstanceState?.getInt(EXTRA_N) ?: intent.getIntExtra(EXTRA_N, 0)
-        val r = HostMode.state.requests.firstOrNull { it.n == n }
-        if (r == null) {
-            Toast.makeText(this, R.string.hm_req_gone, Toast.LENGTH_SHORT).show()
+        val r = HostMode.request(n)
+        if (r == null || HostMode.gone(n)) {
+            if (!HostMode.answeredHere(n)) Toast.makeText(this, goneText(r), Toast.LENGTH_SHORT).show()
             finish()
+            return
+        }
+        current = java.lang.ref.WeakReference(this)
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_ALLOW, false) && r.allowFromNotification) {
+            // The notification's Allow: no dialog, only the screen sharing prompt if one is needed.
+            Diag.log("host mode: allowed from the notification")
+            show(r, visible = false)
+            HostMode.listen(listener)
+            allow(r, r.control && ControlService.instance != null)
             return
         }
         show(r)
@@ -90,20 +132,32 @@ class ApprovalActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(ticker)
         HostMode.unlisten(listener)
         dialog?.setOnDismissListener(null)
         dialog?.dismiss()
+        if (current?.get() === this) current = null
         super.onDestroy()
     }
 
-    private fun show(r: HostRequest) {
+    /** What the owner is told of a request that no longer waits: expired, or just gone. */
+    private fun goneText(r: HostRequest?): Int =
+        if (r == null || r.expired(System.currentTimeMillis())) R.string.hm_req_expired else R.string.hm_req_gone
+
+    /** [visible] false: built but not shown (the notification's Allow); it shows if the request expires meanwhile. */
+    private fun show(r: HostRequest, visible: Boolean = true) {
+        lastKnown = r
         val who = r.label.ifEmpty { getString(R.string.hm_unknown_device) }
         val (scroll, col) = ui.page()
         scroll.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         col.setPadding(ui.dp(24), ui.dp(4), ui.dp(24), ui.dp(8))
-        // New or known device.
-        col.addView(ui.badge(getString(if (r.firstSeen) R.string.hm_req_new else R.string.hm_req_known),
-            if (r.firstSeen) SettingsUi.Tone.ERROR else SettingsUi.Tone.PRIMARY),
+        // Allowed earlier in this sharing, new, or known device.
+        val (badge, tone) = when {
+            r.returning -> R.string.hm_req_returning to SettingsUi.Tone.PRIMARY
+            r.firstSeen -> R.string.hm_req_new to SettingsUi.Tone.ERROR
+            else -> R.string.hm_req_known to SettingsUi.Tone.PRIMARY
+        }
+        col.addView(ui.badge(getString(badge), tone),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         detail(col, R.string.hm_req_device, who)
         detail(col, R.string.hm_req_key, AppInfo.shortFingerprint(r.identity))
@@ -121,11 +175,15 @@ class ApprovalActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(12) })
         val offered = HostMode.state.controlOffered
         if (!r.isAccess) {
-            col.addView(body(getString(R.string.hm_req_may)), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(12) })
+            mayText = body(getString(R.string.hm_req_may)).also {
+                col.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(12) })
+            }
             if (offered) {
                 control = MaterialCheckBox(this).apply {
                     text = getString(R.string.hm_req_control)
                     id = R.id.host_req_control
+                    // A device that had control earlier in this sharing gets it again unless unticked.
+                    isChecked = r.control
                 }
                 col.addView(control)
             }
@@ -140,21 +198,31 @@ class ApprovalActivity : AppCompatActivity() {
             col.addView(note)
             controlNote = note
         }
-        left = body(getString(R.string.hm_req_left, r.left)).also {
+        left = body(getString(R.string.hm_req_left, r.secondsLeft(System.currentTimeMillis()))).also {
             col.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) })
         }
         refreshControl()
-        dialog = MaterialAlertDialogBuilder(this)
+        val d = MaterialAlertDialogBuilder(this)
             .setTitle(getString(if (r.isAccess) R.string.hm_req_title_access else R.string.hm_req_title, who))
             .setView(scroll)
             .setCancelable(false)
             .setNegativeButton(R.string.hm_deny) { _, _ -> decide(false, false) }
-            .setPositiveButton(R.string.hm_allow_btn) { _, _ -> allow(r) }
+            // Its click is set below, so that a request that expired keeps the dialog to say so.
+            .setPositiveButton(R.string.hm_allow_btn, null)
             .setOnDismissListener { if (!answered && !consentShowing) finish() }
-            .show()
+            .create()
+        dialog = d
+        if (visible) showDialog()
+        main.post(ticker)
     }
 
-    private var consentShowing = false
+    /** Shows the built dialog and wires Allow. */
+    private fun showDialog() {
+        val d = dialog ?: return
+        if (d.isShowing || isFinishing) return
+        d.show()
+        d.getButton(DialogInterface.BUTTON_POSITIVE)?.setOnClickListener { HostMode.request(n)?.let { allow(it) } ?: showOver() }
+    }
 
     private fun detail(col: LinearLayout, label: Int, value: String) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -176,30 +244,76 @@ class ApprovalActivity : AppCompatActivity() {
 
     private fun refreshControl() {
         val on = ControlService.instance != null
+        // Off for a moment (the service restarting): the tick stays as the owner left it.
         control?.isEnabled = on
-        if (!on) control?.isChecked = false
-        controlNote?.shown(!on)
+        controlNote?.shown(!on && !over)
     }
 
     private fun onState(s: HostState) {
-        if (answered) return
-        val r = s.requests.firstOrNull { it.n == n }
-        if (r == null) {
-            // Refused on timeout, or answered elsewhere (the notification's Deny).
-            if (!consentShowing) finish()
-            return
-        }
-        left?.text = getString(R.string.hm_req_left, r.left)
+        if (answered || over) return
         refreshControl()
+        tick()
     }
 
-    private fun allow(r: HostRequest) {
-        val withControl = control?.isChecked == true && ControlService.instance != null
+    /** The countdown, from the request's deadline; a request that no longer waits ends the dialog. */
+    private fun tick() {
+        if (answered || over) return
+        val now = System.currentTimeMillis()
+        val r = HostMode.request(n)
+        if (r == null || HostMode.gone(n, now)) {
+            if (HostMode.answeredHere(n)) {
+                // Answered elsewhere (the notification's Deny).
+                if (!consentShowing) finish()
+            } else if (!consentShowing) showOver()
+            // With the screen sharing prompt up, its result says it (consent).
+            return
+        }
+        left?.text = getString(R.string.hm_req_left, r.secondsLeft(now))
+    }
+
+    /** The core's own word: the request still waits. */
+    private fun stillWaiting(): Boolean = !HostMode.gone(n) && HostMode.leftMillis(n) > 0
+
+    /**
+     * The request no longer waits: the dialog says it expired (or is gone)
+     * and offers only Close. Nothing is allowed or shared any more.
+     */
+    private fun showOver() {
+        if (over || answered) return
+        over = true
+        main.removeCallbacks(ticker)
+        Diag.log("host mode: the request ended while its dialog was open; the dialog says so")
+        val d = dialog
+        if (d == null) { finish(); return }
+        if (!d.isShowing) showDialog()
+        left?.apply {
+            text = getString(goneText(HostMode.request(n) ?: lastKnown))
+            setTextColor(ui.color(M.attr.colorError))
+        }
+        control?.shown(false)
+        controlNote?.shown(false)
+        mayText?.shown(false)
+        d.getButton(DialogInterface.BUTTON_POSITIVE)?.shown(false)
+        d.getButton(DialogInterface.BUTTON_NEGATIVE)?.apply {
+            setText(R.string.hm_close)
+            setOnClickListener { finish() }
+        }
+    }
+
+    /** The request as last shown, for the words once it is gone. */
+    private var lastKnown: HostRequest? = null
+
+    private fun allow(r: HostRequest, preset: Boolean? = null) {
+        lastKnown = r
+        if (!stillWaiting()) { showOver(); return }
+        val withControl = preset ?: (control?.isChecked == true && ControlService.instance != null)
         if (r.isAccess || ScreenCapture.active) {
             decide(true, withControl)
             return
         }
         pendingControl = withControl
+        // Android's prompt follows: the core waits a little longer meanwhile.
+        HostMode.hold(n)
         val mpm = getSystemService(MediaProjectionManager::class.java)
         if (mpm == null) { decide(false, false); return }
         // The whole screen (Android 14 otherwise offers a single app).
@@ -212,21 +326,28 @@ class ApprovalActivity : AppCompatActivity() {
     private fun decide(allow: Boolean, withControl: Boolean) {
         answered = true
         consentShowing = false
+        main.removeCallbacks(ticker)
         HostMode.decide(n, allow, withControl) { err ->
-            if (err != null && allow) Toast.makeText(applicationContext, R.string.hm_req_gone, Toast.LENGTH_SHORT).show()
+            if (err != null && allow) Toast.makeText(applicationContext, goneText(lastKnown), Toast.LENGTH_SHORT).show()
             next()
         }
     }
 
     /** The next request still waiting, if any, else done. */
     private fun next() {
-        val other = HostMode.state.requests.firstOrNull { it.n != n }
+        val other = HostMode.state.requests.firstOrNull { it.n != n && !HostMode.gone(it.n) && !HostMode.answeredHere(it.n) }
         if (other != null && !isFinishing) startActivity(intent(this, other.n))
         finish()
     }
 
     companion object {
         const val EXTRA_N = "request"
+        /** The notification's Allow ([HostRequest.allowFromNotification]). */
+        const val EXTRA_ALLOW = "allow"
+        private const val TICK_MS = 250L
+
+        /** The dialog alive now, if any (HostMode opens no second one over it). */
+        @Volatile var current: java.lang.ref.WeakReference<ApprovalActivity>? = null
 
         fun intent(context: Context, n: Int): Intent = Intent(context, ApprovalActivity::class.java)
             .putExtra(EXTRA_N, n)

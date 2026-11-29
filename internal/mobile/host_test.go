@@ -192,10 +192,20 @@ func waitDoc(t *testing.T, what string, cond func(hostDoc) bool) hostDoc {
 // with fake native screen and input.
 func startPhoneHost(t *testing.T) (*fakeScreen, *fakeInjector, *listener, string) {
 	t.Helper()
+	return startPhoneHostWith(t, nil)
+}
+
+// startPhoneHostWith is startPhoneHost, with more changes to the host's
+// configuration (hook, if not nil).
+func startPhoneHostWith(t *testing.T, hook func(*hostd.Config)) (*fakeScreen, *fakeInjector, *listener, string) {
+	t.Helper()
 	initDir(t)
 	hostConfigHook = func(c *hostd.Config) {
 		c.Listen = "127.0.0.1:0"
 		c.Locals = func() []netip.Addr { return nil }
+		if hook != nil {
+			hook(c)
+		}
 	}
 	scr, inj, l := &fakeScreen{w: 864, h: 1920}, &fakeInjector{}, &listener{requests: make(chan string, 8)}
 	SetScreenSource(scr)
@@ -207,6 +217,7 @@ func startPhoneHost(t *testing.T) (*fakeScreen, *fakeInjector, *listener, string
 		SetHostListener(nil)
 		SetScreenSource(nil)
 		SetInputInjector(nil)
+		screenSharing.Store(screenUnknown)
 		hostConfigHook = nil
 	})
 	if err := StartHost(); err != nil {
