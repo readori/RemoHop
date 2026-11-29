@@ -10,6 +10,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/readori/RemoHop/internal/unattended"
 )
 
 // x/sys/windows does not wrap GlobalMemoryStatusEx, so it is called through a
@@ -66,10 +68,12 @@ func platform(i *Info) {
 	}
 
 	// Session 0 is the non-interactive services session; any other session
-	// has a window station a desktop can be captured from.
+	// has a window station a desktop can be captured from. The service
+	// with unattended access runs in session 0 and shows the console
+	// session's desktop through its helper.
 	var session uint32
 	if windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session) == nil {
-		i.Display = session != 0
+		i.Display = session != 0 || unattended.Active()
 	}
 }
 

@@ -434,7 +434,13 @@ func (a *App) running() (*hostd.Host, error) {
 }
 
 func requestOf(p hostd.Approval, timeout time.Duration, now time.Time) Request {
-	left := int((timeout - now.Sub(p.Since) + time.Second - 1) / time.Second)
+	// The host's own deadline, which moves if it is extended; the ask
+	// timeout from the start only for a host that sets none.
+	deadline := p.Deadline
+	if deadline.IsZero() {
+		deadline = p.Since.Add(timeout)
+	}
+	left := int((deadline.Sub(now) + time.Second - 1) / time.Second)
 	return Request{N: p.N, Name: clean(p.Name), Device: clean(p.Device), Identity: p.Identity,
 		From: addrOnly(p.From), Auth: string(p.Auth), Action: shortAction(p.Action), Grant: clean(p.Grant), Left: max(left, 0)}
 }

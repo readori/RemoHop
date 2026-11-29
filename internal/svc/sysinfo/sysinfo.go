@@ -75,6 +75,18 @@ func handle(ctx context.Context, c *peer.Conn, s peer.Stream, req json.RawMessag
 	return wire.WriteJSON(s, collect())
 }
 
+// Handler is the service with adjust applied to every answer, for a host
+// that knows better than the platform probe: a phone sharing its screen
+// in host mode has no X display or console, yet a desktop to show, and
+// clients open their Desktop tab first where Display is true.
+func Handler(adjust func(*Info)) peer.Handler {
+	return func(ctx context.Context, c *peer.Conn, s peer.Stream, req json.RawMessage) error {
+		i := collect()
+		adjust(i)
+		return wire.WriteJSON(s, i)
+	}
+}
+
 // collect gathers the description of the machine this process runs on.
 // Nothing here fails: every source that cannot be read leaves its fields zero.
 func collect() *Info {

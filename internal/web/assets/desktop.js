@@ -35,6 +35,10 @@
   // wipe). gone: the host session itself has ended, so Reconnect has to
   // connect to the host again rather than reopen the desktop.
   let shownConn = null, gone = false;
+  // lost: the socket to the gateway closed under a session that did not
+  // end; reopens: how often it was opened again since the last hello (see
+  // reopenSoon).
+  let lost = false, reopens = 0;
   // viewOnly is the user's choice (the checkbox); a host that gives no
   // input makes the session view-only without changing it, so the next
   // session (to that host once fixed, or to another) has input again.
@@ -154,7 +158,12 @@
   // says so instead of retrying forever.
   async function cannotDecode(h, height) {
     resetDecoder(); cfg = null;
-    if (await codecFallback(h)) return;
+    const my = gen;
+    const switched = await codecFallback(h);
+    // The host can take up to 15 s to answer: a session closed or replaced
+    // meanwhile (another host) must not be stepped down or told it cannot
+    // be decoded.
+    if (my !== gen || switched) return;
     if (stepDown(height)) return;
     ended = true;
     msg('d.cannot', {codec: h ? codecLabel(h) : ''}, false); if (ws) ws.close();
@@ -288,7 +297,8 @@
   async function open() {
     const my = ++gen;
     close(false);
-    ended = false; gone = false;
+    ended = false; gone = false; lost = false;
+    if (fallbackDone) fallbackDone({error: 'closed'}); // asked of the session this one replaces
     startWaiting(my);
     let t, dec;
     try { [t, dec] = await Promise.all([SD.ticket('ws'), decodable()]); } catch (e) { if (my === gen) { stopWaiting(); msg('raw', {s: SD.errVar(e)}, true); } return; }
@@ -319,8 +329,21 @@
       msg('d.disconnected', null, true);
       // The host session itself may have gone: the app's state follows.
       if (SD.heartbeat) SD.heartbeat();
+      lost = true;
+      reopenSoon(my);
     };
   }
+  // A socket to the gateway that closed under a session that did not end
+  // (iOS takes a suspended app's sockets away; the gateway restarted) is
+  // opened again by itself: at once if the page is in view, else when it
+  // comes back into view. Twice at most until a picture comes, so a
+  // gateway that keeps closing it is not hammered; Reconnect stays.
+  function reopenSoon(my) {
+    if (document.hidden || reopens >= 2) return;
+    reopens++;
+    setTimeout(() => { if (my === gen && lost && !ended && !document.hidden) open(); }, 500 * reopens);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && lost && !ended && conn) reopenSoon(gen); });
 
   // wipe forgets the picture and everything shown about a session: the
   // canvas's pixels (and a region's base picture), the Stats text, the
@@ -430,7 +453,7 @@
   }
 
   async function onHello(h) {
-    stopWaiting();
+    stopWaiting(); reopens = 0;
     const prev = hello;
     hello = h;
     roiHello(prev, h);
@@ -1273,7 +1296,13 @@
     try {
       await SD.api('POST', 'access', {c, features: ['input']});
       if (c === conn) open(); // a new stream gets the input the host now allows
-    } catch (e) { msg('d.askfailed', {msg: SD.errVar(e)}, false); setTimeout(() => { if (c === conn && !ended) msg(null); }, 6000); }
+    } catch (e) {
+      // Not over another host's picture: the owner can take a minute to
+      // answer, and the user may have moved on.
+      if (c !== conn || ended) return;
+      msg('d.askfailed', {msg: SD.errVar(e)}, false);
+      setTimeout(() => { if (c === conn && !ended) msg(null); }, 6000);
+    }
     finally { for (const b of bs) { b.disabled = false; SD.say(b, 'd.askctl'); } }
   }
   $('d-askctl').addEventListener('click', askControl);
@@ -1395,7 +1424,7 @@
       else msg('d.lost', {err: (err && err.message) || {k: 'd.closed'}}, true);
     },
     hide() {
-      gen++; close(true); hello = null; hostInput = false; lockButtons(); viewBar();
+      gen++; close(true); hello = null; hostInput = false; lost = false; lockButtons(); viewBar();
       au.wanted = false; audioButtons(); // another host: its sound only if asked for
       const ds = $('d-display'); ds.textContent = ''; ds.hidden = true;
       $('d-paused').hidden = true;

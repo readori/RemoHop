@@ -61,6 +61,7 @@ import (
 	"github.com/readori/RemoHop/internal/perm"
 	"github.com/readori/RemoHop/internal/signal"
 	"github.com/readori/RemoHop/internal/svc/desktop"
+	"github.com/readori/RemoHop/internal/svc/sysinfo"
 )
 
 // HostAskTimeout is how long a connection request waits for the owner.
@@ -447,6 +448,10 @@ func phoneServices(screen *desktop.Screen) *peer.Registry {
 		return nil
 	})
 	reg.Handle(desktop.ServiceName, screen.Serve)
+	// The platform probe finds no display on a phone (no X server, no
+	// console), and a client then opens its Terminal tab first, which the
+	// phone does not serve: its screen is what it shares.
+	reg.Handle("sysinfo", sysinfo.Handler(func(i *sysinfo.Info) { i.Display = true }))
 	return reg
 }
 

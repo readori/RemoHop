@@ -1307,7 +1307,10 @@ func (h *Host) authenticate(ctx context.Context, q *quic.Conn, remote netip.Addr
 			// more, and its wait is bounded by the approval timeout and
 			// maxApprovals rather than by the login gate.
 			h.gate.leave(slot)
-			st.SetDeadline(time.Now().Add(h.cfg.AskTimeout + DefaultAskTimeout + loginTimeout))
+			// As long as the longest wait (ExtendApproval) plus a moment
+			// to say the answer: the configured AskTimeout is 0 for the
+			// default.
+			st.SetDeadline(time.Now().Add(askTimeout(h.cfg) + DefaultAskTimeout + loginTimeout))
 			if err := announce(); err != nil {
 				return err
 			}
