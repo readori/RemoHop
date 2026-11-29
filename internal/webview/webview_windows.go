@@ -23,6 +23,8 @@ var (
 	shell32 = windows.NewLazySystemDLL("shell32.dll")
 	ole32   = windows.NewLazySystemDLL("ole32.dll")
 
+	pDwmSetWindowAttribute = windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
+
 	pRegisterClassExW         = user32.NewProc("RegisterClassExW")
 	pCreateWindowExW          = user32.NewProc("CreateWindowExW")
 	pDefWindowProcW           = user32.NewProc("DefWindowProcW")
@@ -72,7 +74,6 @@ const (
 
 	wsOverlappedWindow = 0x00CF0000
 	wsPopup            = 0x80000000
-	wsBorder           = 0x00800000
 	wsExTopmost        = 0x00000008
 	wsExToolWindow     = 0x00000080
 	wsExNoActivate     = 0x08000000
@@ -365,7 +366,9 @@ func (a *winApp) NewWindow(o Options) (Window, error) {
 	if o.Overlay {
 		// The bottom-right corner of the work area (above the task bar),
 		// where notifications appear, away from the app's window.
-		style, ex = wsPopup|wsBorder, wsExTopmost|wsExToolWindow|wsExNoActivate
+		// No WS_BORDER: the page draws the card's edge, and Windows 11
+		// its rounded one (roundCorners).
+		style, ex = wsPopup, wsExTopmost|wsExToolWindow|wsExNoActivate
 		var wa struct{ Left, Top, Right, Bottom int32 }
 		if r, _, _ := pSystemParametersInfoW.Call(0x0030 /* SPI_GETWORKAREA */, 0, uintptr(unsafe.Pointer(&wa)), 0); r == 0 {
 			sw, _, _ := pGetSystemMetrics.Call(smCxScreen)
@@ -379,6 +382,9 @@ func (a *winApp) NewWindow(o Options) (Window, error) {
 		x, y, a.scale(width), a.scale(height), 0, 0, uintptr(a.instance), 0)
 	if hwnd == 0 {
 		return nil, fmt.Errorf("webview: CreateWindowEx: %v", err)
+	}
+	if o.Overlay {
+		roundCorners(hwnd)
 	}
 	w := &winWindow{app: a, hwnd: hwnd, opts: o}
 	a.windows[hwnd] = w
@@ -406,6 +412,17 @@ func (a *winApp) NewWindow(o Options) (Window, error) {
 	web.Resize()
 	web.Navigate(o.URL)
 	return w, nil
+}
+
+// roundCorners asks Windows 11 to round a popup window's corners, as it
+// does other windows', and draw its edge (DWMWA_WINDOW_CORNER_PREFERENCE,
+// DWMWCP_ROUND). Earlier versions refuse it and keep square corners.
+func roundCorners(hwnd uintptr) {
+	if pDwmSetWindowAttribute.Find() != nil {
+		return
+	}
+	pref := uint32(2) // DWMWCP_ROUND
+	pDwmSetWindowAttribute.Call(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, uintptr(unsafe.Pointer(&pref)), unsafe.Sizeof(pref))
 }
 
 func (w *winWindow) Navigate(url string) {

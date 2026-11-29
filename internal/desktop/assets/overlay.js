@@ -4,28 +4,20 @@
   'use strict';
   const base = location.pathname.replace(/[^/]*$/, '');
   const W = {
-    en: {one: '{n} is connected', many: '{c} devices are connected', stop: 'Disconnect'},
-    zh: {one: '{n} 正连接到这台电脑', many: '{c} 台设备正连接到这台电脑', stop: '断开'}
+    en: {one: 'is connected to this computer', many: 'are connected to this computer', devices: '{c} devices', stop: 'Disconnect'},
+    zh: {one: '正连接到这台电脑', many: '正连接到这台电脑', devices: '{c} 台设备', stop: '断开'}
   };
   let csrf = '';
-  // words keeps its spaces at the edges, next to the name.
-  function words(s) { const sp = document.createElement('span'); sp.textContent = s.replace(/ /g, '\u00a0'); return sp; }
+  // Who on the first line, what on the second, like a session in the app.
   function render(s) {
     const lang = s.lang || ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en');
     const w = W[lang];
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
     if (s.theme) document.documentElement.dataset.theme = s.theme; else delete document.documentElement.dataset.theme;
-    const ss = s.incoming.sessions, el = document.getElementById('ov-t');
-    el.textContent = '';
-    if (ss.length === 1) {
-      // The name gives way to the words around it when it is long.
-      const [pre, post] = w.one.split('{n}');
-      const n = document.createElement('span'); n.className = 'ov-n'; n.textContent = ss[0].label;
-      if (pre) el.append(words(pre));
-      el.append(n);
-      if (post) el.append(words(post));
-      el.title = el.textContent;
-    } else { el.textContent = w.many.replace('{c}', ss.length); el.title = ''; }
+    const ss = s.incoming.sessions, n = document.getElementById('ov-n');
+    n.textContent = ss.length === 1 ? ss[0].label : w.devices.replace('{c}', ss.length);
+    n.title = ss.length === 1 ? ss[0].label : ss.map(x => x.label).join('\n');
+    document.getElementById('ov-s').textContent = ss.length === 1 ? w.one : w.many;
     document.getElementById('ov-stop').textContent = w.stop;
   }
   document.getElementById('ov-stop').addEventListener('click', () => {

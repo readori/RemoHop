@@ -534,12 +534,18 @@ dialog::backdrop { background: var(--scrim); }
   border-radius: var(--r-3); box-shadow: var(--sh-3); font-size: 14px; z-index: 10; max-width: calc(100vw - 32px); }
 
 /* ---- the "being controlled" banner window ---- */
-body.overlay { background: var(--bad-soft); color: var(--bad); font-size: 14px; }
-.ov { display: flex; align-items: center; gap: 10px; height: 100vh; padding: 0 10px 0 14px; }
-.ov-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad-fill); flex: none; animation: pulse 1.2s infinite; }
-.ov-t { flex: 1; min-width: 0; display: flex; font-weight: 600; font-size: 13px; white-space: nowrap; }
-.ov-t span { flex: none; }
-.ov-t .ov-n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The banner window: a card like the app's, in the bottom-right corner.
+   Windows 11 rounds the window and draws its edge; the inset line is the
+   edge elsewhere. */
+body.overlay { background: var(--card); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); user-select: none; -webkit-user-select: none; cursor: default; }
+.ov { display: flex; align-items: center; gap: 12px; height: 100vh; padding: 0 12px 0 14px; }
+.ov-ic { position: relative; flex: none; width: 36px; height: 36px; border-radius: var(--r-3); display: grid; place-items: center; background: var(--bad-soft); color: var(--bad); }
+.ov-ic svg.i { width: 18px; height: 18px; }
+.ov-dot { position: absolute; top: -2px; right: -2px; width: 10px; height: 10px; border-radius: 50%; background: var(--bad-fill); box-shadow: 0 0 0 2px var(--card); animation: pulse 1.2s infinite; }
+.ov-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ov-n { font-weight: 600; font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-s { font-size: 12px; line-height: 16px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov .btn { flex: none; }
 
 /* Windows' high-contrast mode keeps its own colours; marks stay visible. */
 @media (forced-colors: active) {

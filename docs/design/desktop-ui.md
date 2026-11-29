@@ -280,7 +280,10 @@ What's new, skip (×).
 **Snackbar** (`.snack`). Inverted pill at the bottom centre for 2.6 s.
 
 **Banner window** (`overlay.html`). The small always-on-top window while
-someone is connected: red tint, pulsing dot, who, Disconnect.
+someone is connected, in the bottom-right corner: a card (white, hairline
+edge; Windows 11 rounds it) with a red-tinted screen tile and a pulsing
+dot, who on the first line ("3 devices" for several), "is connected to
+this computer" below, and Disconnect.
 
 ## Screens: personal edition
 
