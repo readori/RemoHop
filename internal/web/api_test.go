@@ -87,7 +87,7 @@ func TestConnectFlowAndErrors(t *testing.T) {
 	if j["state"] != "failed" || j["error"].(map[string]any)["code"] != "host_refused" {
 		t.Fatalf("failed attempt: %v", j)
 	}
-	if got := d.calls[0].Target; got != "123456789" {
+	if got := d.callN(0).Target; got != "123456789" {
 		t.Errorf("target not normalised: %q", got)
 	}
 	// the approval notice becomes a state while dialling and is kept
@@ -147,8 +147,11 @@ func TestPasswordNotKeptOrLogged(t *testing.T) {
 	c := newLoopbackClient(t, s)
 	c.newSession()
 	c.connect("123456789", "hostpw")
-	if len(d.calls) != 1 || d.calls[0].Password != "hostpw" {
-		t.Fatalf("dial calls %+v", d.calls)
+	d.mu.Lock()
+	calls := append([]DialRequest(nil), d.calls...)
+	d.mu.Unlock()
+	if len(calls) != 1 || calls[0].Password != "hostpw" {
+		t.Fatalf("dial calls %+v", calls)
 	}
 	for _, ws := range s.sessions {
 		for _, a := range ws.attempts {
