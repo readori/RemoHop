@@ -127,7 +127,11 @@ func encStatsWorks(ctx context.Context, ffmpeg string) bool {
 		return false
 	}
 	if err != nil {
-		slog.Debug("desktop: ffmpeg cannot report when frames reach the encoder; stats show the whole pipeline only", "err", err)
+		// Once per ffmpeg program (the answer is kept): without it the
+		// HUD shows capture and encoding as one number ("采集+编码"), and
+		// a slow capture cannot be told from a slow encoder. Worth seeing
+		// in the service log, not only with debug logging.
+		slog.Info("desktop: ffmpeg cannot report when frames reach the encoder; stats show capture and encoding as one", "ffmpeg", ffmpeg, "err", err)
 	}
 	encStatsCache[ffmpeg] = probed{err: err, at: time.Now(), bin: bin}
 	return err == nil
