@@ -706,6 +706,12 @@ func TestDesktopTabConnect(t *testing.T) {
 			t.Errorf("%s: %+v (want an empty stage saying it opens the desktop, no Stats, monitors, paused banner or zoom)", name, l)
 		}
 	}
+	// The host's capture timings, restarts by cause and this end's decode.
+	for _, k := range []string{"d.hud.restartCounts", "d.hud.capture", "d.hud.capDropped", "d.hud.local"} {
+		if !strings.Contains(res.A.HUD, k) {
+			t.Errorf("host A's HUD lacks %s: %q", k, res.A.HUD)
+		}
+	}
 	if b := res.BStreaming; b.Red < 20 || !strings.Contains(b.HUD, "libx264") {
 		t.Errorf("host B streaming: %+v", b)
 	}

@@ -558,6 +558,25 @@ type HostStats struct {
 	Transport string  `json:"transport,omitempty"`
 	LossPct   float64 `json:"loss_pct,omitempty"`
 	FECPct    float64 `json:"fec_pct,omitempty"`
+	// Capture names how the screen is captured ("ddagrab", "gdigrab",
+	// "console-session helper (GDI)"); FramesTotal is the frames sent
+	// in the session so far; RestartCounts counts the encoder restarts by
+	// cause (RestartWhy without its numbers). Older hosts leave them out.
+	Capture       string         `json:"capture,omitempty"`
+	FramesTotal   uint64         `json:"frames_total,omitempty"`
+	RestartCounts map[string]int `json:"restart_counts,omitempty"`
+	// From a capture that times itself (the unattended service's
+	// console-session helper), over its last second or so: captures a
+	// second (CapFPS) and how many of them changed (CapChangedFPS), the
+	// average capture (GrabMS), the time a frame takes from the capture
+	// to ffmpeg's input (PipeMS: the pipe from the helper, then the write
+	// into ffmpeg), and frames not fed to ffmpeg because a newer one came
+	// first (CapDropped).
+	CapFPS        float64 `json:"cap_fps,omitempty"`
+	CapChangedFPS float64 `json:"cap_changed_fps,omitempty"`
+	GrabMS        float64 `json:"grab_ms,omitempty"`
+	PipeMS        float64 `json:"pipe_ms,omitempty"`
+	CapDropped    int     `json:"cap_dropped,omitempty"`
 }
 
 type pong struct {
