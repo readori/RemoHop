@@ -1296,7 +1296,13 @@
     try {
       await SD.api('POST', 'access', {c, features: ['input']});
       if (c === conn) open(); // a new stream gets the input the host now allows
-    } catch (e) { msg('d.askfailed', {msg: SD.errVar(e)}, false); setTimeout(() => { if (c === conn && !ended) msg(null); }, 6000); }
+    } catch (e) {
+      // Not over another host's picture: the owner can take a minute to
+      // answer, and the user may have moved on.
+      if (c !== conn || ended) return;
+      msg('d.askfailed', {msg: SD.errVar(e)}, false);
+      setTimeout(() => { if (c === conn && !ended) msg(null); }, 6000);
+    }
     finally { for (const b of bs) { b.disabled = false; SD.say(b, 'd.askctl'); } }
   }
   $('d-askctl').addEventListener('click', askControl);
