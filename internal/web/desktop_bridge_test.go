@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/net/websocket"
 
+	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/peer"
 	"github.com/readori/RemoHop/internal/peer/peertest"
 	"github.com/readori/RemoHop/internal/svc/desktop"
@@ -369,5 +370,93 @@ func TestDesktopBridgeAudio(t *testing.T) {
 	sendTerm(t, ws, map[string]any{"type": "audio", "on": true})
 	if m := readControl(t, ws, "audio"); m["on"] == true || m["error"] != off {
 		t.Fatalf("refused audio: %v", m)
+	}
+}
+
+// slowDesktop plays a host that does not start its screen: it says why
+// (stats before any hello, as a phone does until its owner allows screen
+// recording) and waits. ended is signalled when a session's stream ends.
+func slowDesktop(why desktop.HostStats) (*peer.Registry, chan struct{}) {
+	ended := make(chan struct{}, 8)
+	reg := peer.HostServices.Wrapped(func(_ string, h peer.Handler) peer.Handler { return h })
+	reg.Handle(desktop.ServiceName, func(ctx context.Context, c *peer.Conn, s peer.Stream, req json.RawMessage) error {
+		defer func() { ended <- struct{}{} }()
+		if why.Paused != "" {
+			b, _ := json.Marshal(why)
+			if err := wire.WriteFrame(s, 'S', b); err != nil {
+				return err
+			}
+		}
+		io.Copy(io.Discard, s) // until the client goes
+		return nil
+	})
+	return reg, ended
+}
+
+// A host that does not start its screen: the page is told what the gateway
+// waits for (the session being opened, then the host's own words, and that
+// someone at the host must allow it), and once the gateway's limit is up
+// it gets an "end" with code "timeout", and the host's stream is closed.
+func TestDesktopBridgeOpenTimeout(t *testing.T) {
+	const why = "the phone's owner has not started screen sharing yet"
+	reg, ended := slowDesktop(desktop.HostStats{Paused: why, WaitingOwner: true})
+	r := newRigConfig(t, peertest.Options{}, reg, func(c *Config) { c.desktopOpen = 1500 * time.Millisecond })
+	start := time.Now()
+	ws := openDesk(t, r)
+	if m := readControl(t, ws, "waiting"); m["reason"] != "screen" {
+		t.Fatalf("first waiting %v", m)
+	}
+	if m := readControl(t, ws, "waiting"); m["reason"] != "approval" || m["detail"] != why {
+		t.Fatalf("second waiting %v", m)
+	}
+	m := readControl(t, ws, "end")
+	if m["code"] != "timeout" || !strings.Contains(m["error"].(string), "did not start") || time.Since(start) < time.Second {
+		t.Fatalf("end %v after %v", m, time.Since(start))
+	}
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the host's stream stayed open after the timeout")
+	}
+}
+
+// A page that goes away while the host has not started its screen ends the
+// wait at once, closing the host's stream (the gateway waited on before).
+func TestDesktopBridgePageLeavesWhileWaiting(t *testing.T) {
+	reg, ended := slowDesktop(desktop.HostStats{Paused: "Windows is showing a secure screen"})
+	r := newRigServing(t, peertest.Options{}, reg)
+	ws := openDesk(t, r)
+	readControl(t, ws, "waiting")
+	if m := readControl(t, ws, "waiting"); m["reason"] != "host" || m["detail"] != "Windows is showing a secure screen" {
+		t.Fatalf("waiting %v", m)
+	}
+	ws.Close()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the host's stream stayed open after the page went away")
+	}
+}
+
+// The host session ending under the desktop says so to the page: code
+// host_disconnected when someone at the host ended it, and a page that
+// opens the desktop of a session that is gone gets an "end" on the socket
+// (code "disconnected") rather than a refused upgrade it cannot read.
+func TestDesktopBridgeHostEnded(t *testing.T) {
+	reg, _ := slowDesktop(desktop.HostStats{})
+	r := newRigServing(t, peertest.Options{}, reg)
+	ws := openDesk(t, r)
+	readControl(t, ws, "waiting")
+	r.d.mu.Lock()
+	host := r.d.hosts[len(r.d.hosts)-1]
+	r.d.mu.Unlock()
+	host.CloseWithReason(hostd.ReasonDisconnectedOnPhone)
+	m := readControl(t, ws, "end")
+	if m["code"] != "host_disconnected" || !strings.Contains(m["error"].(string), hostd.ReasonDisconnectedOnPhone) {
+		t.Fatalf("end %v", m)
+	}
+	ws2 := openDesk(t, r)
+	if m := readControl(t, ws2, "end"); m["code"] != "disconnected" {
+		t.Fatalf("a session that is gone: %v", m)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"golang.org/x/net/websocket"
 
 	"github.com/readori/RemoHop/internal/cli"
+	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/peer"
 	"github.com/readori/RemoHop/internal/svc/desktop"
 )
@@ -32,7 +34,16 @@ import (
 //	    {"type":"hello", ...desktop.Hello, "view_only":bool}
 //	    {"type":"cursor","shapes":[desktop.CursorShape],"state":desktop.CursorState}
 //	    {"type":"stats","host":HostStats,"rtt_ms","local_drops","realtime":desktop.RealtimeStats}
-//	    {"type":"end","error":"...","refused":bool}
+//	    {"type":"waiting","reason":"screen"}: the session is being opened (sent
+//	        first); then, while the host cannot start its screen yet, "host"
+//	        with the host's words in "detail", or "approval" when someone at
+//	        the host must still allow it (see desktop.Options.Waiting)
+//	    {"type":"end","error":"...","code":"...","refused":bool}: code is the
+//	        classified error (connect.go's classify): "timeout" when the host
+//	        did not start within desktopOpenTimeout, "conn_lost" when the
+//	        connection to the host ended, "host_disconnected" when someone
+//	        at the host ended it, and the codes of an acquire that failed
+//	        (the session is gone, or reconnecting); older gateways sent none
 //	server -> page, binary: 'V' flags(1, bit0 key) seq(4) pts_us(8) capture_us(8)
 //	    arrival_us(8) payload (big endian; capture and arrival on the gateway
 //	    clock, which the page treats as its own)
@@ -59,6 +70,13 @@ import (
 // input or without hello.relative.
 
 const frameVideoTag = 'V'
+
+// desktopOpenTimeout bounds the wait for the host's first hello, so that
+// a host that never answers does not leave the page connecting for ever:
+// the page is told so (code "timeout") and can try again. It is longer than the
+// phone apps' and the desktop app's approval timeouts (60 s), and than the
+// page's own limit (desktop.js), which says so first.
+const desktopOpenTimeout = 80 * time.Second
 
 type deskCtl struct {
 	Type      string  `json:"type"`
@@ -104,11 +122,13 @@ func (s *Server) handleDesktopWS(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	p, release, aerr := ws.acquire(q.Get("c"), s.now)
-	if aerr != nil {
+	if aerr != nil && !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 		writeErr(w, aerr)
 		return
 	}
-	defer release()
+	if aerr == nil {
+		defer release()
+	}
 	opts := desktop.Options{ManualAck: true, ViewOnly: q.Get("view_only") == "1", Cursor: q.Get("cursor") == "1"}
 	opts.FPS, _ = strconv.Atoi(q.Get("fps"))
 	opts.MaxHeight, _ = strconv.Atoi(q.Get("max_height"))
@@ -133,7 +153,15 @@ func (s *Server) handleDesktopWS(w http.ResponseWriter, r *http.Request) {
 		Handler: func(c *websocket.Conn) {
 			defer c.Close()
 			c.MaxPayloadBytes = 64 << 10 // the page sends small JSON only
-			s.bridgeDesktop(p.current(), &wsConn{ws: c}, opts)
+			wc := &wsConn{ws: c}
+			if aerr != nil {
+				// Said on the socket, which the page reads, rather than
+				// as an HTTP status, which a browser hides from it: the
+				// host ended the session, or it is being re-established.
+				wc.sendJSON(map[string]any{"type": "end", "error": aerr.Message, "code": aerr.Code})
+				return
+			}
+			s.bridgeDesktop(p.current(), wc, opts)
 		},
 	}.ServeHTTP(w, r)
 }
@@ -144,12 +172,34 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 	stopParent := context.AfterFunc(conn.Context(), cancel)
 	defer stopParent()
 
-	// The first message is the page's own: read until the session is open
-	// would delay input, so the reader starts after Open.
-	sess, err := desktop.Open(ctx, conn, opts)
+	// The page is read from the start: one that goes away while the host
+	// is still starting cancels the wait (Open went on waiting for the
+	// host before). What it sends before the session is open waits for it.
+	in := make(chan string, 64)
+	go func() {
+		defer cancel()
+		for {
+			msg, err := c.recvText()
+			if err != nil {
+				return
+			}
+			select {
+			case in <- msg:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	sess, err := s.openDesktop(ctx, conn, c, opts)
 	if err != nil {
-		_, refused := errors.AsType[*peer.RemoteError](err)
-		c.sendJSON(map[string]any{"type": "end", "error": classify(err).Message, "refused": refused})
+		if conn.Context().Err() != nil {
+			c.sendJSON(connEnded(conn))
+		} else if ctx.Err() == nil {
+			_, refused := errors.AsType[*peer.RemoteError](err)
+			ae := classify(err)
+			c.sendJSON(map[string]any{"type": "end", "error": ae.Message, "code": ae.Code, "refused": refused})
+		}
 		return
 	}
 	defer sess.Close()
@@ -162,10 +212,11 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 	aud := newDeskAudio(ctx, conn, sess, c)
 
 	go func() { // page -> host
-		defer cancel()
 		for {
-			msg, err := c.recvText()
-			if err != nil {
+			var msg string
+			select {
+			case msg = <-in:
+			case <-ctx.Done():
 				return
 			}
 			var m deskCtl
@@ -257,9 +308,11 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 	for {
 		ev, err := sess.Next(ctx)
 		if err != nil {
-			if conn.Context().Err() != nil || ctx.Err() == nil {
+			if conn.Context().Err() != nil {
+				c.sendJSON(connEnded(conn))
+			} else if ctx.Err() == nil {
 				reason := "the remote session ended"
-				if e := sess.Err(); e != nil && conn.Context().Err() == nil {
+				if e := sess.Err(); e != nil {
 					reason = cli.Sanitize(e.Error())
 				}
 				c.sendJSON(map[string]any{"type": "end", "error": reason})
@@ -281,6 +334,77 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 			return
 		}
 	}
+}
+
+// openDesktop opens the desktop session, telling the page what it waits
+// for meanwhile, within desktopOpenTimeout.
+func (s *Server) openDesktop(ctx context.Context, conn *peer.Conn, c *wsConn, opts desktop.Options) (*desktop.Session, error) {
+	c.sendJSON(map[string]any{"type": "waiting", "reason": "screen"})
+	// The latest of what the host says before its hello; Waiting must not
+	// block the session's reader.
+	waits := make(chan desktop.HostStats, 1)
+	opts.Waiting = func(st desktop.HostStats) {
+		select {
+		case <-waits:
+		default:
+		}
+		waits <- st
+	}
+	limit := desktopOpenTimeout
+	if s.cfg.desktopOpen > 0 {
+		limit = s.cfg.desktopOpen
+	}
+	octx, ocancel := context.WithTimeout(ctx, limit)
+	defer ocancel()
+	type result struct {
+		sess *desktop.Session
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		sess, err := desktop.Open(octx, conn, opts)
+		done <- result{sess, err}
+	}()
+	var last map[string]any
+	for {
+		select {
+		case st := <-waits:
+			m := waitingMessage(st)
+			if m != nil && (last == nil || m["reason"] != last["reason"] || m["detail"] != last["detail"]) {
+				last = m
+				c.sendJSON(m)
+			}
+		case r := <-done:
+			if r.err != nil && ctx.Err() == nil && errors.Is(octx.Err(), context.DeadlineExceeded) {
+				r.err = &apiError{Status: http.StatusGatewayTimeout, Code: "timeout",
+					Message: fmt.Sprintf("the host did not start the remote desktop within %v", limit)}
+			}
+			return r.sess, r.err
+		}
+	}
+}
+
+// waitingMessage is what the page is told of a report the host sent
+// before its hello: nil when it says nothing about waiting.
+func waitingMessage(st desktop.HostStats) map[string]any {
+	switch {
+	case st.WaitingOwner:
+		return map[string]any{"type": "waiting", "reason": "approval", "detail": cli.Sanitize(st.Paused)}
+	case st.Paused != "":
+		return map[string]any{"type": "waiting", "reason": "host", "detail": cli.Sanitize(st.Paused)}
+	}
+	return nil
+}
+
+// connEnded is the page's "end" when the connection to the host ended
+// under the desktop session: code host_disconnected when someone at the
+// host ended it (the gateway does not reconnect then, keep.go), conn_lost
+// otherwise.
+func connEnded(conn *peer.Conn) map[string]any {
+	if reason, ok := peer.ClosedByPeer(conn); ok && hostd.OwnerEnded(reason) {
+		return map[string]any{"type": "end", "error": "the host ended the session: " + cli.Sanitize(reason), "code": "host_disconnected"}
+	}
+	return map[string]any{"type": "end", "error": "the connection to the host ended", "code": "conn_lost"}
 }
 
 const videoHeaderLen = 30

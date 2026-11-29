@@ -519,6 +519,15 @@
     showConnect();
     pickPeer(p);
   };
+  // SD.connectAgain connects to the host of session key again after that
+  // session ended (the Desktop tab's Reconnect then), as a tap on the saved
+  // host does: the new session replaces the ended one.
+  SD.connectAgain = key => {
+    const c = st.conns.find(x => x.key === key);
+    const target = c ? c.target : key;
+    showConnect();
+    pickPeer((st.peers || []).find(q => q.target === target) || {target});
+  };
   $('peersel').addEventListener('change', () => { if ($('peersel').value) { $('target').value = $('peersel').value; $('hostpass').focus(); } });
 
   async function heartbeat() {
@@ -571,8 +580,15 @@
     if (c && now !== prev) {
       if (state === 'reconnecting') { callTabs('hide'); banner('sess.reconnecting', {target: c.target}, false); }
       else if (state === 'waiting_approval') { callTabs('hide'); banner('sess.reapproval', {target: c.target}, false); }
-      else if (state === 'failed' && c.error && c.error.code === 'host_disconnected') { callTabs('hide'); banner('sess.hostended', {target: c.target}, true); }
-      else if (state === 'failed') { callTabs('hide'); banner('sess.lost',{target: c.target, msg: c.error ? SD.errVar(c.error) : ''}, true); }
+      else if (state === 'failed') {
+        // The open tab says the session is over, in its own place (the
+        // Desktop tab: with Reconnect, never "connecting").
+        const t = active;
+        callTabs('hide');
+        if (t && SD.tabs[t] && SD.tabs[t].ended) SD.tabs[t].ended(c.key, c.error);
+        if (c.error && c.error.code === 'host_disconnected') banner('sess.hostended', {target: c.target}, true);
+        else banner('sess.lost', {target: c.target, msg: c.error ? SD.errVar(c.error) : ''}, true);
+      }
       else { banner(null); if (!$('workspace').hidden) showTab(load('sd.tab') || 'desktop'); }
     }
     if (state !== 'connected' && state !== 'failed' && !fastPoll) fastPoll = setTimeout(() => { fastPoll = null; heartbeat(); }, 2000);

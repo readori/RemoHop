@@ -607,3 +607,116 @@ func TestDesktopTabZoom(t *testing.T) {
 		t.Errorf("the HUD does not show the region: %q", r.HUD)
 	}
 }
+
+// The Desktop tab connecting and switching hosts in a real browser (see
+// testdata/desktop_connect.js): shown for another host, hidden first or
+// not, it keeps nothing of the last one (no picture, no Stats lines, no
+// monitors, no paused banner, no zoom) and shows the new connect on an
+// empty stage; connecting says what it waits for, offers Retry, Cancel
+// and ⓘ after a while, Retry opens again, and it gives up in the end; a
+// drop keeps the same host's picture under the message; after the host
+// ended the session the tab says so with Reconnect, which connects to the
+// host again, and never shows "connecting".
+func TestDesktopTabConnect(t *testing.T) {
+	j := runDesktopScript(t, "desktop_connect.js")
+	type look struct {
+		Red            int
+		Msg            string
+		Buttons        []string
+		Why            bool
+		HUD            string
+		Monitors       int
+		MonitorsHidden bool
+		Paused         bool
+		Zoom           float64
+		Reconnect      bool
+	}
+	var res struct {
+		Fatal  string
+		Errors []string
+
+		AOpening, AScreen, A, B, BStreaming, C look
+		Approval, HostWait                     look
+		Early, Slow, WhyOpen                   look
+		Retried                                struct {
+			Sockets   int
+			Look      look
+			OldClosed bool
+		}
+		GaveUp, Canceled             look
+		GaveUpClosed, CanceledClosed bool
+		Dropped, Reopened            look
+		HostEnded                    look
+		Again                        struct {
+			Again []string
+			Beats int
+		}
+		EndedHook, EndedLater look
+		Strings               struct {
+			Missing    []string
+			Connecting bool
+		}
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
+		t.Fatalf("result %s: %v", j, err)
+	}
+	if res.Fatal != "" || len(res.Errors) > 0 {
+		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
+	}
+	t.Logf("%+v", res)
+	connecting := func(l look, stage string) bool {
+		return strings.HasPrefix(l.Msg, "d.st."+stage) && l.Red == 0
+	}
+	if !connecting(res.AOpening, "opening") || !connecting(res.AScreen, "screen") {
+		t.Errorf("connecting to the first host: %+v, then %+v", res.AOpening, res.AScreen)
+	}
+	if a := res.A; a.Red < 20 || a.Msg != "" || !strings.Contains(a.HUD, "mediacodec") || a.Monitors != 3 || !a.Paused || a.Zoom < 1.9 {
+		t.Fatalf("host A streaming: %+v", a)
+	}
+	for name, l := range map[string]look{"hidden, then shown for B": res.B, "shown for C without hiding": res.C} {
+		if !connecting(l, "opening") || l.HUD != "" || l.Monitors != 0 || !l.MonitorsHidden || l.Paused || l.Zoom != 1 {
+			t.Errorf("%s: %+v (want an empty stage saying it opens the desktop, no Stats, monitors, paused banner or zoom)", name, l)
+		}
+	}
+	if b := res.BStreaming; b.Red < 20 || !strings.Contains(b.HUD, "libx264") {
+		t.Errorf("host B streaming: %+v", b)
+	}
+	if !strings.HasPrefix(res.Approval.Msg, "d.st.approval") || !strings.HasPrefix(res.HostWait.Msg, "d.st.host") ||
+		!strings.Contains(res.HostWait.Msg, "secure screen") {
+		t.Errorf("waiting for the host: %q, %q", res.Approval.Msg, res.HostWait.Msg)
+	}
+	if len(res.Early.Buttons) != 0 || strings.Join(res.Slow.Buttons, ",") != "d.retry,d.cancel,d.why.btn" || res.Slow.Why || !res.WhyOpen.Why {
+		t.Errorf("slow connect: buttons %v at first, %v later, explanation %v, after ⓘ %v", res.Early.Buttons, res.Slow.Buttons, res.Slow.Why, res.WhyOpen.Why)
+	}
+	if r := res.Retried; r.Sockets != 1 || !r.OldClosed || !connecting(r.Look, "opening") || len(r.Look.Buttons) != 0 {
+		t.Errorf("retry: %+v", r)
+	}
+	if g := res.GaveUp; g.Msg != "d.timeout" || strings.Join(g.Buttons, ",") != "d.retry,d.why.btn" || !g.Reconnect || !res.GaveUpClosed {
+		t.Errorf("gave up: %+v, socket closed %v", g, res.GaveUpClosed)
+	}
+	if c := res.Canceled; c.Msg != "d.canceled" || len(c.Buttons) != 0 || !c.Reconnect || !res.CanceledClosed {
+		t.Errorf("cancelled: %+v, socket closed %v", c, res.CanceledClosed)
+	}
+	// Decided: a drop keeps the same host's last picture, dimmed under the
+	// message, until the desktop is back.
+	if d := res.Dropped; d.Msg != "d.connlost" || d.Red < 20 || !d.Reconnect {
+		t.Errorf("dropped: %+v", d)
+	}
+	if r := res.Reopened; !strings.HasPrefix(r.Msg, "d.st.opening") || r.Red < 20 {
+		t.Errorf("reopened after the drop: %+v", r)
+	}
+	if h := res.HostEnded; !strings.HasPrefix(h.Msg, "d.gone") || !strings.Contains(h.Msg, "disconnected on the phone") || h.Red != 0 || !h.Reconnect || h.HUD != "" {
+		t.Errorf("host ended the session: %+v", h)
+	}
+	if a := res.Again; strings.Join(a.Again, ",") != "E" || a.Beats < 1 {
+		t.Errorf("Reconnect after the host ended it: connected again to %v (want E), state asked %d times", a.Again, a.Beats)
+	}
+	for name, l := range map[string]look{"at once": res.EndedHook, "later": res.EndedLater} {
+		if l.Msg != "d.hostended" || !l.Reconnect || l.Red != 0 {
+			t.Errorf("the app said the host ended the session, %s: %+v", name, l)
+		}
+	}
+	if len(res.Strings.Missing) > 0 || !res.Strings.Connecting {
+		t.Errorf("strings: %+v", res.Strings)
+	}
+}

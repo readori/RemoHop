@@ -237,6 +237,14 @@ type Options struct {
 	// with Session.Ack (the browser viewer acks after decoding). By default
 	// Session.Next acknowledges each frame it returns. Not sent to the host.
 	ManualAck bool `json:"-"`
+
+	// Waiting, if not nil, is called (from the session's reader) with each
+	// report the host sends before its first Hello: while it cannot start
+	// its screen yet, it says why in Paused, and WaitingOwner when someone
+	// at the host must still allow it. Open may wait a long time then;
+	// this lets an application say what it waits for. Not sent to the
+	// host; it must not block.
+	Waiting func(HostStats) `json:"-"`
 }
 
 const (
@@ -533,8 +541,12 @@ type HostStats struct {
 	// session goes on and the picture resumes when it can; "" otherwise).
 	// On Windows: the secure desktop of a UAC prompt, the lock screen or
 	// Ctrl+Alt+Del, which only the unattended service can capture.
-	Paused   string  `json:"paused,omitempty"`
-	WindowMS float64 `json:"window_ms,omitempty"`
+	Paused string `json:"paused,omitempty"`
+	// WaitingOwner is set with Paused when the screen waits for someone
+	// at the host to allow it (a phone whose owner has not yet accepted
+	// the system's screen recording prompt). Older clients ignore it.
+	WaitingOwner bool    `json:"waiting_owner,omitempty"`
+	WindowMS     float64 `json:"window_ms,omitempty"`
 	// Transport is the video's transport now (TransportRealtime or
 	// TransportStream; "" from an older host). In real-time mode LossPct
 	// is the share of shards the client reports lost (smoothed) and

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -661,5 +662,44 @@ func TestProvidedSourceNotReady(t *testing.T) {
 	json.Unmarshal(v.next(frameError).payload, &m)
 	if m.Error != errScreenClosed.Error() {
 		t.Fatalf("error %q", m.Error)
+	}
+}
+
+// A source that waits for someone at the device to allow it says so in
+// its stats (before the first hello, the client's Options.Waiting gets
+// them); one that fails for another reason does not.
+func TestProvidedWaitingForOwner(t *testing.T) {
+	for _, owner := range []bool{true, false} {
+		src := newFakeSource()
+		src.fail = errors.New("the phone's owner has not started screen sharing yet")
+		if owner {
+			src.fail = fmt.Errorf("%w: %v", ErrWaitingForOwner, src.fail)
+		}
+		sc := newTestScreen(src, nil)
+		v := openPViewer(t, sc, Options{})
+		var st HostStats
+		for st.Paused == "" {
+			json.Unmarshal(v.next(frameStats).payload, &st)
+		}
+		if st.WaitingOwner != owner || !strings.Contains(st.Paused, "has not started screen sharing") {
+			t.Errorf("owner %v: stats %+v", owner, st)
+		}
+		src.mu.Lock()
+		src.fail = nil
+		src.mu.Unlock()
+		waitStart(t, src)
+		sc.PushFrame(h264test.AnnexB(h264test.SPS(640, 1280), h264test.PPS(), h264test.IDR(10)), 0)
+		v.hello()
+		for i := 0; i < 10; i++ {
+			st = HostStats{}
+			json.Unmarshal(v.next(frameStats).payload, &st)
+			if st.Paused == "" {
+				break
+			}
+		}
+		if st.WaitingOwner {
+			t.Errorf("owner %v: still waiting after the screen started: %+v", owner, st)
+		}
+		sc.Close()
 	}
 }

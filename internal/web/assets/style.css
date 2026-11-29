@@ -208,8 +208,14 @@ html.pseudo-fs, html.pseudo-fs body { overflow: hidden; }
 .stage:fullscreen .exitfs, .stage.pseudo-fs .exitfs { display: flex; }
 .exitfs.dim { opacity: .4; }
 .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; background: rgba(0,0,0,.72); color: #eee; font-size: 1.05rem; overflow-wrap: anywhere; }
-.overlay:empty { display: none; }
+.overlay:empty, .overlay[hidden] { display: none; }
 #d-msg { flex-direction: column; gap: 4px; }
+/* A slow connect's Retry, Cancel and ⓘ, and what ⓘ shows. */
+#d-msg .msgact { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+#d-msg .infobtn { min-width: 44px; padding: 0 10px; }
+#d-msg .msgwhy { max-width: min(520px, 100%); margin: 8px 0 0; font-size: .95rem; line-height: 1.4; }
+#d-msg .msgwhy[hidden] { display: none; }
+.hud:empty { display: none; }
 #d-msg .errdetail { max-width: min(640px, 100%); text-align: left; color: #ccc; }
 .paused { position: absolute; z-index: 4; top: 10px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 6px 12px; border-radius: 6px; background: rgba(90, 60, 0, .9); color: #fff; font-size: .9rem; text-align: center; pointer-events: none; }
 .paused[hidden] { display: none; }
