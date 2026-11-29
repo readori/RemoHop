@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"math/big"
 	mrand "math/rand/v2"
 	"net"
@@ -60,33 +61,68 @@ type Options struct {
 // PairOpts is PairWith with host options.
 func PairOpts(t testing.TB, services *peer.Registry, o Options) (client, host *peer.Conn) {
 	t.Helper()
+	client, host, err := TryPairOpts(context.Background(), t.Cleanup, services, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client, host
+}
 
-	// Each transport is closed by a cleanup registered once it is used:
-	// cleanups run in reverse order, so after the sessions on it. (A pair
-	// may be made from a goroutine while the test's cleanups already run.)
-	newTransport := func() *quic.Transport {
+// TryPairOpts is PairOpts for code that runs outside the test's own
+// goroutine, such as a dial function a gateway calls in the background: it
+// returns an error rather than failing the test, which would panic the
+// whole run if the test had ended meanwhile, and it gives up when ctx is
+// done. cleanup receives what closes the pair and its transports, in the
+// order they are made; called in reverse order (as t.Cleanup does), the
+// sessions close before their transports. On an error, what was made is
+// closed already.
+func TryPairOpts(ctx context.Context, cleanup func(func()), services *peer.Registry, o Options) (client, host *peer.Conn, err error) {
+	// What to close if this fails part way, newest first.
+	var undo []func()
+	add := func(f func()) { undo = append(undo, f) }
+	defer func() {
+		if err != nil {
+			for i := len(undo) - 1; i >= 0; i-- {
+				undo[i]()
+			}
+			return
+		}
+		for _, f := range undo {
+			cleanup(f)
+		}
+	}()
+
+	newTransport := func() (*quic.Transport, error) {
 		uc, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 		if err != nil {
-			t.Fatalf("peertest: listen: %v", err)
+			return nil, fmt.Errorf("peertest: listen: %w", err)
 		}
 		var pc net.PacketConn = uc
 		if o.Latency > 0 || o.Loss > 0 {
 			pc = newDelayConn(uc, o.Latency, o.Loss)
 		}
-		return &quic.Transport{Conn: pc}
+		return &quic.Transport{Conn: pc}, nil
 	}
 
-	st := newTransport()
-	ln, err := st.Listen(serverTLS(t), peer.QUICConfig())
+	st, err := newTransport()
+	if err != nil {
+		return nil, nil, err
+	}
+	stls, err := serverTLS()
 	if err != nil {
 		st.Close()
-		t.Fatalf("peertest: listen: %v", err)
+		return nil, nil, err
 	}
-	t.Cleanup(func() { ln.Close(); st.Close() })
+	ln, err := st.Listen(stls, peer.QUICConfig())
+	if err != nil {
+		st.Close()
+		return nil, nil, fmt.Errorf("peertest: listen: %w", err)
+	}
+	add(func() { ln.Close(); st.Close() })
 
 	// The first loopback handshake of a process has been seen to stall on a
 	// loaded macOS runner, so dial a few times rather than once for long.
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 
 	accepted := make(chan *quic.Conn, 8)
@@ -104,16 +140,20 @@ func PairOpts(t testing.TB, services *peer.Registry, o Options) (client, host *p
 	var cq *quic.Conn
 	for attempt := 1; ; attempt++ {
 		dctx, dcancel := context.WithTimeout(ctx, 10*time.Second)
-		ct := newTransport()
+		ct, terr := newTransport()
+		if terr != nil {
+			dcancel()
+			return nil, nil, terr
+		}
 		cq, err = ct.Dial(dctx, ln.Addr(), clientTLS, peer.QUICConfig())
 		dcancel()
 		if err == nil {
-			t.Cleanup(func() { ct.Close() })
+			add(func() { ct.Close() })
 			break
 		}
 		ct.Close()
-		if attempt == 3 {
-			t.Fatalf("peertest: dial: %v", err)
+		if attempt == 3 || ctx.Err() != nil {
+			return nil, nil, fmt.Errorf("peertest: dial: %w", err)
 		}
 	}
 	// Match the host side of this client connection; an abandoned earlier
@@ -128,7 +168,8 @@ func PairOpts(t testing.TB, services *peer.Registry, o Options) (client, host *p
 				q.CloseWithError(0, "superseded")
 			}
 		case <-ctx.Done():
-			t.Fatalf("peertest: accept: %v", ctx.Err())
+			cq.CloseWithError(0, "no host")
+			return nil, nil, fmt.Errorf("peertest: accept: %w", ctx.Err())
 		}
 	}
 
@@ -148,7 +189,7 @@ func PairOpts(t testing.TB, services *peer.Registry, o Options) (client, host *p
 		Role:     peer.RoleClient,
 		RemoteID: "test-host",
 	})
-	t.Cleanup(func() {
+	add(func() {
 		client.Close()
 		host.Close()
 		// Let the host's handlers finish before the next test starts: a
@@ -156,14 +197,13 @@ func PairOpts(t testing.TB, services *peer.Registry, o Options) (client, host *p
 		// network, a swapped test seam) into it.
 		host.WaitHandlers(10 * time.Second)
 	})
-	return client, host
+	return client, host, nil
 }
 
-func serverTLS(t testing.TB) *tls.Config {
-	t.Helper()
+func serverTLS() (*tls.Config, error) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
@@ -173,12 +213,12 @@ func serverTLS(t testing.TB) *tls.Config {
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, priv)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	return &tls.Config{
 		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: priv}},
 		NextProtos:   []string{peer.ALPN},
-	}
+	}, nil
 }
 
 // delayConn sends every packet a fixed time after it was written, in the
