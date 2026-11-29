@@ -60,6 +60,9 @@ class ApprovalActivity : AppCompatActivity() {
     private var over = false
     private lateinit var ui: SettingsUi
     private val main = Handler(Looper.getMainLooper())
+    /** Closes a dialog left saying its request no longer waits (finding 2 of
+     *  the round-2 phone test: one stayed until 关闭 was tapped). */
+    private val closeStale = Runnable { if (stale) { Diag.log("host mode: closing a dialog whose request ended"); finish() } }
     private val ticker = object : Runnable {
         override fun run() {
             tick()
@@ -146,6 +149,7 @@ class ApprovalActivity : AppCompatActivity() {
         if (r == null || HostMode.gone(m) || HostMode.answeredHere(m)) return
         Diag.log("host mode: a new request replaces the dialog of one that no longer waits")
         main.removeCallbacks(ticker)
+        main.removeCallbacks(closeStale)
         dialog?.setOnDismissListener(null)
         dialog?.dismiss()
         dialog = null
@@ -169,6 +173,7 @@ class ApprovalActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         main.removeCallbacks(ticker)
+        main.removeCallbacks(closeStale)
         HostMode.unlisten(listener)
         dialog?.setOnDismissListener(null)
         dialog?.dismiss()
@@ -337,6 +342,8 @@ class ApprovalActivity : AppCompatActivity() {
             setText(R.string.hm_close)
             setOnClickListener { finish() }
         }
+        main.removeCallbacks(closeStale)
+        main.postDelayed(closeStale, STALE_CLOSE_MS)
     }
 
     /** The request as last shown, for the words once it is gone. */
@@ -384,6 +391,8 @@ class ApprovalActivity : AppCompatActivity() {
         /** The notification's Allow ([HostRequest.allowFromNotification]). */
         const val EXTRA_ALLOW = "allow"
         private const val TICK_MS = 250L
+        /** How long a dialog says its request ended before closing by itself. */
+        const val STALE_CLOSE_MS = 15_000L
 
         /** The dialog alive now, if any (HostMode opens no second one over it). */
         @Volatile var current: java.lang.ref.WeakReference<ApprovalActivity>? = null
