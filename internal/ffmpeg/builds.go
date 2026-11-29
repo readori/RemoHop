@@ -36,26 +36,34 @@ func (b Build) SizeMB() int { return int((b.Size + 500_000) / 1_000_000) }
 // publisher lists, put both here, and run the real-download test
 // (REMOHOP_FFMPEG_DOWNLOAD_TEST=1 go test -run TestPinnedBuilds
 // ./internal/ffmpeg), which checks every entry. Martin Riedl keeps every
-// release build (back to 2022) and Gyan's release builds stay on GitHub;
-// BtbN keeps a month's last build for about two years, so the Windows arm64
-// entry needs moving within that time.
+// release build (back to 2022). BtbN keeps a month's last build for about
+// two years, so both Windows entries need moving within that time.
+//
+// A user's copy that RemoHop downloaded from an earlier pin is replaced by
+// the desktop app and the quick support window when they start
+// (Installer.Upgrade), and the Windows service's copy at the next
+// administrator step (Plan.Refresh).
 var builds = map[string]Build{
-	// Gyan Doshi's release "essentials" build (gyan.dev), mirrored on
-	// GitHub by its author. libx264, libaom, libopus and every hardware
-	// encoder ffmpeg has for Windows (NVENC, AMF, Quick Sync through
-	// libvpl, Media Foundation); no SVT-AV1 (libaom does software AV1).
+	// BtbN's FFmpeg-Builds, the 9.0 release branch from the dated build of
+	// 31 October 2026 (the same build as Windows arm64): libx264, libx265,
+	// SVT-AV1, libaom, libopus, OpenH264 and every hardware encoder ffmpeg
+	// has for Windows (NVENC, AMF, Quick Sync through libvpl, Media
+	// Foundation), with ddagrab, gdigrab and dshow. It is built with
+	// libzmq, which screen sharing needs to ask the running encoder for a
+	// key frame (internal/svc/desktop, keyforce.go); without it every key
+	// frame a viewer asks for restarts the encoder. Gyan's "essentials"
+	// build, pinned here before, has no libzmq.
 	"windows/amd64": {
-		Version: "9.1",
-		Source:  "gyan.dev (release essentials build)",
+		Version: "9.0.2",
+		Source:  "BtbN/FFmpeg-Builds (autobuild-2026-10-31-12-59)",
 		License: "GPL-3.0",
 		URLs: []string{
-			"https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
-			"https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip",
+			"https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-win64-gpl-9.0.zip",
 		},
-		SHA256:     "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
-		Size:       119467219,
-		Member:     "ffmpeg-9.1-essentials_build/bin/ffmpeg.exe",
-		MemberSize: 110590976,
+		SHA256:     "693f3e224bc184b40524a62ca47526cfebaf2504414021b92fe75f677ad868b9",
+		Size:       195110184,
+		Member:     "ffmpeg-n9.0.2-39-g7adfbe40dc-win64-gpl-9.0/bin/ffmpeg.exe",
+		MemberSize: 165984256,
 	},
 	// BtbN's FFmpeg-Builds, the 9.0 release branch from the dated build of
 	// 31 October 2026: libx264, SVT-AV1, libopus, OpenH264, AMF and Media

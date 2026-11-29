@@ -6,8 +6,10 @@
 // downloaded when someone asks for it (`remohop ffmpeg install`, the button
 // in the desktop app and the quick support window, or turning unattended
 // access on in the desktop app on Windows, for the service: target.go),
-// never by itself. The download is one of the builds pinned in builds.go: a fixed,
-// versioned file whose SHA-256 is in this source. It is fetched over HTTPS
+// never by itself. Once there, a copy from an earlier pin is replaced with
+// this version's build (Installer.Upgrade, Plan.Refresh). The download is
+// one of the builds pinned in builds.go: a fixed, versioned file whose
+// SHA-256 is in this source. It is fetched over HTTPS
 // (through the proxy that HTTPS_PROXY names, if any), checked against the
 // pin before anything in it is read, and only the ffmpeg program is taken
 // out of it, into this user's RemoHop directory. REMOHOP_FFMPEG_DOWNLOAD=off
@@ -199,7 +201,7 @@ func InstallHint() string {
 }
 
 // Version is the first line of `ffmpeg -version` without its copyright
-// ("ffmpeg version 9.1-essentials_build-www.gyan.dev"), or "" when it does
+// ("ffmpeg version n9.0.2-39-g7adfbe40dc-20261031"), or "" when it does
 // not run.
 func Version(ctx context.Context, ffmpeg string) string {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)

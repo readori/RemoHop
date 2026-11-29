@@ -49,14 +49,14 @@ func TestPageInBrowser(t *testing.T) {
 		},
 		"noffmpeg": func(st *State) {
 			st.NoFFmpeg = true
-			st.FFmpeg = ffmpeg.UIState{Missing: true, CanInstall: true, SizeMB: 119, Version: "9.1", Source: "gyan.dev (release essentials build)"}
+			st.FFmpeg = ffmpeg.UIState{Missing: true, CanInstall: true, SizeMB: 195, Version: "9.0.2", Source: "BtbN/FFmpeg-Builds (autobuild-2026-10-31-12-59)"}
 		},
 		"ffmpegverify": func(st *State) { st.FFmpeg.Stage, st.FFmpeg.Percent = "verifying", 100 },
 		"ffmpegfail": func(st *State) {
-			st.FFmpeg.Stage, st.FFmpeg.Percent, st.FFmpeg.Error = "", 0, "downloading ffmpeg 9.1: https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip: HTTP 404"
+			st.FFmpeg.Stage, st.FFmpeg.Percent, st.FFmpeg.Error = "", 0, "downloading ffmpeg 9.0.2: github.com: HTTP 404"
 		},
 		"ffmpegoff": func(st *State) {
-			st.FFmpeg = ffmpeg.UIState{Missing: true, Disabled: "REMOHOP_FFMPEG_DOWNLOAD=off", SizeMB: 119, Version: "9.1", Source: "gyan.dev"}
+			st.FFmpeg = ffmpeg.UIState{Missing: true, Disabled: "REMOHOP_FFMPEG_DOWNLOAD=off", SizeMB: 195, Version: "9.0.2", Source: "BtbN/FFmpeg-Builds"}
 		},
 		"ffmpeg":     func(st *State) { st.NoFFmpeg, st.FFmpeg = false, ffmpeg.UIState{} },
 		"offline":    func(st *State) { st.Online = false },

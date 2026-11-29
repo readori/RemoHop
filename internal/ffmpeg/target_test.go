@@ -240,3 +240,53 @@ func TestCommandService(t *testing.T) {
 		t.Errorf("switched off for the service: %d %q", code, errs)
 	}
 }
+
+// TestPlanForRefresh: the service's copy from an earlier pin is to be
+// replaced (Refresh), and is, by InstallFor; not one of the pinned build,
+// one without a manifest, or while downloads are switched off for it.
+func TestPlanForRefresh(t *testing.T) {
+	isolate(t)
+	s := newServer(t)
+	member := "ffmpeg-test/bin/" + exeName()
+	s.files["/a.zip"] = makeZip(t, entry{name: member, data: program})
+	b := buildOf(s.files["/a.zip"], member, len(program), s.URL+"/a.zip")
+	pinned = func() (Build, bool) { return b, true }
+	svc := newFakeService(t)
+	dir := svc.CopyDir()
+	exe := filepath.Join(dir, exeName())
+	writeExe(t, exe)
+
+	if p, _, err := PrepareFor(svc.Target); err != nil || p.Refresh || p.Install || p.Found == nil {
+		t.Errorf("no manifest: %+v %v", p, err)
+	}
+	os.WriteFile(filepath.Join(dir, manifestName), []byte(`{"version":"9.1","sha256":"b9bbbb3a"}`), 0o644)
+	p, _, err := PrepareFor(svc.Target)
+	if err != nil || !p.Refresh || p.Install || p.Found == nil || p.Found.Path != exe {
+		t.Fatalf("an old pin: %+v %v", p, err)
+	}
+	setSetting(t, svc.ConfigDir, "off")
+	if p, err := PlanFor(svc.Target); err != nil || p.Refresh {
+		t.Errorf("switched off: %+v %v", p, err)
+	}
+	os.Remove(filepath.Join(svc.ConfigDir, "config.json"))
+
+	f, err := InstallFor(context.Background(), svc.Target, testOptions(s, b, ""))
+	if err != nil || f.Path != exe {
+		t.Fatalf("replacing: %+v %v", f, err)
+	}
+	if data, _ := os.ReadFile(exe); !bytes.Equal(data, program) {
+		t.Errorf("not replaced: %q", data)
+	}
+	if p, err := PlanFor(svc.Target); err != nil || p.Refresh {
+		t.Errorf("the pinned build: %+v %v", p, err)
+	}
+
+	// On its PATH: never replaced, whatever its copy is.
+	os.WriteFile(filepath.Join(dir, manifestName), []byte(`{"version":"9.1","sha256":"b9bbbb3a"}`), 0o644)
+	sys := t.TempDir()
+	writeExe(t, filepath.Join(sys, exeName()))
+	svc.env["PATH"] = sys
+	if p, err := PlanFor(svc.Target); err != nil || p.Refresh || p.Found.Kind != KindSystem {
+		t.Errorf("on its PATH: %+v %v", p, err)
+	}
+}

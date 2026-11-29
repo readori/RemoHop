@@ -167,7 +167,7 @@ async function shot(page, name) {
     await page.waitForSelector('#noffmpeg:not([hidden])');
     check((await page.textContent('#noffmpeg')).includes('Screen sharing needs ffmpeg, which is not installed on this computer'), 'ffmpeg notice');
     // ... and offers to install it, with its progress.
-    check((await page.textContent('#ffmpeg-install')) === 'Install screen sharing component (ffmpeg, about\u00a0119\u00a0MB)', 'install button');
+    check((await page.textContent('#ffmpeg-install')) === 'Install screen sharing component (ffmpeg, about\u00a0195\u00a0MB)', 'install button');
     // The ⓘ stays beside the install button in the narrow window.
     const ib = await page.$eval('#ffmpeg-install', (e) => e.getBoundingClientRect().toJSON());
     const ii = await page.$eval('#ffmpeg-info', (e) => e.getBoundingClientRect().toJSON());
@@ -176,7 +176,7 @@ async function shot(page, name) {
     // Where it comes from is not fine print: it opens with ⓘ.
     check(await page.isHidden('#ffmpeg-src') && await page.isHidden('#ffmpeg-note'), 'no fine print under the install button');
     await page.click('#ffmpeg-info');
-    check(await page.isVisible('#ffmpeg-src') && (await page.textContent('#ffmpeg-src')).includes('ffmpeg 9.1 from gyan.dev'), 'ⓘ: where ffmpeg comes from');
+    check(await page.isVisible('#ffmpeg-src') && (await page.textContent('#ffmpeg-src')).includes('ffmpeg 9.0.2 from BtbN/FFmpeg-Builds'), 'ⓘ: where ffmpeg comes from');
     check(await page.getAttribute('#ffmpeg-info', 'aria-expanded') === 'true', 'the ⓘ says it is open');
     await shot(page, 'quick-no-ffmpeg-en');
     await page.click('#ffmpeg-install');
@@ -187,7 +187,7 @@ async function shot(page, name) {
     await page.waitForFunction(() => document.getElementById('ffmpeg-status').textContent === 'Checking the download…');
     await step('ffmpegfail');
     await page.waitForSelector('#ffmpeg-install:not([disabled])');
-    check((await page.textContent('#ffmpeg-status')).includes('The install did not work: downloading ffmpeg 9.1: https://github.com/'), 'failure shown');
+    check((await page.textContent('#ffmpeg-status')).includes('The install did not work: downloading ffmpeg 9.0.2: github.com: HTTP 404'), 'failure shown');
     await layout(page, 'ffmpeg install failed with a long address');
     // Switched off by an administrator: the notice, without the button.
     await step('ffmpegoff');
@@ -212,7 +212,7 @@ async function shot(page, name) {
     check(await page.getAttribute('html', 'lang') === 'zh-CN', 'lang attribute');
     await step('noffmpeg');
     await page.waitForSelector('#noffmpeg:not([hidden])');
-    check((await page.textContent('#ffmpeg-install')) === '安装屏幕共享组件（ffmpeg，约 119\u00a0MB）', 'Chinese install button');
+    check((await page.textContent('#ffmpeg-install')) === '安装屏幕共享组件（ffmpeg，约 195\u00a0MB）', 'Chinese install button');
     await layout(page, 'no ffmpeg (Chinese)');
     await shot(page, 'quick-no-ffmpeg-zh');
     await step('ffmpeg');

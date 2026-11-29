@@ -223,11 +223,11 @@ try {
   // Without ffmpeg: a notice, and the one-click install with its progress.
   await control('/ffmpeg/missing');
   check(await p.waitFor(`!document.getElementById('ff').hidden`), 'no ffmpeg: the notice shows');
-  check(await p.eval(`document.getElementById('ff-install-t').textContent`) === 'Install screen sharing component (ffmpeg, about 119 MB)', 'the install button');
+  check(await p.eval(`document.getElementById('ff-install-t').textContent`) === 'Install screen sharing component (ffmpeg, about 195 MB)', 'the install button');
   // Where it comes from is behind ⓘ, not fine print under the button.
   check(await p.eval(`document.getElementById('h-ff').hidden && document.getElementById('ff-note').hidden`), 'no fine print under the install button');
   await p.eval(`document.getElementById('ff-info').click()`);
-  check(await p.eval(`!document.getElementById('h-ff').hidden && document.getElementById('ff-src').textContent.includes('ffmpeg 9.1 from gyan.dev')`), 'ⓘ says where it comes from');
+  check(await p.eval(`!document.getElementById('h-ff').hidden && document.getElementById('ff-src').textContent.includes('ffmpeg 9.0.2 from BtbN/FFmpeg-Builds')`), 'ⓘ says where it comes from');
   await p.shot('computer-no-ffmpeg');
   await p.eval(`document.getElementById('ff-install').click()`);
   check(await p.waitFor(`document.getElementById('ff-status').textContent === 'Downloading… 50%' && document.getElementById('ff-install').disabled`), 'the download shows its progress');

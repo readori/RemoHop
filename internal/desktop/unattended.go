@@ -273,6 +273,9 @@ func (a *App) serviceFFmpegResult(r elevatedResult, err error) error {
 	}
 	a.update(func(s *Settings) { s.ServiceFFmpeg = path })
 	switch {
+	case path != "" && r.FFmpegError != "":
+		a.log.Warn("ffmpeg for the service could not be replaced with this version's build; it keeps the one it has", "path", path, "err", r.FFmpegError)
+		return nil
 	case path != "":
 		a.log.Info("ffmpeg for the service", "path", path)
 		return nil
@@ -509,7 +512,9 @@ password, which the user asked to see), end a session (disconnect,
 restart it, keeping its password and identity (update), or report the end
 of its log, redacted, for a diagnostic report (logs). Enable installs
 ffmpeg for the service too when it has none (as ffmpeg does): it writes its
-result with "more" first, then the final one. Not meant to be typed.
+result with "more" first, then the final one. Enable, ffmpeg and update
+replace the service's copy of ffmpeg when RemoHop installed it from an
+earlier pin, in the same way. Not meant to be typed.
 `
 
 func init() {
@@ -558,7 +563,7 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 		}
 		switch op {
 		case "ffmpeg":
-			serviceFFmpeg(ctx, &r, func() {})
+			serviceFFmpeg(ctx, &r, false, func() {})
 			return nil
 		case "disable":
 			return runService(ctx, "uninstall")
@@ -615,7 +620,18 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 			}
 			id, err := waitServiceID(ctx, dir, logFrom, sigArgs[0] == "--no-signal", 30*time.Second)
 			r.ID = id
-			return err
+			if err != nil {
+				return err
+			}
+			// Its ffmpeg, when RemoHop installed it from an earlier pin
+			// than this program's, is replaced too: the app goes on
+			// while it downloads.
+			serviceFFmpeg(ctx, &r, true, func() {
+				r.More = true
+				writeElevatedResult(*result, r)
+				r.More = false
+			})
+			return nil
 		}
 		pw, err := os.ReadFile(*pwFile)
 		if err != nil {
@@ -659,7 +675,7 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 		// Unattended access is on now: the app may go on while a
 		// download runs.
 		backToUserSettings()
-		serviceFFmpeg(ctx, &r, func() {
+		serviceFFmpeg(ctx, &r, false, func() {
 			r.More = true
 			writeElevatedResult(*result, r)
 			r.More = false
@@ -691,9 +707,18 @@ func writeElevatedResult(path string, r elevatedResult) error {
 // verified copy is installed into its own directory, which only SYSTEM and
 // the Administrators can change (ffmpeg.PrepareFor, InstallFor). Not when
 // the service has one, there is no build for this system or downloads are
-// switched off (this user's switches and the machine's). starting is called
-// before a download. The outcome goes into r.
-func serviceFFmpeg(ctx context.Context, r *elevatedResult, starting func()) {
+// switched off (this user's switches and the machine's). A copy RemoHop
+// installed there from an earlier pin is replaced with this program's
+// (Plan.Refresh); the old one stays in use until the new one is in place,
+// and if replacing it fails the service keeps it. refreshOnly: only that,
+// never a first install (the update step). starting is called before a
+// download. The outcome goes into r.
+//
+// This is the only way the service's copy changes: in an administrator
+// step the user asked for. The service's own program, which holds the pin,
+// changes only in such a step too (update), so its copy is replaced as
+// soon as there is a newer pin, without a prompt of its own.
+func serviceFFmpeg(ctx context.Context, r *elevatedResult, refreshOnly bool, starting func()) {
 	if ffmpeg.Service == nil {
 		return
 	}
@@ -711,10 +736,14 @@ func serviceFFmpeg(ctx context.Context, r *elevatedResult, starting func()) {
 		r.FFmpeg, r.FFmpegError = &ffmpeg.Plan{}, err.Error()
 		return
 	}
-	if plan.Install {
+	if refreshOnly && !plan.Refresh {
+		return
+	}
+	if plan.Install || plan.Refresh {
 		starting()
 		if f, err := ffmpeg.InstallFor(ctx, t, ffmpeg.Options{}); err != nil {
-			plan, r.FFmpegError = ffmpeg.Plan{}, err.Error()
+			// A copy that was to be replaced is still there, and used.
+			plan, r.FFmpegError = ffmpeg.Plan{Found: plan.Found}, err.Error()
 		} else {
 			plan = ffmpeg.Plan{Found: &f}
 		}

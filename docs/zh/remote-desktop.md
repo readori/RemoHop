@@ -124,17 +124,16 @@ macOS 被控端采集需要“屏幕录制”权限，输入需要“辅助功�
 
 | 被控机 | 版本 | 下载大小 |
 |---|---|---|
-| Windows x64 | 来自 [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) 的 ffmpeg 9.1 “essentials”（先用它在 GitHub 上的镜像） | 119 MB |
-| Windows arm64 | 来自 [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) 的 ffmpeg 9.0.2（2026 年 10 月 31 日的构建） | 137 MB |
+| Windows x64 / arm64 | 来自 [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) 的 ffmpeg 9.0.2（2026 年 10 月 31 日的构建） | 195 MB / 137 MB |
 | macOS，Apple 芯片 / Intel | 来自 [Martin Riedl 的构建服务器](https://ffmpeg.martin-riedl.de/) 的 ffmpeg 9.1（已签名；需要 macOS 12 或更新版本） | 29 MB / 34 MB |
 
-这三个都是 GPL 版本。它们包含 libx264：在没有可用硬件编码器的电脑上（虚拟机、没有 GPU 的电脑），被控机就退回到这个快速的 H.264 软件编码器；LGPL 版本没有它。RemoHop 把 ffmpeg 作为独立程序运行，安装包里不附带它：是这台电脑自己从发布者那里下载。
+这些都是 GPL 版本。它们包含 libx264：在没有可用硬件编码器的电脑上（虚拟机、没有 GPU 的电脑），被控机就退回到这个快速的 H.264 软件编码器；LGPL 版本没有它。Windows 版本还包含 libzmq，被控机靠它让正在运行的编码器直接出关键帧（见上文“关键帧”），而不必重启编码器；早先版本的 RemoHop 在 Windows x64 上下载的是 Gyan 的 “essentials” 版本，它没有 libzmq。RemoHop 把 ffmpeg 作为独立程序运行，安装包里不附带它：是这台电脑自己从发布者那里下载。
 
-程序存放在 Windows 的 `%LocalAppData%\remohop\ffmpeg\ffmpeg.exe`，macOS 的 `~/Library/Application Support/remohop/ffmpeg/ffmpeg`（设置了 `REMOHOP_CONFIG_DIR` 时放在它下面），旁边的 `ffmpeg.json` 记录它是什么版本。在 macOS 上，RemoHop 只清除这一个文件的下载隔离属性。`remohop ffmpeg`（以及 `remohop doctor`）显示当前用的是哪个 ffmpeg 及其版本；`remohop ffmpeg remove` 删除 RemoHop 的副本。新版 RemoHop 可能固定了更新的版本：这时 `remohop ffmpeg` 会提示，`remohop ffmpeg install` 会替换副本。
+程序存放在 Windows 的 `%LocalAppData%\remohop\ffmpeg\ffmpeg.exe`，macOS 的 `~/Library/Application Support/remohop/ffmpeg/ffmpeg`（设置了 `REMOHOP_CONFIG_DIR` 时放在它下面），旁边的 `ffmpeg.json` 记录它是什么版本。在 macOS 上，RemoHop 只清除这一个文件的下载隔离属性。`remohop ffmpeg`（以及 `remohop doctor`）显示当前用的是哪个 ffmpeg 及其版本；`remohop ffmpeg remove` 删除 RemoHop 的副本。新版 RemoHop 可能固定了另一个版本：这时 `remohop ffmpeg` 会提示，`remohop ffmpeg install` 会替换副本。桌面应用和快速协助窗口启动时也会在后台自行替换：新程序校验完毕并就位之前一直用旧的，下载失败时旧的保留。只替换 RemoHop 自己下载的副本（带 `ffmpeg.json` 的）：`REMOHOP_FFMPEG` 指向的或 `PATH` 上的 ffmpeg 绝不会被动，下载被关闭时也什么都不下载。
 
 在统一管理的电脑上，可以在环境变量中设置 `REMOHOP_FFMPEG_DOWNLOAD=off`（或运行 `remohop config set ffmpeg-download off`）关闭下载：窗口会说明这一点，不再显示按钮。已经存在的副本仍会被使用。
 
-Windows 服务（无人值守访问）以 LocalSystem 身份运行，使用自己的目录 `%ProgramData%\RemoHop`，不会使用某个用户配置文件里的副本：那个用户可以把它换成别的程序，服务就会以 LocalSystem 身份运行它。服务按同样的顺序、用自己的环境查找 ffmpeg：服务环境中的 `REMOHOP_FFMPEG`，系统的 `PATH`（不是某个用户的），然后是它自己在 `%ProgramData%\RemoHop\ffmpeg` 里的副本。桌面应用会为它装好这份副本：开启**无人值守访问**时，如果服务没有 ffmpeg，安装服务的那一步管理员操作会再次下载固定的版本、以同样方式校验，并安装到那里（完成前开关下显示“处理中…”）。如果无人值守访问已经开着，点**安装屏幕共享组件**时会再请求一次管理员授权，同时为服务安装一份。在管理员命令提示符中，`remohop ffmpeg install --service` 做的是同一件事，`remohop ffmpeg` 会显示服务使用哪个 ffmpeg。
+Windows 服务（无人值守访问）以 LocalSystem 身份运行，使用自己的目录 `%ProgramData%\RemoHop`，不会使用某个用户配置文件里的副本：那个用户可以把它换成别的程序，服务就会以 LocalSystem 身份运行它。服务按同样的顺序、用自己的环境查找 ffmpeg：服务环境中的 `REMOHOP_FFMPEG`，系统的 `PATH`（不是某个用户的），然后是它自己在 `%ProgramData%\RemoHop\ffmpeg` 里的副本。桌面应用会为它装好这份副本：开启**无人值守访问**时，如果服务没有 ffmpeg，安装服务的那一步管理员操作会再次下载固定的版本、以同样方式校验，并安装到那里（完成前开关下显示“处理中…”）。如果无人值守访问已经开着，点**安装屏幕共享组件**时会再请求一次管理员授权，同时为服务安装一份。在管理员命令提示符中，`remohop ffmpeg install --service` 做的是同一件事，`remohop ffmpeg` 会显示服务使用哪个 ffmpeg。新版 RemoHop 固定了另一个版本时，服务的副本会在用户下一次本来就要做的管理员操作中替换：应用自我升级后的**同时更新无人值守访问服务**（固定版本的是服务自己的程序，它也只在这一步更新）、开启无人值守访问，或 `remohop ffmpeg install --service`。应用绝不会只为这件事请求管理员授权。
 
 服务的副本不是从用户的副本复制来的，而是以管理员身份重新下载并校验。它的目录属于 Administrators，只有 SYSTEM 和 Administrators 能打开，和 `%ProgramData%\RemoHop` 的其余部分一样；那里如果已有别人创建的目录，或其中有链接，会先被移到一旁。服务本身也只在这一点仍然成立时才运行这份副本。如果下载被关闭（用户或系统环境中的 `REMOHOP_FFMPEG_DOWNLOAD=off`、用户的设置，或服务自己的设置：以管理员身份运行 `set REMOHOP_CONFIG_DIR=%ProgramData%\RemoHop & remohop config set ffmpeg-download off`），就不会为它安装。在 macOS 和 Linux 上，无人值守访问的服务以用户身份运行、使用用户的目录，因此用的就是用户的副本。
 
