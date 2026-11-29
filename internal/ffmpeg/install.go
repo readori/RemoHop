@@ -120,7 +120,8 @@ func Install(ctx context.Context, o Options) (string, error) {
 	if err := unquarantine(tmp); err != nil {
 		return "", fmt.Errorf("clearing the download quarantine of %s: %w", tmp, err)
 	}
-	if err := replace(tmp, dst); err != nil {
+	hadOld, err := replace(tmp, dst)
+	if err != nil {
 		return "", err
 	}
 	version := o.version
@@ -128,13 +129,18 @@ func Install(ctx context.Context, o Options) (string, error) {
 		version = Version
 	}
 	if v := version(ctx, dst); v == "" {
+		// The old program, if there was one, goes back in its place
+		// with its manifest: it ran before.
+		os.Remove(dst)
+		if !hadOld || config.Rename(dst+".old", dst) != nil {
+			removeIfExists(filepath.Join(dir, manifestName))
+		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		os.Remove(dst)
-		removeIfExists(filepath.Join(dir, manifestName))
 		return "", fmt.Errorf("the downloaded ffmpeg %s does not run on this computer", b.Version)
 	}
+	removeIfExists(dst + ".old")
 	m := Manifest{Version: b.Version, Source: b.Source, URL: used, SHA256: b.SHA256, Installed: time.Now().UTC().Truncate(time.Second)}
 	data, _ := json.MarshalIndent(m, "", "  ")
 	if err := config.WriteFileAtomic(filepath.Join(dir, manifestName), append(data, '\n'), 0o644); err != nil {
@@ -386,21 +392,25 @@ func extract(archive string, b Build, dir string) (string, error) {
 	return name, nil
 }
 
-// replace puts the new program at dst. An old one is moved aside first:
-// Windows cannot overwrite a running program but can rename it. What is
-// left aside is removed now or by the next install.
-func replace(tmp, dst string) error {
+// replace puts the new program at dst. An old one is moved aside first
+// (Windows cannot overwrite a running program but can rename it), to
+// dst+".old", and kept there: the caller removes it once the new one has
+// run, or puts it back. hadOld says whether there was one. What is left
+// aside is removed by the next install.
+func replace(tmp, dst string) (hadOld bool, err error) {
 	old := dst + ".old"
 	removeIfExists(old)
 	if _, err := os.Stat(dst); err == nil {
 		if err := config.Rename(dst, old); err != nil {
-			return fmt.Errorf("moving the old ffmpeg aside: %w", err)
+			return false, fmt.Errorf("moving the old ffmpeg aside: %w", err)
 		}
+		hadOld = true
 	}
 	if err := config.Rename(tmp, dst); err != nil {
-		config.Rename(old, dst)
-		return err
+		if hadOld {
+			config.Rename(old, dst)
+		}
+		return false, err
 	}
-	removeIfExists(old)
-	return nil
+	return hadOld, nil
 }

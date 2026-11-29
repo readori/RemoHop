@@ -302,6 +302,7 @@ func (a *App) fail(code string, err error) {
 // in State: the setup phase when no server is configured, the error phase
 // when the host cannot start.
 func (a *App) Start() {
+	a.upgradeFFmpeg()
 	hc := hostd.Config{
 		Dir:        a.cfg.Dir,
 		AskTimeout: a.cfg.AskTimeout,
@@ -555,6 +556,22 @@ func pending(h *hostd.Host, n int) bool {
 		}
 	}
 	return false
+}
+
+// upgradeFFmpeg replaces RemoHop's copy of ffmpeg in the background when
+// an earlier version downloaded another build (ffmpeg.Installer.Upgrade).
+func (a *App) upgradeFFmpeg() {
+	m, ok := a.ffmpeg.Upgrade(a.ctx, func(err error) {
+		if err != nil {
+			a.log.Warn("ffmpeg could not be replaced with this version's build; screen sharing keeps the one it has", "err", err)
+			return
+		}
+		a.log.Info("ffmpeg replaced with this version's build")
+		a.wake()
+	})
+	if ok {
+		a.log.Info("replacing ffmpeg with this version's build in the background", "installed", m.Version+" from "+m.Source)
+	}
 }
 
 // InstallFFmpeg downloads and installs ffmpeg in the background (the

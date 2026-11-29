@@ -29,9 +29,12 @@ REMOHOP_FFMPEG names; ffmpeg on PATH (the system's); RemoHop's own copy.
             unattended access on.
   remove    delete RemoHop's copy
 
-Builds: Windows x64 from gyan.dev, Windows arm64 from BtbN/FFmpeg-Builds,
-macOS (Apple silicon and Intel) from ffmpeg.martin-riedl.de; all GPL builds.
-On Linux install ffmpeg with the package manager.
+Builds: Windows (x64 and arm64) from BtbN/FFmpeg-Builds, macOS (Apple
+silicon and Intel) from ffmpeg.martin-riedl.de; all GPL builds. On Linux
+install ffmpeg with the package manager. A copy that an earlier version of
+RemoHop downloaded from another build is replaced: by install (also with
+--service), and by the desktop app and the quick support window when they
+start (the service's copy at the app's next administrator step).
 
 The download goes through the proxy that HTTPS_PROXY names, if any.
 REMOHOP_FFMPEG_DOWNLOAD=off, or ` + "`remohop config set ffmpeg-download off`" + `,
@@ -198,6 +201,9 @@ func runStatus(ctx context.Context, env *cli.Env, asJSON bool) int {
 			fmt.Fprintf(w, "service:  %s (%s), for %s\n", ss.Found.Path, ss.Found.Kind.Describe(), ss.Name)
 			if m := ss.Installed; m != nil && ss.Found.Kind == KindRemoHop {
 				fmt.Fprintf(w, "  ffmpeg %s from %s, installed %s\n", m.Version, m.Source, m.Installed.Local().Format("2006-01-02"))
+				if st.Pinned != nil && m.SHA256 != st.Pinned.SHA256 {
+					fmt.Fprintf(w, "  this version of RemoHop pins ffmpeg %s instead: from an elevated prompt, `remohop ffmpeg install --service` replaces it\n", st.Pinned.Version)
+				}
 			}
 		case ss.Error != "":
 			fmt.Fprintf(w, "service:  cannot tell what %s uses without an administrator: %s\n", ss.Name, ss.Error)
@@ -281,7 +287,7 @@ func runInstallService(ctx context.Context, env *cli.Env, force bool) int {
 		env.Errorf("ffmpeg install --service: %v (run it from an elevated prompt)", err)
 		return cli.ExitError
 	}
-	if f := plan.Found; f != nil && !force {
+	if f := plan.Found; f != nil && !force && !plan.Refresh {
 		again := "--force installs RemoHop's copy anyway."
 		if f.Kind == KindRemoHop {
 			again = "--force downloads it again."

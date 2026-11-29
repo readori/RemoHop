@@ -154,3 +154,23 @@ func TestElevatedStepMore(t *testing.T) {
 		t.Fatal("no final result")
 	}
 }
+
+// TestServiceFFmpegRefreshOnly: the update step only replaces the
+// service's copy from an earlier pin; a service without ffmpeg, or with one
+// of its own, gets nothing from it and the step reports nothing about it.
+func TestServiceFFmpegRefreshOnly(t *testing.T) {
+	sys := t.TempDir()
+	ff := filepath.Join(sys, "ffmpeg")
+	if err := os.WriteFile(ff, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"", sys} {
+		fakeServiceFFmpeg(t, path)
+		var r elevatedResult
+		started := false
+		serviceFFmpeg(context.Background(), &r, true, func() { started = true })
+		if started || r.FFmpeg != nil || r.FFmpegError != "" {
+			t.Errorf("PATH %q: %+v, download started %v", path, r, started)
+		}
+	}
+}

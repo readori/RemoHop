@@ -132,6 +132,11 @@ type Plan struct {
 	Found *Found `json:"found,omitempty"`
 	// Install: it has none, and RemoHop can install its copy for it.
 	Install bool `json:"install,omitempty"`
+	// Refresh: it uses RemoHop's copy, which RemoHop downloaded from an
+	// earlier pin (its manifest's hash is not this program's pin), and
+	// RemoHop can replace it with the pinned build. Found is the old one
+	// until then.
+	Refresh bool `json:"refresh,omitempty"`
 	// Why it has none and RemoHop cannot install one (no build for this
 	// system, downloads switched off).
 	Why string `json:"why,omitempty"`
@@ -139,11 +144,21 @@ type Plan struct {
 
 // PlanFor decides whether to install RemoHop's copy for t: only when t
 // finds no ffmpeg at all, RemoHop has a build for this system, and no
-// switch turned downloads off (DownloadDisabledFor).
+// switch turned downloads off (DownloadDisabledFor). It also decides
+// whether to replace the copy t uses (Refresh): only when RemoHop
+// installed it (it has a manifest) from another pin, under the same
+// conditions. An ffmpeg t finds otherwise is left alone.
 func PlanFor(t Target) (Plan, error) {
 	f, err := FindFor(t)
 	if err == nil {
-		return Plan{Found: &f}, nil
+		p := Plan{Found: &f}
+		if f.Kind == KindRemoHop {
+			b, ok := Pinned()
+			m, has := ManifestFor(t)
+			off, _ := DownloadDisabledFor(t)
+			p.Refresh = ok && has && m.SHA256 != b.SHA256 && !off
+		}
+		return p, nil
 	}
 	if !errors.Is(err, ErrNotFound) {
 		return Plan{}, err

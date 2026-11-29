@@ -271,6 +271,7 @@ func (a *App) Start() error {
 		a.startHost()
 	}
 	go a.watchSessions()
+	a.upgradeFFmpeg()
 	a.cleanupUpdate()
 	if !a.cfg.NoUpdateCheck {
 		go a.updateLoop()
@@ -1044,6 +1045,24 @@ func (a *App) State() State {
 	st.Update = a.updateState()
 	st.FFmpeg = a.ffmpeg.State()
 	return st
+}
+
+// upgradeFFmpeg replaces RemoHop's copy of ffmpeg in the background when
+// an earlier version downloaded another build (ffmpeg.Installer.Upgrade).
+// Not the service's copy: that needs an administrator, and is replaced at
+// the next administrator step the user takes (serviceFFmpeg).
+func (a *App) upgradeFFmpeg() {
+	m, ok := a.ffmpeg.Upgrade(a.ctx, func(err error) {
+		if err != nil {
+			a.log.Warn("ffmpeg could not be replaced with this version's build; screen sharing keeps the one it has", "err", err)
+			return
+		}
+		a.log.Info("ffmpeg replaced with this version's build")
+		a.wake()
+	})
+	if ok {
+		a.log.Info("replacing ffmpeg with this version's build in the background", "installed", m.Version+" from "+m.Source)
+	}
 }
 
 // InstallFFmpeg downloads and installs the ffmpeg that screen sharing
