@@ -94,3 +94,18 @@ func TestWinScreenshotE2E(t *testing.T) {
 	}
 	t.Logf("all displays: %dx%d", all.Width, all.Height)
 }
+
+// TestDisplaysManyCalls: asking for the displays again and again (the
+// unattended service's session helper does on every capture tick) must
+// not use up the process's Windows callbacks (about 2000, never freed),
+// which ends the process with "fatal error: too many callback functions".
+func TestDisplaysManyCalls(t *testing.T) {
+	g := winGrabber{}
+	first, firstErr := g.Displays(context.Background())
+	for i := 0; i < 3000; i++ {
+		ds, err := g.Displays(context.Background())
+		if (err == nil) != (firstErr == nil) || len(ds) != len(first) {
+			t.Fatalf("call %d: %d displays, %v (first: %d, %v)", i, len(ds), err, len(first), firstErr)
+		}
+	}
+}

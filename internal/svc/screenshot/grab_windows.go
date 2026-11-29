@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -70,22 +71,52 @@ type winGrabber struct{}
 
 func platformGrabber() grabber { return winGrabber{} }
 
+// The EnumDisplayMonitors callback. A Windows callback made with
+// syscall.NewCallback is never freed and a process gets about 2000 of
+// them, so there is one for the life of the process, not one per call:
+// the unattended service's session helper asks for the displays on every
+// capture tick, and with a callback per call it died after about 20
+// minutes ("fatal error: too many callback functions"). It fills
+// enumFound while enumMu is held (EnumDisplayMonitors calls it on the
+// calling thread, before it returns).
+var (
+	enumMu    sync.Mutex
+	enumFound []Display
+	enumOnce  sync.Once
+	enumCB    uintptr
+)
+
+func enumMonitor(hmon, hdc, rc, data uintptr) uintptr {
+	mi := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	if r, _, _ := procGetMonitorInfoW.Call(hmon, uintptr(unsafe.Pointer(&mi))); r != 0 {
+		enumFound = append(enumFound, Display{
+			X: int(mi.monitor.left), Y: int(mi.monitor.top),
+			Width: int(mi.monitor.right - mi.monitor.left), Height: int(mi.monitor.bottom - mi.monitor.top),
+			Primary: mi.flags&monitorInfoPrimary != 0,
+		})
+	}
+	return 1
+}
+
+// enumDisplays lists the monitors as Windows reports them.
+func enumDisplays() ([]Display, error) {
+	enumOnce.Do(func() { enumCB = syscall.NewCallback(enumMonitor) })
+	enumMu.Lock()
+	defer enumMu.Unlock()
+	enumFound = nil
+	if r, _, err := procEnumDisplayMonitors.Call(0, 0, enumCB, 0); r == 0 {
+		return nil, fmt.Errorf("screenshot: EnumDisplayMonitors: %v", err)
+	}
+	ds := enumFound
+	enumFound = nil
+	return ds, nil
+}
+
 func (winGrabber) Displays(ctx context.Context) ([]Display, error) {
 	dpiaware.Enable() // report real pixels, not scaled ones
-	var ds []Display
-	cb := syscall.NewCallback(func(hmon, hdc, rc, data uintptr) uintptr {
-		mi := monitorInfo{size: uint32(unsafe.Sizeof(monitorInfo{}))}
-		if r, _, _ := procGetMonitorInfoW.Call(hmon, uintptr(unsafe.Pointer(&mi))); r != 0 {
-			ds = append(ds, Display{
-				X: int(mi.monitor.left), Y: int(mi.monitor.top),
-				Width: int(mi.monitor.right - mi.monitor.left), Height: int(mi.monitor.bottom - mi.monitor.top),
-				Primary: mi.flags&monitorInfoPrimary != 0,
-			})
-		}
-		return 1
-	})
-	if r, _, err := procEnumDisplayMonitors.Call(0, 0, cb, 0); r == 0 {
-		return nil, fmt.Errorf("screenshot: EnumDisplayMonitors: %v", err)
+	ds, err := enumDisplays()
+	if err != nil {
+		return nil, err
 	}
 	if len(ds) == 0 {
 		return nil, errors.New("no display available on the host: Windows reports no monitors (is the daemon running in an interactive desktop session, not a service?)")
