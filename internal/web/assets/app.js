@@ -384,6 +384,7 @@
         }
       }
     } else if (st.conns.length) selectConn(st.conns[0].key); else showConnect();
+    bgCheck();
     // One heartbeat, however often the user logs in again or retries.
     if (!heartbeatTimer) heartbeatTimer = setInterval(heartbeat, 15000);
   }
@@ -643,7 +644,10 @@
     $('connect').hidden = false; $('workspace').hidden = true; $('hostbar').hidden = !st.conns.length;
     $('hostbar').querySelector('#newconn').hidden = true;
     fillView();
-    $('target').focus();
+    // Not on a touch screen: the keyboard came up over the saved hosts,
+    // and a tap on a card typed into the field instead (round-2 phone
+    // test, finding 1).
+    if (!(window.matchMedia && matchMedia('(pointer: coarse)').matches)) $('target').focus();
   }
   $('newconn').addEventListener('click', showConnect);
 
@@ -664,6 +668,7 @@
     const fixed = normTarget($('target').value);
     if (fixed !== $('target').value) $('target').value = fixed;
     I.plain($('connerr'), ''); I.say($('connstatus'), 'connect.connecting');
+    if ($('banner').getAttribute('data-i18n') === 'sess.bgended') banner(null);
     $('connectbtn').disabled = true; $('cancelconn').hidden = false;
     // Pairing needs a password login; with none (a paired host) there is nothing to remember.
     const body = {target: $('target').value, password: $('hostpass').value, pair: $('pair').checked && $('hostpass').value !== ''};
@@ -683,6 +688,27 @@
   function endAttempt() {
     attemptId = null; polling = false;
     $('connectbtn').disabled = false; $('cancelconn').hidden = true; I.say($('connstatus'), null);
+  }
+  // The app went to the background while it waited for the host's
+  // approval (or showed a session): iOS may suspend it, the session can
+  // start and drop there, and the page may even be reloaded. On return a
+  // plain connect page said nothing (round-2 phone test, finding 3), so
+  // the page notes what it was doing and says what became of it.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      const c = st.cur && st.conns.find(x => x.key === st.cur);
+      const target = attemptId ? $('target').value : c && c.target;
+      if (target) store('sd.bg', JSON.stringify({target, t: Date.now()}));
+    } else setTimeout(bgCheck, 1500);
+  });
+  function bgCheck() {
+    const raw = load('sd.bg');
+    if (!raw || attemptId || document.hidden) return; // still waiting: the attempt says how it ends
+    store('sd.bg', null);
+    let r;
+    try { r = JSON.parse(raw); } catch (e) { return; }
+    if (!r || !r.target || Date.now() - r.t > 3600e3 || st.conns.some(c => c.target === r.target)) return;
+    if (!$('connect').hidden && !$('connerr').textContent.trim() && $('banner').hidden) banner('sess.bgended', {target: r.target}, true);
   }
   async function poll() {
     polling = true;
