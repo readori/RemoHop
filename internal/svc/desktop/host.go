@@ -1055,7 +1055,7 @@ func (h *hostSession) startEncoder() error {
 	var kf *keyForcer
 	if h.kfUsable() {
 		var err error
-		if kf, err = newKeyForcer(); err != nil {
+		if kf, err = newKeyForcerFor(h.ffmpeg); err != nil {
 			slog.Debug("desktop: no key frames on demand for this encoder", "err", err)
 			kf = nil
 		}

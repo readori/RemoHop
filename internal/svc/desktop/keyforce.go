@@ -3,7 +3,9 @@ package desktop
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -109,10 +112,12 @@ func filterEscape(s string) string {
 
 // keyForcer asks one running encoder for key frames.
 type keyForcer struct {
-	dir, sock string
-	want      chan struct{}
-	stop      chan struct{}
-	once      sync.Once
+	// dir holds the socket ("" for an abstract one), sock is the name
+	// this process dials and addr the address the zmq filter binds.
+	dir, sock, addr string
+	want            chan struct{}
+	stop            chan struct{}
+	once            sync.Once
 	// broken: the forcer cannot reach the encoder (or lost it); key frames
 	// then take a restart. connected: it can send a command now.
 	broken, connected atomic.Bool
@@ -170,12 +175,37 @@ func newKeyForcer() (*keyForcer, error) {
 		os.RemoveAll(dir)
 		return nil, fmt.Errorf("socket path %s is too long", sock)
 	}
-	return &keyForcer{dir: dir, sock: sock, want: make(chan struct{}, 1), stop: make(chan struct{})}, nil
+	return &keyForcer{dir: dir, sock: sock, addr: "ipc://" + sock, want: make(chan struct{}, 1), stop: make(chan struct{})}, nil
+}
+
+// newAbstractKeyForcer prepares a forcer whose socket has an abstract
+// name, a random one, rather than a path: for Windows, where libzmq
+// cannot bind a Unix socket in some directories ("Invalid argument" under
+// an encrypted %LocalAppData%, the temporary directory included).
+func newAbstractKeyForcer() (*keyForcer, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return nil, err
+	}
+	name := "@remohop-kf-" + hex.EncodeToString(b[:])
+	return &keyForcer{sock: name, addr: "ipc://" + name, want: make(chan struct{}, 1), stop: make(chan struct{})}, nil
+}
+
+// newKeyForcerFor prepares a forcer for ffmpeg, with the kind of socket its
+// probe found to work (keyForceWorks).
+func newKeyForcerFor(ffmpeg string) (*keyForcer, error) {
+	kfProbeMu.Lock()
+	abstract := kfAbstract[ffmpeg]
+	kfProbeMu.Unlock()
+	if abstract {
+		return newAbstractKeyForcer()
+	}
+	return newKeyForcer()
 }
 
 // filters is the head of the encoder's filter chain.
 func (k *keyForcer) filters() string {
-	return "zmq=b=" + filterEscape("ipc://"+k.sock) + ",settb=1/1000," + kfFilterName + "=expr=" + kfPTS(false)
+	return "zmq=b=" + filterEscape(k.addr) + ",settb=1/1000," + kfFilterName + "=expr=" + kfPTS(false)
 }
 
 // start connects to the encoder in the background and then sends a command
@@ -215,7 +245,9 @@ func (k *keyForcer) applied(n int64) (time.Time, bool) {
 func (k *keyForcer) close() {
 	k.once.Do(func() {
 		close(k.stop)
-		os.RemoveAll(k.dir)
+		if k.dir != "" {
+			os.RemoveAll(k.dir)
+		}
 	})
 }
 
@@ -496,7 +528,7 @@ func keyForceWorks(ctx context.Context, ffmpeg string) bool {
 	if p, ok := kfProbeCache[ffmpeg]; ok && p.bin.current(bin, p.at, failedProbeLife) {
 		return p.err == nil
 	}
-	err := kfProbe(ctx, ffmpeg)
+	abstract, err := kfProbeAny(ctx, ffmpeg)
 	if ctx.Err() != nil {
 		return false
 	}
@@ -504,7 +536,23 @@ func keyForceWorks(ctx context.Context, ffmpeg string) bool {
 		slog.Debug("desktop: ffmpeg cannot force key frames on demand; restarting the encoder for them instead", "err", err)
 	}
 	kfProbeCache[ffmpeg] = probed{err: err, at: time.Now(), bin: bin}
+	kfAbstract[ffmpeg] = abstract
 	return err == nil
+}
+
+// kfProbeAny probes ffmpeg with a socket in a private directory and, on
+// Windows where that fails, with an abstract one (newAbstractKeyForcer);
+// abstract says the latter works.
+func kfProbeAny(ctx context.Context, ffmpeg string) (abstract bool, err error) {
+	err = kfProbe(ctx, ffmpeg, newKeyForcer)
+	if err == nil || runtime.GOOS != "windows" || ctx.Err() != nil {
+		return false, err
+	}
+	if err2 := kfProbe(ctx, ffmpeg, newAbstractKeyForcer); err2 == nil {
+		slog.Debug("desktop: key frames on demand through an abstract socket", "path_err", err)
+		return true, nil
+	}
+	return false, err
 }
 
 // refreshKeyForce probes again, for refreshProbes, a key frame probe of
@@ -516,24 +564,27 @@ func refreshKeyForce(ctx context.Context, ffmpeg string, bin binStamp) {
 	if !ok || p.err == nil || time.Since(p.at) < failedProbeLife {
 		return
 	}
-	err := kfProbe(ctx, ffmpeg)
+	abstract, err := kfProbeAny(ctx, ffmpeg)
 	kfProbeMu.Lock()
 	kfProbeCache[ffmpeg] = probed{err: err, at: time.Now(), bin: bin}
+	kfAbstract[ffmpeg] = abstract
 	kfProbeMu.Unlock()
 }
 
 var (
 	kfProbeMu    sync.Mutex
 	kfProbeCache = map[string]probed{}
+	// kfAbstract: ffmpeg's zmq filter binds an abstract socket only.
+	kfAbstract = map[string]bool{}
 	// kfRefused are encoders (by ffmpeg and name) that did not code a key
 	// frame when one was forced: they get restarts instead from then on.
 	kfRefused sync.Map
 )
 
-func kfProbe(ctx context.Context, ffmpeg string) error {
+func kfProbe(ctx context.Context, ffmpeg string, forcer func() (*keyForcer, error)) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	k, err := newKeyForcer()
+	k, err := forcer()
 	if err != nil {
 		return err
 	}
