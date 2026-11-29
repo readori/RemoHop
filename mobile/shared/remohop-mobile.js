@@ -5,7 +5,8 @@
 //
 //   - touch gestures on the remote desktop: tap = click, two-finger tap and
 //     long press = right click, drag = move with the left button held,
-//     two-finger drag = scroll, pinch = zoom (and pan) the local view;
+//     two-finger drag = scroll (zoomed in: pan the local view), pinch =
+//     zoom (and pan) the local view;
 //   - a soft keyboard for the desktop with a bar of special keys and sticky
 //     modifiers, clipboard buttons, zoom reset and full screen;
 //   - native clipboard, downloads, keep-screen-on, full screen, back button
@@ -551,7 +552,14 @@
       const c = centroid(), d = dist();
       if (mode === 'pending2') {
         if (Math.abs(d - two.d0) > 24 || Math.abs(d / two.d0 - 1) > 0.15) mode = 'pinch';
-        else if (Math.hypot(c.x - two.c0.x, c.y - two.c0.y) > SLOP) { mode = 'scroll'; two.cLast = c; }
+        // Zoomed in, two fingers moving together pan the view: before,
+        // they always scrolled the host, and a zoomed view could only move
+        // inside a pinch, so it seemed stuck on one part of the screen
+        // (owner's report, 2026-11-29). Unzoomed they scroll, as before.
+        else if (Math.hypot(c.x - two.c0.x, c.y - two.c0.y) > SLOP) {
+          if (two.s0 > 1.01) mode = 'pan';
+          else { mode = 'scroll'; two.cLast = c; }
+        }
       }
       if (mode === 'scroll') {
         wheelAcc.x += -(c.x - two.cLast.x) / WHEEL_PX;
@@ -561,8 +569,11 @@
           send({type: 'wheel', dx: +wheelAcc.x.toFixed(3), dy: +wheelAcc.y.toFixed(3)});
           wheelAcc = {x: 0, y: 0};
         }
-      } else if (mode === 'pinch') {
-        const s = Math.min(8, Math.max(1, two.s0 * d / two.d0));
+      } else if (mode === 'pinch' || mode === 'pan') {
+        // A pan keeps the zoom (fingers never stay exactly apart) until
+        // they clearly pinch, and then zooms too.
+        if (mode === 'pan' && Math.abs(d / two.d0 - 1) > 0.15) mode = 'pinch';
+        const s = mode === 'pan' ? two.s0 : Math.min(8, Math.max(1, two.s0 * d / two.d0));
         if (pageZoom()) {
           pageZoom().place(s, two.pic.x, two.pic.y, c.x, c.y);
           zoom.s = pageZoom().view().zoom;
@@ -589,7 +600,7 @@
       } else if (mode === 'pending2') {
         if (!cancel && performance.now() - two.t < TAP2_MS) click(two.c0, 2);
         mode = 'done';
-      } else if (mode === 'scroll' || mode === 'pinch') {
+      } else if (mode === 'scroll' || mode === 'pinch' || mode === 'pan') {
         mode = 'done';
       }
       touches.delete(e.pointerId);
