@@ -47,3 +47,9 @@ type ConsoleProcess struct {
 func StartInConsole(string, []string, string, string) (*ConsoleProcess, error) {
 	return nil, errWindowsOnly
 }
+
+// ConsoleSession: there is no console session to start programs in here.
+func ConsoleSession() (uint32, bool) { return 0, false }
+
+// RunInConsole is only available on Windows.
+func RunInConsole(context.Context, string, []string) ([]byte, error) { return nil, errWindowsOnly }

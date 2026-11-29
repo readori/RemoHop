@@ -1,6 +1,7 @@
 package unattended
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -118,4 +119,62 @@ func startInSession(session uint32, exe string, args []string, dir, desktop stri
 		p.mu.Unlock()
 	}()
 	return p, nil
+}
+
+// ConsoleSession is the session on the console, the one StartInConsole
+// starts programs in, and whether there is one.
+func ConsoleSession() (uint32, bool) {
+	b := current.Load()
+	if b == nil {
+		return 0, false
+	}
+	return b.currentTarget(false)
+}
+
+// RunInConsole runs exe with args in the console session (StartInConsole)
+// with nothing on its input, and returns what it wrote to its output and
+// error (up to 1 MB), like exec.Cmd's CombinedOutput. It ends the program
+// when ctx is done. An exit status other than 0 is an error.
+func RunInConsole(ctx context.Context, exe string, args []string) ([]byte, error) {
+	p, err := StartInConsole(exe, args, "", "")
+	if err != nil {
+		return nil, err
+	}
+	p.Stdin.Close()
+	var mu sync.Mutex
+	var out []byte
+	var wg sync.WaitGroup
+	for _, r := range []io.ReadCloser{p.Stdout, p.Stderr} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer r.Close()
+			buf := make([]byte, 32<<10)
+			for {
+				n, err := r.Read(buf)
+				mu.Lock()
+				if room := 1<<20 - len(out); room > 0 {
+					out = append(out, buf[:min(n, room)]...)
+				}
+				mu.Unlock()
+				if err != nil {
+					return
+				}
+			}
+		}()
+	}
+	select {
+	case <-p.Exited():
+	case <-ctx.Done():
+		p.Kill()
+	}
+	code := p.Wait()
+	wg.Wait()
+	if ctx.Err() != nil {
+		return out, ctx.Err()
+	}
+	if code != 0 {
+		return out, fmt.Errorf("exit status %d", code)
+	}
+	return out, nil
 }
