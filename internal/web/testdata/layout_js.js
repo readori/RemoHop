@@ -66,7 +66,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
           return s ? getComputedStyle(s).fontFamily : '';
         });
         if (/monospace/.test(mono)) bad(where + ' connect', 'a saved host\'s state line is set in monospace');
-        out.checked++;
+        // The address field takes the focus with a mouse, not on a touch
+        // screen, where the keyboard came up over the saved hosts.
+        const focused = await page.evaluate(() => document.activeElement && document.activeElement.id);
+        if (phone && focused === 'target') bad(where + ' connect', 'the address field took the focus on a touch screen (the keyboard covers the saved hosts)');
+        if (!phone && focused !== 'target') bad(where + ' connect', 'the address field is not focused (focus on ' + focused + ')');
+        // Back from the background with the session it waited for gone
+        // (the page reloaded): it says so instead of a plain connect page.
+        await page.evaluate(() => sessionStorage.setItem('sd.bg', JSON.stringify({target: '999888777', t: Date.now()})));
+        await page.reload();
+        await page.waitForSelector('#connect:not([hidden])');
+        await sleep(150);
+        const bg = await page.evaluate(() => {
+          const b = document.getElementById('banner');
+          return {shown: !b.hidden, key: b.getAttribute('data-i18n'), text: b.textContent, kept: sessionStorage.getItem('sd.bg')};
+        });
+        if (!bg.shown || bg.key !== 'sess.bgended' || !bg.text.includes('999888777') || bg.kept !== null) bad(where + ' connect', 'back from the background: ' + JSON.stringify(bg));
+        out.checked += 2;
         }
 
         // The workspace: each tab.
