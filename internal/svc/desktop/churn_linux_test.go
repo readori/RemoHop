@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -143,8 +144,15 @@ func slowViewerSession(t *testing.T, w, h, fps, decodeFPS int, behind bool, d ti
 // for a narrow link and cut the bitrate by 30 %: 0.5-1.7 Mbit/s after 30
 // s here (the floor), with a restart every three seconds as the frame rate
 // went 60, 40, 60...
+//
+// The path is set to the local network's: a loopback session is classed
+// by the few round trips of its handshake, which on a loaded machine (CI
+// running other packages) can take more than lanRTT, and the fast path's
+// lower target then failed the check below although the bitrate was never
+// cut.
 func TestSlowViewerChurnXvfb(t *testing.T) {
 	const w, h, fps = 640, 360, 60
+	setSharpLink(t, "lan")
 	var whys []string
 	st := slowViewerSession(t, w, h, fps, 45, false, 25*time.Second, func(_ time.Duration, st HostStats) {
 		if n := len(whys); st.RestartWhy != "" && (n == 0 || whys[n-1] != st.RestartWhy) {
@@ -154,6 +162,9 @@ func TestSlowViewerChurnXvfb(t *testing.T) {
 	t.Logf("host %+v", st)
 	for _, w := range whys {
 		t.Logf("restart: %s", w)
+		if strings.Contains(w, "a lower bitrate") {
+			t.Errorf("the bitrate was lowered: %s", w)
+		}
 	}
 	// The local network's target at 30 fps; the floor is a fifth of it.
 	if least := autoBitrate(w*h, 30, pathLAN); st.Bitrate < least {
