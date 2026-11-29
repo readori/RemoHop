@@ -14,23 +14,23 @@ var (
 	user32 = windows.NewLazySystemDLL("user32.dll")
 	gdi32  = windows.NewLazySystemDLL("gdi32.dll")
 
-	procOpenInputDesktop    = user32.NewProc("OpenInputDesktop")
-	procSetThreadDesktop    = user32.NewProc("SetThreadDesktop")
-	procCloseDesktop        = user32.NewProc("CloseDesktop")
-	procGetUserObjectInfoW  = user32.NewProc("GetUserObjectInformationW")
-	procLockWorkStation     = user32.NewProc("LockWorkStation")
-	procGetDC               = user32.NewProc("GetDC")
-	procReleaseDC           = user32.NewProc("ReleaseDC")
-	procGetCursorInfo       = user32.NewProc("GetCursorInfo")
-	procGetIconInfo         = user32.NewProc("GetIconInfo")
-	procDrawIconEx          = user32.NewProc("DrawIconEx")
-	procCreateCompatibleDC  = gdi32.NewProc("CreateCompatibleDC")
-	procCreateCompatibleBmp = gdi32.NewProc("CreateCompatibleBitmap")
-	procSelectObject        = gdi32.NewProc("SelectObject")
-	procBitBlt              = gdi32.NewProc("BitBlt")
-	procGetDIBits           = gdi32.NewProc("GetDIBits")
-	procDeleteObject        = gdi32.NewProc("DeleteObject")
-	procDeleteDC            = gdi32.NewProc("DeleteDC")
+	procOpenInputDesktop   = user32.NewProc("OpenInputDesktop")
+	procSetThreadDesktop   = user32.NewProc("SetThreadDesktop")
+	procCloseDesktop       = user32.NewProc("CloseDesktop")
+	procGetUserObjectInfoW = user32.NewProc("GetUserObjectInformationW")
+	procLockWorkStation    = user32.NewProc("LockWorkStation")
+	procGetDC              = user32.NewProc("GetDC")
+	procReleaseDC          = user32.NewProc("ReleaseDC")
+	procGetCursorInfo      = user32.NewProc("GetCursorInfo")
+	procGetIconInfo        = user32.NewProc("GetIconInfo")
+	procDrawIconEx         = user32.NewProc("DrawIconEx")
+	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
+	procCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
+	procSelectObject       = gdi32.NewProc("SelectObject")
+	procBitBlt             = gdi32.NewProc("BitBlt")
+	procGdiFlush           = gdi32.NewProc("GdiFlush")
+	procDeleteObject       = gdi32.NewProc("DeleteObject")
+	procDeleteDC           = gdi32.NewProc("DeleteDC")
 )
 
 const (
@@ -174,23 +174,53 @@ type iconInfo struct {
 	color      uintptr
 }
 
-// gdiCapture copies screen areas with BitBlt on its desk thread. It keeps
-// its memory DC and bitmap between frames of one size on one desktop.
+// gdiCapture copies screen areas with BitBlt on its desk thread, into a
+// DIB section: a bitmap in the process's own memory whose pixels it reads
+// directly. It keeps its memory DC and bitmap between frames of one size
+// on one desktop.
+//
+// It used a compatible bitmap (a DDB, which the display driver may keep in
+// video memory) read back with GetDIBits. On a laptop with Intel HD 520
+// graphics, GetDIBits failed on every frame there, without an error code
+// ("The operation completed successfully"), so the unattended service never
+// showed the desktop (2026-11-29); a DIB section needs no read-back.
 type gdiCapture struct {
-	mem, bmp uintptr
-	w, h     int
-	gen      int
+	mem, bmp, old uintptr
+	bits          unsafe.Pointer // the section's pixels, owned by GDI
+	w, h          int
+	gen           int
+}
+
+// bitmapInfo is BITMAPINFO with room for its one-entry color table, which
+// a 32-bit BI_RGB bitmap does not use.
+type bitmapInfo struct {
+	header bitmapInfoHeader
+	colors [1]uint32
 }
 
 func (g *gdiCapture) free() {
+	if g.mem != 0 && g.old != 0 {
+		procSelectObject.Call(g.mem, g.old)
+	}
+	g.old = 0
 	if g.bmp != 0 {
 		procDeleteObject.Call(g.bmp)
 		g.bmp = 0
 	}
+	g.bits = nil
 	if g.mem != 0 {
 		procDeleteDC.Call(g.mem)
 		g.mem = 0
 	}
+}
+
+// gdiErr is a GDI failure with what GetLastError said, which is often
+// nothing: GDI functions mostly do not set it.
+func gdiErr(call string, err error) error {
+	if errno, ok := err.(windows.Errno); !ok || errno == 0 {
+		return fmt.Errorf("%s failed", call)
+	}
+	return fmt.Errorf("%s: %v", call, err)
 }
 
 // grab copies r into dst as 32-bit BGRX pixels, top row first, drawing the
@@ -201,38 +231,41 @@ func (g *gdiCapture) grab(d *deskThread, r rect, cursor bool, dst []byte) error 
 	}
 	screen, _, err := procGetDC.Call(0)
 	if screen == 0 {
-		return fmt.Errorf("GetDC: %v (%v)", err, d.err)
+		return fmt.Errorf("%v (%v)", gdiErr("GetDC", err), d.err)
 	}
 	defer procReleaseDC.Call(0, screen)
 	if g.mem == 0 || g.w != r.W || g.h != r.H || g.gen != d.gen {
 		g.free()
 		if g.mem, _, err = procCreateCompatibleDC.Call(screen); g.mem == 0 {
-			return fmt.Errorf("CreateCompatibleDC: %v", err)
+			return gdiErr("CreateCompatibleDC", err)
 		}
-		if g.bmp, _, err = procCreateCompatibleBmp.Call(screen, uintptr(r.W), uintptr(r.H)); g.bmp == 0 {
+		bi := bitmapInfo{header: bitmapInfoHeader{size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: int32(r.W), height: -int32(r.H), planes: 1, bits: 32}}
+		var bits unsafe.Pointer
+		g.bmp, _, err = procCreateDIBSection.Call(screen, uintptr(unsafe.Pointer(&bi)), 0 /* DIB_RGB_COLORS */, uintptr(unsafe.Pointer(&bits)), 0, 0)
+		if g.bmp == 0 || bits == nil {
 			g.free()
-			return fmt.Errorf("CreateCompatibleBitmap: %v", err)
+			return fmt.Errorf("%v (%dx%d)", gdiErr("CreateDIBSection", err), r.W, r.H)
+		}
+		g.bits = bits
+		if g.old, _, err = procSelectObject.Call(g.mem, g.bmp); g.old == 0 {
+			g.free()
+			return gdiErr("SelectObject", err)
 		}
 		g.w, g.h, g.gen = r.W, r.H, d.gen
 	}
-	old, _, _ := procSelectObject.Call(g.mem, g.bmp)
 	ok, _, err := procBitBlt.Call(g.mem, 0, 0, uintptr(r.W), uintptr(r.H), screen, uintptr(r.X), uintptr(r.Y), srcCopy|captureBlt)
 	if ok == 0 {
-		procSelectObject.Call(g.mem, old)
 		if d.err != nil {
-			return fmt.Errorf("BitBlt: %v (%v)", err, d.err)
+			return fmt.Errorf("%v (%v)", gdiErr("BitBlt", err), d.err)
 		}
-		return fmt.Errorf("BitBlt: %v", err)
+		return gdiErr("BitBlt", err)
 	}
 	if cursor {
 		drawCursor(g.mem, r)
 	}
-	// GetDIBits wants the bitmap not selected into a DC.
-	procSelectObject.Call(g.mem, old)
-	bi := bitmapInfoHeader{size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: int32(r.W), height: -int32(r.H), planes: 1, bits: 32}
-	if n, _, err := procGetDIBits.Call(g.mem, g.bmp, 0, uintptr(r.H), uintptr(unsafe.Pointer(&dst[0])), uintptr(unsafe.Pointer(&bi)), 0); n == 0 {
-		return fmt.Errorf("GetDIBits: %v", err)
-	}
+	// GDI may batch the drawing: it must be done before the pixels are read.
+	procGdiFlush.Call()
+	copy(dst, unsafe.Slice((*byte)(g.bits), r.W*r.H*4))
 	return nil
 }
 
