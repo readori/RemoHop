@@ -224,6 +224,7 @@ object HostMode : HostListener {
     override fun hostChanged(json: String) {
         val s = HostState.parse(json)
         main.post {
+            if (s.on != state.on) newHost()
             state = s
             for (r in s.requests) { known[r.n] = r; listed += r.n }
             // Requests that are no longer waiting lose their notification.
@@ -233,6 +234,21 @@ object HostMode : HostListener {
             }
             for (l in listeners) l(s)
         }
+    }
+
+    /**
+     * Host mode switched on or off: a new host numbers its requests from 1
+     * again, so what was noted about the last one's requests goes. Before,
+     * request 1 of the new host counted as answered when request 1 of the
+     * old one was: its dialog closed without a word, a stale dialog was not
+     * replaced by it, and it was not shown again when the app came back.
+     * A dialog still open belonged to the old host: it closes.
+     */
+    private fun newHost() {
+        answered.clear()
+        for (n in announced.toList()) cancelRequestNotification(n)
+        announced.clear(); known.clear(); listed.clear()
+        ApprovalActivity.current?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }?.finish()
     }
 
     override fun hostRequest(json: String) {
