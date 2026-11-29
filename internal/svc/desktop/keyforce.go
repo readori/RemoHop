@@ -119,6 +119,42 @@ type keyForcer struct {
 	// asked counts requests. appliedSeq is the count the last command the
 	// filter took covers, appliedAt when it took it (Unix nanoseconds).
 	asked, appliedSeq, appliedAt atomic.Int64
+	// Regions (roi.go): roiWant is the newest region asked for, roiDone
+	// the last one the filters took, with the key frame that starts it.
+	// roiSent, owned by run, is the last one sent on this connection.
+	roiWant atomic.Pointer[roiReq]
+	roiDone atomic.Pointer[roiApplied]
+	roiN    atomic.Int64
+	roiSent int64
+}
+
+// roiReq is a region asked of the encoder's crop filter; seq counts them.
+type roiReq struct {
+	seq int64
+	r   Region
+}
+
+// roiApplied is a region the crop filter took: the next frame was cropped
+// to it and forced to be a key frame, with odd timestamps if odd (see
+// kfPTS).
+type roiApplied struct {
+	seq int64
+	r   Region
+	odd bool
+}
+
+// roiCommands are the crop filter's commands for r. Each changes one of
+// its options; they go in one batch with the key frame's, so that the
+// filter takes them all before the same frame. The whole screen is the
+// crop's input as it is.
+func roiCommands(r Region) []string {
+	if r.whole() {
+		return []string{roiFilterName + " w iw", roiFilterName + " h ih", roiFilterName + " x 0", roiFilterName + " y 0"}
+	}
+	return []string{
+		fmt.Sprintf("%s w %d", roiFilterName, r.W), fmt.Sprintf("%s h %d", roiFilterName, r.H),
+		fmt.Sprintf("%s x %d", roiFilterName, r.X), fmt.Sprintf("%s y %d", roiFilterName, r.Y),
+	}
 }
 
 // newKeyForcer prepares a forcer: its socket's directory, private to this
@@ -155,6 +191,14 @@ func (k *keyForcer) request() int64 {
 	default:
 	}
 	return n
+}
+
+// requestRegion asks the encoder's crop filter for region r, with a key
+// frame, and returns the key frame request's number (see applied). A newer
+// region replaces one that has not been sent.
+func (k *keyForcer) requestRegion(r Region) int64 {
+	k.roiWant.Store(&roiReq{seq: k.roiN.Add(1), r: r})
+	return k.request()
 }
 
 // applied reports when the filter took the command for request n, if it
@@ -205,6 +249,11 @@ func (k *keyForcer) run() {
 			return
 		}
 		odd = false
+		if k.roiSent > 0 {
+			// The filters are back as on the command line, the crop
+			// included: send the region again, with a key frame.
+			k.roiSent, pending = 0, true
+		}
 		k.connected.Store(true)
 		for err == nil {
 			if !pending {
@@ -225,16 +274,32 @@ func (k *keyForcer) run() {
 			// Every request made so far is covered: those made later
 			// left a signal in want.
 			seq := k.asked.Load()
+			// A region to change to goes in the same batch, before the
+			// key frame's command.
+			var msgs []string
+			rr := k.roiWant.Load()
+			if rr != nil && rr.seq > k.roiSent {
+				msgs = roiCommands(rr.r)
+			} else {
+				rr = nil
+			}
+			msgs = append(msgs, kfFilterName+" expr "+kfPTS(odd))
 			// The filter answers as it takes the next frame, which is
 			// then coded as a key frame.
-			var reply string
-			reply, err = z.request(kfFilterName+" expr "+kfPTS(odd), 5*time.Second)
-			if err == nil && !strings.HasPrefix(reply, "0 ") && reply != "0" {
-				err = fmt.Errorf("filter replied %q", reply)
-				tries = maxKFReconnects // not a connection that went away
+			var replies []string
+			replies, err = z.batch(msgs, 5*time.Second)
+			for i, reply := range replies {
+				if err == nil && !strings.HasPrefix(reply, "0 ") && reply != "0" {
+					err = fmt.Errorf("filter replied %q to %q", reply, msgs[i])
+					tries = maxKFReconnects // not a connection that went away
+				}
 			}
 			if err == nil {
 				pending = false
+				if rr != nil {
+					k.roiSent = rr.seq
+					k.roiDone.Store(&roiApplied{seq: rr.seq, r: rr.r, odd: odd})
+				}
 				k.appliedAt.Store(time.Now().UnixNano())
 				k.appliedSeq.Store(seq)
 			}
@@ -319,9 +384,13 @@ func (z *zmtpConn) handshake() error {
 	if mech := string(bytes.TrimRight(peer[12:32], "\x00")); mech != "NULL" {
 		return fmt.Errorf("peer wants security mechanism %q", mech)
 	}
+	// A DEALER, not a REQ: it may send several requests before the
+	// replies come, which the zmq filter's REP socket answers in order.
+	// The commands of a batch reach the filter together and it takes them
+	// all before the same frame.
 	ready := []byte("\x05READY\x0bSocket-Type")
-	ready = binary.BigEndian.AppendUint32(ready, 3)
-	ready = append(ready, "REQ"...)
+	ready = binary.BigEndian.AppendUint32(ready, 6)
+	ready = append(ready, "DEALER"...)
 	if err := z.writeFrame(0x04, ready); err != nil {
 		return err
 	}
@@ -337,42 +406,62 @@ func (z *zmtpConn) handshake() error {
 
 // request sends one message and returns the reply.
 func (z *zmtpConn) request(msg string, timeout time.Duration) (string, error) {
+	r, err := z.batch([]string{msg}, timeout)
+	if err != nil {
+		return "", err
+	}
+	return r[0], nil
+}
+
+// batch sends messages in one write and returns their replies, in order.
+func (z *zmtpConn) batch(msgs []string, timeout time.Duration) ([]string, error) {
 	z.c.SetDeadline(time.Now().Add(timeout))
 	defer z.c.SetDeadline(time.Time{})
-	// A REQ message starts with an empty delimiter frame.
-	if err := z.writeFrame(0x01, nil); err != nil {
-		return "", err
+	var b []byte
+	for _, m := range msgs {
+		// Each message starts with an empty delimiter frame, as a REQ
+		// socket's do.
+		b = appendFrame(b, 0x01, nil)
+		b = appendFrame(b, 0x00, []byte(m))
 	}
-	if err := z.writeFrame(0x00, []byte(msg)); err != nil {
-		return "", err
+	if _, err := z.c.Write(b); err != nil {
+		return nil, err
 	}
-	var parts [][]byte
-	for {
-		flags, body, err := z.readFrame()
-		if err != nil {
-			return "", err
+	replies := make([]string, 0, len(msgs))
+	for range msgs {
+		var parts [][]byte
+		for {
+			flags, body, err := z.readFrame()
+			if err != nil {
+				return replies, err
+			}
+			if flags&0x04 != 0 {
+				continue // a command (heartbeat), not part of the reply
+			}
+			parts = append(parts, body)
+			if flags&0x01 == 0 {
+				break
+			}
 		}
-		if flags&0x04 != 0 {
-			continue // a command (heartbeat), not part of the reply
-		}
-		parts = append(parts, body)
-		if flags&0x01 == 0 {
-			break
-		}
+		// The reply is the last frame after the empty delimiter.
+		replies = append(replies, strings.TrimRight(string(parts[len(parts)-1]), "\x00"))
 	}
-	// The reply is the last frame after the empty delimiter.
-	return strings.TrimRight(string(parts[len(parts)-1]), "\x00"), nil
+	return replies, nil
 }
 
 func (z *zmtpConn) writeFrame(flags byte, body []byte) error {
-	var hdr []byte
-	if len(body) > 255 {
-		hdr = binary.BigEndian.AppendUint64([]byte{flags | 0x02}, uint64(len(body)))
-	} else {
-		hdr = []byte{flags, byte(len(body))}
-	}
-	_, err := z.c.Write(append(hdr, body...))
+	_, err := z.c.Write(appendFrame(nil, flags, body))
 	return err
+}
+
+// appendFrame appends one ZMTP frame to b.
+func appendFrame(b []byte, flags byte, body []byte) []byte {
+	if len(body) > 255 {
+		b = binary.BigEndian.AppendUint64(append(b, flags|0x02), uint64(len(body)))
+	} else {
+		b = append(b, flags, byte(len(body)))
+	}
+	return append(b, body...)
 }
 
 func (z *zmtpConn) readFrame() (flags byte, body []byte, err error) {

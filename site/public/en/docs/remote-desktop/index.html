@@ -99,6 +99,35 @@ remohop dev desktop --transport stream</code></pre>
 </details>
 </li>
 <li>
+<p><strong>Zooming in.</strong> When you zoom into a picture the host scaled down (a "Max 1080p" preset on a 1440p or 4K screen, or the smaller picture a phone asks for), the host sends the part you see at up to the screen's full resolution, so zoomed-in text is as sharp as on the screen. It is automatic, in the web console, the desktop app's Desktop tab and the phone apps: once you stop zooming or panning, the page asks for the part it shows plus a margin, and the host switches to it with a key frame, at most twice a second. While you pan past the margin, the whole picture fills in until the sharp part arrives. Zooming back out brings the whole picture back. <code>REMOHOP_DESKTOP_ROI=0</code> on the host turns it off.</p>
+<details><summary>How it works, which encoders do it, and how much sharper it is</summary>
+<p>The host crops the screen to the part asked for before it scales the picture to the stream's size, so the stream's size and bitrate do not change. The part is grown to the stream's aspect ratio (the picture is never stretched) and to at least the stream's size (never scaled up), and kept inside the screen. Input still goes to the right screen pixel, and the pointer the page draws is unchanged.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Capture / Where the crop runs / How a change is made">
+<table>
+<thead><tr><th scope="col">Capture</th><th scope="col">Where the crop runs</th><th scope="col">How a change is made</th></tr></thead>
+<tbody>
+<tr><td>Linux (x11grab), macOS (also the capture shared between viewers), Windows GDI, and Windows Desktop Duplication into NVENC or AMF (their GPU path takes only an unscaled picture, so a scaled one already goes through the CPU)</td><td>ffmpeg's <code>crop</code> filter on the CPU, before scaling</td><td>with libx264, libx265, NVENC, VAAPI, VideoToolbox and libaom: a command to the running encoder, which makes the next frame a key frame (15-30&nbsp;ms with libx264); the first zoom of a session takes an encoder restart. With SVT-AV1, AMF and Media Foundation, which may not make a forced key frame a full one: an encoder restart</td></tr>
+<tr><td>Windows Desktop Duplication into Quick Sync</td><td>the video processor (<code>vpp_qsv</code>), on the GPU, as it scales</td><td>an encoder restart (about 100-300&nbsp;ms, made before break: the old encoder keeps the picture coming)</td></tr>
+</tbody>
+</table>
+</div>
+<p>An encoder that cannot crop to the part (it fails or delivers nothing) sends the session back to the whole picture for good. The phone apps' own screen sharing has one encoder for every viewer and does not do it. The standalone viewer (<code>remohop dev desktop</code>) does not zoom, so recordings always hold the whole picture.</p>
+<p>Measured on a 3840x2160 screen of text sent as a "Max 1080p" stream (libx264, the local network's bitrate), zoomed 4x about the middle; RGB PSNR and SSIM of what the view shows against the screen (<code>REMOHOP_ROI_REPORT=/tmp/roi go test ./internal/svc/desktop -run TestROISharpnessReportXvfb -v</code>):</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="What the view shows / PSNR / SSIM">
+<table>
+<thead><tr><th scope="col">What the view shows</th><th scope="col">PSNR</th><th scope="col">SSIM</th></tr></thead>
+<tbody>
+<tr><td>Before: the whole picture, drawn sharp</td><td>20.3 dB</td><td>0.833</td></tr>
+<tr><td>Before: the whole picture, smoothed</td><td>20.2 dB</td><td>0.816</td></tr>
+<tr><td>The region's first frame (its key frame), 170&nbsp;ms after asking</td><td>32.9 dB</td><td>0.988</td></tr>
+<tr><td>The region 2.5&nbsp;s later</td><td>35.2 dB</td><td>0.995</td></tr>
+</tbody>
+</table>
+</div>
+<p>The protocol is negotiated: viewers and hosts that predate it go on sending and showing the whole picture.</p>
+</details>
+</li>
+<li>
 <p><strong>An encoder that delivers nothing.</strong> A capture or encoder can start and then produce nothing (on Windows, Desktop Duplication waiting for the screen to change, or a display that is off). A restart that hangs is given up after 8&nbsp;seconds while the old encoder keeps the picture coming; the host then restarts with the old encoder stopped first, goes back to the last settings that worked, and tries the CPU path instead of the GPU chain, GDI capture instead of Desktop Duplication (Windows), no key frames on demand, the pointer in the video and the next encoder, one at a time, saying in Stats what it switched to. The session ends only when all of them failed, with a message that lists them (<a href="/en/docs/troubleshooting/#ffmpeg-and-encoders">Troubleshooting</a>).</p>
 </li>
 <li>

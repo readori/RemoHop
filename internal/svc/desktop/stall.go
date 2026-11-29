@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -97,11 +98,13 @@ type encConfig struct {
 	// the capture's name.
 	altCapture bool
 	backend    string
+	// roi: the encoder showed a region of the screen (roi.go).
+	roi bool
 }
 
 func (c encConfig) same(d encConfig) bool {
 	return c.enc == d.enc && c.fps == d.fps && c.bitrate == d.bitrate && c.gpu == d.gpu && c.kf == d.kf &&
-		c.noCursor == d.noCursor && c.tenBit == d.tenBit && c.altCapture == d.altCapture
+		c.noCursor == d.noCursor && c.tenBit == d.tenBit && c.altCapture == d.altCapture && c.roi == d.roi
 }
 
 // String describes c for messages: "libx264, ddagrab, 30 fps, 15 Mbit/s".
@@ -123,6 +126,9 @@ func (c encConfig) String() string {
 	}
 	if c.tenBit {
 		parts = append(parts, "10-bit")
+	}
+	if c.roi {
+		parts = append(parts, "a region of the screen")
 	}
 	return strings.Join(parts, ", ")
 }
@@ -252,6 +258,13 @@ func (h *hostSession) onNextExit(e encExit) error {
 	h.next, h.nextCfg = nil, nil
 	if h.proc == nil {
 		return h.onEncoderExit(e)
+	}
+	if e.cfg.roi && !h.roiOff {
+		// A region the capture or the GPU chain could not crop to: the
+		// whole screen from now on, while the running encoder goes on.
+		h.roiFailed(e.err)
+		h.restartFor(time.Now(), "the replacement encoder with a region failed: the whole screen")
+		return nil
 	}
 	slog.Info("desktop: the replacement encoder failed while the old one ran; restarting without overlap", "gen", e.gen, "stalled", e.stalled, "err", e.err)
 	h.noOverlap = true
@@ -385,10 +398,17 @@ func (h *hostSession) recoverNothing(now time.Time, e encExit) bool {
 		}
 		return try(h.enc.name+" instead of "+failed, false)
 	}
-	steps := []func() bool{restore, gpu, kf, encoder, capture, cursor}
+	roi := func() bool {
+		if !c.roi || h.roiOff {
+			return false
+		}
+		h.roiFailed(e.err)
+		return try("the whole screen instead of a region of it", true)
+	}
+	steps := []func() bool{roi, restore, gpu, kf, encoder, capture, cursor}
 	if e.stalled {
 		// Nothing came out and nothing was said: most likely the capture.
-		steps = []func() bool{restore, gpu, capture, kf, cursor, encoder}
+		steps = []func() bool{roi, restore, gpu, capture, kf, cursor, encoder}
 	}
 	for _, step := range steps {
 		if step() {
@@ -422,6 +442,9 @@ func (h *hostSession) restoreConfig(now time.Time, g, bad encConfig) {
 	}
 	if bad.tenBit && !g.tenBit {
 		h.tenBitOff, h.tenBitOK = true, false
+	}
+	if bad.roi && !g.roi && !h.roiOff {
+		h.roiFailed(errors.New("an encoder with a region delivered nothing"))
 	}
 	h.altCapture = g.altCapture
 }

@@ -18,7 +18,9 @@ import (
 //	  'H' JSON Hello       before the first video frame and again whenever
 //	                       the encoder restarts with different parameters,
 //	                       or the host's owner switches input off or on
-//	                       (Hello.Input; the encoder is restarted for it)
+//	                       (Hello.Input; the encoder is restarted for it),
+//	                       and before the key frame of each change of
+//	                       region (Hello.Region)
 //	  'V' video            frameHeaderLen-byte header + one frame: an AV1
 //	                       temporal unit, or an H.264 or HEVC access unit
 //	                       as length-prefixed NAL units (as in MP4)
@@ -29,8 +31,9 @@ import (
 //	                       only after a Hello with Cursor set (see below)
 //	  'E' JSON {"error"}   fatal error; the host closes the stream after it
 //	client -> host: wire JSON messages (Control)
-//	  ack, keyframe, behind, config, ping, cursor, decode_error, input
-//	  events, and the host controls type, lock, block_input and blackout
+//	  ack, keyframe, behind, config, ping, cursor, decode_error, roi,
+//	  input events, and the host controls type, lock, block_input and
+//	  blackout
 //
 // A request with Probe set is answered with one 'I' frame (JSON HostInfo)
 // and nothing is captured.
@@ -93,6 +96,23 @@ import (
 // Options.Transport, the host's Hello.Transport says whether it took it,
 // and the "transport" and "rt_report" controls go only to a host that set
 // Hello.Transport.
+//
+// Regions. A viewer zoomed into a picture the host scaled down (a "Max
+// 1080p" stream of a 4K screen, say) shows fewer screen pixels than the
+// host captures. A host that sets Hello.ROI takes the "roi" control:
+// Control.X, Y, W and H name the part of the screen the viewer wants, in
+// host screen pixels (W 0: the whole screen again). The host crops the
+// screen to that part before scaling it to the stream's size, so the part
+// arrives with up to as many screen pixels as the stream has pixels. The
+// stream's size does not change: the host grows the region to the stream's
+// aspect ratio and to at least the stream's size, and keeps it inside the
+// screen. Before the key frame that starts each change it sends a Hello
+// whose Region says which part the frames from then on show (no Region:
+// the whole screen). Input stays in fractions of the whole screen. A
+// viewer sends "roi" only to a host that sets ROI, at most a few times a
+// second; the host applies at most two changes a second, the newest
+// request replacing one that waits. An older viewer never asks and always
+// gets the whole screen. See roi.go.
 
 // ServiceName is the peer service the host registers.
 const ServiceName = "desktop"
@@ -418,7 +438,26 @@ type Hello struct {
 	// "transport" and "rt_report" controls; an older host leaves it empty
 	// and streams.
 	Transport string `json:"transport,omitempty"`
+	// ROI says the host takes the "roi" control (see "Regions" above).
+	// Older hosts never set it.
+	ROI bool `json:"roi,omitempty"`
+	// Region, when set, is the part of the screen the frames after this
+	// Hello show, in host screen pixels: that part scaled to Width x
+	// Height. nil means the whole screen.
+	Region *Region `json:"region,omitempty"`
 }
+
+// Region is a rectangle of the host's screen, in pixels from the captured
+// area's top-left.
+type Region struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+// whole reports whether r stands for the whole screen (no region).
+func (r Region) whole() bool { return r.W <= 0 || r.H <= 0 }
 
 // IsH264 reports whether the stream is H.264.
 func (h Hello) IsH264() bool { return codecFamily(h.Codec) == codecH264 }
@@ -541,6 +580,11 @@ type Control struct {
 	Transport string    `json:"transport,omitempty"`
 	RT        *rtReport `json:"rt,omitempty"`
 
+	// roi: the region wanted, in host screen pixels (X, Y and these); W
+	// 0 asks for the whole screen.
+	W float64 `json:"w,omitempty"`
+	H float64 `json:"h,omitempty"`
+
 	// host controls
 	Text string `json:"text,omitempty"` // type
 	On   bool   `json:"on,omitempty"`   // block_input, blackout
@@ -578,6 +622,9 @@ const (
 	// Hello sets Transport (see realtime.go).
 	ctlTransport = "transport"
 	ctlRTReport  = "rt_report"
+	// ctlROI: show the region X, Y, W, H of the screen (see "Regions"
+	// above); only to a host whose Hello sets ROI.
+	ctlROI = "roi"
 	// Host controls; each is answered with a Reply.
 	ctlType       = ControlType
 	ctlLock       = ControlLock

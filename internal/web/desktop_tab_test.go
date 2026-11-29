@@ -397,7 +397,13 @@ func checkPageAudio(t *testing.T, codec string, asked []map[string]any, on, mute
 // their place, sharp; a click or a tap at 2x and 4x reaches the host at
 // the stream pixel under it; a pinch (a trackpad's on the desktop) zooms
 // the picture, not the page, and sends nothing; Fit shows the whole
-// picture again; the page says when the view changes.
+// picture again; the page says when the view changes. Regions, with a 4K
+// screen sent as a 1080p stream: zoomed in, the page asks for the part it
+// shows once the view settles (and at once when the view leaves it), draws
+// the region's frame where it covers the view at one screen pixel per
+// screen pixel with the whole picture around it, maps clicks to the screen
+// pixel shown, shows the region in the HUD, and asks for the whole screen
+// after Fit.
 func TestDesktopTabZoom(t *testing.T) {
 	const W, H = 1920, 1080
 	j := runDesktopScript(t, "desktop_zoom.js")
@@ -448,8 +454,25 @@ func TestDesktopTabZoom(t *testing.T) {
 		}
 		PointerOutside *struct{ X, Y float64 }
 	}
+	type sp struct{ X, Y float64 }
+	type rgn struct{ X, Y, W, H float64 }
 	var res struct {
-		Fatal          string
+		Fatal string
+		Roi   struct {
+			Errors                        []string
+			WhileZooming, Asked, PanAsked []rgn
+			FitAsked                      []rgn
+			View                          struct{ Screen rgn }
+			PanView                       struct{ Screen rgn }
+			Region                        rgn
+			ShownRegion                   *rgn
+			KeyAsked                      int
+			WholeRow, RegionRow           []sp
+			PanRowLeft, PanRowRight       []sp
+			RegionPx, PanPx               []sp
+			RegionClicks, PanClicks       []*sp
+			HUD                           string
+		}
 		Desktop, Phone run
 		App            struct {
 			App              bool
@@ -529,5 +552,58 @@ func TestDesktopTabZoom(t *testing.T) {
 	}
 	if tp := res.Desktop.Trackpad; tp == nil || tp.Zoom < 1.5 || tp.Sent > 0 {
 		t.Errorf("trackpad pinch: %+v", tp)
+	}
+	// Regions: nothing asked while zooming, one region once the view
+	// settled, another at once when the view left it, the whole screen (w
+	// 0) after Fit.
+	r := res.Roi
+	if len(r.Errors) > 0 {
+		t.Errorf("regions: page errors %q", r.Errors)
+	}
+	if len(r.WhileZooming) != 0 || len(r.Asked) != 1 || r.Asked[0].W <= 0 {
+		t.Errorf("regions asked while zooming %+v, once settled %+v (want none, then one)", r.WhileZooming, r.Asked)
+	}
+	if len(r.PanAsked) != 1 || r.PanAsked[0].W <= 0 {
+		t.Errorf("regions asked within 60 ms of the view leaving the region: %+v (want one)", r.PanAsked)
+	}
+	if len(r.FitAsked) != 1 || r.FitAsked[0].W != 0 {
+		t.Errorf("regions asked after Fit: %+v (want the whole screen, w 0)", r.FitAsked)
+	}
+	// Asked for once the view settled: the view grown by a quarter on
+	// each side.
+	if len(r.Asked) == 1 {
+		a, v := r.Asked[0], r.View.Screen
+		if math.Abs(a.X-(v.X-v.W/4)) > 2 || math.Abs(a.Y-(v.Y-v.H/4)) > 2 || math.Abs(a.W-v.W*1.5) > 3 || math.Abs(a.H-v.H*1.5) > 3 {
+			t.Errorf("region asked %+v for a view of %+v", a, v)
+		}
+	}
+	if r.ShownRegion == nil || *r.ShownRegion != r.Region || r.KeyAsked != 0 {
+		t.Errorf("after the hello with region %+v: shown %+v, %d key frames asked for (want none: the region's comes)", r.Region, r.ShownRegion, r.KeyAsked)
+	}
+	// Steps of one screen pixel between neighbouring device pixels where
+	// the region shows, of two where the whole picture does.
+	finest := func(row []sp) float64 {
+		d := math.Inf(1)
+		for i := 1; i < len(row); i++ {
+			if s := row[i].X - row[i-1].X; s > 0 {
+				d = min(d, s)
+			}
+		}
+		return d
+	}
+	if finest(r.WholeRow) != 2 || finest(r.RegionRow) != 1 || finest(r.PanRowLeft) != 2 || finest(r.PanRowRight) != 1 {
+		t.Errorf("finest steps: whole %v, region %v, panned outside the region %v, inside %v (want 2, 1, 2, 1)",
+			finest(r.WholeRow), finest(r.RegionRow), finest(r.PanRowLeft), finest(r.PanRowRight))
+	}
+	// What the canvas shows at a point and where a click there reaches
+	// are the same screen pixel, inside and outside the region.
+	for i, p := range append(append([]sp(nil), r.RegionPx...), r.PanPx...) {
+		c := append(append([]*sp(nil), r.RegionClicks...), r.PanClicks...)[i]
+		if c == nil || math.Abs(c.X-p.X) > 2 || math.Abs(c.Y-p.Y) > 2 {
+			t.Errorf("region, point %d: shows screen pixel %+v, a click there reached %+v", i, p, c)
+		}
+	}
+	if !strings.Contains(r.HUD, "d.hud.region") {
+		t.Errorf("the HUD does not show the region: %q", r.HUD)
 	}
 }

@@ -1,8 +1,11 @@
 # Remote desktop: sending the zoomed-in region at full resolution
 
-Status: design, not implemented. The rest of the work it came with (a higher
-bitrate on the local network, the capture and encode times in Stats) is in
-[en/remote-desktop.md](../en/remote-desktop.md).
+Status: implemented (`internal/svc/desktop/roi.go`, the page's "Regions" in
+`internal/web/assets/desktop.js`); the user's side is "Zooming in" in
+[en/remote-desktop.md](../en/remote-desktop.md). What differs from the design
+below is in [What was built](#what-was-built) at the end. The rest of the
+work it came with (a higher bitrate on the local network, the capture and
+encode times in Stats) is in the same guide.
 
 ## The problem
 
@@ -82,7 +85,7 @@ Negotiated, so older viewers and hosts are unaffected:
 - Stats: the HUD shows the region ("region 1280x720 of 3840x2160") while one
   is active.
 
-## Why it is not in this change
+## Why it was not in the first change
 
 - **The GPU chains.** On Windows the screen goes from Desktop Duplication to
   the encoder through a GPU chain (`ddagrabGPUChain`): Quick Sync's
@@ -118,3 +121,60 @@ Negotiated, so older viewers and hosts are unaffected:
    viewers) the region would have to be off.
 5. What margin and what settle time make panning on a phone feel right?
    Needs trying on a real phone.
+
+## What was built
+
+The protocol, the viewer and the rate limits are as designed. The host
+differs in these points:
+
+- **A null filter between crop and scale.** With ffmpeg 6.1, `crop` taking
+  a command that changes its size and `scale` right behind it does not
+  work: crop sets the size of the link it writes to, scale reads that link,
+  sees no change, goes on with a converter for the old size, and ffmpeg
+  delivers nothing more. With `null` between them scale sees frames of
+  another size than its input link and sets itself up again. The chain is
+  `crop@remohop_roi=...,null,scale=w=SW:h=SH`.
+- **One batch of commands.** The crop's four options and the key frame's
+  timestamp switch must reach the filter before the same frame. The key
+  frame socket now speaks as a ZeroMQ DEALER (the zmq filter's REP socket
+  takes DEALERs too) and sends the five commands in one write; the filter
+  takes everything queued before it passes a frame on. The host finds the
+  region's first frame, a key frame, by the parity of its timestamp. Over a
+  dozen changes in a session, every frame showed the region its Hello named
+  (`TestROIFramesXvfb`, run repeatedly, on the stream and as datagrams).
+- **Generations.** A change by command keeps the encoder, so the Hello's
+  `Generation` counts these changes as well; frames that come as datagrams
+  wait for their region's Hello as they wait for a new encoder's.
+- **The first region takes a restart.** An encoder starts with the crop in
+  its chain only when the session already shows a region; until then the
+  chain is the one it always was. Back to the whole screen is a command
+  (`w iw`, `h ih`), so the crop stays until the next restart.
+- **Restarts elsewhere.** Where the chain is not on the CPU, the encoder
+  takes no key frames on demand, or it may not make a forced key frame an
+  IDR frame (SVT-AV1, AMF, Media Foundation: the crop would change on a
+  frame the viewer cannot start from), each change is a restart (make
+  before break), spaced 500 ms instead of the second other restarts wait. Quick
+  Sync's GPU chain crops in `vpp_qsv` (`cx`, `cy`, `cw`, `ch`) as it scales.
+  NVENC's and AMF's GPU chains serve only an unscaled picture, so a scaled
+  one, and a region, already goes through the CPU chain (`hwdownload`); no
+  chain lost regions.
+- **The region is at least the stream's size**, so it is never scaled up,
+  and a fitted region fits to itself (so the same request twice is no
+  change).
+- **Failure.** An encoder with a region that fails or delivers nothing turns
+  regions off for the session (`Hello.ROI` false) before anything else is
+  tried.
+- **Recording.** The standalone viewer (`viewer.html`, which records) does
+  not zoom and never asks for a region, so recordings hold the whole
+  picture; the host has no notion of a recording and does not need one.
+
+Measured (`TestROISharpnessReportXvfb`): on a 3840x2160 screen of text sent
+as a 1920x1080 libx264 stream and viewed at 4x, the view scored 20.3 dB
+PSNR (SSIM 0.833) against the screen before, 32.9 dB (0.988) on the
+region's key frame 170 ms after asking, and 35.2 dB (0.995) once still.
+
+The open questions above, answered as far as could be here: 1 is left to a
+real Windows PC with Quick Sync (the restart works there whatever the
+answer); 2: a change by command took 15-30 ms against 120-200 ms for a
+restart with libx264 on Linux, so it is kept where it works; 3: the whole
+picture (the recorder does not zoom); 4: as designed; 5 needs a real phone.

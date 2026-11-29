@@ -99,6 +99,35 @@ remohop dev desktop --transport stream</code></pre>
 </details>
 </li>
 <li>
+<p><strong>放大查看。</strong> 当你放大一个被控机缩小过的画面时（例如 1440p 或 4K 屏幕用“最高 1080p”预设，或手机请求的较小画面），被控机会把你看到的那一部分按最高为屏幕原始分辨率发送，放大后的文字和屏幕上一样清晰。这是自动的，网页控制台、桌面应用的“桌面”标签页和手机应用都支持：停止缩放或平移后，页面请求它显示的部分外加一圈余量，被控机用一个关键帧切换过去，每秒最多两次。平移超出余量时，先用整幅画面填补，直到清晰的部分到达。缩小回整幅画面后，被控机也回到整幅画面。在被控机上设置 <code>REMOHOP_DESKTOP_ROI=0</code> 可关闭此功能。</p>
+<details><summary>工作原理、哪些编码器支持，以及清晰了多少</summary>
+<p>被控机先把屏幕裁剪到请求的部分，再缩放到视频流的尺寸，因此视频流的尺寸和码率都不变。裁剪区域会扩展到视频流的宽高比（画面不会被拉伸），并至少与视频流一样大（不会被放大），且始终在屏幕之内。输入仍然落在正确的屏幕像素上，页面绘制的指针也不变。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="采集方式 / 在哪里裁剪 / 如何切换">
+<table>
+<thead><tr><th scope="col">采集方式</th><th scope="col">在哪里裁剪</th><th scope="col">如何切换</th></tr></thead>
+<tbody>
+<tr><td>Linux（x11grab）、macOS（包括多个查看端共享的采集）、Windows GDI，以及 Windows 桌面复制（Desktop Duplication）接 NVENC&nbsp;或&nbsp;AMF（它们的 GPU 路径只处理未缩放的画面，缩放过的画面本来就走 CPU）</td><td>ffmpeg 的 <code>crop</code> 滤镜，在 CPU 上、缩放之前</td><td>libx264、libx265、NVENC、VAAPI、VideoToolbox&nbsp;和&nbsp;libaom：向正在运行的编码器发送命令，下一帧即为关键帧（libx264 约 15-30&nbsp;毫秒）；会话中第一次放大需要重启编码器。SVT-AV1、AMF&nbsp;和&nbsp;Media Foundation 不一定把强制关键帧编成完整的关键帧：每次切换都重启编码器</td></tr>
+<tr><td>Windows 桌面复制接 Quick Sync</td><td>视频处理器（<code>vpp_qsv</code>），在 GPU 上随缩放一起完成</td><td>重启编码器（约 100-300&nbsp;毫秒，先启动新的再停旧的：旧编码器持续输出画面）</td></tr>
+</tbody>
+</table>
+</div>
+<p>如果编码器无法裁剪到该区域（失败或没有输出），会话会从此回到整幅画面。手机应用自身的屏幕共享只有一个编码器服务所有查看端，不支持此功能。独立查看器（<code>remohop dev desktop</code>）不能缩放，因此录制的始终是整幅画面。</p>
+<p>测量条件：3840x2160 的文字屏幕，以“最高 1080p”的视频流发送（libx264，局域网码率），在中央放大 4 倍；用 RGB PSNR&nbsp;和&nbsp;SSIM 比较视图显示的内容与屏幕本身（<code>REMOHOP_ROI_REPORT=/tmp/roi go test ./internal/svc/desktop -run TestROISharpnessReportXvfb -v</code>）：</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="视图显示的内容 / PSNR / SSIM">
+<table>
+<thead><tr><th scope="col">视图显示的内容</th><th scope="col">PSNR</th><th scope="col">SSIM</th></tr></thead>
+<tbody>
+<tr><td>之前：整幅画面，清晰像素绘制</td><td>20.3 dB</td><td>0.833</td></tr>
+<tr><td>之前：整幅画面，平滑绘制</td><td>20.2 dB</td><td>0.816</td></tr>
+<tr><td>区域的第一帧（其关键帧），请求后 170&nbsp;毫秒</td><td>32.9 dB</td><td>0.988</td></tr>
+<tr><td>2.5&nbsp;秒后的区域画面</td><td>35.2 dB</td><td>0.995</td></tr>
+</tbody>
+</table>
+</div>
+<p>该协议经过协商：不支持它的旧版查看端和被控机继续发送和显示整幅画面。</p>
+</details>
+</li>
+<li>
 <p><strong>编码器没有输出时。</strong> 采集或编码器可能启动后什么也不输出（在 Windows 上，桌面复制要等屏幕有变化才给第一帧，或者显示器已关闭）。重启后的新编码器卡住时，被控端最多等 8&nbsp;秒就放弃它，期间旧编码器继续出画面；然后先停掉旧编码器再重启，回到上次能出画面的设置，再逐一尝试：用 CPU 代替 GPU 处理链、用 GDI 采集代替桌面复制（Windows）、不用按需关键帧、把指针画进视频、换下一个编码器，并在“统计”里说明换成了什么。只有全部失败才结束会话，错误信息会列出试过的办法（见<a href="/en/docs/troubleshooting/#ffmpeg-and-encoders">故障排查</a>，英文）。</p>
 </li>
 <li>

@@ -88,7 +88,7 @@ func TestPreferGPUChain(t *testing.T) {
 		t.Fatalf("first choice %v %v", first, err)
 	}
 	works := map[string]bool{"h264_qsv": true}
-	spec := captureSpec{gpu: func(e *encoder, w, h int) (string, bool) { return "", works[e.name] }}
+	spec := captureSpec{gpu: func(e *encoder, w, h int, _ Region) (string, bool) { return "", works[e.name] }}
 	if e := preferGPUChain(ctx, fake, spec, first, req); e.name != "h264_qsv" {
 		t.Errorf("picked %s, want h264_qsv", e.name)
 	}
