@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -62,6 +64,141 @@ func newKillJob() (windows.Handle, error) {
 	return j, nil
 }
 
+// sessionToken is the service's own token (LocalSystem), moved to
+// session. Setting TokenSessionId needs SeTcbPrivilege, which LocalSystem
+// holds. log receives a note when the privileges cannot be enabled.
+func sessionToken(session uint32, log io.Writer) (windows.Token, error) {
+	var self windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_DUPLICATE|windows.TOKEN_QUERY|windows.TOKEN_ADJUST_PRIVILEGES, &self); err != nil {
+		return 0, fmt.Errorf("OpenProcessToken: %w", err)
+	}
+	defer self.Close()
+	// LocalSystem holds these; make sure they are enabled for
+	// SetTokenInformation(TokenSessionId) and CreateProcessAsUser.
+	if err := enablePrivileges(self, "SeTcbPrivilege", "SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege"); err != nil {
+		fmt.Fprintf(log, "unattended: enabling privileges: %v\n", err)
+	}
+	var tok windows.Token
+	if err := windows.DuplicateTokenEx(self, windows.MAXIMUM_ALLOWED, nil, windows.SecurityIdentification, windows.TokenPrimary, &tok); err != nil {
+		return 0, fmt.Errorf("DuplicateTokenEx: %w", err)
+	}
+	sid := session
+	if err := windows.SetTokenInformation(tok, windows.TokenSessionId, (*byte)(unsafe.Pointer(&sid)), uint32(unsafe.Sizeof(sid))); err != nil {
+		tok.Close()
+		return 0, fmt.Errorf("moving the token to session %d: %w (the service must run as LocalSystem)", session, err)
+	}
+	return tok, nil
+}
+
+// sessionLaunch is a process to start in another session as LocalSystem
+// (launchInSession).
+type sessionLaunch struct {
+	session uint32
+	exe     string
+	args    []string // the command line after exe
+	dir     string   // "" for the service's
+	desktop string   // e.g. winsta0\Winlogon
+	// The child's standard handles: inheritable ends of pipes the caller
+	// made (closed here once the child has them), or 0 for none. Only
+	// these are inherited (PROC_THREAD_ATTRIBUTE_HANDLE_LIST).
+	stdin, stdout, stderr windows.Handle
+	// job, if not 0, ties the process to the service's lifetime.
+	job windows.Handle
+	log io.Writer
+}
+
+// launchInSession starts l with the service's token moved to l.session,
+// with no window, and returns its process handle and ID (the caller closes
+// the handle). The child's ends of the standard handles are closed here,
+// whether or not it started.
+func launchInSession(l sessionLaunch) (windows.Handle, uint32, error) {
+	var handles []windows.Handle
+	for _, h := range []windows.Handle{l.stdin, l.stdout, l.stderr} {
+		if h != 0 && !slices.Contains(handles, h) {
+			handles = append(handles, h)
+		}
+	}
+	defer func() {
+		for _, h := range handles {
+			windows.CloseHandle(h)
+		}
+	}()
+	tok, err := sessionToken(l.session, l.log)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tok.Close()
+	si := &windows.StartupInfoEx{}
+	if len(handles) > 0 {
+		attrs, err := windows.NewProcThreadAttributeList(1)
+		if err != nil {
+			return 0, 0, err
+		}
+		defer attrs.Delete()
+		if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), uintptr(len(handles))*unsafe.Sizeof(handles[0])); err != nil {
+			return 0, 0, err
+		}
+		si.ProcThreadAttributeList = attrs.List()
+		si.Flags |= windows.STARTF_USESTDHANDLES
+		si.StdInput, si.StdOutput, si.StdErr = l.stdin, l.stdout, l.stderr
+	}
+	si.Cb = uint32(unsafe.Sizeof(*si))
+	si.Flags |= windows.STARTF_USESHOWWINDOW
+	si.ShowWindow = windows.SW_HIDE
+	if si.Desktop, err = windows.UTF16PtrFromString(l.desktop); err != nil {
+		return 0, 0, err
+	}
+	exeW, err := windows.UTF16PtrFromString(l.exe)
+	if err != nil {
+		return 0, 0, err
+	}
+	cmdW, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{l.exe}, l.args...)))
+	if err != nil {
+		return 0, 0, err
+	}
+	var dirW *uint16
+	if l.dir != "" {
+		if dirW, err = windows.UTF16PtrFromString(l.dir); err != nil {
+			return 0, 0, err
+		}
+	}
+	var pi windows.ProcessInformation
+	// os/exec also creates inheritable handles under ForkLock.
+	syscall.ForkLock.Lock()
+	err = windows.CreateProcessAsUser(tok, exeW, cmdW, nil, nil, len(handles) > 0,
+		windows.CREATE_NO_WINDOW|windows.CREATE_SUSPENDED|windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT,
+		nil, dirW, &si.StartupInfo, &pi)
+	syscall.ForkLock.Unlock()
+	if err != nil {
+		return 0, 0, err
+	}
+	if l.job != 0 {
+		if err := windows.AssignProcessToJobObject(l.job, pi.Process); err != nil {
+			fmt.Fprintf(l.log, "unattended: cannot tie %s to the service's lifetime: %v\n", filepath.Base(l.exe), err)
+		}
+	}
+	windows.ResumeThread(pi.Thread)
+	windows.CloseHandle(pi.Thread)
+	return pi.Process, pi.ProcessId, nil
+}
+
+// inheritablePipe makes a pipe whose child end (read for the child's
+// input, write for its output) is inheritable and whose parent end is not.
+func inheritablePipe(childReads bool) (child, parent windows.Handle, err error) {
+	sa := &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), InheritHandle: 1}
+	var r, w windows.Handle
+	if err := windows.CreatePipe(&r, &w, sa, 0); err != nil {
+		return 0, 0, err
+	}
+	if childReads {
+		child, parent = r, w
+	} else {
+		child, parent = w, r
+	}
+	windows.SetHandleInformation(parent, windows.HANDLE_FLAG_INHERIT, 0)
+	return child, parent, nil
+}
+
 // launchHelper starts `remohop service session-helper` in session as
 // LocalSystem, on winsta0\Winlogon (a desktop every interactive session has;
 // the helper's threads move to the input desktop by themselves), and hands
@@ -77,107 +214,35 @@ func launchHelper(session uint32, job windows.Handle, log io.Writer) (*helperPro
 	if err != nil {
 		return nil, err
 	}
-
-	// The service's own token (LocalSystem), moved to the session. Setting
-	// TokenSessionId needs SeTcbPrivilege, which LocalSystem holds.
-	var self windows.Token
-	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_DUPLICATE|windows.TOKEN_QUERY|windows.TOKEN_ADJUST_PRIVILEGES, &self); err != nil {
-		return nil, fmt.Errorf("OpenProcessToken: %w", err)
-	}
-	defer self.Close()
-	// LocalSystem holds these; make sure they are enabled for
-	// SetTokenInformation(TokenSessionId) and CreateProcessAsUser.
-	if err := enablePrivileges(self, "SeTcbPrivilege", "SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege"); err != nil {
-		fmt.Fprintf(log, "unattended: enabling privileges: %v\n", err)
-	}
-	var tok windows.Token
-	if err := windows.DuplicateTokenEx(self, windows.MAXIMUM_ALLOWED, nil, windows.SecurityIdentification, windows.TokenPrimary, &tok); err != nil {
-		return nil, fmt.Errorf("DuplicateTokenEx: %w", err)
-	}
-	defer tok.Close()
-	sid := session
-	if err := windows.SetTokenInformation(tok, windows.TokenSessionId, (*byte)(unsafe.Pointer(&sid)), uint32(unsafe.Sizeof(sid))); err != nil {
-		return nil, fmt.Errorf("moving the token to session %d: %w (the service must run as LocalSystem)", session, err)
-	}
-
 	// Standard input carries the configuration; standard output and error
-	// come back to the service's log. Only these two handles are
-	// inherited (PROC_THREAD_ATTRIBUTE_HANDLE_LIST).
-	inheritable := &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), InheritHandle: 1}
-	var inR, inW, outR, outW windows.Handle
-	if err := windows.CreatePipe(&inR, &inW, inheritable, 0); err != nil {
+	// come back to the service's log.
+	inR, inW, err := inheritablePipe(true)
+	if err != nil {
 		return nil, err
 	}
-	if err := windows.CreatePipe(&outR, &outW, inheritable, 0); err != nil {
+	outW, outR, err := inheritablePipe(false)
+	if err != nil {
 		windows.CloseHandle(inR)
 		windows.CloseHandle(inW)
 		return nil, err
 	}
-	closeAll := func(hs ...windows.Handle) {
-		for _, h := range hs {
-			if h != 0 {
-				windows.CloseHandle(h)
-			}
-		}
-	}
-	windows.SetHandleInformation(inW, windows.HANDLE_FLAG_INHERIT, 0)
-	windows.SetHandleInformation(outR, windows.HANDLE_FLAG_INHERIT, 0)
-
-	attrs, err := windows.NewProcThreadAttributeList(1)
+	proc, pid, err := launchInSession(sessionLaunch{session: session, exe: exe,
+		args:    []string{"service", "session-helper", "--session", strconv.FormatUint(uint64(session), 10)},
+		desktop: `winsta0\Winlogon`, stdin: inR, stdout: outW, stderr: outW, job: job, log: log})
 	if err != nil {
-		closeAll(inR, inW, outR, outW)
-		return nil, err
-	}
-	defer attrs.Delete()
-	handles := []windows.Handle{inR, outW}
-	if err := attrs.Update(windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), uintptr(len(handles))*unsafe.Sizeof(handles[0])); err != nil {
-		closeAll(inR, inW, outR, outW)
-		return nil, err
-	}
-	si := &windows.StartupInfoEx{ProcThreadAttributeList: attrs.List()}
-	si.Cb = uint32(unsafe.Sizeof(*si))
-	si.Flags = windows.STARTF_USESTDHANDLES | windows.STARTF_USESHOWWINDOW
-	si.ShowWindow = windows.SW_HIDE
-	si.StdInput, si.StdOutput, si.StdErr = inR, outW, outW
-	si.Desktop, _ = windows.UTF16PtrFromString(`winsta0\Winlogon`)
-	exeW, err := windows.UTF16PtrFromString(exe)
-	if err != nil {
-		closeAll(inR, inW, outR, outW)
-		return nil, err
-	}
-	cmdW, err := windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{exe, "service", "session-helper", "--session", strconv.FormatUint(uint64(session), 10)}))
-	if err != nil {
-		closeAll(inR, inW, outR, outW)
-		return nil, err
-	}
-	var pi windows.ProcessInformation
-	// os/exec also creates inheritable handles under ForkLock.
-	syscall.ForkLock.Lock()
-	err = windows.CreateProcessAsUser(tok, exeW, cmdW, nil, nil, true,
-		windows.CREATE_NO_WINDOW|windows.CREATE_SUSPENDED|windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT,
-		nil, nil, &si.StartupInfo, &pi)
-	syscall.ForkLock.Unlock()
-	closeAll(inR, outW)
-	if err != nil {
-		closeAll(inW, outR)
+		windows.CloseHandle(inW)
+		windows.CloseHandle(outR)
 		return nil, fmt.Errorf("starting the session helper in session %d: %w", session, err)
 	}
-	if job != 0 {
-		if err := windows.AssignProcessToJobObject(job, pi.Process); err != nil {
-			fmt.Fprintf(log, "unattended: cannot tie the helper to the service's lifetime: %v\n", err)
-		}
-	}
-	windows.ResumeThread(pi.Thread)
-	windows.CloseHandle(pi.Thread)
 
-	p := &helperProc{session: session, pid: pi.ProcessId, proc: pi.Process, pipe: cfg.Pipe, secret: secret, exited: make(chan struct{})}
+	p := &helperProc{session: session, pid: pid, proc: proc, pipe: cfg.Pipe, secret: secret, exited: make(chan struct{})}
 	go func() {
-		windows.WaitForSingleObject(pi.Process, windows.INFINITE)
+		windows.WaitForSingleObject(proc, windows.INFINITE)
 		var code uint32
-		windows.GetExitCodeProcess(pi.Process, &code)
-		fmt.Fprintf(log, "unattended: session helper (session %d, pid %d) exited with status %d\n", session, pi.ProcessId, code)
+		windows.GetExitCodeProcess(proc, &code)
+		fmt.Fprintf(log, "unattended: session helper (session %d, pid %d) exited with status %d\n", session, pid, code)
 		p.mu.Lock()
-		windows.CloseHandle(pi.Process)
+		windows.CloseHandle(proc)
 		close(p.exited)
 		p.mu.Unlock()
 	}()

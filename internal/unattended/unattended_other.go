@@ -36,3 +36,14 @@ func AllowSAS() (SASChange, bool, error) { return SASChange{}, false, errWindows
 
 // RestoreSAS is only available on Windows.
 func RestoreSAS(SASChange) error { return errWindowsOnly }
+
+// ConsoleProcess is a program started in the console session; never here.
+type ConsoleProcess struct {
+	Stdin          io.WriteCloser
+	Stdout, Stderr io.ReadCloser
+}
+
+// StartInConsole is only available on Windows.
+func StartInConsole(string, []string, string, string) (*ConsoleProcess, error) {
+	return nil, errWindowsOnly
+}
