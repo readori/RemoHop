@@ -147,6 +147,7 @@
       'path.relayed': 'relayed',
       'path.paired': ' · paired',
       'path.relayed.title': 'Relayed through the rendezvous server (still end-to-end encrypted, but slower)',
+      'path.ended': 'Not connected',
       'path.via': 'Connection path: {path}',
 
       // tabs
@@ -535,6 +536,7 @@
       'path.unknown': '未知',
       'path.paired': ' · 已配对',
       'path.relayed.title': '经汇合服务器中继（仍为端到端加密，但速度较慢）',
+      'path.ended': '未连接',
       'path.via': '连接方式：{path}',
 
       'tabs.label': '功能',

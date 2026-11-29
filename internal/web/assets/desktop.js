@@ -92,13 +92,24 @@
 
   // msg shows key (with vars) over the picture; no key clears it. What
   // was added under the message (Details, the buttons of a slow connect)
-  // goes with it.
+  // goes with it. canRetry also puts Reconnect under the message: the
+  // toolbar's button is at the end of a row that scrolls sideways on a
+  // phone, off-screen (x 946 on a 430 pt iPhone in the round-2 test).
   const msg = (key, vars, canRetry) => {
     const box = $('d-msg');
     SD.say($('d-msgtext'), key, vars);
     for (const el of [...box.children]) if (el.id !== 'd-msgtext') el.remove();
     box.hidden = !key;
     $('d-reconnect').hidden = !canRetry;
+    if (key && canRetry) {
+      const row = document.createElement('div'), b = document.createElement('button');
+      row.className = 'msgact msgreconnect';
+      b.type = 'button'; b.className = 'primary';
+      SD.say(b, 'd.reconnect');
+      b.addEventListener('click', () => $('d-reconnect').click());
+      row.appendChild(b);
+      box.appendChild(row);
+    }
   };
   const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
   // toast shows key (with vars) for a few seconds: hints, never fine
@@ -269,7 +280,8 @@
       row.appendChild(b);
       return b;
     };
-    button('d.retry', () => open(), 'primary');
+    // After msg's Reconnect (a timeout) Retry would say the same again.
+    if (!box.querySelector('.msgreconnect')) button('d.retry', () => open(), 'primary');
     if (cancel) button('d.cancel', cancelWaiting, 'secondary');
     const info = button('d.why.btn', () => {
       wait.why = why.hidden; why.hidden = !wait.why;
