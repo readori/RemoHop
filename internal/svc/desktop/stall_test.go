@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -216,5 +217,57 @@ func TestCaptureName(t *testing.T) {
 		if got := captureName(c.spec); got != c.want {
 			t.Errorf("captureName(%v) = %q, want %q", c.spec.input, got, c.want)
 		}
+	}
+}
+
+// A GPU encoder that is fed frames by an attached capture (the Windows
+// service's console-session helper) and delivers nothing has hung itself:
+// the session moves on to an encoder on another API, here libx264, rather
+// than a sibling on the same GPU API, and does not take the capture for
+// the culprit. Fed nothing, it is the capture's turn as before (laptop
+// service, 2026-11-29: hevc_qsv in session 0 took four 15 s tries without
+// ever leaving QSV or naming a reason).
+func TestStallFedEncoderFallsBack(t *testing.T) {
+	ffmpeg, _ := countingFFmpeg(t, t.TempDir(), []string{"hevc_qsv", "h264_qsv", "libx264"}, []string{"hevc_qsv", "h264_qsv", "libx264"})
+	qsv := lookupEncoder("hevc_qsv")
+	newSession := func() *hostSession {
+		h := &hostSession{ctx: context.Background(), ffmpeg: ffmpeg, enc: qsv, fps: 60, bitrate: 20_000_000, opts: Options{FPS: 60, Scale: 1}}
+		h.spec = captureSpec{width: 1920, height: 1080, backend: "console-session helper (GDI)", displays: []DisplayInfo{{Width: 1920, Height: 1080}},
+			attach: func(int, bool) (*os.File, func(), func() (int64, error), error) { return nil, nil, nil, errors.New("unused") }}
+		return h
+	}
+	cfg := encConfig{enc: qsv, fps: 60, bitrate: 20_000_000, kf: true, backend: "console-session helper (GDI)"}
+	exit := func(fed int64) encExit {
+		return encExit{gen: 1, stalled: true, after: firstFrameTimeout, cfg: cfg, kf: true, fed: fed,
+			err: errors.New("ffmpeg delivered no video within 15s of starting")}
+	}
+
+	h := newSession()
+	if err := h.onEncoderExit(exit(120)); err != nil {
+		t.Fatalf("session ended: %v", err)
+	}
+	if h.enc.name != "libx264" || h.restartAt.IsZero() {
+		t.Fatalf("fed and stalled: next encoder %s (restart %v), want libx264", h.enc.name, h.restartAt)
+	}
+	if h.kfOff {
+		t.Fatal("key frames on demand were given up first; the encoder was the culprit")
+	}
+
+	h = newSession()
+	if err := h.onEncoderExit(exit(0)); err != nil {
+		t.Fatalf("session ended: %v", err)
+	}
+	if h.enc.name != "hevc_qsv" || !h.kfOff {
+		t.Fatalf("fed nothing: encoder %s kfOff %v, want the capture's ladder (key frames off first)", h.enc.name, h.kfOff)
+	}
+}
+
+func TestAPISiblings(t *testing.T) {
+	got := strings.Join(apiSiblings("hevc_qsv"), ",")
+	if !strings.Contains(got, "h264_qsv") || !strings.Contains(got, "av1_qsv") || strings.Contains(got, "hevc_qsv") || strings.Contains(got, "nvenc") {
+		t.Fatalf("siblings of hevc_qsv: %s", got)
+	}
+	if s := apiSiblings("libx264"); len(s) != 0 {
+		t.Fatalf("siblings of libx264: %v", s)
 	}
 }

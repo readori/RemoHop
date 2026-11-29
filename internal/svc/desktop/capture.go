@@ -44,8 +44,11 @@ type captureSpec struct {
 	// capture_hub.go. The caller closes its copy of the pipe once ffmpeg
 	// runs and calls release when that ffmpeg is done. cursor is false
 	// when the session reads noCursor: the pointer is wanted out of the
-	// picture.
-	attach func(fps int, cursor bool) (stdin *os.File, release func(), err error)
+	// picture. fed, when not nil, reports how many frames the capture has
+	// put into the pipe and the error the capture itself ended with (nil
+	// while it runs, or when the session ended it): an encoder that
+	// delivered nothing although frames went in failed on its own.
+	attach func(fps int, cursor bool) (stdin *os.File, release func(), fed func() (int64, error), err error)
 	// cursorShown, when set, reports whether the picture shows the
 	// pointer although the session asked for none: a capture shared with
 	// a session that needs it there. The pointer reader then reports it

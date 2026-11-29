@@ -481,6 +481,9 @@ type Stream struct {
 	b    *broker
 	c    *pipeConn
 	once sync.Once
+	// frames counts the frames Copy has written; closed is set by Close.
+	frames atomic.Int64
+	closed atomic.Bool
 }
 
 // OpenStream starts capturing area r (screen pixels of the console
@@ -528,13 +531,23 @@ func OpenStream(ctx context.Context, r image.Rectangle, fps int) (*Stream, error
 // Copy writes frames to dst until the stream ends (the session left the
 // console, the display layout changed, Close) or dst fails. It returns nil
 // only when the helper ended the stream without an error.
+// A stream ended by Close returns ErrStreamClosed, so that what the
+// helper reported can be told from the service's own ending of it.
 func (s *Stream) Copy(dst io.Writer) error {
-	return copyFrames(dst, s.c, s.W*s.H*4)
+	err := copyFrames(countWriter{dst, &s.frames}, s.c, s.W*s.H*4)
+	if err != nil && s.closed.Load() {
+		return ErrStreamClosed
+	}
+	return err
 }
+
+// Frames is how many frames Copy has written so far.
+func (s *Stream) Frames() int64 { return s.frames.Load() }
 
 // Close ends the stream.
 func (s *Stream) Close() {
 	s.once.Do(func() {
+		s.closed.Store(true)
 		s.c.Close()
 		s.b.use(-1)
 	})

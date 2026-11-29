@@ -28,6 +28,13 @@ const (
 	handshakeTimeout = 10 * time.Second
 	// captureGiveUp ends a stream that has not captured for this long.
 	captureGiveUp = 20 * time.Second
+	// firstGiveUp is captureGiveUp before the stream's first frame: the
+	// service gives a new encoder 15 s to deliver (firstFrameTimeout in
+	// internal/svc/desktop), and a capture that never worked must say why
+	// before then. Kept silent for 20 s, its error never reached the log
+	// (laptop service, 2026-11-29: four encoders in a row with no frame
+	// and no reason).
+	firstGiveUp = 5 * time.Second
 	// layoutCheck is how often a stream checks that its display is still
 	// there with the same geometry.
 	layoutCheck = 2 * time.Second
@@ -319,6 +326,7 @@ func (h *helper) serveStream(c *pipeConn, req request) {
 	havePrev := false
 	period := time.Second / time.Duration(fps)
 	lastOK, lastLayout := time.Now(), time.Now()
+	logged := false
 	for {
 		start := time.Now()
 		err := t.do(func() error { return g.grab(t, r, req.Cursor, cur) })
@@ -326,8 +334,17 @@ func (h *helper) serveStream(c *pipeConn, req request) {
 		case err != nil:
 			// A desktop switch in progress, a disconnected session:
 			// keep showing the last picture for a while.
-			if time.Since(lastOK) > captureGiveUp {
-				writeJSON(c, msgEnd, reply{Error: "screen capture failed: " + err.Error()})
+			if !logged {
+				// Once a stream: the service log shows the helper's lines.
+				logged = true
+				fmt.Fprintf(h.log, "stream %dx%d at %d,%d: capture failed (retrying): %v (desktop %q)\n", r.W, r.H, r.X, r.Y, err, t.name)
+			}
+			limit := captureGiveUp
+			if !havePrev {
+				limit = firstGiveUp
+			}
+			if time.Since(lastOK) > limit {
+				writeJSON(c, msgEnd, reply{Error: "screen capture failed: " + err.Error(), Desktop: t.name})
 				return
 			}
 			if havePrev {
