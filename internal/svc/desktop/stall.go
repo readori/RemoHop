@@ -393,7 +393,17 @@ func (h *hostSession) recoverNothing(now time.Time, e encExit) bool {
 		// about 4096 pixels): try the next encoder. Not for a shared
 		// capture, whose failure says nothing about the encoder.
 		failed := h.enc.name
-		if e.shared || !h.fallbackEncoder(e.err) {
+		if e.shared {
+			return false
+		}
+		if e.stalled && e.fed > 0 && h.enc.hw {
+			// Fed and silent: the GPU encoder hangs here (as QSV can in
+			// a Windows service's session 0), and its siblings on the
+			// same GPU API likely do too; each try costs the viewer
+			// firstFrameTimeout.
+			h.excluded = append(h.excluded, apiSiblings(failed)...)
+		}
+		if !h.fallbackEncoder(e.err) {
 			return false
 		}
 		return try(h.enc.name+" instead of "+failed, false)
@@ -406,7 +416,11 @@ func (h *hostSession) recoverNothing(now time.Time, e encExit) bool {
 		return try("the whole screen instead of a region of it", true)
 	}
 	steps := []func() bool{roi, restore, gpu, kf, encoder, capture, cursor}
-	if e.stalled {
+	switch {
+	case e.stalled && e.fed > 0:
+		// Frames went in and nothing came out: the encoder.
+		steps = []func() bool{roi, restore, gpu, encoder, kf, cursor}
+	case e.stalled:
 		// Nothing came out and nothing was said: most likely the capture.
 		steps = []func() bool{roi, restore, gpu, capture, kf, cursor, encoder}
 	}
@@ -447,4 +461,21 @@ func (h *hostSession) restoreConfig(now time.Time, g, bad encConfig) {
 		h.roiFailed(errors.New("an encoder with a region delivered nothing"))
 	}
 	h.altCapture = g.altCapture
+}
+
+// apiSiblings is the other encoders on the same GPU API as name
+// (h264_qsv and av1_qsv for hevc_qsv); none for a software encoder.
+func apiSiblings(name string) []string {
+	i := strings.LastIndexByte(name, '_')
+	if i < 0 {
+		return nil
+	}
+	api := name[i:]
+	var out []string
+	for _, e := range encoders {
+		if e.hw && e.name != name && strings.HasSuffix(e.name, api) {
+			out = append(out, e.name)
+		}
+	}
+	return out
 }

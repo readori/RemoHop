@@ -346,6 +346,10 @@ type encExit struct {
 	stalled bool
 	after   time.Duration
 	cfg     encConfig
+	// fed is how many frames the capture put into the encoder (-1: not
+	// known, the encoder captured itself). A stalled encoder that was
+	// fed failed on its own; one that got nothing waited for the capture.
+	fed int64
 }
 
 // encProc is one running ffmpeg.
@@ -361,8 +365,11 @@ type encProc struct {
 	// release gives back what the process was started with (its place
 	// at a shared capture).
 	release func()
-	shared  bool
-	gpu     bool
+	// fed reports what an attached capture put into the pipe (see
+	// captureSpec.attach); nil for an encoder that captures itself.
+	fed    func() (int64, error)
+	shared bool
+	gpu    bool
 	// kf asks the encoder for key frames (nil: it takes a restart).
 	kf *keyForcer
 	// region is the part of the screen the encoder's frames show now
@@ -1043,15 +1050,16 @@ func (h *hostSession) startEncoder() error {
 	cmd := nowindow.Set(exec.Command(h.ffmpeg, args...))
 	cmd.Env = h.spec.env
 	release := func() {}
+	var fed func() (int64, error)
 	if spec.attach != nil {
 		// The screen comes from a capture shared between sessions.
-		stdin, rel, err := spec.attach(h.fps, !h.cursorArgs)
+		stdin, rel, f, err := spec.attach(h.fps, !h.cursorArgs)
 		if err != nil {
 			closeKF()
 			return err
 		}
 		defer stdin.Close()
-		cmd.Stdin, release = stdin, rel
+		cmd.Stdin, release, fed = stdin, rel, f
 	}
 	shared := spec.attach != nil
 	stdout, err := cmd.StdoutPipe()
@@ -1075,7 +1083,7 @@ func (h *hostSession) startEncoder() error {
 	if kf != nil {
 		kf.start()
 	}
-	p := &encProc{gen: gen, cmd: cmd, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, flv: h.enc.codec != codecAV1, release: release, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs, times: times}
+	p := &encProc{gen: gen, cmd: cmd, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, flv: h.enc.codec != codecAV1, release: release, fed: fed, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs, times: times}
 	p.region = h.roiArgs
 	// The crop in a CPU chain takes commands through the key frame
 	// socket (roi.go).
@@ -1173,8 +1181,14 @@ func (h *hostSession) stopEncoder() {
 func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 	n := 0
 	var started, stalled atomic.Bool
+	// What the attached capture had fed when the encoder was found
+	// stalled, taken before the kill: the kill ends the capture too.
+	snapN, snapErr := int64(-1), error(nil)
 	watch := time.AfterFunc(p.stallAfter, func() {
 		if !started.Load() {
+			if p.fed != nil {
+				snapN, snapErr = p.fed()
+			}
 			stalled.Store(true)
 			p.kill()
 		}
@@ -1240,8 +1254,23 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 	if err == io.EOF || err == io.ErrUnexpectedEOF {
 		err = nil
 	}
+	fedN, fedErr := int64(-1), error(nil)
 	if stalled.Load() {
-		err = fmt.Errorf("ffmpeg delivered no video within %v of starting (capture or encoder stalled)", p.stallAfter)
+		fedN, fedErr = snapN, snapErr // written before stalled was set
+	} else if p.fed != nil {
+		fedN, fedErr = p.fed()
+	}
+	if stalled.Load() {
+		switch {
+		case fedN == 0 && fedErr != nil:
+			err = fmt.Errorf("the screen capture delivered no picture within %v: %v", p.stallAfter, fedErr)
+		case fedN == 0:
+			err = fmt.Errorf("ffmpeg delivered no video within %v of starting: the screen capture gave it no picture", p.stallAfter)
+		case fedN > 0:
+			err = fmt.Errorf("ffmpeg delivered no video within %v of starting, from %d captured frames (the encoder stalled)", p.stallAfter, fedN)
+		default:
+			err = fmt.Errorf("ffmpeg delivered no video within %v of starting (capture or encoder stalled)", p.stallAfter)
+		}
 		if msg := p.stderr.errorText(); msg != "" {
 			err = fmt.Errorf("%v: %s", err, msg)
 		}
@@ -1257,10 +1286,12 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 		// What the next report needs to tell why (no secrets in the
 		// arguments; paths are kept).
 		slog.Info("desktop: encoder delivered no video", "gen", p.gen, "stalled", stalled.Load(), "after", time.Since(p.started).Round(time.Millisecond),
-			"encoder", p.cfg.enc.name, "capture", p.cfg.backend, "err", err, "args", strings.Join(p.args, " "))
+			"encoder", p.cfg.enc.name, "capture", p.cfg.backend, "fed", fedN, "err", err, "args", strings.Join(p.args, " "))
 	}
+	// A shared capture that fed frames worked: what failed is the encoder.
+	shared := p.shared && fedN <= 0
 	select {
-	case h.exits <- encExit{gen: p.gen, err: err, frames: n, shared: p.shared, gpu: p.gpu, kf: p.kf != nil, stalled: stalled.Load(), after: p.stallAfter, cfg: p.cfg}:
+	case h.exits <- encExit{gen: p.gen, err: err, frames: n, shared: shared, gpu: p.gpu, kf: p.kf != nil, stalled: stalled.Load(), after: p.stallAfter, cfg: p.cfg, fed: fedN}:
 	case <-h.ctx.Done():
 	}
 }

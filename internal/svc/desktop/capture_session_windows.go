@@ -2,11 +2,13 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"log/slog"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/readori/RemoHop/internal/unattended"
@@ -61,31 +63,46 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 		displays: infos,
 		all:      display == DisplayAll,
 		backend:  "console-session helper (GDI)",
-		attach: func(fps int, _ bool) (*os.File, func(), error) {
+		attach: func(fps int, _ bool) (*os.File, func(), func() (int64, error), error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 			defer cancel()
 			st, err := unattended.OpenStream(ctx, r, fps)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			pr, pw, err := os.Pipe()
 			if err != nil {
 				st.Close()
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
+			var mu sync.Mutex
+			var capErr error
+			started := time.Now()
 			go func() {
 				// Ends when the helper ends the stream (another session
-				// took the console, the layout changed), on release, or
-				// when ffmpeg stops reading.
-				// The service log shows why, since the helper's own
-				// messages do not say which stream ended.
-				if err := st.Copy(pw); err != nil {
-					slog.Info("desktop: console session capture ended", "err", err)
+				// took the console, the layout changed, the capture
+				// failed), on release, or when ffmpeg stops reading.
+				// The service log shows why, and how many frames went
+				// into ffmpeg (none: the capture, not the encoder),
+				// since the helper's own messages do not say which
+				// stream ended.
+				err := st.Copy(pw)
+				if err != nil && !errors.Is(err, unattended.ErrStreamClosed) {
+					mu.Lock()
+					capErr = err
+					mu.Unlock()
 				}
+				slog.Info("desktop: console session capture ended", "frames", st.Frames(),
+					"after", time.Since(started).Round(time.Millisecond), "err", err)
 				pw.Close()
 				st.Close()
 			}()
-			return pr, st.Close, nil
+			fed := func() (int64, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				return st.Frames(), capErr
+			}
+			return pr, st.Close, fed, nil
 		},
 	}
 	return spec, true, nil

@@ -392,6 +392,24 @@ const SASPolicyHint = `Windows lets services send Ctrl+Alt+Del only if the polic
 // every frame to dst, repeating the last one where the helper said it did
 // not change. frameSize is the size of one frame. It returns nil when the
 // helper ends the stream normally.
+// ErrStreamClosed is what Stream.Copy returns once the service closed the
+// stream itself.
+var ErrStreamClosed = errors.New("unattended: the stream was closed")
+
+// countWriter counts the writes (each one a frame) that succeed.
+type countWriter struct {
+	w io.Writer
+	n interface{ Add(int64) int64 }
+}
+
+func (c countWriter) Write(b []byte) (int, error) {
+	n, err := c.w.Write(b)
+	if err == nil {
+		c.n.Add(1)
+	}
+	return n, err
+}
+
 func copyFrames(dst io.Writer, src io.Reader, frameSize int) error {
 	var frame, buf []byte
 	for {

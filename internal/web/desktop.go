@@ -191,18 +191,31 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 		}
 	}()
 
+	started := time.Now()
 	sess, err := s.openDesktop(ctx, conn, c, opts)
+	// What the remote desktop came to goes into the log, and so into the
+	// app's diagnostic report: a screen that never came showed only the
+	// page's "waiting for the host to share its screen" before, without
+	// what the host answered or whether the page left first.
+	after := time.Since(started).Round(time.Millisecond)
 	if err != nil {
 		_, refused := errors.AsType[*peer.RemoteError](err)
 		_, answered := errors.AsType[*apiError](err)
-		if conn.Context().Err() != nil || ctx.Err() == nil && !refused && !answered && connEnding(conn) {
+		switch {
+		case conn.Context().Err() != nil || ctx.Err() == nil && !refused && !answered && connEnding(conn):
+			s.log.Info("web: remote desktop did not open: the connection to the host ended", "target", conn.RemoteID(), "after", after)
 			c.sendJSON(connEnded(conn))
-		} else if ctx.Err() == nil {
+		case ctx.Err() == nil:
 			ae := classify(err)
+			s.log.Info("web: remote desktop did not open", "target", conn.RemoteID(), "after", after, "code", ae.Code, "err", ae.Message)
 			c.sendJSON(map[string]any{"type": "end", "error": ae.Message, "code": ae.Code, "refused": refused})
+		default:
+			s.log.Info("web: remote desktop: the page left before the host's screen came", "target", conn.RemoteID(), "after", after)
 		}
 		return
 	}
+	h := sess.Hello()
+	s.log.Info("web: remote desktop open", "target", conn.RemoteID(), "after", after, "size", fmt.Sprintf("%dx%d", h.Width, h.Height), "encoder", h.Encoder)
 	defer sess.Close()
 	var viewOnly atomic.Bool
 	viewOnly.Store(opts.ViewOnly)
