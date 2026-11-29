@@ -55,9 +55,12 @@ func TestHostRequestDeadline(t *testing.T) {
 	if r.err != nil {
 		t.Fatal(r.err)
 	}
+	// The viewer goes first, then the owner ends them all: the device it
+	// allowed asks again (it kept its readmission when its own close
+	// landed first, and the next login got in unasked, now and then in CI).
 	r.conn.Close()
-	DisconnectHostSession(0)
 	waitDoc(t, "no session", func(d hostDoc) bool { return len(d.Sessions) == 0 })
+	DisconnectHostSession(0)
 
 	// Nobody answers: at the deadline it is gone, and a late answer or
 	// hold is refused.

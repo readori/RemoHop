@@ -675,6 +675,12 @@ func (r *hostState) forget(identity string) {
 	r.mu.Unlock()
 }
 
+func (r *hostState) forgetAll() {
+	r.mu.Lock()
+	clear(r.readmit)
+	r.mu.Unlock()
+}
+
 // notifyHost calls the listener's HostChanged with state (computed if nil).
 func notifyHost(state *string) {
 	hostMu.Lock()
@@ -1051,8 +1057,11 @@ func DisconnectHostSession(id int) error {
 	defer run.poke()
 	// The owner ended it: the device asks again next time.
 	if id == 0 {
+		// Every device asks again, also one whose session had just
+		// dropped by itself (its connection closed first): it kept the
+		// readmission, and came back without asking.
+		run.forgetAll()
 		for _, s := range run.h.Sessions() {
-			run.forget(auth.Fingerprint(s.Auth.ClientKey))
 			run.h.Disconnect(s.ID(), hostd.ReasonDisconnectedOnPhone)
 		}
 		return nil
