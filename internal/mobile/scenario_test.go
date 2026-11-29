@@ -24,6 +24,7 @@ import (
 	"github.com/readori/RemoHop/internal/perm"
 	"github.com/readori/RemoHop/internal/svc/desktop"
 	"github.com/readori/RemoHop/internal/svc/desktop/h264test"
+	"github.com/readori/RemoHop/internal/svc/sysinfo"
 )
 
 // The connection lifecycle through the phone apps' gateway (the page's API
@@ -145,18 +146,26 @@ func (c *countInput) count() int {
 // listen ("127.0.0.1:0" if empty). stop ends it, as a host process ends.
 func startDeskHost(t *testing.T, dir, listen string, ask time.Duration) (*deskHost, func()) {
 	t.Helper()
+	return startDeskHostSized(t, dir, listen, ask, 1280, 720)
+}
+
+// startDeskHostSized is startDeskHost with a picture of w x h.
+func startDeskHostSized(t *testing.T, dir, listen string, ask time.Duration, w, hh int) (*deskHost, func()) {
+	t.Helper()
 	if dir == "" {
 		dir = t.TempDir()
 	}
 	if listen == "" {
 		listen = "127.0.0.1:0"
 	}
-	d := &deskHost{src: &pushSource{w: 1280, h: 720}, inj: &countInput{}}
+	d := &deskHost{src: &pushSource{w: w, h: hh}, inj: &countInput{}}
 	d.screen = desktop.NewScreen(desktop.ScreenConfig{Source: d.src, Input: d.inj, Encoder: "test"})
 	d.src.screen = func() *desktop.Screen { return d.screen }
-	d.screen.SetScreenInfo(1280, 720, 0)
+	d.screen.SetScreenInfo(w, hh, 0)
 	reg := peer.HostServices.Wrapped(func(_ string, h peer.Handler) peer.Handler { return h })
 	reg.Handle(desktop.ServiceName, d.screen.Serve)
+	// A desktop's host has a display, whatever the test machine has.
+	reg.Handle("sysinfo", sysinfo.Handler(func(i *sysinfo.Info) { i.Display = true }))
 	var h *hostd.Host
 	var err error
 	for i := 0; ; i++ {
@@ -228,7 +237,7 @@ func (d *deskHost) setControl(id int, control bool) error {
 }
 func (d *deskHost) end(id int) error       { return d.h.Disconnect(id, hostd.ReasonDisconnectedAtHost) }
 func (d *deskHost) injected() int          { return d.inj.count() }
-func (d *deskHost) screenSize() (int, int) { return 1280, 720 }
+func (d *deskHost) screenSize() (int, int) { return d.src.w, d.src.h }
 
 // --- the "phone" kind -------------------------------------------------------
 
