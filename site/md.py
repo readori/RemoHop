@@ -6,10 +6,12 @@ working), paragraphs, hard line breaks, **strong** and *emphasis*, `code`,
 fenced and indented code blocks, GFM tables (with \\| inside cells), bullet
 and ordered lists (nested, loose or tight, with tables and code inside an
 item), [links](url), ![images](src), <https://autolinks>, blockquotes,
-horizontal rules and backslash escapes.
+horizontal rules and backslash escapes, and one piece of HTML: a
+click-to-expand block, a line `<details><summary>Title</summary>`, Markdown,
+and a line `</details>`.
 
-Not supported, because the docs do not use them: raw HTML (it is escaped and
-shown as text), setext headings, reference-style links, footnotes,
+Not supported, because the docs do not use them: other raw HTML (it is
+escaped and shown as text), setext headings, reference-style links, footnotes,
 strikethrough and bare-URL autolinks.
 
 Everything that comes from the Markdown source is HTML-escaped. Link targets
@@ -26,6 +28,8 @@ HR = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 QUOTE = re.compile(r"^ {0,3}> ?(.*)$")
 LIST = re.compile(r"^( {0,3})([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*))?$")
 TABLE_SEP = re.compile(r"^ {0,3}\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
+DETAILS = re.compile(r"^ {0,3}<details><summary>(.*)</summary>[ \t]*$")
+DETAILS_END = re.compile(r"^ {0,3}</details>[ \t]*$")
 PUNCT = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 
 
@@ -103,6 +107,16 @@ class Renderer:
                 out.append("<hr>")
                 i += 1
                 continue
+            m = DETAILS.match(line)
+            if m:
+                inner = []
+                i += 1
+                while i < n and not DETAILS_END.match(lines[i]):
+                    inner.append(lines[i])
+                    i += 1
+                i += 1
+                out.append(f"<details><summary>{self.inline(m.group(1))}</summary>\n" + "\n".join(self.blocks(inner)) + "\n</details>")
+                continue
             if QUOTE.match(line):
                 inner = []
                 while i < n and QUOTE.match(lines[i]):
@@ -126,7 +140,7 @@ class Renderer:
 
     def interrupts(self, lines, i):
         line = lines[i]
-        if FENCE.match(line) or HEADING.match(line) or HR.match(line) or QUOTE.match(line):
+        if FENCE.match(line) or HEADING.match(line) or HR.match(line) or QUOTE.match(line) or DETAILS.match(line):
             return True
         if self.is_table(lines, i):
             return True
