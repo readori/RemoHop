@@ -217,8 +217,11 @@ func classifyPath(kind string, minRTT time.Duration, sent, lost uint64) pathSpee
 		return pathWAN
 	}
 	// More than one packet in a hundred lost is not a clean local link
-	// (a weak Wi-Fi signal): it keeps the fast path's bitrate.
-	if (kind == "lan" || minRTT <= lanRTT) && lost*100 <= sent {
+	// (a weak Wi-Fi signal): it keeps the fast path's bitrate. A session
+	// is classified when it starts, after a few dozen packets, so one
+	// loss among those is allowed: it would otherwise count as several
+	// in a hundred and keep the session off the local network's tier.
+	if (kind == "lan" || minRTT <= lanRTT) && lost*100 <= max(sent, 100) {
 		return pathLAN
 	}
 	return pathFast
