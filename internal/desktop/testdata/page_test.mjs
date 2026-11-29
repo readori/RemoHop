@@ -436,6 +436,13 @@ try {
     ? (window.__svcupd++, Promise.resolve(new Response('{}', {status: 200}))) : window.__fetch(u, o)`);
   await p.eval(`document.getElementById('un-upd').click()`);
   check(await p.waitFor(`window.__svcupd === 1`), 'the button updates the service');
+  // Windows: a service the policy does not let send Ctrl+Alt+Del offers to
+  // allow it; one it does, does not.
+  check(await p.eval(`document.getElementById('un-cad').hidden`), 'no Ctrl+Alt+Del button off Windows');
+  await control('/unattended/fake?on=1&cad=0');
+  check(await p.waitFor(`!document.getElementById('un-cad').hidden`), 'Ctrl+Alt+Del not allowed: the card offers to allow it');
+  await control('/unattended/fake?on=1&cad=1');
+  check(await p.waitFor(`document.getElementById('un-cad').hidden`), 'allowed: no button');
   await p.eval(`window.fetch = window.__fetch`);
   await control('/unattended/fake?on=0');
   await p.eval(`document.getElementById('srv-row').click()`);

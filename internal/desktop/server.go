@@ -287,6 +287,7 @@ func (s *Server) routes() {
 	post("/api/update/auto-install", func(_ *http.Request, q req) (any, error) { return nil, a.SetAutoInstall(q.On) })
 	post("/api/update/seen", func(*http.Request, req) (any, error) { return nil, a.UpdateSeen() })
 	post("/api/update/service", func(r *http.Request, _ req) (any, error) { return nil, a.UpdateService(r.Context()) })
+	post("/api/unattended/sas", func(r *http.Request, _ req) (any, error) { return nil, a.AllowCtrlAltDel(r.Context()) })
 	post("/api/tabs", func(_ *http.Request, q req) (any, error) { a.SetOpenTabs(q.Count); return nil, nil })
 	post("/api/update/install", func(_ *http.Request, _ req) (any, error) {
 		return nil, a.InstallUpdate(func() { s.shell().Quit() })

@@ -290,3 +290,22 @@ func TestSASPolicyHintFits(t *testing.T) {
 		t.Errorf("the hint is %d characters; viewers cut reasons at 300", len(SASPolicyHint))
 	}
 }
+
+// TestSASPolicyValues: allowing services keeps Ease of Access applications
+// allowed (2 becomes 3, anything else 1), and turning it back happens only
+// while the policy still holds what was written.
+func TestSASPolicyValues(t *testing.T) {
+	for _, c := range []struct {
+		prev    uint32
+		present bool
+		want    uint32
+	}{{0, false, 1}, {0, true, 1}, {2, true, 3}, {7, true, 1}} {
+		if got := sasAllowValue(c.prev, c.present); got != c.want {
+			t.Errorf("sasAllowValue(%d, %v) = %d, want %d", c.prev, c.present, got, c.want)
+		}
+	}
+	ch := SASChange{Prev: 2, HadPrev: true, Set: 3}
+	if !sasRestore(ch, 3, true) || sasRestore(ch, 1, true) || sasRestore(ch, 3, false) {
+		t.Error("restore only while the policy holds the value written")
+	}
+}
