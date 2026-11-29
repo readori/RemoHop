@@ -113,7 +113,11 @@ func TestDesktopTabBrowser(t *testing.T) {
 			Disabled bool
 			Title    string
 		}
-		Strings struct {
+		KbdElsewhere         bool
+		KbdFocus, KbdRefocus string
+		KbdValue, KbdTap     string
+		KbdSent              []string
+		Strings              struct {
 			Missing          []string
 			Count            int
 			ZhLock, ZhLocked string
@@ -176,6 +180,18 @@ func TestDesktopTabBrowser(t *testing.T) {
 	mods := "key ControlLeft true, key AltLeft true, key ShiftLeft true, key ShiftLeft false, key AltLeft false, key ControlLeft false"
 	if got, want := strings.Join(sent, ", "), mods+", move_by 3,-2, button 0 true rel, button 0 false rel, "+mods; got != want || !res.Unlocked {
 		t.Errorf("sent while locked (unlocked again: %v)\n%s\nwant\n%s", res.Unlocked, got, want)
+	}
+	if !res.KbdElsewhere {
+		t.Error("the key field shows outside the desktop app on Windows")
+	}
+	if res.KbdFocus != "d-kbd" || res.KbdRefocus != "d-kbd" || res.KbdValue != "" {
+		t.Errorf("desktop app on Windows: focus after a click %q, after focusing the picture %q, field holds %q (want the key field, empty)", res.KbdFocus, res.KbdRefocus, res.KbdValue)
+	}
+	if got := strings.Join(res.KbdSent, " "); got != "KeyA+ KeyA- Enter+ Enter- ShiftLeft+ ShiftLeft-" {
+		t.Errorf("desktop app on Windows: keys sent %q", got)
+	}
+	if res.KbdTap != "d-canvas" {
+		t.Errorf("desktop app on Windows: a tap moved the focus to %q (want the canvas: no on-screen keyboard)", res.KbdTap)
 	}
 	if got := fmt.Sprint(res.IMELock); got != "[true false true false true false]" || res.IMESent != 0 {
 		t.Errorf("Ctrl+Alt+Shift+M with an input method, without a code, and from a toolbar button: locked after each %s (want lock, release, three times), M sent %d times", got, res.IMESent)
