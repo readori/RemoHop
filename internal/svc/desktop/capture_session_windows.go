@@ -5,13 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
 	"log/slog"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/readori/RemoHop/internal/ffmpeg"
 	"github.com/readori/RemoHop/internal/unattended"
 )
 
@@ -156,5 +159,103 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 			return pr, st.Close, fed, nil
 		},
 	}
+	if display != DisplayAll && len(ds) == 1 && unattendedCaptureMode() == "auto" {
+		dda, why, tell := consoleDDAGrab(fps, spec)
+		if why == "" {
+			return dda, true, nil
+		}
+		slog.Info("desktop: capturing the console session through the helper", "why", why)
+		if tell {
+			spec.warning = "Windows: Desktop Duplication does not work in the console session (" + why + "); capturing through the session helper (GDI), which is slower"
+		}
+	}
 	return spec, true, nil
+}
+
+// consoleDDAGrab is the capture of SettingUnattendedCapture "auto": ffmpeg
+// started by the service in the console session (launchInConsole),
+// duplicating the screen there with Desktop Duplication into the GPU
+// encoder, as a host in that session would; gdi, the helper's capture, is
+// its fallback. It is used only where it can work: ffmpeg that only SYSTEM
+// and the Administrators can change (it runs as LocalSystem in the user's
+// session), the user's desktop on the console (Desktop Duplication cannot
+// see the secure desktop of the lock screen or a UAC prompt), and a test
+// run there that works. One monitor only: the helper's monitor numbers are
+// not mapped to Desktop Duplication's outputs yet. why says why not; tell
+// whether the viewer should hear it (not for the secure desktop, which
+// passes).
+func consoleDDAGrab(fps int, gdi captureSpec) (spec captureSpec, why string, tell bool) {
+	path, err := ffmpegPath()
+	if err != nil {
+		return spec, err.Error(), false
+	}
+	if !ffmpeg.TrustedForSystem(path) {
+		return spec, path + " can be changed by accounts other than SYSTEM and the Administrators", true
+	}
+	if d, err := unattended.InputDesktop(); err != nil {
+		return spec, "the input desktop is not known: " + err.Error(), false
+	} else if !strings.EqualFold(d, "Default") {
+		return spec, "the secure desktop (" + d + ") is shown", false
+	}
+	const idx = 0
+	if p := ddagrabProblem(path, idx); p != "" {
+		return spec, p, true
+	}
+	return captureSpec{
+		input:    ddagrabInput(idx, fps, 1),
+		noCursor: ddagrabInput(idx, fps, 0),
+		filter:   "hwdownload,format=bgra",
+		x:        gdi.x, y: gdi.y, width: gdi.width, height: gdi.height,
+		displays:  gdi.displays,
+		gpu:       func(e *encoder, w, h int, crop Region) (string, bool) { return ddagrabGPUChain(idx, e, w, h, crop) },
+		gpuFailed: func(e *encoder) { forgetGPUChain(idx, e) },
+		backend:   "ddagrab (console session)",
+		launch:    launchInConsole,
+		// A duplication that starts but delivers nothing in a session
+		// (stall.go) gives way to the helper's capture, for the session
+		// and, while the failure is remembered, the next ones.
+		fallback:      func() (captureSpec, error) { return gdi, nil },
+		primaryFailed: func() { forgetDDAGrab(idx, "it delivered no picture in a session") },
+	}, "", false
+}
+
+// launchInConsole starts the encoder in the console session
+// (captureSpec.launch).
+func launchInConsole(path string, args []string, stderr io.Writer) (encChild, io.Reader, error) {
+	if !ffmpeg.TrustedForSystem(path) {
+		return nil, nil, fmt.Errorf("%s can be changed by accounts other than SYSTEM and the Administrators", path)
+	}
+	p, err := unattended.StartInConsole(path, args, "", "")
+	if err != nil {
+		return nil, nil, err
+	}
+	p.Stdin.Close() // -nostdin
+	c := &consoleChild{p: p, copied: make(chan struct{})}
+	go func() {
+		defer close(c.copied)
+		io.Copy(stderr, p.Stderr)
+		p.Stderr.Close()
+	}()
+	return c, p.Stdout, nil
+}
+
+// consoleChild is an encoder started in the console session (encChild).
+type consoleChild struct {
+	p      *unattended.ConsoleProcess
+	copied chan struct{} // closed once its error output is all read
+}
+
+func (c *consoleChild) Kill()    { c.p.Kill() }
+func (c *consoleChild) Pid() int { return c.p.Pid() }
+
+// Wait waits for the process to end and its error output to be read, and
+// closes its output, as exec.Cmd's Wait does.
+func (c *consoleChild) Wait() error {
+	code := c.p.Wait()
+	<-c.copied
+	c.p.Stdout.Close()
+	if code != 0 {
+		return fmt.Errorf("exit status %d", code)
+	}
+	return nil
 }
