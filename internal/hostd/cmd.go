@@ -284,6 +284,10 @@ func runHost(ctx context.Context, env *cli.Env, args []string) int {
 		level = slog.LevelDebug
 	}
 	cfg.Logger = slog.New(slog.NewTextHandler(env.Stderr, &slog.HandlerOptions{Level: level}))
+	// The services' own lines (the desktop's encoder starts, stalls and
+	// restarts, say) go to the default logger, which the command line set
+	// to warnings: in a host they belong in its log, at its level.
+	slog.SetDefault(cfg.Logger)
 
 	// Two hosts on one identity would evict each other from the
 	// rendezvous server in a loop. The lock closes the window between
