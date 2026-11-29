@@ -25,10 +25,10 @@ var (
 	procEnumDisplayMonitors = user32.NewProc("EnumDisplayMonitors")
 	procGetMonitorInfoW     = user32.NewProc("GetMonitorInfoW")
 	procCreateCompatibleDC  = gdi32.NewProc("CreateCompatibleDC")
-	procCreateCompatibleBmp = gdi32.NewProc("CreateCompatibleBitmap")
+	procCreateDIBSection    = gdi32.NewProc("CreateDIBSection")
 	procSelectObject        = gdi32.NewProc("SelectObject")
 	procBitBlt              = gdi32.NewProc("BitBlt")
-	procGetDIBits           = gdi32.NewProc("GetDIBits")
+	procGdiFlush            = gdi32.NewProc("GdiFlush")
 	procDeleteObject        = gdi32.NewProc("DeleteObject")
 	procDeleteDC            = gdi32.NewProc("DeleteDC")
 )
@@ -121,7 +121,11 @@ func metric(i uintptr) int {
 	return int(int32(r))
 }
 
-// bitBlt copies a screen region through GDI and converts the BGRA DIB to RGBA.
+// bitBlt copies a screen region through GDI into a DIB section and
+// converts its BGRX pixels to RGBA. (A compatible bitmap read back with
+// GetDIBits failed without an error code on a laptop with Intel HD 520
+// graphics; a DIB section needs no read-back, as in ffmpeg's gdigrab and
+// the unattended service's helper.)
 func bitBlt(x, y, w, h int) (image.Image, error) {
 	screen, _, err := procGetDC.Call(0)
 	if screen == 0 {
@@ -133,9 +137,16 @@ func bitBlt(x, y, w, h int) (image.Image, error) {
 		return nil, fmt.Errorf("screenshot: CreateCompatibleDC: %v", err)
 	}
 	defer procDeleteDC.Call(mem)
-	bmp, _, err := procCreateCompatibleBmp.Call(screen, uintptr(w), uintptr(h))
-	if bmp == 0 {
-		return nil, fmt.Errorf("screenshot: CreateCompatibleBitmap: %v", err)
+	// BITMAPINFO: the header and a color table a 32-bit BI_RGB bitmap does
+	// not use.
+	bi := struct {
+		header bitmapInfoHeader
+		colors [1]uint32
+	}{header: bitmapInfoHeader{size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: int32(w), height: -int32(h), planes: 1, bits: 32, compression: biRGB}}
+	var bits unsafe.Pointer
+	bmp, _, err := procCreateDIBSection.Call(screen, uintptr(unsafe.Pointer(&bi)), dibRGBColors, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if bmp == 0 || bits == nil {
+		return nil, fmt.Errorf("screenshot: CreateDIBSection (%dx%d): %v", w, h, err)
 	}
 	defer procDeleteObject.Call(bmp)
 	old, _, _ := procSelectObject.Call(mem, bmp)
@@ -143,13 +154,11 @@ func bitBlt(x, y, w, h int) (image.Image, error) {
 	if r, _, err := procBitBlt.Call(mem, 0, 0, uintptr(w), uintptr(h), screen, uintptr(x), uintptr(y), srcCopy|captureBlt); r == 0 {
 		return nil, fmt.Errorf("screenshot: BitBlt: %v", err)
 	}
-	bi := bitmapInfoHeader{size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: int32(w), height: -int32(h), planes: 1, bits: 32, compression: biRGB}
+	procGdiFlush.Call()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	if r, _, err := procGetDIBits.Call(mem, bmp, 0, uintptr(h), uintptr(unsafe.Pointer(&img.Pix[0])), uintptr(unsafe.Pointer(&bi)), dibRGBColors); r == 0 {
-		return nil, fmt.Errorf("screenshot: GetDIBits: %v", err)
-	}
+	src := unsafe.Slice((*byte)(bits), w*h*4)
 	for i := 0; i < len(img.Pix); i += 4 {
-		img.Pix[i], img.Pix[i+2], img.Pix[i+3] = img.Pix[i+2], img.Pix[i], 255
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = src[i+2], src[i+1], src[i], 255
 	}
 	return img, nil
 }
