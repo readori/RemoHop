@@ -353,10 +353,32 @@ type encExit struct {
 	fed int64
 }
 
+// encChild is an encoder's process: started here (cmdChild), or by the
+// Windows service in the console session (stage 2).
+type encChild interface {
+	// Kill ends the process (and its group, where there is one).
+	Kill()
+	// Wait waits for it to end and releases it.
+	Wait() error
+	Pid() int
+}
+
+// cmdChild is an encoder this process started, in its own group.
+type cmdChild struct{ cmd *exec.Cmd }
+
+func (c cmdChild) Kill()       { killGroup(c.cmd) }
+func (c cmdChild) Wait() error { return c.cmd.Wait() }
+func (c cmdChild) Pid() int {
+	if c.cmd.Process == nil {
+		return 0
+	}
+	return c.cmd.Process.Pid
+}
+
 // encProc is one running ffmpeg.
 type encProc struct {
 	gen     int
-	cmd     *exec.Cmd
+	cmd     encChild
 	stderr  *tailBuffer
 	bitrate int64
 	fps     int
@@ -407,7 +429,7 @@ func (p *encProc) kill() {
 	defer p.mu.Unlock()
 	p.killed = true
 	if !p.reaped {
-		killGroup(p.cmd)
+		p.cmd.Kill()
 	}
 	p.release()
 	if p.kf != nil {
@@ -420,7 +442,7 @@ func (p *encProc) kill() {
 func (p *encProc) reap() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	killGroup(p.cmd)
+	p.cmd.Kill()
 	p.cmd.Wait()
 	p.reaped = true
 	p.release()
@@ -1087,7 +1109,7 @@ func (h *hostSession) startEncoder() error {
 	if kf != nil {
 		kf.start()
 	}
-	p := &encProc{gen: gen, cmd: cmd, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, flv: h.enc.codec != codecAV1, release: release, fed: fed, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs, times: times}
+	p := &encProc{gen: gen, cmd: cmdChild{cmd}, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, flv: h.enc.codec != codecAV1, release: release, fed: fed, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs, times: times}
 	p.region = h.roiArgs
 	// The crop in a CPU chain takes commands through the key frame
 	// socket (roi.go).
