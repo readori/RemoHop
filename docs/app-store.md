@@ -256,7 +256,7 @@ Apple 对“收集”的定义是：把数据传出设备，并且开发者或�
    - 首发时在“销售范围”里取消法国，之后办好法国申报再加回来；
    - 或者先向法国 ANSSI 完成申报，取得文件后上传。
 
-   **【提交前确认】** 选择其中一种。
+   **已选第一种：** 销售范围里不含法国（App Store Connect 显示法国为 CANNOT_SELL），所以不需要上传文件。
 
 ### 通常的豁免思路（供参考）
 
@@ -266,13 +266,14 @@ Apple 对“收集”的定义是：把数据传出设备，并且开发者或�
 
 ### `ITSAppUsesNonExemptEncryption`
 
-`Info.plist` 里没有写死这个键。构建时按 [`mobile/ios/fastlane/export-compliance.env`](../mobile/ios/fastlane/export-compliance.env) 中的 `USES_NON_EXEMPT_ENCRYPTION` 处理：
+已确定为 **`NO`**（与此前每个构建在 App Store Connect 里的回答相同：标准算法，属于豁免范围，不在法国销售）。这个值写在两处，两处必须一致：
 
-- 留空（当前状态）：不写入这个键，每次上传构建后要在 App Store Connect 里手动回答一次；
-- `NO`：认定属于豁免范围、不需要文件，构建时写入 `ITSAppUsesNonExemptEncryption = NO`；
-- `YES`：需要文件（例如在法国销售并已上传申报），构建时写入 `YES`，App Store Connect 还会要求提供申报文件或 `ITSEncryptionExportComplianceCode`。
+- [`mobile/ios/RemoHop/Info.plist`](../mobile/ios/RemoHop/Info.plist)：`ITSAppUsesNonExemptEncryption` = `false`；
+- [`mobile/ios/fastlane/export-compliance.env`](../mobile/ios/fastlane/export-compliance.env)：`USES_NON_EXEMPT_ENCRYPTION=NO`，构建时同样写入这个键。
 
-在做出决定之前保持留空。
+这样上传后不再需要在 App Store Connect 里逐个构建回答出口合规问题，构建处理完即可分发给内部测试。
+
+以后如果要在法国销售：先完成法国申报，再把两处都改成 `YES`/`true`，App Store Connect 会要求上传申报文件或填写 `ITSEncryptionExportComplianceCode`。
 
 ## 7. App Review 审核备注
 
@@ -401,7 +402,7 @@ App 预览视频不是必需的，首发可以不做。
    - `NSPrivacyAccessedAPITypes`：`NSPrivacyAccessedAPICategoryUserDefaults`（理由 `CA92.1`）、`NSPrivacyAccessedAPICategoryFileTimestamp`（理由 `C617.1`）、`NSPrivacyAccessedAPICategorySystemBootTime`（理由 `35F9.1`）、`NSPrivacyAccessedAPICategoryDiskSpace`（理由 `E174.1`）。
 
    具体需要哪几类，以首次上传后 Apple 邮件里列出的为准，多报无害、漏报会收到警告。`Remohopcore.xcframework` 是自己构建的，不在 Apple 要求单独签名和附带清单的第三方 SDK 名单上。
-2. **`ITSAppUsesNonExemptEncryption` 尚未确定。** 见第 6 节；做出决定后在 `export-compliance.env` 中设置。
+2. **`ITSAppUsesNonExemptEncryption` 已设为 `NO`。** 见第 6 节，写在 `Info.plist` 和 `export-compliance.env` 中。
 3. **可能缺少 `NSMicrophoneUsageDescription`。** “文件”标签页的上传使用 WebKit 的系统选择器，其中的“拍照或录像”在录像时会用到麦克风。iOS 在访问麦克风而没有用途说明时会直接终止应用。需要在真机上验证选择器是否提供录像；如果提供，加上例如 `Record a video to upload it to a remote computer.` 的说明，或者把上传控件限制为只接受图片。
 4. **`NSPhotoLibraryUsageDescription` 可能并不需要。** 系统照片选择器在应用进程之外运行，不需要相册权限。保留这个键没有害处，但审核员有时会问为什么声明了却从不弹出权限框；可以保留并在备注里说明（第 7 节的备注已写），也可以在真机验证后删掉。`NSCameraUsageDescription` 是需要的。
 5. **界面语言。** 应用界面（原生设置页和内嵌的网页控制台）有英文和简体中文，默认跟随系统（任何 zh-* 语言显示中文，其余显示英文），可在“设置 > 语言”里切换，立即生效。权限说明（`NSLocalNetworkUsageDescription`、`NSCameraUsageDescription`、`NSPhotoLibraryUsageDescription`）在 `en.lproj` 和 `zh-Hans.lproj` 的 `InfoPlist.strings` 里各有一份；以后新增权限键时两份都要加。
@@ -430,7 +431,7 @@ App 预览视频不是必需的，首发可以不做。
 | 演示主机 | 7 | 需要准备并在审核期间保持在线；地址和密码只填进 App Store Connect 的备注 |
 | 审核联系人姓名和电话 | 7 | App Store Connect 必填 |
 | 被控端的获取途径 | 7 | 桌面端的首个发布版本，最好先于 App Store 提交完成 |
-| 出口合规的最终答案、是否在法国销售 | 6 | 之后在 `export-compliance.env` 中设置 `USES_NON_EXEMPT_ENCRYPTION` |
+| 是否在法国销售 | 6 | 出口合规已定为 `NO`（不在法国销售）；加上法国时两处改为 `YES` 并上传申报 |
 | 开源加密源代码的 BIS/NSA 通知 | 6 | 仓库公开时决定 |
 | 是否内置默认汇合服务器 | 5 | 内置则隐私标签和隐私政策都要更新 |
 | 服务器日志保留期限 | 5 | 隐私政策里暂写 14 天 |
