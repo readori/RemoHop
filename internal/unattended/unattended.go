@@ -73,6 +73,7 @@ const (
 	msgFrame   = 'F' // stream: a new frame (BGRX, top-down)
 	msgSame    = 'S' // stream: the frame did not change
 	msgEnd     = 'E' // stream: ended, JSON reply with the reason
+	msgStats   = 'T' // stream: JSON CaptureStats, the helper's timings (about once a second)
 )
 
 // maxMsg bounds one message: a 8K screen of 32-bit pixels and some.
@@ -438,14 +439,36 @@ func (c countWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-func copyFrames(dst io.Writer, src io.Reader, frameSize int) error {
+// stats, if set, gets each CaptureStats the helper sends, with the service's
+// side added: how long writing frames to dst took (FeedMS) and reading
+// them from src (IPCMS), over the same stretch.
+func copyFrames(dst io.Writer, src io.Reader, frameSize int, stats func(CaptureStats)) error {
 	var frame, buf []byte
+	var feed, ipc time.Duration
+	var fed int
 	for {
+		readAt := time.Now()
 		typ, b, err := readMsg(src, buf)
 		if err != nil {
 			return err
 		}
+		if typ == msgFrame {
+			ipc += time.Since(readAt)
+		}
 		switch typ {
+		case msgStats:
+			var st CaptureStats
+			if json.Unmarshal(b, &st) == nil && stats != nil {
+				if fed > 0 {
+					st.FeedMS = ms(feed) / float64(fed)
+				}
+				if st.Frames > 0 {
+					st.IPCMS = ms(ipc) / float64(st.Frames)
+				}
+				stats(st)
+			}
+			feed, ipc, fed = 0, 0, 0
+			continue
 		case msgFrame:
 			if len(b) != frameSize {
 				return fmt.Errorf("unattended: frame of %d bytes, want %d", len(b), frameSize)
@@ -465,10 +488,100 @@ func copyFrames(dst io.Writer, src io.Reader, frameSize int) error {
 		default:
 			return fmt.Errorf("unattended: unexpected message %q in a frame stream", typ)
 		}
+		writeAt := time.Now()
 		if _, err := dst.Write(frame); err != nil {
 			return err
 		}
+		feed += time.Since(writeAt)
+		fed++
 	}
+}
+
+// CaptureStats are the console-session helper's capture timings over a
+// stretch of a stream (Window seconds), with the service's side of the
+// pipe: where the time of a frame goes before ffmpeg has it. The service
+// logs them; a GDI capture that cannot keep up shows as GrabMS near the
+// frame period.
+type CaptureStats struct {
+	Window float64 `json:"window_s"`
+	// Loops is capture attempts; Frames changed frames sent, Same
+	// unchanged ones, Fails failed captures.
+	Loops  int `json:"loops"`
+	Frames int `json:"frames"`
+	Same   int `json:"same"`
+	Fails  int `json:"fails"`
+	// GrabMS is the average capture (BitBlt and copy), GrabMaxMS the
+	// longest; CmpMS the average comparison with the previous frame;
+	// WriteMS the average write of a changed frame to the pipe (long when
+	// the service is behind).
+	GrabMS    float64 `json:"grab_ms"`
+	GrabMaxMS float64 `json:"grab_max_ms"`
+	CmpMS     float64 `json:"cmp_ms"`
+	WriteMS   float64 `json:"write_ms"`
+	// Service side: reading a changed frame from the pipe (IPCMS) and
+	// writing a frame into ffmpeg (FeedMS), on average.
+	IPCMS  float64 `json:"ipc_ms,omitempty"`
+	FeedMS float64 `json:"feed_ms,omitempty"`
+}
+
+// FPS is the rate of capture attempts.
+func (c CaptureStats) FPS() float64 {
+	if c.Window <= 0 {
+		return 0
+	}
+	return float64(c.Loops) / c.Window
+}
+
+func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
+
+// capTimer adds up the helper's timings for CaptureStats.
+type capTimer struct {
+	since               time.Time
+	loops, frames, same int
+	fails               int
+	grab, grabMax, cmp  time.Duration
+	write               time.Duration
+}
+
+// capture notes one capture attempt: how long the grab took, whether it
+// failed, and the comparison.
+func (t *capTimer) capture(grab, cmp time.Duration, failed bool) {
+	t.loops++
+	t.grab += grab
+	t.grabMax = max(t.grabMax, grab)
+	t.cmp += cmp
+	if failed {
+		t.fails++
+	}
+}
+
+// sent notes what was sent for it: a changed frame (and how long writing
+// it took) or an unchanged one.
+func (t *capTimer) sent(changed bool, write time.Duration) {
+	if changed {
+		t.frames++
+		t.write += write
+	} else {
+		t.same++
+	}
+}
+
+// due reports whether a second has passed since the last report.
+func (t *capTimer) due(now time.Time) bool { return now.Sub(t.since) >= time.Second }
+
+// take returns the stats since the last report and starts again.
+func (t *capTimer) take(now time.Time) CaptureStats {
+	c := CaptureStats{Window: now.Sub(t.since).Seconds(), Loops: t.loops, Frames: t.frames, Same: t.same, Fails: t.fails,
+		GrabMaxMS: ms(t.grabMax)}
+	if t.loops > 0 {
+		c.GrabMS = ms(t.grab) / float64(t.loops)
+		c.CmpMS = ms(t.cmp) / float64(t.loops)
+	}
+	if t.frames > 0 {
+		c.WriteMS = ms(t.write) / float64(t.frames)
+	}
+	*t = capTimer{since: now}
+	return c
 }
 
 func displayRect(d screenshot.Display) rect { return rect{X: d.X, Y: d.Y, W: d.Width, H: d.Height} }
