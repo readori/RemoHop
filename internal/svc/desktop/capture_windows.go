@@ -67,24 +67,9 @@ func discoverCaptureMonitor(display, fps int) (captureSpec, error) {
 	if backend == "gdigrab" {
 		return gdigrabSpec(idx, fps, ddaErr)
 	}
-	dda := func(mouse int) []string {
-		return []string{
-			// ddagrab stamps its frames with a monotonic clock counted
-			// from its first frame, not with wall-clock time, so the host
-			// could not tell when a frame was captured: the viewers then
-			// show no latency at all, and the pipeline delay is unknown.
-			// The demuxer's wall-clock stamp is taken as the frame leaves
-			// ddagrab (the lavfi graph holds nothing else), in
-			// microseconds (ddagrab's time base), which is what x11grab
-			// and gdigrab give.
-			"-use_wallclock_as_timestamps", "1",
-			"-f", "lavfi",
-			"-i", fmt.Sprintf("ddagrab=output_idx=%d:framerate=%d:draw_mouse=%d", idx, fps, mouse),
-		}
-	}
 	spec := captureSpec{
-		input:     dda(1),
-		noCursor:  dda(0),
+		input:     ddagrabInput(idx, fps, 1),
+		noCursor:  ddagrabInput(idx, fps, 0),
 		filter:    "hwdownload,format=bgra",
 		gpu:       func(e *encoder, w, h int, crop Region) (string, bool) { return ddagrabGPUChain(idx, e, w, h, crop) },
 		gpuFailed: func(e *encoder) { forgetGPUChain(idx, e) },
@@ -134,6 +119,24 @@ func gdigrabSpec(idx, fps int, why string) (captureSpec, error) {
 		spec.warning = "Windows: Desktop Duplication (ddagrab) does not work here (" + why + "); capturing with GDI (gdigrab), which uses more CPU"
 	}
 	return spec, nil
+}
+
+// ddagrabInput captures monitor idx with Desktop Duplication, with the
+// mouse pointer (mouse 1) or without (0).
+func ddagrabInput(idx, fps, mouse int) []string {
+	return []string{
+		// ddagrab stamps its frames with a monotonic clock counted
+		// from its first frame, not with wall-clock time, so the host
+		// could not tell when a frame was captured: the viewers then
+		// show no latency at all, and the pipeline delay is unknown.
+		// The demuxer's wall-clock stamp is taken as the frame leaves
+		// ddagrab (the lavfi graph holds nothing else), in
+		// microseconds (ddagrab's time base), which is what x11grab
+		// and gdigrab give.
+		"-use_wallclock_as_timestamps", "1",
+		"-f", "lavfi",
+		"-i", fmt.Sprintf("ddagrab=output_idx=%d:framerate=%d:draw_mouse=%d", idx, fps, mouse),
+	}
 }
 
 // gdigrabInput captures an area of the virtual desktop with GDI, with or

@@ -1081,43 +1081,58 @@ func (h *hostSession) startEncoder() error {
 	}
 	h.lastGen++
 	gen := h.lastGen
-	cmd := nowindow.Set(exec.Command(h.ffmpeg, args...))
-	cmd.Env = h.spec.env
-	release := func() {}
-	var fed func() (int64, error)
-	if spec.attach != nil {
-		// The screen comes from a capture shared between sessions.
-		stdin, rel, f, err := spec.attach(h.fps, !h.cursorArgs)
-		if err != nil {
-			closeKF()
-			return err
-		}
-		defer stdin.Close()
-		cmd.Stdin, release, fed = stdin, rel, f
-	}
-	shared := spec.attach != nil
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		release()
-		closeKF()
-		return err
-	}
 	tail := &tailBuffer{max: 8 << 10}
-	cmd.Stderr = tail
+	var stderr io.Writer = tail
 	var times *encTimes
 	if h.encStatsOK {
 		times = newEncTimes(tail)
-		cmd.Stderr = times
+		stderr = times
 	}
-	if err := startGroup(cmd); err != nil {
-		release()
-		closeKF()
-		return fmt.Errorf("start ffmpeg: %w", err)
+	release := func() {}
+	var fed func() (int64, error)
+	var child encChild
+	var stdout io.Reader
+	if spec.launch != nil {
+		// Started elsewhere: by the Windows service, in the console
+		// session.
+		c, out, err := spec.launch(h.ffmpeg, args, stderr)
+		if err != nil {
+			closeKF()
+			return fmt.Errorf("start ffmpeg: %w", err)
+		}
+		child, stdout = c, out
+	} else {
+		cmd := nowindow.Set(exec.Command(h.ffmpeg, args...))
+		cmd.Env = h.spec.env
+		if spec.attach != nil {
+			// The screen comes from a capture shared between sessions.
+			stdin, rel, f, err := spec.attach(h.fps, !h.cursorArgs)
+			if err != nil {
+				closeKF()
+				return err
+			}
+			defer stdin.Close()
+			cmd.Stdin, release, fed = stdin, rel, f
+		}
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			release()
+			closeKF()
+			return err
+		}
+		cmd.Stderr = stderr
+		if err := startGroup(cmd); err != nil {
+			release()
+			closeKF()
+			return fmt.Errorf("start ffmpeg: %w", err)
+		}
+		child, stdout = cmdChild{cmd}, out
 	}
+	shared := spec.attach != nil
 	if kf != nil {
 		kf.start()
 	}
-	p := &encProc{gen: gen, cmd: cmdChild{cmd}, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, flv: h.enc.codec != codecAV1, release: release, fed: fed, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs, times: times}
+	p := &encProc{gen: gen, cmd: child, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, flv: h.enc.codec != codecAV1, release: release, fed: fed, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs, times: times}
 	p.region = h.roiArgs
 	// The crop in a CPU chain takes commands through the key frame
 	// socket (roi.go).

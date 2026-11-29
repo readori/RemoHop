@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -49,6 +50,12 @@ type captureSpec struct {
 	// while it runs, or when the session ended it): an encoder that
 	// delivered nothing although frames went in failed on its own.
 	attach func(fps int, cursor bool) (stdin *os.File, release func(), fed func() (int64, error), err error)
+	// launch, when set, starts the encoder instead of this process: the
+	// Windows service starts it in the console session, where the screen
+	// can be duplicated (capture_session_windows.go). It returns the
+	// process and its output; what ffmpeg writes to its error output goes
+	// to stderr. attach is then nil.
+	launch func(ffmpeg string, args []string, stderr io.Writer) (encChild, io.Reader, error)
 	// cursorShown, when set, reports whether the picture shows the
 	// pointer although the session asked for none: a capture shared with
 	// a session that needs it there. The pointer reader then reports it

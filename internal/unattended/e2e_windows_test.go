@@ -73,6 +73,7 @@ func TestUnattendedE2E(t *testing.T) {
 	t.Run("refusals", e.refusals)
 	t.Run("screenshot", e.screenshotOfConsole)
 	t.Run("desktop", e.desktopOfConsole)
+	t.Run("desktop_ddagrab", e.desktopDDAGrab)
 	t.Run("pointer", e.pointerOfConsole)
 	t.Run("input", e.inputToWindow)
 	t.Run("ctrl_alt_del", e.secureAttention)
@@ -144,12 +145,16 @@ func setup(t *testing.T, ffmpeg, mode string) *env {
 		t.Fatalf("install: %v\n%s", err, out)
 	}
 	t.Logf("install:\n%s", out)
-	// The service finds ffmpeg through its own environment.
+	// The service finds ffmpeg through its own environment: a copy in its
+	// state directory, which only SYSTEM and the Administrators can
+	// change, as the service requires before it runs ffmpeg in the
+	// console session (ffmpeg.TrustedForSystem; desktop_ddagrab).
+	svcFFmpeg := trustedFFmpeg(t, ffmpeg, filepath.Join(e.cfg, "ffmpeg-e2e"))
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+e.name, registry.SET_VALUE)
 	if err != nil {
 		t.Fatal(err)
 	}
-	vars := []string{"REMOHOP_FFMPEG=" + ffmpeg}
+	vars := []string{"REMOHOP_FFMPEG=" + svcFFmpeg}
 	if mode != "" {
 		vars = append(vars, "REMOHOP_UNATTENDED_SESSION="+mode)
 	}
@@ -190,6 +195,35 @@ func setup(t *testing.T, ffmpeg, mode string) *env {
 	}
 	t.Logf("RESULT service with unattended access is up at %s", e.addr)
 	return e
+}
+
+// trustedFFmpeg copies ffmpeg into dir, a new directory under the
+// service's state directory (whose access list admits SYSTEM and the
+// Administrators only, passed on to what is inside), owned by the
+// Administrators, and returns the copy's path.
+func trustedFFmpeg(t *testing.T, src, dir string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dir, "ffmpeg.exe")
+	b, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{dir, dst} {
+		if err := windows.SetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, admins, nil, nil, nil); err != nil {
+			t.Fatalf("making the Administrators the owner of %s: %v", p, err)
+		}
+	}
+	return dst
 }
 
 func tail(s string, n int) string {
@@ -413,6 +447,32 @@ func (e *env) desktopOfConsole(t *testing.T) {
 		t.Errorf("after a blue window appeared the decoded pixel is %v, want blue", got)
 	} else {
 		t.Logf("RESULT desktop frames of the console session through the service follow the screen (red, then blue)")
+	}
+}
+
+// desktopDDAGrab: with unattended-capture set to auto, the service runs
+// ffmpeg in the console session, duplicating the screen there (Desktop
+// Duplication) instead of reading frames from its helper, and the stream
+// still shows and follows the console screen.
+func (e *env) desktopDDAGrab(t *testing.T) {
+	if out, err := e.remohop(t, true, "config", "set", "unattended-capture", "auto"); err != nil {
+		t.Fatalf("config set unattended-capture auto: %v\n%s", err, out)
+	}
+	defer func() {
+		if out, err := e.remohop(t, true, "config", "set", "unattended-capture", "gdi"); err != nil {
+			t.Errorf("config set unattended-capture gdi: %v\n%s", err, out)
+		}
+	}()
+	from := len(e.serviceLog())
+	e.desktopOfConsole(t)
+	log := e.serviceLog()
+	if len(log) < from {
+		from = 0
+	}
+	if since := log[from:]; !strings.Contains(since, `capture="ddagrab (console session)"`) {
+		t.Errorf("the service did not capture with ddagrab in the console session:\n%s", tail(since, 60))
+	} else {
+		t.Logf("RESULT desktop frames through ffmpeg with ddagrab in the console session, started by the service")
 	}
 }
 
