@@ -429,7 +429,7 @@ func (h *hostSession) restoreConfig(now time.Time, g, bad encConfig) {
 	h.fps, h.bitrate = g.fps, g.bitrate
 	if g.fps < bad.fps {
 		// adapt would probe the rate that failed again soon.
-		h.fpsCeil, h.fpsCeilAt = g.fps, now
+		h.noteFPSCeil(now, g.fps, fitCeilingLife)
 	}
 	if bad.gpu && !g.gpu {
 		h.noGPU = true

@@ -524,6 +524,10 @@ type HostStats struct {
 	InFlight   int     `json:"in_flight"`   // unacknowledged frames
 	PipelineMS float64 `json:"pipeline_ms"` // capture -> encoded, when known
 	Restarts   int     `json:"restarts"`    // encoder restarts so far
+	// RestartWhy is why the running encoder was started (the session's
+	// start, a lower frame rate on congestion, a probe back up, ...), in
+	// English; older hosts leave it out.
+	RestartWhy string `json:"restart_why,omitempty"`
 	// CaptureMS and EncodeMS split PipelineMS where the frame goes into
 	// the encoder: capture, colour conversion and scaling up to there,
 	// and the encoder from there (zero when the host cannot tell; older

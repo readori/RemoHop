@@ -749,9 +749,10 @@ button.on{background:#7a2020;border-color:#c44}
       `${hello.width}×${hello.height}  ${codecLabel(hello)}\n` +
       `${hello.encoder}${hello.hardware ? ' (GPU)' : ' (CPU)'}  target ${((h.bitrate || hello.bitrate) / 1e6).toFixed(1)} Mbit/s\n` +
       `${st.fps.toFixed(0)} fps  ${st.mbps.toFixed(2)} Mbit/s\n` +
-      `latency ${st.latency ? st.latency.toFixed(0) + ' ms' : 'n/a'}  rtt ${st.rtt.toFixed(1)} ms  decode ${st.decodeMs.toFixed(1)} ms\n` +
+      `latency ${st.latency ? st.latency.toFixed(0) + ' ms' : 'n/a'}  rtt ${st.rtt.toFixed(1)} ms  decode ${st.decodeMs.toFixed(1)} ms${h.ack_ms ? `  ack ${h.ack_ms.toFixed(0)} ms` : ''}\n` +
       `host: ${(h.fps || 0).toFixed(0)} fps  dropped ${h.dropped || 0}  ${h.capture_ms || h.encode_ms ? `capture ${(h.capture_ms || 0).toFixed(0)} ms  encode ${(h.encode_ms || 0).toFixed(0)} ms` : `encode ${(h.pipeline_ms || 0).toFixed(0)} ms`}` +
       `${h.restarts ? '  restarts ' + h.restarts : ''}${st.skipped ? '  skipped here ' + st.skipped : ''}\n` +
+      (h.restarts && h.restart_why ? `last restart: ${h.restart_why}\n` : '') +
       (sound.on ? `audio opus  buffer ${sound.stats().bufMs.toFixed(0)} ms  delay ${sound.stats().delayMs.toFixed(0)} ms  skew ${sound.stats().skewMs.toFixed(0)} ms${sound.muted ? '  muted' : ''}\n` : '') +
       (inputOK ? 'input on' : 'view only' + (viewOnly ? ' (toggled)' : hello.input_error ? ': ' + hello.input_error : '')) +
       (hello.cursor ? '  pointer drawn here' : '  pointer in the video') + (cur.locked ? '  mouse locked' : '') +

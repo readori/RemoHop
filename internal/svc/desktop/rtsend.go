@@ -106,7 +106,12 @@ type rtSender struct {
 	err     error
 	loss    float64 // smoothed loss share the client reports
 	pool    rtReport
-	fec     float64 // parity share of recent frames
+	// fec is the parity's share of recent frames' bytes: the moving
+	// averages of their parity and data bytes. A share averaged per frame
+	// read 100 % on a screen of small changes (a one-shard frame gets one
+	// parity shard) while the parity cost next to nothing.
+	fec             float64
+	fecData, fecPar float64
 
 	// Owned by the goroutine.
 	maxShard int
@@ -167,6 +172,17 @@ func (s *rtSender) congested(now time.Time, period time.Duration) (soft, hard bo
 	hard = n > rtHardFrames || age > max(rtHardAge, 6*period)
 	soft = hard || n > rtSoftFrames || age > max(rtSoftAge, 2*period)
 	return soft, hard
+}
+
+// queueAge is how long the oldest frame not yet sent has been waiting
+// (the one going out now included), 0 for none.
+func (s *rtSender) queueAge(now time.Time) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.pending) == 0 {
+		return 0
+	}
+	return now.Sub(s.pending[0])
 }
 
 // failure is why the session's datagrams cannot carry its video (nil
@@ -284,7 +300,9 @@ func (s *rtSender) sendFrame(f rtFrame) error {
 			return err
 		}
 		s.mu.Lock()
-		s.fec += (float64(l.groups*l.parity)/float64(l.data) - s.fec) / 16
+		s.fecData += (float64(l.data*l.size) - s.fecData) / 16
+		s.fecPar += (float64(l.groups*l.parity*l.size) - s.fecPar) / 16
+		s.fec = s.fecPar / s.fecData
 		s.mu.Unlock()
 		hdr := rtShard{id: s.id, seq: f.seq, gen: f.gen, key: f.key, layout: l, length: len(f.payload)}
 		pace := s.paceRate(l.total() * (l.size + rtHeaderLen))
