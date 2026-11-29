@@ -67,11 +67,56 @@ type dialer struct {
 	// looks like a drop to a persistent gateway, which would otherwise
 	// redial through t after the test has ended.
 	over atomic.Bool
+	// closers close the pairs made so far, newest last. The gateway dials
+	// from goroutines of its own, which may still be making a pair as the
+	// test ends: so a pair never registers with t itself (t.Cleanup or
+	// t.Fatal after the test has completed panics the whole run). One
+	// cleanup, registered by the first dial while the test runs, closes
+	// them all; a pair made after it ran is closed at once.
+	closers    []func()
+	registered bool
+}
+
+func (d *dialer) callN(i int) DialRequest {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.calls[i]
+}
+
+// cleanup is the pairs' cleanup function (see closers).
+func (d *dialer) cleanup(f func()) {
+	d.mu.Lock()
+	if d.over.Load() {
+		d.mu.Unlock()
+		f()
+		return
+	}
+	d.closers = append(d.closers, f)
+	d.mu.Unlock()
+}
+
+// closeAll runs when the test's cleanups start: no pair is made after it.
+func (d *dialer) closeAll() {
+	d.mu.Lock()
+	d.over.Store(true)
+	cs := d.closers
+	d.closers = nil
+	d.mu.Unlock()
+	for i := len(cs) - 1; i >= 0; i-- {
+		cs[i]()
+	}
 }
 
 func (d *dialer) dial(ctx context.Context, req DialRequest) (*peer.Conn, error) {
 	d.mu.Lock()
 	d.calls = append(d.calls, DialRequest{Target: req.Target, Password: req.Password})
+	if !d.registered && !d.over.Load() {
+		// The first dial comes from a request the test made while it runs,
+		// so t still takes cleanups. Registered after the server's, it
+		// runs before the server closes.
+		d.registered = true
+		d.t.Cleanup(d.closeAll)
+	}
 	d.mu.Unlock()
 	if req.Notify != nil {
 		req.Notify("waiting for approval on the host…")
@@ -89,9 +134,10 @@ func (d *dialer) dial(ctx context.Context, req DialRequest) (*peer.Conn, error) 
 	if services == nil {
 		services = peer.HostServices
 	}
-	c, h := peertest.PairOpts(d.t, services, d.opts)
-	// Registered after the pair's own cleanups, so it runs before them.
-	d.t.Cleanup(func() { d.over.Store(true) })
+	c, h, err := peertest.TryPairOpts(ctx, d.cleanup, services, d.opts)
+	if err != nil {
+		return nil, err
+	}
 	d.mu.Lock()
 	d.hosts = append(d.hosts, h)
 	d.mu.Unlock()
