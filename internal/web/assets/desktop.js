@@ -498,13 +498,16 @@
     const sameDesc = (a, b) => (!a && !b) || (a && b && a.length === b.length && a.every((v, i) => v === b[i]));
     if (cfg && cfg.codec === want.codec && cfg.codedWidth === want.codedWidth && cfg.codedHeight === want.codedHeight &&
         sameDesc(cfg.description, want.description) && decoder && decoder.state === 'configured') {
-      // The same stream after a change of mode (view only to control, say):
-      // the frames resume at a key frame, asked for rather than awaited.
-      // A change of region (see "Regions") is followed by its key frame
-      // anyway: it is asked for only if it does not come.
+      // The same stream after a change of mode (view only to control, say)
+      // or a restarted encoder: the frames resume at a key frame, asked
+      // for if it does not come right behind the hello (a restarted
+      // encoder sends one; asking at once made a host that restarts for
+      // key frames restart again, and again, every two seconds). A change
+      // of region (see "Regions") is followed by its key frame too, given
+      // longer.
       waitKey = true;
-      if (sameRegion(prev && prev.region, h.region)) requestKey();
-      else setTimeout(() => { if (waitKey && hello === h) requestKey(); }, 1000);
+      const keyWait = sameRegion(prev && prev.region, h.region) ? 250 : 1000;
+      setTimeout(() => { if (waitKey && hello === h) requestKey(); }, keyWait);
       return;
     }
     configuring = true;

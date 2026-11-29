@@ -287,3 +287,119 @@ func TestRestartCause(t *testing.T) {
 		}
 	}
 }
+
+// forcedSession is a session whose running encoder took a forced key frame
+// request at asked.
+func forcedSession(t *testing.T, asked time.Time) (*hostSession, *keyForcer) {
+	t.Helper()
+	k, err := newKeyForcer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(k.close)
+	k.connected.Store(true)
+	h := &hostSession{ctx: context.Background(), enc: lookupEncoder("h264_qsv"), ffmpeg: "test-ffmpeg-" + t.Name(), fps: 60, bitrate: 8e6, gen: 1, helloGen: 1, kfOK: true}
+	h.proc = &encProc{gen: 1, kf: k, bitrate: 8e6}
+	h.requestKeyframe(asked)
+	if h.forcedKeys != 1 {
+		t.Fatalf("forced %d key frames", h.forcedKeys)
+	}
+	return h, k
+}
+
+// A forced key frame that is late because the encoder is behind (the
+// filter took the command, but few frames have come out since) is not
+// taken for an encoder that ignores forced key frames: that switched the
+// session to a restart for every key frame, each restart put the viewer
+// behind again, and the session restarted every two seconds (seen with
+// Quick Sync behind Desktop Duplication).
+func TestForcedKeyLateBehind(t *testing.T) {
+	asked := time.Now()
+	h, k := forcedSession(t, asked)
+	k.appliedSeq.Store(h.forceSeq)
+	k.appliedAt.Store(asked.Add(20 * time.Millisecond).UnixNano())
+	h.encOut += 3
+	h.checkForced(asked.Add(700 * time.Millisecond))
+	if h.kfOff || k.broken.Load() || !h.restartAt.IsZero() {
+		t.Fatalf("after 3 frames: kfOff %v, broken %v, restart %v", h.kfOff, k.broken.Load(), h.restartAt)
+	}
+	h.checkForced(asked.Add(keyForceStall + 100*time.Millisecond))
+	if h.kfOff || k.broken.Load() {
+		t.Errorf("a slow encoder lost key frames on demand: kfOff %v, broken %v", h.kfOff, k.broken.Load())
+	}
+	if h.restartAt.IsZero() {
+		t.Error("no restart for the late key frame")
+	}
+	if _, refused := kfRefused.Load(kfRefusedKey(h.ffmpeg, h.enc.name)); refused {
+		t.Error("recorded as ignoring forced key frames")
+	}
+}
+
+// One that codes frame after frame past the command without the key
+// frame ignores forced key frames.
+func TestForcedKeyIgnored(t *testing.T) {
+	asked := time.Now()
+	h, k := forcedSession(t, asked)
+	defer kfRefused.Delete(kfRefusedKey(h.ffmpeg, h.enc.name))
+	k.appliedSeq.Store(h.forceSeq)
+	k.appliedAt.Store(asked.Add(20 * time.Millisecond).UnixNano())
+	h.checkForced(asked.Add(30 * time.Millisecond)) // sees the command applied
+	h.encOut += kfIgnoredFrames(h.fps)
+	h.checkForced(asked.Add(700 * time.Millisecond))
+	if !h.kfOff || !k.broken.Load() {
+		t.Fatalf("kfOff %v, broken %v", h.kfOff, k.broken.Load())
+	}
+	if _, refused := kfRefused.Load(kfRefusedKey(h.ffmpeg, h.enc.name)); !refused {
+		t.Error("not recorded as ignoring forced key frames")
+	}
+}
+
+// One whose filter never takes the command while frames come out has lost
+// its socket: key frames come from restarts for the rest of the session.
+func TestForcedKeySocketGone(t *testing.T) {
+	asked := time.Now()
+	h, k := forcedSession(t, asked)
+	h.encOut += 100
+	h.checkForced(asked.Add(keyForceStall + 100*time.Millisecond))
+	if !h.kfOff || !k.broken.Load() {
+		t.Fatalf("kfOff %v, broken %v", h.kfOff, k.broken.Load())
+	}
+	if _, refused := kfRefused.Load(kfRefusedKey(h.ffmpeg, h.enc.name)); refused {
+		t.Error("recorded as ignoring forced key frames")
+	}
+}
+
+// A viewer that asks for a key frame right after each restart's key frame
+// (it asks on every hello for the same stream, which a restarted encoder
+// sends just ahead of its first key frame) is served twice, not a third
+// time in a row: with an encoder that cannot force key frames, each
+// request restarted it, and the session restarted every keyRestartGap.
+// A request that comes later is served again.
+func TestKeyRequestEchoes(t *testing.T) {
+	h := &hostSession{ctx: context.Background(), enc: lookupEncoder("hevc_qsv"), fps: 60, bitrate: 8e6, gen: 2, helloGen: 2}
+	h.proc = &encProc{gen: 2, bitrate: 8e6}
+	h.acks.srtt = 30 * time.Millisecond
+	h.lastWhy = keyRestartWhy
+	for i := 1; i <= 3; i++ {
+		h.restartAt, h.lastKeyRestart = time.Time{}, time.Time{}
+		h.lastKey = time.Now().Add(-50 * time.Millisecond)
+		h.onControl(Control{Type: ctlKeyframe})
+		if served := !h.restartAt.IsZero(); served != (i < 3) {
+			t.Errorf("request %d right after a restart's key frame: served %v", i, served)
+		}
+	}
+	h.lastKey = time.Now().Add(-2 * time.Second)
+	h.onControl(Control{Type: ctlKeyframe})
+	if h.restartAt.IsZero() || h.keyEchoes != 0 {
+		t.Fatalf("a later request: restart %v, in a row %d", h.restartAt, h.keyEchoes)
+	}
+	// After a key frame of the encoder's own, a request is served.
+	h.restartAt, h.lastKeyRestart, h.lastWhy = time.Time{}, time.Time{}, "the session starts"
+	h.lastKey = time.Now().Add(-50 * time.Millisecond)
+	for i := 0; i < 3; i++ {
+		h.onControl(Control{Type: ctlKeyframe})
+	}
+	if h.restartAt.IsZero() {
+		t.Fatal("a request after another key frame was not served")
+	}
+}

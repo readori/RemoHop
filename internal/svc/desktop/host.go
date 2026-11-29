@@ -658,6 +658,14 @@ type hostSession struct {
 	// stats
 	sentFrames  int
 	totalFrames uint64
+	// encOut counts the frames the encoders coded; forceAskOut is encOut
+	// when a key frame was last forced, forceOut when the encoder's
+	// filter had taken that command (forceApplied), see checkForced.
+	encOut, forceAskOut, forceOut uint64
+	forceApplied                  bool
+	// keyEchoes counts the viewer's key frame requests in a row that
+	// came right after a restart's key frame (keyEcho).
+	keyEchoes   int
 	sentBytes   int64
 	dropped     uint64
 	restarts    int
@@ -1596,6 +1604,7 @@ func (h *hostSession) onFrame(f encFrame) {
 		}
 	}
 	h.encWinFrames++
+	h.encOut++
 	capture := int64(0)
 	// Wall-clock capture timestamps (x11grab, or frames stamped on arrival
 	// from a shared capture, which are rounded to the frame period and so
@@ -2035,6 +2044,7 @@ func (h *hostSession) requestKeyframe(now time.Time) {
 			h.forceAsked = now
 			h.forcedKeys++
 			h.forceSeq = h.proc.kf.request()
+			h.forceAskOut, h.forceApplied = h.encOut, false
 		}
 		return
 	}
@@ -2044,14 +2054,64 @@ func (h *hostSession) requestKeyframe(now time.Time) {
 	if sameRate && !h.lastKey.IsZero() && now.Sub(h.lastKey) > gop-keyframeSlack {
 		return
 	}
+	h.keyRestart(now, sameRate, keyRestartWhy)
+}
+
+// keyRestart restarts the encoder for a key frame, keyRestartGap after
+// the last such restart at the earliest. keyOnly: nothing else is to
+// change.
+func (h *hostSession) keyRestart(now time.Time, keyOnly bool, why string) {
 	at := now
 	if !h.lastKeyRestart.IsZero() {
 		at = later(at, h.lastKeyRestart.Add(keyRestartGap))
 	}
 	h.lastKeyRestart = at
-	h.restartAtFor(now, at, "a key frame for the viewer")
-	h.keyOnly = sameRate
+	h.restartAtFor(now, at, why)
+	h.keyOnly = keyOnly
 }
+
+// keyEcho reports whether a viewer's request for a key frame is one to
+// leave unserved: the third in a row that comes right after the key frame
+// of a restart for one (keyJustSent), from an encoder that cannot force
+// key frames. A viewer asks for a key frame when a hello for the same
+// stream comes (desktop.js up to 1.0.10), and a restarted encoder sends a
+// hello just ahead of its first key frame; each request brought the next
+// restart, hello and request, every keyRestartGap for as long as the
+// session lasted (seen with Quick Sync on an ffmpeg without zmq). The
+// first two are served: a viewer whose decoder failed on the key frame
+// asks right after it too.
+func (h *hostSession) keyEcho(now time.Time) bool {
+	if !h.keyJustSent(now) {
+		h.keyEchoes = 0
+		return false
+	}
+	if h.canForce() || !strings.HasPrefix(h.lastWhy, keyRestartWhy) {
+		return false
+	}
+	h.keyEchoes++
+	return h.keyEchoes >= 3
+}
+
+// keyRestartWhy is the reason of a restart for a key frame.
+const keyRestartWhy = "a key frame for the viewer"
+
+// keyJustSent reports whether a key frame went out so recently that a
+// viewer's request for one may have crossed it on the way: about a round
+// trip and a little.
+func (h *hostSession) keyJustSent(now time.Time) bool {
+	if h.lastKey.IsZero() {
+		return false
+	}
+	echo := min(max(2*h.acks.srtt+200*time.Millisecond, 300*time.Millisecond), 1500*time.Millisecond)
+	return now.Sub(h.lastKey) < echo
+}
+
+// kfIgnoredFrames is how many frames the encoder must code after its
+// filter took a key frame command, without the key frame, before it is
+// taken to ignore forced key frames: the frames that were already past
+// the filter, in the encoder's queue (Quick Sync keeps several), come out
+// first.
+func kfIgnoredFrames(fps int) uint64 { return uint64(max(12, fps/4)) }
 
 // kfUsable reports whether the next encoder is to run with the filters for
 // key frames on demand.
@@ -2085,14 +2145,31 @@ func (h *hostSession) checkForced(now time.Time) {
 	}
 	kf := h.proc.kf
 	applied, ok := kf.applied(h.forceSeq)
+	if ok && !h.forceApplied {
+		h.forceApplied, h.forceOut = true, h.encOut
+	}
 	switch {
 	case kf.broken.Load():
-	case ok && now.Sub(applied) > keyForceTimeout:
+	case ok && now.Sub(applied) > keyForceTimeout && h.encOut-h.forceOut >= kfIgnoredFrames(h.fps):
+		// Frames that went through the filter after the command came out
+		// without the key frame.
 		slog.Debug("desktop: the encoder ignored a forced key frame; restarting it for key frames instead", "encoder", h.enc.name)
 		kfRefused.Store(kfRefusedKey(h.ffmpeg, h.enc.name), true)
 		h.kfOff = true
 		kf.broken.Store(true)
+	case now.Sub(h.forceAsked) > keyForceStall && (ok || h.encOut == h.forceAskOut):
+		// The encoder took the command but codes too slowly, or it has
+		// coded nothing since (it is stalled, or has nothing new): a
+		// restart gets the key frame, but forcing is not to blame, and
+		// the next encoder is asked again.
+		slog.Debug("desktop: a forced key frame is late with the encoder behind; restarting it for the key frame",
+			"applied", ok, "frames_since", h.encOut-h.forceAskOut)
+		h.forceAsked = time.Time{}
+		h.keyRestart(now, h.proc.bitrate == h.bitrate, keyRestartWhy+" (a forced one was late)")
+		return
 	case now.Sub(h.forceAsked) > keyForceStall:
+		// Frames come out, but the command never reached the filter:
+		// the socket is gone.
 		slog.Debug("desktop: a forced key frame is late; restarting the encoder for key frames instead")
 		h.kfOff = true
 		kf.broken.Store(true)
@@ -2299,6 +2376,11 @@ func (h *hostSession) onControl(c Control) {
 			h.acks.onAck(c.Seq, now)
 		}
 	case ctlKeyframe:
+		if h.keyEcho(now) {
+			slog.Debug("desktop: the viewer keeps asking for a key frame right after each restart for one; not served",
+				"since_key_ms", now.Sub(h.lastKey).Milliseconds(), "in_a_row", h.keyEchoes)
+			break
+		}
 		h.requestKeyframe(now)
 	case ctlROI:
 		h.onROI(now, c)
