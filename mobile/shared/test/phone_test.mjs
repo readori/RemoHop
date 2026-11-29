@@ -258,6 +258,16 @@ async function harnessTests(b) {
   await p.touch('touchStart', [[tx, ty]]); await p.touch('touchEnd', []);
   m = await sent();
   check(m.length === 3 && near(m[1].x, (tx - r2.x) / r2.w) && near(m[1].y, (ty - r2.y) / r2.h), 'taps map through the zoom', {m, r2});
+  // Zoomed in, a two-finger drag pans the view and sends nothing (it
+  // scrolled the host before, and the view seemed stuck).
+  await sleep(600);
+  const z0 = await p.eval('({...remohopMobile._zoom})');
+  await p.touch('touchStart', [[px - 40, py, 0], [px + 40, py, 1]]);
+  for (let i = 1; i <= 10; i++) { await p.touch('touchMove', [[px - 40 + i * 12, py + i * 6, 0], [px + 40 + i * 12, py + i * 6, 1]]); await sleep(10); }
+  await p.touch('touchEnd', []);
+  m = await sent();
+  const z1 = await p.eval('({...remohopMobile._zoom})');
+  check(m.length === 0 && Math.abs(z1.s - z0.s) < 0.01 && (z1.tx !== z0.tx || z1.ty !== z0.ty), 'zoomed in, a two-finger drag pans the view', {z0, z1, m});
   check(await p.eval('remohopMobile.back()') === 'handled' && await p.eval('remohopMobile._zoom.s') === 1, 'back resets the zoom first');
   await p.shot('harness-desktop');
 
