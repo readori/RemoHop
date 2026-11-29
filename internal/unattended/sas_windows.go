@@ -13,7 +13,7 @@ var (
 )
 
 func sasPolicy() (uint32, bool) {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, registry.QUERY_VALUE)
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, sasKey, registry.QUERY_VALUE)
 	if err != nil {
 		return 0, false
 	}
@@ -53,4 +53,45 @@ func SendSAS() error {
 	}
 	procSendSAS.Call(0) // AsUser = FALSE: the caller is a service
 	return nil
+}
+
+const sasKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`
+
+// AllowSAS lets services raise Ctrl+Alt+Del (the SoftwareSASGeneration
+// policy), so that the service with unattended access can send it. It
+// needs an administrator. changed is false when the policy already allowed
+// it. A policy set by a domain's Group Policy may be written back by it.
+func AllowSAS() (c SASChange, changed bool, err error) {
+	prev, had := sasPolicy()
+	if sasAllowed(prev, had) {
+		return SASChange{}, false, nil
+	}
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, sasKey, registry.SET_VALUE|registry.QUERY_VALUE)
+	if err != nil {
+		return SASChange{}, false, err
+	}
+	defer k.Close()
+	c = SASChange{Prev: prev, HadPrev: had, Set: sasAllowValue(prev, had)}
+	if err := k.SetDWordValue("SoftwareSASGeneration", c.Set); err != nil {
+		return SASChange{}, false, err
+	}
+	return c, true, nil
+}
+
+// RestoreSAS puts back what AllowSAS changed, unless the policy has been
+// changed since. It needs an administrator.
+func RestoreSAS(c SASChange) error {
+	cur, had := sasPolicy()
+	if !sasRestore(c, cur, had) {
+		return nil
+	}
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, sasKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	if c.HadPrev {
+		return k.SetDWordValue("SoftwareSASGeneration", c.Prev)
+	}
+	return k.DeleteValue("SoftwareSASGeneration")
 }

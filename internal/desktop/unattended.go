@@ -23,6 +23,7 @@ import (
 	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/redact"
 	"github.com/readori/RemoHop/internal/signal"
+	ua "github.com/readori/RemoHop/internal/unattended"
 	"github.com/readori/RemoHop/internal/update"
 )
 
@@ -55,6 +56,9 @@ type UnattendedState struct {
 	// the app was upgraded: its copy of the program in Program Files is
 	// replaced only by an administrator (UpdateService).
 	Outdated string `json:"outdated,omitempty"`
+	// CtrlAltDel: the Windows policy lets the service send Ctrl+Alt+Del
+	// (AllowCtrlAltDel asks an administrator to allow it).
+	CtrlAltDel bool `json:"ctrl_alt_del,omitempty"`
 }
 
 type unattendedCache struct {
@@ -147,6 +151,7 @@ func (a *App) readUnattended() {
 			if v := u.serviceVersion(a.ctx, si.Exe); update.Newer(current, v) {
 				u.st.Outdated = v
 			}
+			u.st.CtrlAltDel = ua.SASPolicyAllows()
 		} else if hs, _ := hostd.ReadStatus(a.dir); hs != nil {
 			u.st.ID = signal.FormatID(hs.ID)
 		}
@@ -205,6 +210,30 @@ func (a *App) setBusy(busy bool, err error) {
 	}
 	u.mu.Unlock()
 	a.wake()
+}
+
+// AllowCtrlAltDel asks an administrator (Windows) to let the unattended
+// service send Ctrl+Alt+Del, for a service set up before the app did it
+// when turning unattended access on: the administrator step "sas".
+func (a *App) AllowCtrlAltDel(ctx context.Context) error {
+	if runtime.GOOS != "windows" {
+		return Errorf("unsupported", "Ctrl+Alt+Del needs no policy here")
+	}
+	if !a.UnattendedState().Installed {
+		return Errorf("bad_request", "unattended access is not on")
+	}
+	a.setBusy(true, nil)
+	r, err := a.elevatedResult(ctx, "sas", "")
+	if err == nil && r.SASError != "" {
+		err = Errorf("sas_failed", r.SASError)
+	}
+	if err != nil {
+		a.log.Warn("Ctrl+Alt+Del was not allowed for the unattended service", "err", err)
+	} else {
+		a.log.Info("Ctrl+Alt+Del allowed for the unattended service")
+	}
+	a.setBusy(false, err)
+	return err
 }
 
 // EnableUnattended installs the service with password.
@@ -399,6 +428,10 @@ type elevatedResult struct {
 	FFmpegNote  string       `json:"ffmpeg_note,omitempty"`
 	// Log is the end of the service's log, redacted (logs).
 	Log string `json:"log,omitempty"`
+	// SAS: the step let services send Ctrl+Alt+Del (enable, update, sas)
+	// and it was not allowed before; SASError says why it could not.
+	SAS      bool   `json:"sas,omitempty"`
+	SASError string `json:"sas_error,omitempty"`
 }
 
 // elevated runs `<this program> desktop-unattended <op>` as administrator
@@ -499,7 +532,7 @@ func (a *App) readElevated(op, result string) (elevatedResult, error) {
 	return r, nil
 }
 
-const unattendedUsage = `Usage: desktop-unattended enable|disable|status|disconnect|password|ffmpeg|update|logs --result FILE
+const unattendedUsage = `Usage: desktop-unattended enable|disable|status|disconnect|password|ffmpeg|update|logs|sas --result FILE
                           [--password-file FILE] [--id N] [--reveal]
 
 The administrator steps of the desktop app's "Unattended access" (Windows),
@@ -514,7 +547,10 @@ of its log, redacted, for a diagnostic report (logs). Enable installs
 ffmpeg for the service too when it has none (as ffmpeg does): it writes its
 result with "more" first, then the final one. Enable, ffmpeg and update
 replace the service's copy of ffmpeg when RemoHop installed it from an
-earlier pin, in the same way. Not meant to be typed.
+earlier pin, in the same way. Enable, update and sas let services send
+Ctrl+Alt+Del (the SoftwareSASGeneration policy) when it is not allowed,
+and keep the earlier value in the service's directory; disable puts it
+back unless it was changed since. Not meant to be typed.
 `
 
 func init() {
@@ -534,7 +570,7 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 	pwFile := fs.String("password-file", "", "")
 	id := fs.Int("id", 0, "")
 	reveal := fs.Bool("reveal", false, "")
-	known := map[string]bool{"enable": true, "disable": true, "status": true, "disconnect": true, "password": true, "ffmpeg": true, "update": true, "logs": true}
+	known := map[string]bool{"enable": true, "disable": true, "status": true, "disconnect": true, "password": true, "ffmpeg": true, "update": true, "logs": true, "sas": true}
 	if err := fs.Parse(args[1:]); err != nil || *result == "" || !known[op] {
 		env.Errorf("%s", unattendedUsage)
 		return cli.ExitUsage
@@ -566,7 +602,17 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 			serviceFFmpeg(ctx, &r, func() {})
 			return nil
 		case "disable":
-			return runService(ctx, "uninstall")
+			if err := runService(ctx, "uninstall"); err != nil {
+				return err
+			}
+			restoreSAS(dir)
+			return nil
+		case "sas":
+			allowSAS(dir, &r)
+			if r.SASError != "" {
+				return errors.New(r.SASError)
+			}
+			return nil
 		case "logs":
 			// Redacted here: the result goes into the user's run
 			// directory, and the log is the administrators' only.
@@ -623,6 +669,7 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 			if err != nil {
 				return err
 			}
+			allowSAS(dir, &r)
 			// Its ffmpeg: installed when it has none (a service from
 			// before RemoHop installed one for it), replaced when RemoHop
 			// installed it from an earlier pin than this program's. The
@@ -672,6 +719,7 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 			return err
 		}
 		r.ID = id
+		allowSAS(dir, &r)
 		// Screen sharing through the service needs ffmpeg it can use.
 		// Unattended access is on now: the app may go on while a
 		// download runs.
@@ -751,6 +799,50 @@ func serviceFFmpeg(ctx context.Context, r *elevatedResult, starting func()) {
 		}
 	}
 	r.FFmpeg = &plan
+}
+
+// sasFile, in the service's state directory, keeps what allowSAS changed in
+// the Windows policy, so that turning unattended access off puts it back.
+const sasFile = "sas-policy.json"
+
+// allowSAS lets services send Ctrl+Alt+Del (the SoftwareSASGeneration
+// policy), which the unattended service needs for the viewers' Ctrl+Alt+Del:
+// in the administrator steps that turn unattended access on or update it,
+// and the one the app's "Allow Ctrl+Alt+Del" asks for, never by itself. It
+// remembers the earlier value in the service's directory (the first change
+// only). The outcome goes into r; a failure does not fail the step.
+func allowSAS(dir string, r *elevatedResult) {
+	c, changed, err := ua.AllowSAS()
+	if err != nil {
+		r.SASError = "Ctrl+Alt+Del could not be allowed: " + err.Error()
+		return
+	}
+	if !changed {
+		return
+	}
+	r.SAS = true
+	path := filepath.Join(dir, sasFile)
+	if _, err := os.Stat(path); err == nil {
+		return // an earlier change is the one to undo
+	}
+	b, _ := json.Marshal(c)
+	if err := config.WriteFileAtomic(path, b, 0o600); err != nil {
+		r.SASError = "Ctrl+Alt+Del is allowed, but what to restore could not be kept: " + err.Error()
+	}
+}
+
+// restoreSAS puts back the policy allowSAS changed, when unattended access
+// is turned off, unless an administrator changed it since.
+func restoreSAS(dir string) {
+	path := filepath.Join(dir, sasFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var c ua.SASChange
+	if json.Unmarshal(b, &c) == nil && ua.RestoreSAS(c) == nil {
+		os.Remove(path)
+	}
 }
 
 // serviceSignalArgs are the `service install` arguments for the rendezvous

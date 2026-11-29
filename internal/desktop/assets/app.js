@@ -79,6 +79,7 @@
       'un.mismatch': 'The passwords differ.', 'un.na': 'Not available on this system',
       'un.sessions': 'Connections', 'un.change': 'Change password', 'un.none': 'Nobody is connected through unattended access.',
       'un.pwdone': 'Password changed', 'un.newpw': 'New password',
+      'un.cad': 'Allow Ctrl+Alt+Del', 'un.cad.help': 'Windows does not let the service send Ctrl+Alt+Del yet (a system policy). This allows it; Windows will ask for an administrator.', 'un.cad.ok': 'Ctrl+Alt+Del can be sent now',
       'help.un': 'Reach this computer when nobody is at it, from start-up, with a strong password you choose. It runs as a background service.',
       'tr.title': 'Remembered devices', 'tr.rename': 'Rename this device', 'about.h': 'About', 'about.privacy': 'Privacy policy', 'about.terms': 'Terms of use', 'about.licensing': 'Licenses', 'about.support': 'Help and support', 'about.telegram': 'Telegram: @remohop', 'tr.forget': 'Forget', 'tr.control': 'control', 'tr.files': 'files', 'tr.view': 'view only',
       'help.tr': 'These devices connect without asking, with the access you chose, while incoming connections are on. Tick "Remember this device" when you allow one to add it here.',
@@ -193,6 +194,7 @@
       'un.mismatch': '两次输入的密码不一致。', 'un.na': '此系统不支持',
       'un.sessions': '连接列表', 'un.change': '修改密码', 'un.none': '没有人通过无人值守访问连接。',
       'un.pwdone': '密码已修改', 'un.newpw': '新密码',
+      'un.cad': '允许 Ctrl+Alt+Del', 'un.cad.help': 'Windows 还不允许服务发送 Ctrl+Alt+Del（系统策略）。点此允许，Windows 会要求管理员授权。', 'un.cad.ok': '现在可以发送 Ctrl+Alt+Del 了',
       'help.un': '没人在电脑前也能连上，开机即可用，使用你设定的强密码。它作为后台服务运行。',
       'tr.title': '已记住的设备', 'tr.rename': '重命名这台设备', 'about.h': '关于', 'about.privacy': '隐私政策', 'about.terms': '使用条款', 'about.licensing': '许可证', 'about.support': '帮助与支持', 'about.telegram': 'Telegram：@remohop', 'tr.forget': '移除', 'tr.control': '控制', 'tr.files': '文件', 'tr.view': '仅查看',
       'help.tr': '允许连接打开时，这些设备无需询问即可连接，权限为你当时的选择。允许连接时勾选“记住这台设备”，就会添加到这里。',
@@ -1037,6 +1039,10 @@
     $('un-switch').checked = !!u.installed; $('un-switch').disabled = !u.available || !!u.busy;
     $('un-open-st').className = 'status ' + ucls; $('un-open-t').textContent = us;
     $('un-manage').hidden = !u.installed || !!u.busy;
+    // Windows: the policy that lets the service send Ctrl+Alt+Del is off
+    // (a service set up before the app turned it on with it).
+    $('un-cad').hidden = !(u.installed && u.needs_admin && !u.ctrl_alt_del);
+    $('un-cad').title = t('un.cad.help');
     $('un-upd').hidden = !u.outdated;
     $('svc-row').hidden = !u.installed;
     // Buttons that make Windows ask for an administrator carry its shield,
@@ -1488,6 +1494,7 @@
   $('upd-auto').addEventListener('change', ev => api('update/auto', {on: ev.target.checked}).catch(e => snack(errText(e))));
   $('upd-ai').addEventListener('change', ev => api('update/auto-install', {on: ev.target.checked}).catch(e => { ev.target.checked = !ev.target.checked; snack(errText(e)); }));
   $('upd-always').addEventListener('click', () => api('update/auto-install', {on: true}).catch(e => snack(errText(e))));
+  $('un-cad').addEventListener('click', () => api('unattended/sas').then(() => snack(t('un.cad.ok'))).catch(e => snack(errText(e))));
   for (const id of ['upd-svc', 'un-upd']) $(id).addEventListener('click', () => api('update/service').then(() => snack(t('upd.svc.ok'))).catch(e => snack(errText(e))));
   $('upd-now').addEventListener('click', () => api('update/check').catch(e => snack(errText(e))));
   $('upd-install').addEventListener('click', () => api('update/install').catch(e => snack(errText(e))));

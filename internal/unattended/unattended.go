@@ -383,6 +383,34 @@ func sasAllowed(value uint32, present bool) bool {
 	return present && (value == 1 || value == 3)
 }
 
+// SASChange is what AllowSAS changed in the SoftwareSASGeneration policy,
+// kept by the desktop app's administrator step so that turning unattended
+// access off can put it back (RestoreSAS).
+type SASChange struct {
+	// Prev is the value before, HadPrev whether there was one.
+	Prev    uint32 `json:"prev"`
+	HadPrev bool   `json:"had_prev"`
+	// Set is the value AllowSAS wrote.
+	Set uint32 `json:"set"`
+}
+
+// sasAllowValue is the value that lets services raise Ctrl+Alt+Del, keeping
+// what the policy allowed before: 1 (services), or 3 where Ease of Access
+// applications were allowed (2).
+func sasAllowValue(prev uint32, present bool) uint32 {
+	if present && prev == 2 {
+		return 3
+	}
+	return 1
+}
+
+// sasRestore reports whether RestoreSAS should put c back: only while the
+// policy still holds the value AllowSAS wrote (an administrator who changed
+// it since keeps that).
+func sasRestore(c SASChange, cur uint32, present bool) bool {
+	return present && cur == c.Set
+}
+
 // SASPolicyHint says how to allow the service to send Ctrl+Alt+Del (kept
 // short: viewers show at most 300 characters of a reason).
 const SASPolicyHint = `Windows lets services send Ctrl+Alt+Del only if the policy "Disable or enable software Secure Attention Sequence" ` +

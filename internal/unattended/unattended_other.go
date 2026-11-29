@@ -26,3 +26,13 @@ func RunHelper(context.Context, io.Reader, io.Writer) error { return errWindowsO
 
 // SASAvailable reports that Ctrl+Alt+Del cannot be raised here.
 func SASAvailable() (bool, string) { return false, errWindowsOnly.Error() }
+
+// SASPolicyAllows reports that no policy lets anything raise Ctrl+Alt+Del
+// here.
+func SASPolicyAllows() bool { return false }
+
+// AllowSAS is only available on Windows.
+func AllowSAS() (SASChange, bool, error) { return SASChange{}, false, errWindowsOnly }
+
+// RestoreSAS is only available on Windows.
+func RestoreSAS(SASChange) error { return errWindowsOnly }
