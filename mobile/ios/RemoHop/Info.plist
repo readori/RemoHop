@@ -25,5 +25,13 @@
 	<string>Take a photo to upload it to a remote computer.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose photos and videos to upload to a remote computer.</string>
+	<!-- Export compliance (docs/app-store.md, section 6), as answered in App
+	     Store Connect for every build so far: standard algorithms only (QUIC
+	     with TLS 1.3, CPace, Ed25519, implemented in Go); mass-market,
+	     exempt; not sold in France. Must agree with
+	     fastlane/export-compliance.env. If France is added, this becomes
+	     true and App Store Connect needs the French declaration. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>
