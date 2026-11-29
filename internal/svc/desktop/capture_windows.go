@@ -15,6 +15,7 @@ import (
 	"github.com/readori/RemoHop/internal/nowindow"
 
 	"github.com/readori/RemoHop/internal/svc/screenshot"
+	"github.com/readori/RemoHop/internal/unattended"
 
 	"github.com/readori/RemoHop/internal/dpiaware"
 )
@@ -162,6 +163,30 @@ type ddaProbe struct {
 type ddaKey struct {
 	ffmpeg string
 	idx    int
+	where  int64 // probeWhere
+}
+
+// probeWhere is where test runs of ddagrab run: in this process's session
+// (-1), or, for the Windows service, in the console session (its number),
+// where the screen is. A probe's result holds for that place only.
+func probeWhere() int64 {
+	if !unattended.Active() {
+		return -1
+	}
+	s, ok := unattended.ConsoleSession()
+	if !ok {
+		return -2 // no session on the console: probes fail
+	}
+	return int64(s)
+}
+
+// probeOutput runs ffmpeg for a test run where probeWhere says and returns
+// its output and error output. A variable for tests.
+var probeOutput = func(ctx context.Context, ffmpeg string, args []string) ([]byte, error) {
+	if unattended.Active() {
+		return unattended.RunInConsole(ctx, ffmpeg, args)
+	}
+	return nowindow.Set(exec.CommandContext(ctx, ffmpeg, args...)).CombinedOutput()
 }
 
 var (
@@ -175,15 +200,15 @@ var (
 func ddagrabProblem(ffmpeg string, idx int) string {
 	ddaMu.Lock()
 	defer ddaMu.Unlock()
-	k := ddaKey{ffmpeg, idx}
+	k := ddaKey{ffmpeg, idx, probeWhere()}
 	if p, ok := ddaCache[k]; ok && (p.problem == "" || time.Since(p.at) < failedProbeLife) {
 		return p.problem
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	out, err := nowindow.Set(exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error",
+	out, err := probeOutput(ctx, ffmpeg, []string{"-hide_banner", "-nostdin", "-loglevel", "error",
 		"-f", "lavfi", "-i", fmt.Sprintf("ddagrab=output_idx=%d:framerate=10", idx),
-		"-frames:v", "1", "-vf", "hwdownload,format=bgra", "-f", "null", "-")).CombinedOutput()
+		"-frames:v", "1", "-vf", "hwdownload,format=bgra", "-f", "null", "-"})
 	p := ddaProbe{at: time.Now()}
 	if err != nil {
 		p.problem = ddaReason(string(out), err)
@@ -201,7 +226,7 @@ func forgetDDAGrab(idx int, why string) {
 		return
 	}
 	ddaMu.Lock()
-	ddaCache[ddaKey{ffmpeg, idx}] = ddaProbe{problem: why, at: time.Now()}
+	ddaCache[ddaKey{ffmpeg, idx, probeWhere()}] = ddaProbe{problem: why, at: time.Now()}
 	ddaMu.Unlock()
 }
 
@@ -257,6 +282,7 @@ const qsvVPPChain = "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_
 type gpuKey struct {
 	ffmpeg, enc string
 	idx         int
+	where       int64 // probeWhere
 }
 
 // gpuProbe is what the test runs found for one encoder: the chain that
@@ -287,7 +313,7 @@ func ddagrabGPUChain(idx int, e *encoder, w, h int, crop Region) (string, bool) 
 	}
 	gpuMu.Lock()
 	defer gpuMu.Unlock()
-	k := gpuKey{ffmpeg, e.name, idx}
+	k := gpuKey{ffmpeg, e.name, idx, probeWhere()}
 	p, ok := gpuCache[k]
 	if !ok || (p.problem != "" && time.Since(p.at) >= failedProbeLife) {
 		p = gpuProbe{at: time.Now()}
@@ -323,7 +349,7 @@ var probeGPUChain = func(ffmpeg string, idx int, e *encoder, chain string) strin
 	args = append(args, e.args(encParams{fps: 10, bitrate: 2_000_000, gop: 20})...)
 	args = append(args, gpuColor(e, chain).encArgs()...)
 	args = append(args, "-f", "null", "-")
-	out, err := nowindow.Set(exec.CommandContext(ctx, ffmpeg, args...)).CombinedOutput()
+	out, err := probeOutput(ctx, ffmpeg, args)
 	if err != nil {
 		return lastLine(string(out), err.Error())
 	}
@@ -338,6 +364,6 @@ func forgetGPUChain(idx int, e *encoder) {
 		return
 	}
 	gpuMu.Lock()
-	gpuCache[gpuKey{ffmpeg, e.name, idx}] = gpuProbe{problem: "failed in a session", at: time.Now()}
+	gpuCache[gpuKey{ffmpeg, e.name, idx, probeWhere()}] = gpuProbe{problem: "failed in a session", at: time.Now()}
 	gpuMu.Unlock()
 }
