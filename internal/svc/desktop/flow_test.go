@@ -175,6 +175,9 @@ func TestClassifyPath(t *testing.T) {
 		{"lan", 2 * ms, 100, 0, pathLAN},
 		{"lan", 12 * ms, 100, 1, pathLAN},     // Wi-Fi with a slow access point
 		{"lan", 12 * ms, 100, 5, pathFast},    // lossy Wi-Fi
+		{"lan", 2 * ms, 30, 1, pathLAN},       // one early loss, a few dozen packets in
+		{"", 1 * ms, 30, 1, pathLAN},          // the same over loopback
+		{"lan", 2 * ms, 30, 2, pathFast},      // two of the first few dozen
 		{"lan", 40 * ms, 100, 0, pathWAN},     // a private network across the internet
 		{"direct", 1 * ms, 100, 0, pathLAN},   // public addresses, but next door
 		{"punched", 8 * ms, 100, 0, pathFast}, // across the city

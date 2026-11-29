@@ -94,11 +94,16 @@ func (v *slowViewer) reportBehind(now time.Time) {
 }
 
 // slowViewerSession runs a session at fps on an animated Xvfb of w x h
-// over loopback (the local network's bitrate tier) for d, with a viewer
+// over loopback, taken for the local network (its bitrate tier), for d, with a viewer
 // that decodes decodeFPS frames a second, and returns the last host stats.
 // onStats sees every host stats report.
 func slowViewerSession(t *testing.T, w, h, fps, decodeFPS int, behind bool, d time.Duration, onStats func(time.Duration, HostStats)) HostStats {
 	t.Helper()
+	// Loopback is classified from QUIC's first few packets; under the race
+	// detector a slow first round trip or one early loss took it for the
+	// fast path, whose lower target the test then read as the viewer's
+	// lateness taken for the link's. The local network is what is tested.
+	setSharpLink(t, "lan")
 	x := startXvfb(t, w, h)
 	animate(t, x, w, h)
 	client, _ := peertest.Pair(t)
