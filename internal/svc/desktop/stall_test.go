@@ -403,3 +403,33 @@ func TestKeyRequestEchoes(t *testing.T) {
 		t.Fatal("a request after another key frame was not served")
 	}
 }
+
+// A capture taken while a better one could not be had (the Windows
+// service's helper capture during the secure desktop) restarts the session
+// once its better says so, at most every betterCheckEvery, and not while
+// the session runs on a fallback after the first choice failed.
+func TestCheckBetter(t *testing.T) {
+	now := time.Now()
+	asked, avail := 0, false
+	h := &hostSession{ctx: context.Background(), enc: lookupEncoder("libx264"), fps: 30, gen: 1, helloGen: 1}
+	h.spec = captureSpec{width: 1920, height: 1080, backend: "console-session helper (GDI)",
+		better: func() bool { asked++; return avail }}
+	h.checkBetter(now)
+	if asked != 1 || !h.restartAt.IsZero() {
+		t.Fatalf("asked %d, restart %v", asked, h.restartAt)
+	}
+	avail = true
+	h.checkBetter(now.Add(betterCheckEvery / 2))
+	if asked != 1 {
+		t.Fatalf("asked again after %v", betterCheckEvery/2)
+	}
+	h.checkBetter(now.Add(betterCheckEvery))
+	if asked != 2 || h.restartAt.IsZero() {
+		t.Fatalf("asked %d, restart %v once a better capture is available", asked, h.restartAt)
+	}
+	h.restartAt, h.altCapture = time.Time{}, true
+	h.checkBetter(now.Add(3 * betterCheckEvery))
+	if asked != 2 || !h.restartAt.IsZero() {
+		t.Fatal("asked while on the fallback capture")
+	}
+}

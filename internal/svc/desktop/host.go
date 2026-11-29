@@ -521,6 +521,7 @@ type hostSession struct {
 	noOverlap       bool // replacing while proc runs failed once: stop it first
 	lastGen         int  // last generation handed out
 	lastScreenCheck time.Time
+	lastBetterCheck time.Time
 	// keyOnly: the pending restart (restartAt) is only for a key frame,
 	// so a key frame the encoder sends first makes it unnecessary.
 	keyOnly     bool
@@ -1461,12 +1462,31 @@ func (h *hostSession) run() error {
 					h.restartFor(now, "the screen's size changed")
 				}
 			}
+			h.checkBetter(now)
 			if now.Sub(h.lastStatsAt) >= statsEvery {
 				h.sendStats(now)
 			}
 		}
 	}
 }
+
+// checkBetter restarts the session when its capture says a better one is
+// available now (captureSpec.better), unless a restart is under way or the
+// session moved to the fallback capture because the first choice failed.
+func (h *hostSession) checkBetter(now time.Time) {
+	better := h.spec.better
+	if better == nil || now.Sub(h.lastBetterCheck) < betterCheckEvery || !h.restartAt.IsZero() || h.next != nil || h.altCapture {
+		return
+	}
+	h.lastBetterCheck = now
+	if better() {
+		h.restartFor(now, "a faster capture is available again")
+	}
+}
+
+// betterCheckEvery is how often a session asks its capture whether a
+// better one is available (captureSpec.better).
+const betterCheckEvery = time.Second
 
 // restartIfDue starts the pending restart when it is due. One replacement
 // at a time: a restart asked for while one is starting waits for it to

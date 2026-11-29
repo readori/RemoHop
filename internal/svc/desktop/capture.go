@@ -56,6 +56,13 @@ type captureSpec struct {
 	// process and its output; what ffmpeg writes to its error output goes
 	// to stderr. attach is then nil.
 	launch func(ffmpeg string, args []string, stderr io.Writer) (encChild, io.Reader, error)
+	// better, when set, reports whether a better capture than this one is
+	// available now (the session then restarts, and discovers it): the
+	// Windows service's helper capture, taken while the secure desktop
+	// was shown, once the user's desktop is back (Desktop Duplication in
+	// the console session, capture_session_windows.go). Asked every
+	// betterCheckEvery.
+	better func() bool
 	// cursorShown, when set, reports whether the picture shows the
 	// pointer although the session asked for none: a capture shared with
 	// a session that needs it there. The pointer reader then reports it
