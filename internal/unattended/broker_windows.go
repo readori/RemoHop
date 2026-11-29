@@ -484,6 +484,8 @@ type Stream struct {
 	// frames counts the frames Copy has written; closed is set by Close.
 	frames atomic.Int64
 	closed atomic.Bool
+	// stats is the helper's latest CaptureStats (nil before the first).
+	stats atomic.Pointer[CaptureStats]
 }
 
 // OpenStream starts capturing area r (screen pixels of the console
@@ -534,11 +536,20 @@ func OpenStream(ctx context.Context, r image.Rectangle, fps int) (*Stream, error
 // A stream ended by Close returns ErrStreamClosed, so that what the
 // helper reported can be told from the service's own ending of it.
 func (s *Stream) Copy(dst io.Writer) error {
-	err := copyFrames(countWriter{dst, &s.frames}, s.c, s.W*s.H*4)
+	err := copyFrames(countWriter{dst, &s.frames}, s.c, s.W*s.H*4, func(c CaptureStats) { s.stats.Store(&c) })
 	if err != nil && s.closed.Load() {
 		return ErrStreamClosed
 	}
 	return err
+}
+
+// Stats is the helper's latest capture timings (about a second's worth),
+// with the service's side; ok is false before the first.
+func (s *Stream) Stats() (c CaptureStats, ok bool) {
+	if p := s.stats.Load(); p != nil {
+		return *p, true
+	}
+	return CaptureStats{}, false
 }
 
 // Frames is how many frames Copy has written so far.

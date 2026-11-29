@@ -21,6 +21,29 @@ import (
 // the sign-in and lock screens, UAC prompts) and sends raw frames, which the
 // session's ffmpeg reads from a pipe and encodes. ok is false when the
 // process is not such a service, and the normal capture applies.
+// logCaptureStats logs the helper's capture timings for a stream until done.
+func logCaptureStats(st *unattended.Stream, done <-chan struct{}) {
+	first := time.NewTimer(5 * time.Second)
+	defer first.Stop()
+	every := time.NewTicker(30 * time.Second)
+	defer every.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-first.C:
+		case <-every.C:
+		}
+		if c, ok := st.Stats(); ok {
+			slog.Info("desktop: console session capture", "fps", fmt.Sprintf("%.1f", c.FPS()),
+				"grab_ms", fmt.Sprintf("%.1f", c.GrabMS), "grab_max_ms", fmt.Sprintf("%.1f", c.GrabMaxMS),
+				"compare_ms", fmt.Sprintf("%.1f", c.CmpMS), "write_ms", fmt.Sprintf("%.1f", c.WriteMS),
+				"ipc_ms", fmt.Sprintf("%.1f", c.IPCMS), "feed_ms", fmt.Sprintf("%.1f", c.FeedMS),
+				"changed", c.Frames, "same", c.Same, "failed", c.Fails)
+		}
+	}
+}
+
 func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) {
 	if !unattended.Active() {
 		return captureSpec{}, false, nil
@@ -78,7 +101,13 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 			var mu sync.Mutex
 			var capErr error
 			started := time.Now()
+			done := make(chan struct{})
+			// Where a frame's time goes before ffmpeg has it, in the
+			// service log: soon after the start, then every half minute
+			// (the console-session capture is the usual bottleneck).
+			go logCaptureStats(st, done)
 			go func() {
+				defer close(done)
 				// Ends when the helper ends the stream (another session
 				// took the console, the layout changed, the capture
 				// failed), on release, or when ffmpeg stops reading.

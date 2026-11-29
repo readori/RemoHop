@@ -327,9 +327,15 @@ func (h *helper) serveStream(c *pipeConn, req request) {
 	period := time.Second / time.Duration(fps)
 	lastOK, lastLayout := time.Now(), time.Now()
 	logged := false
+	// Its timings, sent to the service about once a second (msgStats).
+	timer := capTimer{since: time.Now()}
 	for {
 		start := time.Now()
 		err := t.do(func() error { return g.grab(t, r, req.Cursor, cur) })
+		grabbed := time.Now()
+		grab := grabbed.Sub(start)
+		same := err == nil && havePrev && bytes.Equal(cur, prev)
+		timer.capture(grab, time.Since(grabbed), err != nil)
 		switch {
 		case err != nil:
 			// A desktop switch in progress, a disconnected session:
@@ -352,14 +358,19 @@ func (h *helper) serveStream(c *pipeConn, req request) {
 			} else {
 				err = nil
 			}
-		case havePrev && bytes.Equal(cur, prev):
+		case same:
 			lastOK = time.Now()
 			err = writeMsg(c, msgSame, nil)
+			timer.sent(false, 0)
 		default:
 			lastOK = time.Now()
 			err = writeMsg(c, msgFrame, cur)
+			timer.sent(true, time.Since(lastOK))
 			cur, prev = prev, cur
 			havePrev = true
+		}
+		if err == nil && timer.due(time.Now()) {
+			err = writeJSON(c, msgStats, timer.take(time.Now()))
 		}
 		if err != nil {
 			return

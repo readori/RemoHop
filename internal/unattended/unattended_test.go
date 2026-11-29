@@ -212,7 +212,7 @@ func TestCopyFrames(t *testing.T) {
 	writeMsg(&src, msgSame, nil)
 	writeJSON(&src, msgEnd, reply{})
 	var dst bytes.Buffer
-	if err := copyFrames(&dst, &src, size); err != nil {
+	if err := copyFrames(&dst, &src, size, nil); err != nil {
 		t.Fatal(err)
 	}
 	want := bytes.Join([][]byte{f1, f1, f2, f2, f2}, nil)
@@ -224,7 +224,7 @@ func TestCopyFrames(t *testing.T) {
 	src.Reset()
 	writeMsg(&src, msgFrame, f1)
 	writeJSON(&src, msgEnd, reply{Error: "the display changed"})
-	if err := copyFrames(io.Discard, &src, size); err == nil || err.Error() != "the display changed" {
+	if err := copyFrames(io.Discard, &src, size, nil); err == nil || err.Error() != "the display changed" {
 		t.Errorf("end with reason: %v", err)
 	}
 	// Bad streams.
@@ -235,14 +235,14 @@ func TestCopyFrames(t *testing.T) {
 	} {
 		src.Reset()
 		msgs(&src)
-		if err := copyFrames(io.Discard, &src, size); err == nil || err == io.EOF {
+		if err := copyFrames(io.Discard, &src, size, nil); err == nil || err == io.EOF {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// A pipe that breaks mid-stream is an error, not a normal end.
 	src.Reset()
 	writeMsg(&src, msgFrame, f1)
-	if err := copyFrames(io.Discard, &src, size); err != io.EOF {
+	if err := copyFrames(io.Discard, &src, size, nil); err != io.EOF {
 		t.Errorf("broken stream: %v", err)
 	}
 }
@@ -307,5 +307,51 @@ func TestSASPolicyValues(t *testing.T) {
 	ch := SASChange{Prev: 2, HadPrev: true, Set: 3}
 	if !sasRestore(ch, 3, true) || sasRestore(ch, 1, true) || sasRestore(ch, 3, false) {
 		t.Error("restore only while the policy holds the value written")
+	}
+}
+
+// TestCopyFramesStats: the helper's timings reach the service with its own
+// side added (frames written into ffmpeg), and a stats message is not a
+// frame: nothing extra is written.
+func TestCopyFramesStats(t *testing.T) {
+	const size = 8
+	var src bytes.Buffer
+	writeMsg(&src, msgFrame, bytes.Repeat([]byte{1}, size))
+	writeMsg(&src, msgSame, nil)
+	writeJSON(&src, msgStats, CaptureStats{Window: 1, Loops: 2, Frames: 1, Same: 1, GrabMS: 40, GrabMaxMS: 55})
+	writeMsg(&src, msgSame, nil)
+	writeJSON(&src, msgEnd, reply{})
+	var dst bytes.Buffer
+	var got []CaptureStats
+	if err := copyFrames(&dst, &src, size, func(c CaptureStats) { got = append(got, c) }); err != nil {
+		t.Fatal(err)
+	}
+	if dst.Len() != 3*size {
+		t.Errorf("wrote %d bytes, want 3 frames", dst.Len())
+	}
+	if len(got) != 1 || got[0].Loops != 2 || got[0].GrabMS != 40 || got[0].FeedMS < 0 || got[0].FPS() != 2 {
+		t.Errorf("stats: %+v", got)
+	}
+}
+
+// TestCapTimer: averages per attempt and per changed frame, the longest
+// grab, and a fresh start after each report.
+func TestCapTimer(t *testing.T) {
+	t0 := time.Unix(100, 0)
+	ct := capTimer{since: t0}
+	ct.capture(40*time.Millisecond, 2*time.Millisecond, false)
+	ct.sent(true, 10*time.Millisecond)
+	ct.capture(60*time.Millisecond, 4*time.Millisecond, false)
+	ct.sent(false, 0)
+	ct.capture(20*time.Millisecond, 0, true)
+	if ct.due(t0.Add(500 * time.Millisecond)) {
+		t.Error("due after half a second")
+	}
+	c := ct.take(t0.Add(2 * time.Second))
+	if c.Loops != 3 || c.Frames != 1 || c.Same != 1 || c.Fails != 1 || c.GrabMS != 40 || c.GrabMaxMS != 60 || c.CmpMS != 2 || c.WriteMS != 10 || c.FPS() != 1.5 {
+		t.Errorf("stats: %+v", c)
+	}
+	if c2 := ct.take(t0.Add(3 * time.Second)); c2.Loops != 0 || c2.Window != 1 {
+		t.Errorf("after a report: %+v", c2)
 	}
 }
