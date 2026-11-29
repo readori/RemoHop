@@ -74,6 +74,14 @@ const (
 	// not below minAdaptFPS.
 	congestionSpan = 10 * time.Second
 	minAdaptFPS    = 10
+	// dropMemory is how long a lowered rate counts towards the wait before
+	// the next probe back up: every rate lowered in it (by congestion or
+	// by fitRate) beyond the first doubles the wait, up to eight times
+	// (see recoverWait).
+	dropMemory = 2 * time.Minute
+	// probeFailWindow: a frame rate that is lowered this soon after a
+	// probe raised it counts as that probe failing (see noteFPSCeil).
+	probeFailWindow = 20 * time.Second
 	// keyRestartGap spaces out encoder restarts made only to get a key
 	// frame; a request inside it is served when it ends (or by a key frame
 	// that comes first), not dropped.
@@ -127,6 +135,12 @@ func serveDesktop(ctx context.Context, c *peer.Conn, s peer.Stream, raw json.Raw
 		return err
 	}
 	h.conn = c
+	if q := peer.QUICConn(c); q != nil {
+		h.netRTT = func() (time.Duration, time.Duration) {
+			st := q.ConnectionStats()
+			return st.SmoothedRTT, st.MinRTT
+		}
+	}
 	h.startRealtime(opts)
 	// The owner can switch input off (and on again) while the session
 	// runs: it applies to this open stream at once, not just to the next.
@@ -503,6 +517,9 @@ type hostSession struct {
 	ceilAt      time.Time
 	ceilFails   int
 	congestion  []time.Time
+	// drops are when a rate was lowered, for the last dropMemory (see
+	// recoverWait).
+	drops []time.Time
 	// delivered: an encoder of this session has delivered a frame (the
 	// screen can be captured here). While it cannot be for now (paused,
 	// the reason), the session waits and retries (pause).
@@ -577,9 +594,31 @@ type hostSession struct {
 	encWinPipe   float64
 	encWinPipeN  int
 	slowSince    time.Time
-	fpsCeil      int // highest rate the pipeline sustained, 0 if unknown
-	fpsCeilAt    time.Time
-	limitWarn    string // why the rate is below the one asked for
+	// fpsCeil is the highest frame rate known to work (the pipeline
+	// sustained it, or it lies just below one that met congestion), 0 if
+	// none: probes back up stop there for fpsHold from fpsCeilAt, and go
+	// past it a step at a time after that (fpsProbe). fpsFails counts the
+	// probes past it that failed in a row, each doubling the hold;
+	// fpsProbedAt is when a probe last raised the rate, fpsPast whether
+	// that probe went past fpsCeil.
+	fpsCeil     int
+	fpsCeilAt   time.Time
+	fpsHold     time.Duration
+	fpsFails    int
+	fpsProbedAt time.Time
+	fpsPast     bool
+	limitWarn   string // why the rate is below the one asked for
+	// netRTT reports QUIC's smoothed and smallest round trip of the
+	// session's connection (nil when it is not QUIC); with what waits on
+	// the host to go out it tells a queue on the path from a viewer that
+	// is slow to acknowledge (consumerLate).
+	netRTT func() (smoothed, least time.Duration)
+	// The writer's latest video frame: how long it waited on the host
+	// before the stream took it, and when; and since when the writer has
+	// been in the stream's Write (0: it is not). Unix microseconds.
+	writeLagUS, writeDoneUS, writeBusyUS atomic.Int64
+	// lastWhy is why the running encoder was started (HostStats).
+	lastWhy string
 
 	// stats
 	sentFrames  int
@@ -1044,6 +1083,7 @@ func (h *hostSession) startEncoder() error {
 	if h.delivered {
 		p.stallAfter = restartStall.get()
 	}
+	prevStart := h.lastRestart
 	h.lastRestart = time.Now()
 	h.restartAt, h.keyOnly = time.Time{}, false
 	if overlap {
@@ -1051,9 +1091,17 @@ func (h *hostSession) startEncoder() error {
 	} else {
 		h.adopt(p)
 	}
+	h.lastWhy = h.takeWhy()
+	// With what the rate adaptation saw, so that a log shows why a
+	// session keeps restarting.
+	now := time.Now()
+	netQ, _ := h.pathQueue(now)
 	slog.Info("desktop: encoder started", "gen", p.gen, "encoder", h.enc.name, "capture", p.cfg.backend, "pointer", pointerText(p.cfg.noCursor),
 		"fps", h.fps, "bitrate", h.bitrate, "ten_bit", h.tenBitArgs, "gpu_chain", p.gpu, "path", h.pathSpeed(), "overlap", overlap,
-		"key_frames_on_demand", kf != nil, "region", regionText(p.region), "reason", h.takeWhy())
+		"key_frames_on_demand", kf != nil, "region", regionText(p.region), "reason", h.lastWhy,
+		"restarts_before", h.restarts, "since_last", sinceText(now, prevStart), "ack_ms", h.acks.srtt.Milliseconds(), "ack_floor_ms", h.acks.floor(now).Milliseconds(),
+		"path_queue_ms", netQ.Milliseconds(), "capture_ms", int(h.captureEW), "encode_ms", int(h.encodeEW),
+		"fps_ceiling", h.fpsCeil, "fps_fails", h.fpsFails, "bitrate_ceiling", h.ceilBitrate, "next_probe_wait", h.recoverWait(now))
 	slog.Debug("desktop: encoder arguments", "gen", p.gen, "args", strings.Join(args, " "))
 	go h.readEncoder(p, stdout)
 	return nil
@@ -1513,8 +1561,12 @@ func (h *hostSession) onFrame(f encFrame) {
 		// keeping up it only costs the skip to the next key frame.
 		// Frames queueing in front of the datagrams are congestion:
 		// QUIC's congestion control holds them back.
-		if now := time.Now(); !h.waitKey && (rtBusy || h.acks.queueing(now, h.framePeriod())) {
-			h.onCongestion(now, true)
+		// Late acks the path does not account for are the viewer's
+		// (consumerLate).
+		if now := time.Now(); !h.waitKey && rtBusy {
+			h.onCongestion(now, true, "frames queue in front of the datagrams")
+		} else if !h.waitKey && h.acks.queueing(now, h.framePeriod()) {
+			h.onCongestion(now, !h.consumerLate(now), "the window is full: "+h.ackCause(now))
 		}
 		h.waitKey = true
 		h.dropped++
@@ -1654,8 +1706,9 @@ func (h *hostSession) sendHello() bool {
 // consumer cannot keep up; link says it may be the network) or the client
 // reports it is behind (its decoder is short of CPU). Automatic bitrate
 // backs off for the former, never below a quarter of its target; repeated
-// congestion of either kind lowers the frame rate.
-func (h *hostSession) onCongestion(now time.Time, link bool) {
+// congestion of either kind lowers the frame rate. cause says what was
+// seen, for the reason of the restart.
+func (h *hostSession) onCongestion(now time.Time, link bool, cause string) {
 	h.lastDrop = now
 	if now.Sub(h.start) < startupGrace {
 		// A viewer that is still setting up its decoder (and decoding
@@ -1663,6 +1716,7 @@ func (h *hostSession) onCongestion(now time.Time, link bool) {
 		// do not lower the quality for the rest of the session.
 		return
 	}
+	lowered := false
 	if link && h.opts.Bitrate == 0 {
 		// Remember what the link could not carry: probing back up slows
 		// down near it (adapt).
@@ -1672,7 +1726,9 @@ func (h *hostSession) onCongestion(now time.Time, link bool) {
 			h.ceilFails = 0
 		}
 		h.ceilBitrate, h.ceilAt = h.bitrate, now
+		before := h.bitrate
 		h.bitrate = max(minAutoBitrate, h.floorBitrate(), int64(float64(h.bitrate)*backoffFactor))
+		lowered = h.bitrate != before
 	}
 	recent := h.congestion[:0]
 	for _, t := range h.congestion {
@@ -1682,12 +1738,26 @@ func (h *hostSession) onCongestion(now time.Time, link bool) {
 	}
 	h.congestion = append(recent, now)
 	if len(h.congestion) >= 2 && h.fps > minAdaptFPS {
-		h.fps = max(minAdaptFPS, h.fps*2/3)
+		failed, ceil := h.fps, 0
+		if h.probingPast(now) && h.fpsCeil < h.fps {
+			// A probe past the rate that worked failed: back to it.
+			h.fps, ceil = h.fpsCeil, h.fpsCeil
+		} else {
+			// Probes come back to just below the rate that failed, and
+			// past it only after a while (fpsProbe).
+			h.fps = max(minAdaptFPS, h.fps*2/3)
+			ceil = max(h.fps, failed*9/10)
+		}
 		h.congestion = h.congestion[:0]
+		h.noteFPSCeil(now, ceil, ceilHold)
 		if h.opts.Bitrate == 0 {
 			h.bitrate = min(h.bitrate, h.targetBitrate())
 		}
-		h.restartFor(now, "repeated congestion: a lower frame rate")
+		h.restartFor(now, fmt.Sprintf("repeated congestion (%s): a lower frame rate, %d fps", cause, h.fps))
+		lowered = true
+	}
+	if lowered {
+		h.noteDrop(now)
 	}
 }
 
@@ -1708,31 +1778,52 @@ func (h *hostSession) adapt(now time.Time) {
 		h.requestKeyframe(now)
 	}
 	// Acks coming back ever later: a queue is building. Lower the rate
-	// before the window fills and frames have to be dropped.
-	// Frames queueing in front of the datagrams say the same.
-	if !h.waitKey && (h.acks.sustainedQueue(now, h.framePeriod()) || h.rtQueueing(now, h.framePeriod())) && now.Sub(h.lastDrop) > 2*time.Second {
-		h.acks.highFrom = time.Time{}
-		before, fps := h.bitrate, h.fps
-		h.onCongestion(now, true)
-		if h.bitrate != before && h.fps == fps {
-			h.restartFor(now, "acks come back ever later: a lower bitrate")
+	// before the window fills and frames have to be dropped. Frames
+	// queueing in front of the datagrams say the same. But acks that come
+	// back late while the network and the host's sending queue nothing
+	// are a viewer slow to decode (on a weak machine, or the host's own
+	// screen viewed on the host): a lower bitrate does not help it, and
+	// lowering it each time left the bitrate at its floor; it is taken as
+	// the viewer reporting it is behind, which lowers the frame rate when
+	// it repeats.
+	if !h.waitKey {
+		cause, link := "", true
+		switch {
+		case h.acks.sustainedQueue(now, h.framePeriod()):
+			cause = h.ackCause(now)
+			link = !h.consumerLate(now)
+		case h.rtQueueing(now, h.framePeriod()):
+			cause = "frames queue in front of the datagrams"
+		}
+		if cause != "" && now.Sub(h.lastDrop) > 2*time.Second {
+			h.acks.highFrom = time.Time{}
+			before, fps := h.bitrate, h.fps
+			h.onCongestion(now, link, cause)
+			if h.bitrate != before && h.fps == fps {
+				h.restartFor(now, cause+": a lower bitrate")
+			}
 		}
 	}
-	wait := recoverAfter
-	if h.lan {
-		wait = lanRecoverAfter
-	}
+	h.settleProbe(now)
+	wait := h.recoverWait(now)
 	if !h.restartAt.IsZero() || now.Sub(h.lastDrop) < wait || now.Sub(h.lastRestart) < wait {
 		return
 	}
 	changed := false
 	if h.fps < h.opts.FPS {
-		up := min(h.opts.FPS, h.fps*3/2)
-		if h.fpsCeil > 0 && now.Sub(h.fpsCeilAt) < fitCeilingLife {
-			up = min(up, h.fpsCeil)
-		}
-		if up > h.fps {
-			h.fps = up
+		if up := h.fpsProbe(now); up > h.fps {
+			// The automatic bitrate follows the frame rate where only
+			// the frame rate held it down, in the same restart.
+			follow := h.opts.Bitrate == 0 && h.bitrate >= h.targetBitrate()
+			h.fpsPast = h.fpsCeil > 0 && up > h.fpsCeil
+			h.fps, h.fpsProbedAt = up, now
+			if follow {
+				b := h.targetBitrate()
+				if h.ceilBitrate > 0 && now.Sub(h.ceilAt) < ceilLife {
+					b = min(b, max(h.bitrate, h.ceilBitrate*9/10))
+				}
+				h.bitrate = max(h.bitrate, b)
+			}
 			changed = true
 		}
 		if h.fps >= h.opts.FPS {
@@ -1740,13 +1831,13 @@ func (h *hostSession) adapt(now time.Time) {
 		}
 	}
 	if target := h.targetBitrate(); h.opts.Bitrate == 0 && h.bitrate < target {
-		if next, ok := h.probeBitrate(now, target); ok {
+		if next, ok := h.probeBitrate(now, target); ok && next > h.bitrate {
 			h.bitrate = next
 			changed = true
 		}
 	}
 	if changed {
-		h.restartFor(now, "probing the frame rate or bitrate back up")
+		h.restartFor(now, fmt.Sprintf("probing the frame rate or bitrate back up: %d fps, %.1f Mbit/s", h.fps, float64(h.bitrate)/1e6))
 	}
 }
 
@@ -1759,7 +1850,8 @@ func (h *hostSession) adapt(now time.Time) {
 // below the rate that last caused congestion (ceilBitrate, remembered for
 // ceilLife), and probes past it only after ceilHold without congestion
 // (doubled for every probe in a row that failed, up to eight times) and by
-// 1.1 at a time.
+// 1.1 at a time. A climb that would stop short of that mark by less than
+// 1.3 goes all the way at once: one restart fewer.
 func (h *hostSession) probeBitrate(now time.Time, target int64) (int64, bool) {
 	next := min(target, int64(float64(h.bitrate)*recoverFactor))
 	if h.ceilBitrate == 0 || now.Sub(h.ceilAt) > ceilLife {
@@ -1767,6 +1859,9 @@ func (h *hostSession) probeBitrate(now time.Time, target int64) (int64, bool) {
 	}
 	near := h.ceilBitrate * 9 / 10
 	if h.bitrate < near {
+		if float64(near) <= float64(h.bitrate)*1.3 {
+			return min(target, near), true
+		}
 		return min(next, near), true
 	}
 	if now.Sub(h.lastDrop) < ceilHold<<min(h.ceilFails, 3) {
@@ -1809,13 +1904,15 @@ func (h *hostSession) fitRate(now time.Time) {
 		return
 	}
 	slog.Debug("desktop: pipeline falls behind its source; lowering the frame rate", "delivered_fps", rate, "late_ms", late, "fps", fps)
-	h.fps, h.fpsCeil, h.fpsCeilAt = fps, fps, now
+	h.fps = fps
+	h.noteFPSCeil(now, fps, fitCeilingLife)
+	h.noteDrop(now)
 	h.limitWarn = fmt.Sprintf("the host's capture and encoder keep up with about %.0f fps at %s, so it streams %d fps: more would only queue frames and add latency",
 		rate, h.sizeText(), fps)
 	if h.opts.Bitrate == 0 {
 		h.bitrate = min(h.bitrate, h.targetBitrate())
 	}
-	h.restartFor(now, "the pipeline falls behind its source: a lower frame rate")
+	h.restartFor(now, fmt.Sprintf("the pipeline falls behind its source (%.0f fps delivered, %.0f ms late): a lower frame rate, %d fps", rate, late, fps))
 }
 
 // sizeText is the output size, for messages.
@@ -2132,7 +2229,7 @@ func (h *hostSession) onControl(c Control) {
 		// Deltas would only be skipped on the other side: stop sending
 		// them until a key frame, and slow down.
 		if !h.waitKey {
-			h.onCongestion(now, false)
+			h.onCongestion(now, false, "the viewer reports it cannot keep up")
 		}
 		h.waitKey = true
 	case ctlCursor:
@@ -2184,7 +2281,8 @@ func (h *hostSession) onControl(c Control) {
 		}
 		h.opts = next
 		h.fps = next.FPS
-		h.fpsCeil, h.limitWarn = 0, ""
+		h.resetFPSCeil()
+		h.drops, h.limitWarn = nil, ""
 		h.bitrate = h.targetBitrate()
 		h.restartFor(now, "the viewer changed the settings")
 	}
@@ -2202,6 +2300,7 @@ func (h *hostSession) sendStats(now time.Time) {
 		CaptureMS:  h.captureEW,
 		EncodeMS:   h.encodeEW,
 		Restarts:   h.restarts,
+		RestartWhy: h.lastWhy,
 		ForcedKeys: h.forcedKeys,
 		Paused:     h.paused,
 		AckMS:      float64(h.acks.srtt.Microseconds()) / 1000,
@@ -2252,9 +2351,19 @@ func (h *hostSession) writer() {
 		case <-h.ctx.Done():
 			return
 		case msg := <-h.out:
-			if _, err := h.s.Write(msg); err != nil {
+			h.writeBusyUS.Store(time.Now().UnixMicro())
+			_, err := h.s.Write(msg)
+			h.writeBusyUS.Store(0)
+			if err != nil {
 				h.werr = err
 				return
+			}
+			if len(msg) >= 5+frameHeaderLen && msg[4] == frameVideo {
+				// How long the frame waited on the host (sendQueue).
+				now := time.Now().UnixMicro()
+				hdr, _ := parseFrameHeader(msg[5:])
+				h.writeLagUS.Store(max(0, now-hdr.sent))
+				h.writeDoneUS.Store(now)
 			}
 		}
 	}

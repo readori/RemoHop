@@ -83,7 +83,7 @@ func TestBitrateProbeHoldsBelowCeiling(t *testing.T) {
 	for now := t0; now.Before(t0.Add(10 * time.Minute)); now = now.Add(100 * time.Millisecond) {
 		if h.bitrate > capacity && now.Sub(h.lastRestart) > 3*time.Second {
 			congestions++
-			h.onCongestion(now, true)
+			h.onCongestion(now, true, "test")
 			h.scheduleRestart(now)
 		}
 		h.adapt(now)
@@ -132,7 +132,7 @@ func TestBitrateLAN(t *testing.T) {
 	capacity := fast / 3
 	for now := t0; now.Before(t0.Add(5 * time.Minute)); now = now.Add(100 * time.Millisecond) {
 		if h.bitrate > capacity && now.Sub(h.lastRestart) > 3*time.Second {
-			h.onCongestion(now, true)
+			h.onCongestion(now, true, "test")
 			h.scheduleRestart(now)
 		}
 		h.adapt(now)
@@ -146,7 +146,7 @@ func TestBitrateLAN(t *testing.T) {
 
 	// A clean link after one congestion event.
 	h = newLAN()
-	h.onCongestion(t0, true)
+	h.onCongestion(t0, true, "test")
 	target := h.targetBitrate()
 	var back time.Duration
 	for now := t0; now.Before(t0.Add(5 * time.Minute)); now = now.Add(100 * time.Millisecond) {
