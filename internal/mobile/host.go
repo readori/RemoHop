@@ -254,8 +254,25 @@ func (p screenProxy) StartScreen(maxSize, fps int, bitrate int64) error {
 	if s == nil {
 		return errors.New("screen sharing is not available on this device")
 	}
-	return s.StartScreen(maxSize, fps, bitrate)
+	err := s.StartScreen(maxSize, fps, bitrate)
+	if err != nil && strings.Contains(err.Error(), notSharingYet) {
+		// The owner has not accepted the system's screen recording
+		// prompt yet: viewers are told they wait for someone at the
+		// phone, not for a fault.
+		return waitingForOwner{err}
+	}
+	return err
 }
+
+// waitingForOwner is the native error, as it reads, marked as
+// desktop.ErrWaitingForOwner.
+type waitingForOwner struct{ error }
+
+func (e waitingForOwner) Unwrap() []error { return []error{e.error, desktop.ErrWaitingForOwner} }
+
+// notSharingYet is in the error the Android app's StartScreen returns
+// until its owner allows screen recording (ScreenCapture.kt).
+const notSharingYet = "has not started screen sharing"
 
 func (p screenProxy) StopScreen() {
 	if s := p.src(); s != nil {

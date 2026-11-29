@@ -45,7 +45,9 @@ type ScreenSource interface {
 	// frames per second, aiming at bitrate bits per second. The encoded
 	// frames come back through Screen.PushFrame. An error means the screen
 	// cannot be captured now (its owner has not allowed it, for example);
-	// the sessions report it and ask again a little later.
+	// the sessions report it and ask again a little later. An error that
+	// wraps ErrWaitingForOwner says that someone at the device must still
+	// allow it, which viewers are told (HostStats.WaitingOwner).
 	StartScreen(maxSize, fps int, bitrate int64) error
 	// StopScreen stops capturing: nobody watches any more.
 	StopScreen()
@@ -71,6 +73,11 @@ type InputSink interface {
 	// control in the middle of a gesture).
 	ReleaseAll()
 }
+
+// ErrWaitingForOwner is wrapped by a ScreenSource's StartScreen error when
+// the screen cannot be captured until someone at the device allows it
+// (Android's screen recording prompt, say).
+var ErrWaitingForOwner = errors.New("waiting for the device's owner to allow screen sharing")
 
 // ScreenConfig configures NewScreen.
 type ScreenConfig struct {
@@ -127,9 +134,11 @@ type Screen struct {
 	started  bool
 	applied  screenParams
 	startErr string
-	lastTry  time.Time
-	keyAt    time.Time
-	keyWant  bool
+	// startOwner: the last start failed with ErrWaitingForOwner.
+	startOwner bool
+	lastTry    time.Time
+	keyAt      time.Time
+	keyWant    bool
 	// The stream: its configuration (a new one for every new SPS or PPS)
 	// and the parameter sets seen most recently.
 	conf     *streamConf
@@ -340,11 +349,12 @@ func (sc *Screen) requestKeyframe() {
 	sc.poke()
 }
 
-// status says whether the source runs and, if it cannot start, why.
-func (sc *Screen) status() (started bool, why string) {
+// status says whether the source runs and, if it cannot start, why, and
+// whether it waits for someone at the device to allow it.
+func (sc *Screen) status() (started bool, why string, owner bool) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
-	return sc.started, sc.startErr
+	return sc.started, sc.startErr, sc.startOwner
 }
 
 // want is what the subscribers ask of the encoder together.
@@ -401,12 +411,12 @@ func (sc *Screen) loop() {
 				if sc.startErr != err.Error() {
 					sc.log.Info("desktop: the screen cannot be captured yet", "err", err)
 				}
-				sc.started, sc.startErr = false, err.Error()
+				sc.started, sc.startErr, sc.startOwner = false, err.Error(), errors.Is(err, ErrWaitingForOwner)
 			} else {
 				if !sc.started {
 					sc.log.Info("desktop: provided screen started", "max_size", want.maxSize, "fps", want.fps, "bitrate", want.bitrate)
 				}
-				sc.started, sc.startErr, sc.applied = true, "", want
+				sc.started, sc.startErr, sc.startOwner, sc.applied = true, "", false, want
 				sc.keyAt = now // a (re)started encoder begins with a key frame
 				sc.keyWant = false
 			}
@@ -451,7 +461,7 @@ func (sc *Screen) stopIfIdle() bool {
 		return false
 	}
 	started := sc.started
-	sc.started, sc.running, sc.startErr, sc.applied = false, false, "", screenParams{}
+	sc.started, sc.running, sc.startErr, sc.startOwner, sc.applied = false, false, "", false, screenParams{}
 	sc.conf, sc.sps, sc.pps = nil, nil, nil // the next start brings its own
 	sc.mu.Unlock()
 	if started {
@@ -580,7 +590,10 @@ type providedSession struct {
 	congestion []time.Time
 	paused     string
 	pausedAt   time.Time
-	startedAt  time.Time // when the source was first seen running
+	// waitOwner: paused because someone at the device must allow the
+	// screen first.
+	waitOwner bool
+	startedAt time.Time // when the source was first seen running
 
 	sentFrames  int
 	sentBytes   int64
@@ -784,7 +797,7 @@ func (p *providedSession) ended() error {
 }
 
 func (p *providedSession) onTick(now time.Time) error {
-	started, why := p.sc.status()
+	started, why, owner := p.sc.status()
 	switch {
 	case started && p.startedAt.IsZero():
 		p.startedAt = now
@@ -792,13 +805,13 @@ func (p *providedSession) onTick(now time.Time) error {
 		if p.pausedAt.IsZero() {
 			p.pausedAt = now
 		}
-		p.paused = why
+		p.paused, p.waitOwner = why, owner
 		if now.Sub(p.pausedAt) > providedWaitLimit {
 			return fmt.Errorf("the device's screen could not be captured: %s", why)
 		}
 	}
 	if started {
-		p.paused, p.pausedAt = "", time.Time{}
+		p.paused, p.pausedAt, p.waitOwner = "", time.Time{}, false
 	}
 	if !p.gotFrame && !p.startedAt.IsZero() && now.Sub(p.startedAt) > providedFirstFrame {
 		return fmt.Errorf("the device's encoder delivered no video within %v", providedFirstFrame)
@@ -1045,8 +1058,10 @@ func (p *providedSession) sendStats(now time.Time) {
 		Dropped:  p.dropped,
 		InFlight: int(p.seq - p.acked),
 		Paused:   p.paused,
-		AckMS:    float64(p.acks.srtt.Microseconds()) / 1000,
-		WindowMS: float64(p.acks.window(now).Milliseconds()),
+		// Before the first Hello this tells the viewer what Open waits for.
+		WaitingOwner: p.waitOwner,
+		AckMS:        float64(p.acks.srtt.Microseconds()) / 1000,
+		WindowMS:     float64(p.acks.window(now).Milliseconds()),
 	}
 	p.rtStats(&st)
 	p.sentFrames, p.sentBytes, p.lastStatsAt = 0, 0, now

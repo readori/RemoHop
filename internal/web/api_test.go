@@ -38,11 +38,21 @@ func newRig(t *testing.T, o peertest.Options) *rig {
 // peer.HostServices).
 func newRigServing(t *testing.T, o peertest.Options, services *peer.Registry) *rig {
 	t.Helper()
+	return newRigConfig(t, o, services, nil)
+}
+
+// newRigConfig is newRigServing with the gateway's Config changed by edit.
+func newRigConfig(t *testing.T, o peertest.Options, services *peer.Registry, edit func(*Config)) *rig {
+	t.Helper()
 	testEnv(t)
 	d := &dialer{t: t, opts: o, services: services}
-	s := startServer(t, Config{Dial: d.dial, Peers: func() ([]PeerInfo, error) {
+	cfg := Config{Dial: d.dial, Peers: func() ([]PeerInfo, error) {
 		return []PeerInfo{{Target: "123456789", Alias: "box", Paired: true}}, nil
-	}})
+	}}
+	if edit != nil {
+		edit(&cfg)
+	}
+	s := startServer(t, cfg)
 	c := newLoopbackClient(t, s)
 	c.newSession()
 	return &rig{client: c, d: d, key: c.connect("123 456 789", "hostpw")}

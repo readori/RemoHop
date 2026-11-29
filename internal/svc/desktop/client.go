@@ -734,6 +734,12 @@ func (s *Session) readLoop(first chan<- error) {
 		case frameStats:
 			var st HostStats
 			if json.Unmarshal(payload, &st) == nil {
+				if !gotHello && s.opts.Waiting != nil {
+					// The host cannot start yet and says why: Open is
+					// still waiting.
+					st.Paused = sanitize(st.Paused, 500)
+					s.opts.Waiting(st)
+				}
 				s.mu.Lock()
 				s.hostSends = st.FPS >= 1 || st.InFlight > 0
 				if (st.Transport == TransportRealtime || st.Transport == TransportStream) && st.Transport != s.transport {

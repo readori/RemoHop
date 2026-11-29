@@ -31,6 +31,10 @@
 
   let ws = null, decoder = null, cfg = null, hello = null, gen = 0, conn = null;
   let configuring = false, pending = [], waitKey = true, ended = false;
+  // shownConn: the connection whose picture and Stats the tab holds (see
+  // wipe). gone: the host session itself has ended, so Reconnect has to
+  // connect to the host again rather than reopen the desktop.
+  let shownConn = null, gone = false;
   // viewOnly is the user's choice (the checkbox); a host that gives no
   // input makes the session view-only without changing it, so the next
   // session (to that host once fixed, or to another) has input again.
@@ -56,6 +60,10 @@
   window.remohopDesktop = {stats: () => Object.assign({}, stats, {hello, configured: !!decoder && decoder.state === 'configured'}),
                           cursor: () => cursorInfo(),
                           audio: () => Object.assign({}, sound.stats(), {on: sound.on, muted: sound.muted, wanted: au.wanted, ctxState: sound.ctxState()})};
+  // How long a connect may go without the host's hello: after soft the
+  // page offers Retry and Cancel, after hard it gives up (see "Connecting").
+  // Tests shorten them through window.remohopDesktop.timings.
+  const timings = window.remohopDesktop.timings = {soft: 15000, hard: 75000};
 
   // The frame rate asked of the host: the menu's choice, or with Auto the
   // display's refresh rate when it is high (90, 120 Hz and more, capped at
@@ -78,8 +86,16 @@
   const wantFPS = () => { const v = +$('d-fps').value; return v || (displayHz >= 85 ? Math.min(displayHz, 120) : 60); };
   try { const v = localStorage.getItem('sd.fps'); if (v && [...$('d-fps').options].some(o => o.value === v)) $('d-fps').value = v; } catch (e) { /* storage off */ }
 
-  // msg shows key (with vars) over the picture; no key clears it.
-  const msg = (key, vars, canRetry) => { SD.say($('d-msg'), key, vars); $('d-reconnect').hidden = !canRetry; };
+  // msg shows key (with vars) over the picture; no key clears it. What
+  // was added under the message (Details, the buttons of a slow connect)
+  // goes with it.
+  const msg = (key, vars, canRetry) => {
+    const box = $('d-msg');
+    SD.say($('d-msgtext'), key, vars);
+    for (const el of [...box.children]) if (el.id !== 'd-msgtext') el.remove();
+    box.hidden = !key;
+    $('d-reconnect').hidden = !canRetry;
+  };
   const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
   // toast shows key (with vars) for a few seconds: hints, never fine
   // print under the controls.
@@ -199,15 +215,85 @@
   const requestKey = force => keyMsg.send(force);
   setInterval(() => { if (skippedSeq >= 0 && (!decoder || decoder.decodeQueueSize === 0)) { send({type: 'ack', seq: skippedSeq}); skippedSeq = -1; } }, 50);
 
+  // ---- Connecting. The page says what it waits for, in stages: opening
+  // the session (until the gateway answers), the host starting its screen
+  // (the gateway's "waiting"), and, when the host says so, someone at the
+  // host allowing it, or the host's own words for why it cannot start yet.
+  // After timings.soft without a hello it offers Retry and Cancel, with
+  // why it can take that long behind ⓘ; after timings.hard it gives up and
+  // says so (the gateway gives up a little later, desktopOpenTimeout). The
+  // messages start with "Connecting" ("正在" in Chinese): the apps' tests
+  // wait for the page to settle on that.
+  const wait = {stage: null, detail: '', slow: false, why: false, soft: 0, hard: 0};
+  const STAGES = {opening: 'd.st.opening', screen: 'd.st.screen', approval: 'd.st.approval', host: 'd.st.host'};
+  function stopWaiting() {
+    clearTimeout(wait.soft); clearTimeout(wait.hard);
+    wait.soft = wait.hard = 0; wait.stage = null; wait.slow = false;
+  }
+  function startWaiting(my) {
+    stopWaiting();
+    Object.assign(wait, {stage: 'opening', detail: '', why: false});
+    wait.soft = setTimeout(() => { if (my === gen && wait.stage) { wait.slow = true; showWaiting(); } }, timings.soft);
+    wait.hard = setTimeout(() => { if (my === gen && wait.stage) giveUp(); }, timings.hard);
+    showWaiting();
+  }
+  function onWaiting(m) {
+    if (!wait.stage) return; // the picture is there already
+    wait.stage = m.reason === 'approval' || m.reason === 'host' ? m.reason : 'screen';
+    wait.detail = String(m.detail || '').slice(0, 300);
+    showWaiting();
+  }
+  function showWaiting() {
+    msg(STAGES[wait.stage], wait.stage === 'host' ? {s: wait.detail} : null, false);
+    if (wait.slow) actions(true);
+  }
+  // actions adds Retry (and Cancel while still waiting) under the message,
+  // and ⓘ, which shows why connecting can take long.
+  function actions(cancel) {
+    const box = $('d-msg'), row = document.createElement('div');
+    row.className = 'msgact';
+    const button = (key, fn, cls) => {
+      const b = document.createElement('button');
+      b.type = 'button'; if (cls) b.className = cls;
+      SD.say(b, key);
+      b.addEventListener('click', fn);
+      row.appendChild(b);
+      return b;
+    };
+    button('d.retry', () => open(), 'primary');
+    if (cancel) button('d.cancel', cancelWaiting, 'secondary');
+    const info = button('d.why.btn', () => {
+      wait.why = why.hidden; why.hidden = !wait.why;
+      info.setAttribute('aria-expanded', String(wait.why));
+    }, 'infobtn');
+    SD.sayAttr(info, 'aria-label', 'd.why.label'); SD.sayAttr(info, 'title', 'd.why.label');
+    info.setAttribute('aria-expanded', String(wait.why));
+    const why = document.createElement('p');
+    why.className = 'msgwhy'; why.hidden = !wait.why;
+    SD.say(why, 'd.why');
+    box.append(row, why);
+  }
+  // cancelWaiting: the user stopped waiting.
+  function cancelWaiting() {
+    gen++; close(false); ended = true;
+    msg('d.canceled', null, true);
+  }
+  // giveUp: no hello within timings.hard.
+  function giveUp() {
+    gen++; close(false); ended = true; wipe();
+    msg('d.timeout', null, true);
+    actions(false);
+  }
+
   async function open() {
     const my = ++gen;
     close(false);
-    ended = false;
-    msg('d.connecting', null, false);
+    ended = false; gone = false;
+    startWaiting(my);
     let t, dec;
-    try { [t, dec] = await Promise.all([SD.ticket('ws'), decodable()]); } catch (e) { msg('raw', {s: SD.errVar(e)}, true); return; }
+    try { [t, dec] = await Promise.all([SD.ticket('ws'), decodable()]); } catch (e) { if (my === gen) { stopWaiting(); msg('raw', {s: SD.errVar(e)}, true); } return; }
     if (my !== gen) return;
-    if (!dec.decode.length) { msg('d.nocodec', null, false); return; }
+    if (!dec.decode.length) { stopWaiting(); msg('d.nocodec', null, false); return; }
     openedViewOnly = viewOnly;
     const params = {t, c: conn, decode: dec.decode.join(','), view_only: viewOnly ? '1' : '0'};
     if (dec.decode10.length) params.decode10 = dec.decode10.join(',');
@@ -226,10 +312,42 @@
       else if (A.isAudio(e.data)) sound.packet(e.data);
       else onVideo(e.data);
     };
-    sock.onclose = () => { if (my !== gen) return; releaseAll(); resetDecoder(); resetCursor(); stopSound(); if (!ended) msg('d.disconnected', null, true); };
+    sock.onclose = () => {
+      if (my !== gen) return;
+      stopWaiting(); releaseAll(); resetDecoder(); resetCursor(); stopSound();
+      if (ended) return;
+      msg('d.disconnected', null, true);
+      // The host session itself may have gone: the app's state follows.
+      if (SD.heartbeat) SD.heartbeat();
+    };
+  }
+
+  // wipe forgets the picture and everything shown about a session: the
+  // canvas's pixels (and a region's base picture), the Stats text, the
+  // monitor menu, the paused banner, the zoom and the sound. For another
+  // host, and for a session that ended: nothing of it may show under the
+  // next one's message. A drop (the gateway's socket closed, the host
+  // session is being re-established) keeps the last picture of the same
+  // host, dimmed under the message, until the session is back.
+  function wipe() {
+    if (shown) { shown.close(); shown = null; }
+    shownRegion = null; base = null;
+    hello = null; hostInput = false; cfg = null;
+    view.z = 1; view.x = 0; view.y = 0;
+    src = {w: 16, h: 9};
+    Object.assign(stats, {decoded: 0, skipped: 0, errors: 0, fps: 0, mbps: 0, latency: 0, rtt: 0, host: null, rt: null, wf: 0, wb: 0, bytes: 0});
+    samples = [];
+    $('d-hud').textContent = '';
+    const ds = $('d-display'); ds.textContent = ''; ds.hidden = true;
+    $('d-paused').hidden = true;
+    au.wanted = false; stopSound();
+    lockButtons(); tenBitOption();
+    layout();
+    g.fillStyle = '#000'; g.fillRect(0, 0, canvas.width, canvas.height);
   }
 
   function close(clear) {
+    stopWaiting();
     if (ws) { try { ws.close(); } catch (e) { /* ignore */ } ws = null; }
     roi.sent = null; clearTimeout(roi.timer);
     resetDecoder(); cfg = null; resetCursor(); stopSound();
@@ -238,6 +356,7 @@
 
   function onText(m) {
     if (m.type === 'hello') onHello(m);
+    else if (m.type === 'waiting') onWaiting(m);
     else if (m.type === 'cursor') onCursor(m);
     else if (m.type === 'decode_error') { if (fallbackDone) fallbackDone(m); }
     else if (m.type === 'audio') onAudio(m);
@@ -255,11 +374,23 @@
       if (why) SD.say(p, 'd.paused', {s: why});
       p.hidden = !why;
     } else if (m.type === 'end') {
-      ended = true;
+      // code (from newer gateways): conn_lost, the connection to the host
+      // dropped; reconnecting, it is being re-established; host_disconnected
+      // and disconnected, the host session is over; timeout, the host did
+      // not start in time.
+      ended = true; stopWaiting();
       $('d-paused').hidden = true;
+      const drop = m.code === 'conn_lost' || m.code === 'reconnecting';
+      gone = m.code === 'host_disconnected' || m.code === 'disconnected';
+      if (!drop) wipe();
       if (m.refused) msg('d.refused', {err: m.error}, true);
+      else if (m.code === 'reconnecting') msg('d.st.reconnecting', null, false);
+      else if (m.code === 'conn_lost') msg('d.connlost', null, true);
+      else if (m.code === 'timeout') { msg('d.timeout', null, true); actions(false); }
+      else if (gone) msg('d.gone', {err: m.error || {k: 'd.closed'}}, true);
       else ended_(m.error);
       if (ws) ws.close();
+      if ((drop || gone) && SD.heartbeat) SD.heartbeat();
     }
   }
   // ended_ shows why the session ended: the message's first part, with the
@@ -280,6 +411,7 @@
   }
 
   async function onHello(h) {
+    stopWaiting();
     const prev = hello;
     hello = h;
     roiHello(prev, h);
@@ -1013,6 +1145,8 @@
   }
   const onStage = (type, fn) => stage.addEventListener(type, e => {
     if (e.pointerType !== 'touch') return;
+    // The message's own controls (Retry, Cancel, ⓘ, Details) take taps.
+    if (e.target.closest && e.target.closest('#d-msg :is(button, summary)')) return;
     e.stopPropagation();
     if (e.cancelable) e.preventDefault();
     fn(e);
@@ -1112,7 +1246,9 @@
   $('d-fit').addEventListener('click', () => { if (fit && view.z > 1.001) { resetZoom(); return; } fit = !fit; $('d-fit').setAttribute('aria-pressed', String(fit)); SD.say($('d-fit'), fit ? 'd.fit' : 'd.actual'); layout(); });
   $('d-key').addEventListener('click', () => { requestKey(true); canvas.focus(); });
   $('d-stats').addEventListener('click', () => { const h = $('d-hud'); h.hidden = !h.hidden; $('d-stats').setAttribute('aria-pressed', String(!h.hidden)); });
-  $('d-reconnect').addEventListener('click', open);
+  // Reconnect reopens the desktop, or after the host session itself ended,
+  // connects to the host again (app.js).
+  $('d-reconnect').addEventListener('click', () => { if (gone && SD.connectAgain) SD.connectAgain(conn); else open(); });
   $('d-askctl').addEventListener('click', async () => {
     const b = $('d-askctl'), c = conn;
     b.disabled = true;
@@ -1218,7 +1354,22 @@
   document.addEventListener('fullscreenchange', () => SD.say($('d-fs'), document.fullscreenElement ? 'd.exitfs' : 'd.fs'));
 
   SD.tabs.desktop = {
-    show(c) { conn = c; $('d-viewonly').checked = viewOnly; $('d-viewonly').disabled = false; layout(); open(); },
+    show(c) {
+      conn = c;
+      // Another host (or session) than the picture is of: none of it
+      // shows, its own connecting starts on an empty stage.
+      if (c !== shownConn) { wipe(); shownConn = c; }
+      $('d-viewonly').checked = viewOnly; $('d-viewonly').disabled = false; layout(); open();
+    },
+    // ended: the host session of c is over (app.js): the host ended it
+    // (host_disconnected) or it could not be re-established. The tab says
+    // so, with Reconnect, rather than waiting for a desktop.
+    ended(c, err) {
+      gen++; close(false); conn = c; shownConn = c; wipe();
+      ended = true; gone = true;
+      if (err && err.code === 'host_disconnected') msg('d.hostended', null, true);
+      else msg('d.lost', {err: (err && err.message) || {k: 'd.closed'}}, true);
+    },
     hide() {
       gen++; close(true); hello = null; hostInput = false; lockButtons();
       au.wanted = false; audioButtons(); // another host: its sound only if asked for

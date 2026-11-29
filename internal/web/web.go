@@ -175,6 +175,9 @@ type Config struct {
 	PageIdle           time.Duration // loopback: no page heartbeat for this long closes the session, default 15m (a laptop's nap or a paused background tab survives)
 	SessionIdle        time.Duration // password mode: idle logout, default 30m
 	SessionTTL         time.Duration // password mode: absolute lifetime, default 12h
+	// desktopOpen bounds the wait for a desktop's first hello; 0 means
+	// desktopOpenTimeout. For tests.
+	desktopOpen time.Duration
 
 	Now    func() time.Time
 	Logger *slog.Logger

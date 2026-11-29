@@ -3,6 +3,7 @@ package mobile
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -806,5 +807,28 @@ func TestHostModeReloadOwnPassword(t *testing.T) {
 	StopHost()
 	if err := ReloadHostPassword(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// refusingScreen is a native screen that cannot start, saying why.
+type refusingScreen struct{ why string }
+
+func (r refusingScreen) StartScreen(maxSize, fps int, bitrate int64) error { return errors.New(r.why) }
+func (refusingScreen) StopScreen()                                         {}
+func (refusingScreen) RequestKeyframe()                                    {}
+func (refusingScreen) SetBitrate(int64)                                    {}
+
+// The Android app's "not started yet" is marked as waiting for the owner
+// (viewers are told so), its words unchanged; another failure is not.
+func TestScreenWaitsForOwner(t *testing.T) {
+	t.Cleanup(func() { SetScreenSource(nil) })
+	const why = "java.lang.IllegalStateException: the phone's owner has not started screen sharing yet"
+	SetScreenSource(refusingScreen{why})
+	if err := (screenProxy{}).StartScreen(1920, 60, 1e6); !errors.Is(err, desktop.ErrWaitingForOwner) || err.Error() != why {
+		t.Fatalf("%v", err)
+	}
+	SetScreenSource(refusingScreen{"the encoder failed"})
+	if err := (screenProxy{}).StartScreen(1920, 60, 1e6); err == nil || errors.Is(err, desktop.ErrWaitingForOwner) {
+		t.Fatalf("another failure: %v", err)
 	}
 }
