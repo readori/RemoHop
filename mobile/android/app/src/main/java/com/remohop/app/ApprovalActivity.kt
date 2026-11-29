@@ -73,6 +73,9 @@ class ApprovalActivity : AppCompatActivity() {
     /** The request this dialog is for (0 before it shows one). */
     val showing: Int get() = n
 
+    /** For the instrumented tests' failure output. */
+    val debugState: String get() = "n=$n over=$over answered=$answered consent=$consentShowing finishing=$isFinishing dialog=${dialog?.isShowing}"
+
     private val listener: (HostState) -> Unit = { s -> onState(s) }
 
     private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->

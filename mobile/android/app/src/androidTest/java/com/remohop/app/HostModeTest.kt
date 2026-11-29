@@ -41,6 +41,7 @@ class HostModeTest {
     @Before fun clean() {
         Core.init(ctx)
         Remohopcore.setSetting("signal", "")
+        Remohopcore.setDiagnosticsEnabled(true)
     }
 
     @After fun off() {
@@ -61,6 +62,18 @@ class HostModeTest {
         if (v is TextView && v.isShown) out += v.text.toString()
         if (v is ViewGroup) for (i in 0 until v.childCount) texts(v.getChildAt(i), out)
         return out
+    }
+
+    /** What the stale-dialog tests saw, in the CI log (tag RemoHopE2E), when one fails. */
+    private fun explain(label: String, a: ApprovalActivity?): String {
+        var st = ""
+        ins.runOnMainSync { st = a?.debugState ?: "no resumed ApprovalActivity" }
+        val reqs = HostMode.state.requests.joinToString { "n=${it.n}" }
+        val diag = runCatching { Remohopcore.diagnosticsReport("{}", "txt") }.getOrDefault("")
+            .lines().filter { "host mode" in it }.takeLast(15)
+        Log.i(TAG, "$label: dialog $st; requests [$reqs]")
+        diag.forEach { Log.i(TAG, "  diag: ${it.take(200)}") }
+        return "$label ($st; requests [$reqs])"
     }
 
     private fun page() = ActivityScenario.launch<SettingsActivity>(
@@ -150,15 +163,15 @@ class HostModeTest {
             // The device gives up: the dialog says the request no longer waits.
             Remohopcore.cancelPair()
             first.get()
-            assertTrue("the dialog did not say the request ended", waitUntil(15_000) { resumedApproval(); approval?.stale == true })
+            if (!waitUntil(15_000) { resumedApproval(); approval?.stale == true }) throw AssertionError(explain("the dialog did not say the request ended", approval))
             // It asks again: the new request's dialog, with Allow, in its place.
             val second: Future<String> = pool.submit<String> { Remohopcore.pairWithPassword(target, st.password, "") }
-            assertTrue("the second request got no dialog", waitUntil(30_000) {
+            if (!waitUntil(30_000) {
                 resumedApproval()
                 val a = approval
                 a != null && a.showing != n1 && a.showing != 0 && !a.stale && a.dialog?.isShowing == true &&
                     a.dialog?.getButton(DialogInterface.BUTTON_POSITIVE)?.isShown == true
-            })
+            }) throw AssertionError(explain("the second request got no dialog", approval))
             ins.runOnMainSync { approval!!.dialog!!.getButton(DialogInterface.BUTTON_NEGATIVE).performClick() }
             assertFalse(JSONObject(second.get()).optBoolean("ok"))
             assertTrue(waitUntil(5_000) { HostMode.state.requests.isEmpty() && HostMode.state.sessions.isEmpty() })
@@ -184,9 +197,9 @@ class HostModeTest {
             assertTrue("no approval dialog", waitUntil(30_000) { resumedApproval(); approval?.dialog?.isShowing == true })
             Remohopcore.cancelPair()
             first.get()
-            assertTrue("the dialog did not say the request ended", waitUntil(15_000) { resumedApproval(); approval?.stale == true })
+            if (!waitUntil(15_000) { resumedApproval(); approval?.stale == true }) throw AssertionError(explain("the dialog did not say the request ended", approval))
             val since = System.currentTimeMillis()
-            assertTrue("the stale dialog stayed", waitUntil(ApprovalActivity.STALE_CLOSE_MS + 10_000) { resumedApproval(); approval == null })
+            if (!waitUntil(ApprovalActivity.STALE_CLOSE_MS + 10_000) { resumedApproval(); approval == null }) throw AssertionError(explain("the stale dialog stayed", approval))
             assertTrue("closed too soon, before it could be read", System.currentTimeMillis() - since >= ApprovalActivity.STALE_CLOSE_MS - 2_000)
             pool.shutdown()
         }
