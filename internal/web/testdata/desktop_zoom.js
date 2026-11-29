@@ -78,6 +78,16 @@ async function run(browser, phone) {
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   await page.addInitScript(fakeDecoder, {W, H});
+  // WEBKIT_CROP: draw as WebKit does, which ignores the source rectangle
+  // of a VideoFrame (drawImage with nine arguments draws the whole frame
+  // into the destination). The page must notice and crop a copy instead.
+  if (process.env.WEBKIT_CROP) await page.addInitScript(() => {
+    const orig = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (img, ...a) {
+      if (typeof VideoFrame !== 'undefined' && img instanceof VideoFrame && a.length === 8) return orig.call(this, img, a[4], a[5], a[6], a[7]);
+      return orig.call(this, img, ...a);
+    };
+  });
   await page.goto(process.env.PAGE_URL);
   const out = {errors};
   const deliver = m => page.evaluate(m => window.__wss[window.__wss.length - 1].onmessage({data: JSON.stringify(m)}), m);
