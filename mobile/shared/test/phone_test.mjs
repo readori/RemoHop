@@ -296,6 +296,19 @@ async function harnessTests(b) {
   m = await sent();
   check(m.map(e => e.code + (e.down ? '+' : '-')).join(' ') === 'ControlLeft+ KeyC+ KeyC- ControlLeft- KeyV+ KeyV-', 'sticky Ctrl applies to one key', m);
   check(await p.eval('document.activeElement.id') === 'sdm-input', 'bar buttons keep the keyboard up');
+  // Ctrl+Alt+Del from the bar on a host that cannot raise it: the host's
+  // reason shows, and nothing is sent; on one that can, the keys go.
+  const bar = label => `[...document.querySelectorAll("#sdm-bar button")].find(b => b.textContent === "${label}").click()`;
+  await p.eval('remohopMobile._desk.hello.unsupported = {ctrl_alt_del: "the SoftwareSASGeneration policy is off"}');
+  await p.eval(bar('Ctrl')); await p.eval(bar('Alt')); await p.eval(bar('Del'));
+  m = await sent();
+  check(m.filter(e => e.type === 'key').length === 0 && await p.eval('[...document.querySelectorAll("[role=status]")].some(e => !e.hidden && e.textContent.includes("SoftwareSASGeneration"))'),
+    'Ctrl+Alt+Del on a host that cannot: its reason shows, nothing sent', m);
+  check(await p.eval('[...document.querySelectorAll("#sdm-bar button")].filter(b => ["Ctrl", "Alt"].includes(b.textContent)).every(b => b.getAttribute("aria-pressed") === "false")'), 'and the sticky keys let go');
+  await p.eval('delete remohopMobile._desk.hello.unsupported');
+  await p.eval(bar('Ctrl')); await p.eval(bar('Alt')); await p.eval(bar('Del'));
+  m = await sent();
+  check(m.map(e => e.code + (e.down ? '+' : '-')).join(' ') === 'ControlLeft+ AltLeft+ Delete+ Delete- AltLeft- ControlLeft-', 'Ctrl+Alt+Del on a host that can: sent', m);
   await p.s('Input.insertText', {text: 'é'});
   m = await sent();
   check(m.length === 1 && m[0].type === 'text' && m[0].text === 'é', 'characters outside the key map go as text input', m);
