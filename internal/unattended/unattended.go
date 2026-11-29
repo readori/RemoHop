@@ -165,6 +165,8 @@ type request struct {
 	Rect   *rect `json:"rect,omitempty"`
 	FPS    int   `json:"fps,omitempty"`
 	Cursor bool  `json:"cursor,omitempty"`
+	// Pointer image: the handle a pointer reading returned.
+	Handle uint64 `json:"handle,omitempty"`
 }
 
 // Operations.
@@ -180,6 +182,10 @@ const (
 	opInput    = "input"
 	opLock     = "lock"
 	opDesktop  = "desktop"
+	// The pointer (wincursor): where it is, whether it shows and its
+	// handle; the image of a handle.
+	opPointer      = "pointer"
+	opPointerImage = "pointer_image"
 )
 
 // reply is the helper's answer.
@@ -191,6 +197,14 @@ type reply struct {
 	W        int                  `json:"w,omitempty"`
 	H        int                  `json:"h,omitempty"`
 	Displays []screenshot.Display `json:"displays,omitempty"`
+	// Pointer: whether it shows and its handle; its image's hotspot
+	// (with W and H) and bitmaps (wincursor.Bitmaps).
+	Visible bool   `json:"visible,omitempty"`
+	Handle  uint64 `json:"handle,omitempty"`
+	HX      int    `json:"hx,omitempty"`
+	HY      int    `json:"hy,omitempty"`
+	Mask    []byte `json:"mask,omitempty"`
+	Color   []byte `json:"color,omitempty"`
 	// Desktop is the name of the input desktop the helper is on.
 	Desktop string `json:"desktop,omitempty"`
 	Session uint32 `json:"session,omitempty"`

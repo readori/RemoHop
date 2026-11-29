@@ -82,10 +82,16 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 	}
 	// The newest stream, whose timings the session reports.
 	var cur atomic.Pointer[unattended.Stream]
+	input := []string{"-f", "rawvideo", "-pixel_format", "bgr0", "-video_size", fmt.Sprintf("%dx%d", r.Dx(), r.Dy()),
+		"-framerate", strconv.Itoa(fps), "-use_wallclock_as_timestamps", "1", "-i", "pipe:0"}
 	spec = captureSpec{
-		input: []string{"-f", "rawvideo", "-pixel_format", "bgr0", "-video_size", fmt.Sprintf("%dx%d", r.Dx(), r.Dy()),
-			"-framerate", strconv.Itoa(fps), "-use_wallclock_as_timestamps", "1", "-i", "pipe:0"},
-		x: r.Min.X, y: r.Min.Y, width: r.Dx(), height: r.Dy(),
+		input: input,
+		// The same stream, with the pointer left out by the helper
+		// (attach's cursor): the session reads it through the helper
+		// (winCursor), and the viewer draws it, without waiting for the
+		// video and without a whole frame per pointer move.
+		noCursor: input,
+		x:        r.Min.X, y: r.Min.Y, width: r.Dx(), height: r.Dy(),
 		displays: infos,
 		all:      display == DisplayAll,
 		backend:  "console-session helper (GDI)",
@@ -101,10 +107,10 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 			return captureStats{fps: c.FPS(), changedFPS: float64(c.Frames) / c.Window, grabMS: c.GrabMS,
 				pipeMS: c.IPCMS + c.FeedMS, dropped: c.Dropped}, true
 		},
-		attach: func(fps int, _ bool) (*os.File, func(), func() (int64, error), error) {
+		attach: func(fps int, cursor bool) (*os.File, func(), func() (int64, error), error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 			defer cancel()
-			st, err := unattended.OpenStream(ctx, r, fps)
+			st, err := unattended.OpenStream(ctx, r, fps, cursor)
 			if err != nil {
 				return nil, nil, nil, err
 			}

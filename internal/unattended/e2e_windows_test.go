@@ -73,6 +73,7 @@ func TestUnattendedE2E(t *testing.T) {
 	t.Run("refusals", e.refusals)
 	t.Run("screenshot", e.screenshotOfConsole)
 	t.Run("desktop", e.desktopOfConsole)
+	t.Run("pointer", e.pointerOfConsole)
 	t.Run("input", e.inputToWindow)
 	t.Run("ctrl_alt_del", e.secureAttention)
 	t.Run("uac", e.uacPrompt)
@@ -412,6 +413,57 @@ func (e *env) desktopOfConsole(t *testing.T) {
 		t.Errorf("after a blue window appeared the decoded pixel is %v, want blue", got)
 	} else {
 		t.Logf("RESULT desktop frames of the console session through the service follow the screen (red, then blue)")
+	}
+}
+
+// pointerOfConsole: a session that draws the pointer itself gets it from
+// the service, read in the console session by the helper: the video
+// leaves it out, and pointer moves arrive as pointer updates with a shape.
+func (e *env) pointerOfConsole(t *testing.T) {
+	wintest.Color(t, "00FF00")
+	wintest.SetCursorPos(2, 2)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	sess, err := desktop.Open(ctx, e.conn, desktop.Options{FPS: 10, Codec: "h264", Cursor: true})
+	if err != nil {
+		t.Fatalf("desktop session through the service: %v\nservice log:\n%s", err, tail(e.serviceLog(), 60))
+	}
+	defer sess.Close()
+	want := [][2]int{{200, 150}, {420, 260}}
+	next, shapes, cursorHello, visible := 0, 0, sess.Hello().Cursor, false
+	wintest.SetCursorPos(want[0][0], want[0][1])
+	moved := time.Now()
+	for next < len(want) {
+		ev, err := sess.Next(ctx)
+		if err != nil {
+			t.Fatalf("after %d of %d pointer positions (pointer out of the video: %v): %v\nservice log:\n%s", next, len(want), cursorHello, err, tail(e.serviceLog(), 60))
+		}
+		if ev.Hello != nil {
+			cursorHello = ev.Hello.Cursor
+		}
+		if ev.Cursor == nil {
+			continue
+		}
+		shapes += len(ev.Cursor.Shapes)
+		visible = visible || ev.Cursor.State.Visible
+		if s := ev.Cursor.State; s.X == want[next][0] && s.Y == want[next][1] {
+			t.Logf("RESULT pointer at %d,%d through the service %v after the move (visible %v, shape %d)", s.X, s.Y, time.Since(moved).Round(time.Millisecond), s.Visible, s.ID)
+			next++
+			if next < len(want) {
+				wintest.SetCursorPos(want[next][0], want[next][1])
+				moved = time.Now()
+			}
+		}
+	}
+	if !cursorHello {
+		t.Error("the video still draws the pointer (Hello.Cursor false)")
+	}
+	switch {
+	case shapes > 0:
+	case visible:
+		t.Error("no pointer shape came")
+	default:
+		t.Log("RESULT RUNNER LIMIT the pointer never showed (no mouse on this machine): no shape to check")
 	}
 }
 
