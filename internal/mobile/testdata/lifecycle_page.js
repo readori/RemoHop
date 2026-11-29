@@ -63,6 +63,15 @@ function fakeDecoder() {
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   await page.addInitScript(fakeDecoder);
+  // The page's sockets, so that a test can take one away as iOS does to a
+  // suspended app's.
+  await page.addInitScript(() => {
+    const W = window.WebSocket;
+    window.__socks = [];
+    window.WebSocket = function (u, p) { const w = new W(u, p); window.__socks.push(w); return w; };
+    window.WebSocket.prototype = W.prototype;
+    for (const k of ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED']) window.WebSocket[k] = W[k];
+  });
   if (process.env.TRACE) {
     page.on('console', m => console.log('page: ' + m.text()));
     await page.addInitScript(() => {
@@ -201,6 +210,27 @@ function fakeDecoder() {
     const d0 = (await look()).decoded;
     await until('after the background the picture goes on', l => l.decoded > d0 && !l.msg && calm(l.banner), 10000);
     check((await ctl('/pending?h=a')).length === 0, 'coming back did not ask the host\'s owner');
+
+    // iOS takes a suspended app's sockets away: the desktop's socket to the
+    // gateway closes while the page is hidden. Back in view, the picture
+    // comes back by itself (the host session never ended).
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+      document.dispatchEvent(new Event('visibilitychange'));
+      for (const w of window.__socks) if (/desktop\/ws/.test(w.url) && w.readyState === 1) w.close();
+    });
+    await sleep(500);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', {configurable: true, get: () => false});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const d2 = (await look()).decoded;
+    await until('back in view after the socket was taken away, the picture comes back by itself', l => l.decoded > d2 + 5 && !l.msg, 10000);
+    // And a socket that closes while the page is in view (the gateway
+    // restarted under it) is opened again too.
+    await page.evaluate(() => { for (const w of window.__socks) if (/desktop\/ws/.test(w.url) && w.readyState === 1) w.close(); });
+    const d3 = (await look()).decoded;
+    await until('a socket closed in view is opened again', l => l.decoded > d3 + 5 && !l.msg, 10000);
 
     // ---- A second host, then back: each shows its own picture.
     await page.click('#newconn');
