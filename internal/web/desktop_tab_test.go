@@ -404,7 +404,19 @@ func checkPageAudio(t *testing.T, codec string, asked []map[string]any, on, mute
 // screen pixel with the whole picture around it, maps clicks to the screen
 // pixel shown, shows the region in the HUD, and asks for the whole screen
 // after Fit.
-func TestDesktopTabZoom(t *testing.T) {
+func TestDesktopTabZoom(t *testing.T) { testDesktopTabZoom(t) }
+
+// The same in a browser that draws as WebKit does: it ignores the source
+// rectangle of a VideoFrame, which showed the iPhone the whole picture
+// stretched when zoomed in. The page has to notice and crop a copy
+// (desktop.js croppable). Chromium honours the rectangle, so the test
+// makes it draw like WebKit.
+func TestDesktopTabZoomWebKitCrop(t *testing.T) {
+	t.Setenv("WEBKIT_CROP", "1")
+	testDesktopTabZoom(t)
+}
+
+func testDesktopTabZoom(t *testing.T) {
 	const W, H = 1920, 1080
 	j := runDesktopScript(t, "desktop_zoom.js")
 	type px struct{ X, Y float64 }

@@ -604,6 +604,48 @@
     scheduleCursor();
     viewChanged();
   }
+  // WebKit (Safari, and the iPhone app's web view) ignores the source
+  // rectangle when it draws a VideoFrame: drawImage(frame, sx, sy, sw, sh,
+  // dx, dy, dw, dh) draws the whole frame into the destination. Zoomed in,
+  // the iPhone showed the whole picture stretched to the canvas's box,
+  // taller and blurred. Checked once with a small frame of two colours;
+  // where it fails, a frame to crop is first copied to a canvas of its own
+  // size, whose source rectangle every browser honours.
+  let cropOK = null;
+  function frameCropWorks() {
+    if (cropOK !== null) return cropOK;
+    cropOK = true;
+    try {
+      const c = document.createElement('canvas');
+      c.width = 2; c.height = 2;
+      const x = c.getContext('2d');
+      x.fillStyle = '#ff0000'; x.fillRect(0, 0, 2, 2);
+      x.fillStyle = '#0000ff'; x.fillRect(1, 1, 1, 1);
+      const vf = new VideoFrame(c, {timestamp: 0});
+      const o = document.createElement('canvas');
+      o.width = 1; o.height = 1;
+      const og = o.getContext('2d', {willReadFrequently: true});
+      og.drawImage(vf, 1, 1, 1, 1, 0, 0, 1, 1);
+      vf.close();
+      const d = og.getImageData(0, 0, 1, 1).data;
+      cropOK = d[2] > 128 && d[0] < 128;
+    } catch (e) { cropOK = true; } // no VideoFrame here: nothing to work round
+    return cropOK;
+  }
+  let copyCanvas = null, copiedFrame = null;
+  // croppable is f, or (where frameCropWorks is false) a canvas holding f
+  // at its display size, which is the same coordinates.
+  function croppable(f) {
+    if (typeof VideoFrame === 'undefined' || !(f instanceof VideoFrame) || frameCropWorks()) return f;
+    if (copiedFrame === f) return copyCanvas;
+    if (!copyCanvas) copyCanvas = document.createElement('canvas');
+    if (copyCanvas.width !== f.displayWidth || copyCanvas.height !== f.displayHeight) {
+      copyCanvas.width = f.displayWidth; copyCanvas.height = f.displayHeight;
+    }
+    copyCanvas.getContext('2d').drawImage(f, 0, 0, f.displayWidth, f.displayHeight);
+    copiedFrame = f;
+    return copyCanvas;
+  }
   function draw() {
     const f = shown;
     if (!f) return;
@@ -612,7 +654,10 @@
     if (!r) {
       const ax = f.displayWidth / src.w, ay = f.displayHeight / src.h;
       g.imageSmoothingEnabled = !sharp(1);
-      g.drawImage(f, view.x * ax, view.y * ay, view.sw * ax, view.sh * ay, 0, 0, canvas.width, canvas.height);
+      // The whole picture needs no source rectangle (and no copy).
+      const whole = view.x < 0.5 && view.y < 0.5 && view.sw > src.w - 1 && view.sh > src.h - 1;
+      if (whole) g.drawImage(f, 0, 0, canvas.width, canvas.height);
+      else g.drawImage(croppable(f), view.x * ax, view.y * ay, view.sw * ax, view.sh * ay, 0, 0, canvas.width, canvas.height);
       return;
     }
     // A region: the last whole picture underneath, for the margin the
@@ -627,7 +672,7 @@
     if (x1 <= x0 || y1 <= y0) return;
     const fx = f.displayWidth / r.w, fy = f.displayHeight / r.h; // frame pixels per stream pixel
     g.imageSmoothingEnabled = !sharp(fx);
-    g.drawImage(f, (x0 - r.x) * fx, (y0 - r.y) * fy, (x1 - x0) * fx, (y1 - y0) * fy,
+    g.drawImage(croppable(f), (x0 - r.x) * fx, (y0 - r.y) * fy, (x1 - x0) * fx, (y1 - y0) * fy,
                 (x0 - view.x) * cx, (y0 - view.y) * cy, (x1 - x0) * cx, (y1 - y0) * cy);
   }
   // regionRect is a region of the host's screen in stream pixels (null for
