@@ -139,7 +139,7 @@ class HostPage(
             }
             clock.removeCallbacks(second)
             clock.postDelayed(second, 1000)
-            ui.row(c, str(R.string.hm_disconnect_all), icon = R.drawable.ic_delete, danger = true) { HostMode.disconnect(0) }
+            ui.row(c, str(R.string.hm_disconnect_all), icon = R.drawable.ic_delete, danger = true) { HostService.stopSharing(a) }
         }
         HostMode.listen(listener)
         // The password mode is known while host mode is off too: ask for it.

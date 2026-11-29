@@ -742,6 +742,15 @@
   // one works.
   function showPath(c) {
     const pb = $('pathbadge');
+    // A session that ended (the host disconnected, or it could not come
+    // back) no longer travels any way: "LAN direct" stayed on after the
+    // host ended it (round-2 phone test, A8).
+    if (c.state === 'failed') {
+      I.say(pb, 'path.ended');
+      pb.classList.remove('relayed');
+      I.sayAttr(pb, 'title', 'path.ended');
+      return;
+    }
     const path = SD.pathVar(c.path);
     I.say(pb, 'join', {a: path, b: c.paired ? {k: 'path.paired'} : ''});
     pb.classList.toggle('relayed', !!c.relayed);

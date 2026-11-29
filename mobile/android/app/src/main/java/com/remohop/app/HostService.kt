@@ -232,6 +232,23 @@ class HostService : Service() {
             }
         }
 
+        /**
+         * The owner's 全部断开 on the "This device" page: every device is
+         * disconnected and the screen sharing (the cast indicator) ends at
+         * once, as the notification's Stop does. Before, only the sessions
+         * ended and the sharing ran on until nobody had been connected for
+         * the grace period (the round-2 test saw the cast chip ~30 s on).
+         */
+        fun stopSharing(context: Context) {
+            if (!running) { HostMode.disconnect(0); return }
+            try {
+                context.startService(Intent(context, HostService::class.java).setAction(ACTION_STOP))
+            } catch (e: Exception) {
+                Diag.log("host service: stop sharing failed: ${e.javaClass.simpleName}")
+                HostMode.disconnect(0)
+            }
+        }
+
         /** The owner allowed screen sharing ([code] and [data] from the consent). */
         fun project(context: Context, code: Int, data: Intent) {
             context.startForegroundService(Intent(context, HostService::class.java).setAction(ACTION_PROJECT)

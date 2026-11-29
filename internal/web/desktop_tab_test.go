@@ -703,10 +703,10 @@ func TestDesktopTabConnect(t *testing.T) {
 	if r := res.Retried; r.Sockets != 1 || !r.OldClosed || !connecting(r.Look, "opening") || len(r.Look.Buttons) != 0 {
 		t.Errorf("retry: %+v", r)
 	}
-	if g := res.GaveUp; g.Msg != "d.timeout" || strings.Join(g.Buttons, ",") != "d.retry,d.why.btn" || !g.Reconnect || !res.GaveUpClosed {
+	if g := res.GaveUp; g.Msg != "d.timeout" || strings.Join(g.Buttons, ",") != "d.reconnect,d.why.btn" || !g.Reconnect || !res.GaveUpClosed {
 		t.Errorf("gave up: %+v, socket closed %v", g, res.GaveUpClosed)
 	}
-	if c := res.Canceled; c.Msg != "d.canceled" || len(c.Buttons) != 0 || !c.Reconnect || !res.CanceledClosed {
+	if c := res.Canceled; c.Msg != "d.canceled" || strings.Join(c.Buttons, ",") != "d.reconnect" || !c.Reconnect || !res.CanceledClosed {
 		t.Errorf("cancelled: %+v, socket closed %v", c, res.CanceledClosed)
 	}
 	// Decided: a drop keeps the same host's last picture, dimmed under the
