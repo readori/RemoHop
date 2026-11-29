@@ -760,6 +760,10 @@
     if (saved) I.say($('sessname'), 'sess.alias', {alias: saved.alias, target: c.target}); else I.plain($('sessname'), c.target);
     showPath(c);
     if (c.new_host) banner('sess.firstkey', {fp: c.host_fingerprint || ''}, false);
+    // Its state as of now, for followState: a drop that is over before the
+    // next look (a phone lets the device straight back in) is still a
+    // change, and the tab re-opens.
+    if (!(key in connStates)) connStates[key] = (c.state || 'connected') + '/' + (c.reconnects || 0);
     const savedTab = load('sd.tab');
     if (savedTab) { showTab(savedTab); return; }
     // First tab: the desktop, where the host has one (Desktop leads the tab

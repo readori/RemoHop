@@ -1,9 +1,12 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -332,6 +335,12 @@ func (ws *webSession) list() []connInfo {
 			out = append(out, info) // in persistent mode also while reconnecting, or failed
 		}
 	}
+	// In a fixed order: the page's host menu is rebuilt from this list at
+	// every heartbeat, and in map order its entries changed places under
+	// the user's finger.
+	slices.SortFunc(out, func(a, b connInfo) int {
+		return cmp.Or(strings.Compare(a.Target, b.Target), strings.Compare(a.Key, b.Key))
+	})
 	return out
 }
 
