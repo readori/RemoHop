@@ -703,3 +703,25 @@ func TestProvidedWaitingForOwner(t *testing.T) {
 		sc.Close()
 	}
 }
+
+// Why a session has no input: the viewer's own choice first, then what the
+// device cannot do, then what its owner allowed. Only the last is worth a
+// "Request control" (the page offers it when the reason names the feature
+// "input"): a device that cannot be controlled says so instead.
+func TestProvidedInputRefusalOrder(t *testing.T) {
+	in := &fakeInput{}
+	sc := newTestScreen(newFakeSource(), in)
+	if got := sc.inputRefusal(Options{}, true); got != hostInputOff {
+		t.Fatalf("limited by the owner: %q", got)
+	}
+	in.setUnavailable("the accessibility service is off")
+	if got := sc.inputRefusal(Options{}, true); got != "the accessibility service is off" {
+		t.Fatalf("limited by the owner, on a device that cannot take input now: %q", got)
+	}
+	if got := sc.inputRefusal(Options{ViewOnly: true}, true); got != "view-only session" {
+		t.Fatalf("view only by choice: %q", got)
+	}
+	if got := newTestScreen(newFakeSource(), nil).inputRefusal(Options{}, true); got != "this device cannot be controlled, only viewed" {
+		t.Fatalf("no input at all: %q", got)
+	}
+}

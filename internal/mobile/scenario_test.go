@@ -360,6 +360,7 @@ type deskMsg struct {
 	Code     string `json:"code"`
 	Error    string `json:"error"`
 	Input    bool   `json:"input"`
+	InputErr string `json:"input_error"`
 	ViewOnly bool   `json:"view_only"`
 	Width    int    `json:"width"`
 	Height   int    `json:"height"`
@@ -1018,4 +1019,33 @@ func TestScenarioNoLeaks(t *testing.T) {
 			t.Fatalf("%d goroutines after one session, %d after four more:\n%s", before, after, strings.Join(heads, "\n"))
 		}
 	})
+}
+
+// The iOS host (no input injector: view only, control not even offered):
+// the picture says why it cannot be controlled, in words the page does not
+// offer Request control for, and a Request control anyway is refused at
+// once without bothering the owner.
+func TestScenarioIOSViewOnly(t *testing.T) {
+	h := phoneKind{startPhoneScenario(t, 0)}
+	SetInputInjector(nil)
+	if d := hostDocNow(t); d.Offered {
+		t.Fatalf("control offered without an injector: %+v", d)
+	}
+	c := pageOn(t)
+	key := connectAllowed(t, c, h, true)
+	if _, control := oneSession(t, h); control {
+		t.Fatal("a phone without an injector gave control")
+	}
+	_, hello := picture(t, c, h, key)
+	// The page offers Request control only for a host whose owner limited
+	// the session (input_error naming the feature "input"), not for one
+	// that cannot be controlled at all.
+	if hello.Input || hello.InputErr == "" || strings.Contains(hello.InputErr, `feature "input"`) {
+		t.Fatalf("hello %+v", hello)
+	}
+	start := time.Now()
+	code, body := c.raw("POST", "access", map[string]any{"c": key, "features": []string{"input"}})
+	if code != http.StatusConflict || time.Since(start) > 5*time.Second || len(h.pending()) != 0 {
+		t.Fatalf("Request control on a view-only phone: %d %s after %v, requests %v", code, body, time.Since(start), h.pending())
+	}
 }

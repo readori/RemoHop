@@ -518,15 +518,21 @@ func (sc *Screen) serveProbe(s peer.Stream, opts Options, hostOff bool) error {
 }
 
 // inputRefusal says why a session may not control the device ("" if it
-// may).
+// may). What the device cannot do (an iPhone takes no input at all; an
+// Android phone's accessibility service is off) is said before what its
+// owner allowed this session: a viewer offered "Request control" because
+// of the owner's limit would ask for something the device cannot give.
 func (sc *Screen) inputRefusal(opts Options, hostOff bool) string {
-	if why := inputRefusal(opts, hostOff); why != "" {
-		return why
+	if why := inputRefusal(opts, false); why != "" {
+		return why // the viewer's own choice, or a view-only host
 	}
 	if sc.cfg.Input == nil {
 		return "this device cannot be controlled, only viewed"
 	}
-	return sc.cfg.Input.Unavailable()
+	if why := sc.cfg.Input.Unavailable(); why != "" {
+		return why
+	}
+	return inputRefusal(opts, hostOff)
 }
 
 // providedUnsupported lists the host controls a provided screen cannot
