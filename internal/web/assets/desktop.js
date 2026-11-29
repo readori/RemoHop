@@ -231,6 +231,7 @@
 
   function close(clear) {
     if (ws) { try { ws.close(); } catch (e) { /* ignore */ } ws = null; }
+    roi.sent = null; clearTimeout(roi.timer);
     resetDecoder(); cfg = null; resetCursor(); stopSound();
     if (clear) msg(null);
   }
@@ -279,7 +280,9 @@
   }
 
   async function onHello(h) {
+    const prev = hello;
     hello = h;
+    roiHello(prev, h);
     hostInput = !!h.input;
     // A session opened view-only has no input from the host either; the
     // box stays the user's to untick (which reopens the session).
@@ -313,7 +316,12 @@
         sameDesc(cfg.description, want.description) && decoder && decoder.state === 'configured') {
       // The same stream after a change of mode (view only to control, say):
       // the frames resume at a key frame, asked for rather than awaited.
-      waitKey = true; requestKey(); return;
+      // A change of region (see "Regions") is followed by its key frame
+      // anyway: it is asked for only if it does not come.
+      waitKey = true;
+      if (sameRegion(prev && prev.region, h.region)) requestKey();
+      else setTimeout(() => { if (waitKey && hello === h) requestKey(); }, 1000);
+      return;
     }
     configuring = true;
     if (!await supported(want)) {
@@ -352,7 +360,7 @@
       waitKey = true; queuedSince = 0; behind(); return skip();
     }
     waitKey = false;
-    meta.set(pts, {seq, cap, arr});
+    meta.set(pts, {seq, cap, arr, region: (hello && hello.region) || null});
     if (meta.size > 240) meta.delete(meta.keys().next().value);
     try { decoder.decode(new EncodedVideoChunk({type: key ? 'key' : 'delta', timestamp: pts, data})); }
     catch (e) { stats.errors++; waitKey = true; requestKey(); skip(); }
@@ -367,7 +375,7 @@
       send({type: 'ack', seq: Math.max(m.seq, skippedSeq)});
       if (m.seq >= skippedSeq) skippedSeq = -1;
     }
-    show(frame); stats.wf++;
+    show(frame, m ? m.region : (hello && hello.region) || null); stats.wf++;
     if (m && m.cap > 0) {
       const ms = (nowUs() - m.cap) / 1000;
       if (ms > -50 && ms < 10000) stats.latency = ewma(stats.latency, Math.max(ms, 0.1));
@@ -386,6 +394,12 @@
   const view = {z: 1, x: 0, y: 0, sw: 16, sh: 9, k: 1};
   let src = {w: 16, h: 9};  // the stream's size
   let shown = null;         // the frame on screen, kept to draw it again at another zoom or size
+  // shownRegion: the part of the host's screen the frame shown covers
+  // (screen pixels; null: all of it). base: the last whole picture, kept
+  // to fill the view around a region.
+  let shownRegion = null, base = null;
+  // The region asked of the host (see "Regions" below).
+  const roi = {sent: null, lastAt: -1e9, timer: 0, settle: 0};
   // Zoomed in past one stream pixel per device pixel, the pixels show sharp
   // (the quality menu's "Sharp pixels when zoomed in"), smooth below.
   let crisp = true;
@@ -421,16 +435,54 @@
   function draw() {
     const f = shown;
     if (!f) return;
-    const ax = f.displayWidth / src.w, ay = f.displayHeight / src.h;
-    g.imageSmoothingEnabled = !(crisp && view.z > 1.001 && view.k * dpr() > 1.001);
-    g.drawImage(f, view.x * ax, view.y * ay, view.sw * ax, view.sh * ay, 0, 0, canvas.width, canvas.height);
+    const sharp = n => crisp && view.z > 1.001 && view.k * dpr() / n > 1.001;
+    const r = regionRect(shownRegion);
+    if (!r) {
+      const ax = f.displayWidth / src.w, ay = f.displayHeight / src.h;
+      g.imageSmoothingEnabled = !sharp(1);
+      g.drawImage(f, view.x * ax, view.y * ay, view.sw * ax, view.sh * ay, 0, 0, canvas.width, canvas.height);
+      return;
+    }
+    // A region: the last whole picture underneath, for the margin the
+    // view may have panned into, and the region's frame over the part of
+    // the view it covers, at its own scale.
+    const cx = canvas.width / view.sw, cy = canvas.height / view.sh;
+    g.imageSmoothingEnabled = !sharp(1);
+    if (base) g.drawImage(base, view.x, view.y, view.sw, view.sh, 0, 0, canvas.width, canvas.height);
+    else { g.fillStyle = '#000'; g.fillRect(0, 0, canvas.width, canvas.height); }
+    const x0 = Math.max(view.x, r.x), y0 = Math.max(view.y, r.y);
+    const x1 = Math.min(view.x + view.sw, r.x + r.w), y1 = Math.min(view.y + view.sh, r.y + r.h);
+    if (x1 <= x0 || y1 <= y0) return;
+    const fx = f.displayWidth / r.w, fy = f.displayHeight / r.h; // frame pixels per stream pixel
+    g.imageSmoothingEnabled = !sharp(fx);
+    g.drawImage(f, (x0 - r.x) * fx, (y0 - r.y) * fy, (x1 - x0) * fx, (y1 - y0) * fy,
+                (x0 - view.x) * cx, (y0 - view.y) * cy, (x1 - x0) * cx, (y1 - y0) * cy);
+  }
+  // regionRect is a region of the host's screen in stream pixels (null for
+  // the whole screen).
+  function regionRect(r) {
+    const h = hello;
+    if (!r || !h || !h.screen_width || !h.screen_height) return null;
+    const kx = src.w / h.screen_width, ky = src.h / h.screen_height;
+    return {x: r.x * kx, y: r.y * ky, w: r.w * kx, h: r.h * ky};
   }
   // show puts a decoded frame on screen, keeping it (and only it) to draw
-  // again when the view changes before the next one comes.
-  function show(frame) {
+  // again when the view changes before the next one comes. region is the
+  // part of the screen it shows (null: all of it); the first region after
+  // a whole picture keeps that picture, as base.
+  function show(frame, region) {
+    if (region && shown && !shownRegion) keepBase(shown);
+    if (!region) base = null;
     if (shown) shown.close();
-    shown = frame;
+    shown = frame; shownRegion = region || null;
     draw();
+  }
+  // keepBase copies a whole picture (closed right after) to a canvas of
+  // the stream's size: the decoder gets its frame back.
+  function keepBase(f) {
+    const c = document.createElement('canvas');
+    c.width = src.w; c.height = src.h;
+    try { c.getContext('2d').drawImage(f, 0, 0, src.w, src.h); base = c; } catch (e) { base = null; }
   }
   // toPicture maps a point on the page to the stream's picture, in
   // fractions of it (0..1, clamped unless raw), through the zoom and pan.
@@ -464,7 +516,7 @@
     return {zoom: view.z, devicePixelsPerStreamPixel: view.k * dpr(), crisp, fit,
       stream: {w: src.w, h: src.h}, rect: {x: view.x, y: view.y, w: view.sw, h: view.sh},
       screen: {x: view.x * sx, y: view.y * sy, w: view.sw * sx, h: view.sh * sy},
-      backing: {w: canvas.width, h: canvas.height}};
+      backing: {w: canvas.width, h: canvas.height}, region: shownRegion, regionAsked: roi.sent};
   }
   let lastView = '';
   function viewChanged() {
@@ -472,6 +524,64 @@
     if (key === lastView) return;
     lastView = key;
     canvas.dispatchEvent(new CustomEvent('remohop-view', {detail: v}));
+    roiViewChanged();
+  }
+
+  // ---- Regions. Zoomed into a picture the host scaled down (a "Max
+  // 1080p" stream of a 4K screen, a phone's smaller picture), the page
+  // shows fewer of the host's screen pixels than it could. A host that
+  // says so (hello.roi) sends the part of its screen the page shows at up
+  // to full resolution, at the stream's size: the page asks with "roi"
+  // (host screen pixels; w 0 for the whole screen), and every hello that
+  // follows says which part the frames show (hello.region). The page
+  // asks for the view grown by a quarter on each side, so that small pans
+  // stay inside it; at most once every 250 ms, and only once the view has
+  // settled (150 ms without change) or has left the region asked for last.
+  // Input stays in fractions of the whole screen: the view is always in
+  // the whole picture's pixels.
+  const ROI_GAP_MS = 250, ROI_SETTLE_MS = 150;
+  const roiCan = () => !!(hello && hello.roi && hello.screen_width && hello.screen_height && hello.width < hello.screen_width && fit);
+  // roiWanted is the region to ask for now: null for the whole screen.
+  function roiWanted() {
+    const v = viewInfo(), h = hello;
+    if (v.zoom <= 1.001 || v.devicePixelsPerStreamPixel <= 1) return null;
+    // Barely past one device pixel per stream pixel: no change either way.
+    if (v.devicePixelsPerStreamPixel < 1.2) return roi.sent;
+    const s = v.screen, W = h.screen_width, H = h.screen_height;
+    const x0 = clamp(s.x - s.w / 4, 0, W), y0 = clamp(s.y - s.h / 4, 0, H);
+    const x1 = clamp(s.x + s.w * 1.25, 0, W), y1 = clamp(s.y + s.h * 1.25, 0, H);
+    return {x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1 - x0), h: Math.ceil(y1 - y0)};
+  }
+  const covers = (a, s) => !!a && s.x >= a.x - 1 && s.y >= a.y - 1 && s.x + s.w <= a.x + a.w + 1 && s.y + s.h <= a.y + a.h + 1;
+  function sameRegion(a, b) { return (!a && !b) || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h); }
+  // roiCheck sends the region wanted when it differs enough from the one
+  // asked for last: the view left it, it is much larger or smaller, or one
+  // of them is the whole screen. Before the view settles, only for a view
+  // that left it.
+  function roiCheck(settled) {
+    clearTimeout(roi.timer); roi.timer = 0;
+    if (!roiCan()) return;
+    const want = roiWanted(), left = !!roi.sent && !covers(roi.sent, viewInfo().screen);
+    const differs = !want || !roi.sent ? !want !== !roi.sent : left || Math.abs(want.w / roi.sent.w - 1) > 0.15;
+    if (!differs || (!settled && !left)) return;
+    const wait = roi.lastAt + ROI_GAP_MS - performance.now();
+    if (wait > 0) { roi.timer = setTimeout(() => roiCheck(true), wait); return; }
+    roi.lastAt = performance.now(); roi.sent = want;
+    send(want ? Object.assign({type: 'roi'}, want) : {type: 'roi', x: 0, y: 0, w: 0, h: 0});
+  }
+  function roiViewChanged() {
+    clearTimeout(roi.settle);
+    roi.settle = setTimeout(() => roiCheck(true), ROI_SETTLE_MS);
+    roiCheck(false);
+  }
+  // roiHello: a new session, another stream size, or a host that no
+  // longer takes regions starts from the whole screen.
+  function roiHello(prev, h) {
+    if (!prev || !h.roi || prev.width !== h.width || prev.height !== h.height || prev.screen_width !== h.screen_width) {
+      roi.sent = null; roi.lastAt = -1e9;
+      if (!h.region) clearTimeout(roi.timer);
+    }
+    setTimeout(() => roiCheck(true), 0);
   }
   Object.assign(window.remohopDesktop, {view: viewInfo, place, zoomAt, resetZoom, toPicture});
 
@@ -744,6 +854,7 @@
       (stats.skipped ? ' ' + tr('d.hud.skipped', {total: num(stats.skipped), recent: recent.skipped}) : '') + '\n' + tr(inputOK() ? 'd.hud.input' : 'd.hud.viewonly') +
       ' ' + tr(hello.cursor ? 'd.hud.ptr.page' : 'd.hud.ptr.video') + (cur.locked ? ' ' + tr('d.hud.locked') : '') +
       (view.z > 1.001 ? '\n' + tr('d.hud.zoom', {z: view.z.toFixed(1), px: (view.k * dpr()).toFixed(1)}) : '') +
+      (shownRegion ? '\n' + tr('d.hud.region', {w: shownRegion.w, h: shownRegion.h, sw: hello.screen_width, sh: hello.screen_height}) : '') +
       (sound.on ? '\n' + tr('d.hud.audio', {buf: sound.stats().bufMs.toFixed(0), delay: sound.stats().delayMs.toFixed(0)}) : '') +
       (h.transport === 'realtime' ? '\n' + tr('d.hud.realtime', {loss: (h.loss_pct || 0).toFixed(1), fec: (h.fec_pct || 0).toFixed(0), fixed: num((stats.rt || {}).recovered || 0), lost: num((stats.rt || {}).lost || 0)})
         : h.transport === 'stream' ? '\n' + tr('d.hud.stream') : '');
@@ -1116,6 +1227,7 @@
       if (pseudoOn()) pseudoFs(false);
       // Another host: its own picture, not zoomed.
       if (shown) { shown.close(); shown = null; }
+      shownRegion = null; base = null;
       view.z = 1; view.x = 0; view.y = 0;
     },
   };

@@ -348,6 +348,12 @@ type encProc struct {
 	gpu     bool
 	// kf asks the encoder for key frames (nil: it takes a restart).
 	kf *keyForcer
+	// region is the part of the screen the encoder's frames show now
+	// (zero: the whole screen); roiCmd says its crop takes commands, and
+	// roiSeen is the last region command whose key frame came (roi.go).
+	region  Region
+	roiCmd  bool
+	roiSeen int64
 	// times notes when frames go into the encoder (nil: not known).
 	times *encTimes
 	// noCursor: the capture leaves the mouse pointer out, for a client
@@ -422,6 +428,8 @@ type hostSession struct {
 	fast, lan bool
 	// Real-time mode (realtime.go), owned by run's goroutine.
 	rtHost
+	// Regions of the screen (roi.go), owned by run's goroutine.
+	roiHost
 
 	// Input. The host's owner can take it away and give it back while
 	// the session runs (setHostInput): injMu serialises every injection
@@ -615,6 +623,7 @@ func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff bo
 		tenBitWant:   opts.TenBit,
 	}
 	h.inputOff.Store(hostOff)
+	h.roiOff = roiDisabled()
 	h.cursorAt.Store(&image.Point{spec.x, spec.y})
 	req := h.request()
 	h.enc, err = selectEncoder(ctx, ffmpeg, req)
@@ -673,7 +682,7 @@ func preferGPUChain(ctx context.Context, ffmpeg string, spec captureSpec, enc *e
 	if spec.gpu == nil || !enc.hw || req.forced != "" {
 		return enc
 	}
-	if _, ok := spec.gpu(enc, 0, 0); ok {
+	if _, ok := spec.gpu(enc, 0, 0, Region{}); ok {
 		return enc
 	}
 	class := classOf(enc, false)
@@ -685,7 +694,7 @@ func preferGPUChain(ctx context.Context, ffmpeg string, spec captureSpec, enc *e
 		if err != nil || !e.hw || classOf(e, false) != class {
 			return enc
 		}
-		if _, ok := spec.gpu(e, 0, 0); ok {
+		if _, ok := spec.gpu(e, 0, 0, Region{}); ok {
 			slog.Debug("desktop: using the GPU encoder whose GPU chain works with this capture", "instead_of", enc.name, "encoder", e.name)
 			return e
 		}
@@ -881,7 +890,15 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 	if h.tenBitArgs {
 		pixFmt = h.enc.pixFmt10
 	}
-	chain = append(chain, h.scaleFilter(), pixFmt)
+	h.roiArgs = Region{}
+	if h.roiOffered() && spec.width == h.spec.width && spec.height == h.spec.height {
+		h.roiArgs = h.roiTarget
+	}
+	if h.roiArgs.whole() {
+		chain = append(chain, h.scaleFilter(), pixFmt)
+	} else {
+		chain = append(chain, h.roiFilters(h.roiArgs), pixFmt)
+	}
 	color := h.cpuColor()
 	h.gpuChain = false
 	// A scaled picture keeps the GPU chain where the chain can scale (Quick
@@ -892,7 +909,7 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 		sw, sh = int(float64(spec.width)*k)/2*2, int(float64(spec.height)*k)/2*2
 	}
 	if spec.gpu != nil && !h.noGPU && !h.tenBitArgs && (sw > 0 || h.scaleFactor() >= 1) {
-		if c, ok := spec.gpu(h.enc, sw, sh); ok {
+		if c, ok := spec.gpu(h.enc, sw, sh, h.roiArgs); ok {
 			h.gpuChain, chain, color = true, nil, gpuColor(h.enc)
 			if h.kfArgs != nil {
 				chain = append(chain, h.kfArgs.filters())
@@ -1017,8 +1034,12 @@ func (h *hostSession) startEncoder() error {
 		kf.start()
 	}
 	p := &encProc{gen: gen, cmd: cmd, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, flv: h.enc.codec != codecAV1, release: release, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs, times: times}
+	p.region = h.roiArgs
+	// The crop in a CPU chain takes commands through the key frame
+	// socket (roi.go).
+	p.roiCmd = !p.region.whole() && kf != nil && !h.gpuChain && roiByCommand(h.enc)
 	p.cfg = encConfig{enc: h.enc, fps: h.fps, bitrate: h.bitrate, gpu: h.gpuChain, kf: kf != nil, noCursor: h.cursorArgs,
-		tenBit: h.tenBitArgs, altCapture: h.altCapture, backend: captureName(spec)}
+		tenBit: h.tenBitArgs, altCapture: h.altCapture, backend: captureName(spec), roi: !p.region.whole()}
 	p.args, p.started, p.stallAfter = args, time.Now(), firstStall.get()
 	if h.delivered {
 		p.stallAfter = restartStall.get()
@@ -1032,7 +1053,7 @@ func (h *hostSession) startEncoder() error {
 	}
 	slog.Info("desktop: encoder started", "gen", p.gen, "encoder", h.enc.name, "capture", p.cfg.backend, "pointer", pointerText(p.cfg.noCursor),
 		"fps", h.fps, "bitrate", h.bitrate, "ten_bit", h.tenBitArgs, "gpu_chain", p.gpu, "path", h.pathSpeed(), "overlap", overlap,
-		"key_frames_on_demand", kf != nil, "reason", h.takeWhy())
+		"key_frames_on_demand", kf != nil, "region", regionText(p.region), "reason", h.takeWhy())
 	slog.Debug("desktop: encoder arguments", "gen", p.gen, "args", strings.Join(args, " "))
 	go h.readEncoder(p, stdout)
 	return nil
@@ -1041,6 +1062,9 @@ func (h *hostSession) startEncoder() error {
 // setSpec makes spec the captured area: input aims at it, and Lock finds
 // its display.
 func (h *hostSession) setSpec(spec captureSpec) {
+	if spec.width != h.spec.width || spec.height != h.spec.height {
+		h.roiReset("the screen's size changed")
+	}
 	h.spec = spec
 	h.cursorAt.Store(&image.Point{spec.x, spec.y})
 	h.injMu.Lock()
@@ -1224,6 +1248,11 @@ func (h *hostSession) run() error {
 	restart.Stop()
 	defer restart.Stop()
 	var armed time.Time
+	// A change of region that waits for roiGap (roi.go) goes when due.
+	roiTimer := time.NewTimer(time.Hour)
+	roiTimer.Stop()
+	defer roiTimer.Stop()
+	var roiArmed time.Time
 	h.lastStatsAt = time.Now()
 	for {
 		var restartC <-chan time.Time
@@ -1233,6 +1262,14 @@ func (h *hostSession) run() error {
 				armed = h.restartAt
 			}
 			restartC = restart.C
+		}
+		var roiC <-chan time.Time
+		if !h.roiAt.IsZero() {
+			if !roiArmed.Equal(h.roiAt) {
+				roiTimer.Reset(time.Until(h.roiAt))
+				roiArmed = h.roiAt
+			}
+			roiC = roiTimer.C
 		}
 		select {
 		case <-h.ctx.Done():
@@ -1270,6 +1307,9 @@ func (h *hostSession) run() error {
 				return nil // client closed the stream
 			}
 			h.onControl(c)
+		case <-roiC:
+			roiArmed = time.Time{}
+			h.applyROI(time.Now())
 		case <-restartC:
 			armed = time.Time{}
 			if err := h.restartIfDue(time.Now()); err != nil {
@@ -1427,6 +1467,9 @@ func (h *hostSession) onFrame(f encFrame) {
 	if key {
 		h.lastKey = f.readAt
 		h.forceAsked = time.Time{}
+		if h.proc.roiCmd {
+			h.roiKeyFrame(&f)
+		}
 	}
 	h.encWinFrames++
 	capture := int64(0)
@@ -1446,7 +1489,7 @@ func (h *hostSession) onFrame(f encFrame) {
 		}
 	}
 
-	if h.helloGen != h.gen {
+	if h.helloGen != h.wireGen() {
 		if !key {
 			h.dropped++
 			return
@@ -1485,7 +1528,7 @@ func (h *hostSession) onFrame(f encFrame) {
 	}
 	sentAt := time.Now()
 	hdr := frameHeader{key: key, seq: h.seq, pts: ts - h.start.UnixMicro(), capture: capture, sent: sentAt.UnixMicro()}
-	sent, ok := h.sendRealtime(hdr, h.gen, f.data, h.acked, h.bitrate, h.fps)
+	sent, ok := h.sendRealtime(hdr, h.wireGen(), f.data, h.acked, h.bitrate, h.fps)
 	if !sent {
 		msg := make([]byte, 5+frameHeaderLen+len(f.data))
 		putFrameHead(msg, frameVideo, frameHeaderLen+len(f.data))
@@ -1550,13 +1593,21 @@ func (h *hostSession) sendHello() bool {
 		Input: input, InputError: inErr, Warning: joinWarnings(h.spec.warning, h.enc.warning, h.encWarn, h.limitWarn, h.stallWarn),
 		Display: h.opts.Display, Displays: h.spec.displays, AllDisplays: h.spec.all,
 		Unsupported: unsupportedControls(inErr),
-		Generation:  h.gen,
+		Generation:  h.wireGen(),
 		Relative:    true,
 		Cursor:      h.proc != nil && h.proc.noCursor,
 
 		TenBitAvailable: h.tenBitOK,
 		CodecFallback:   true,
 		Transport:       h.transport(),
+		ROI:             h.roiOffered(),
+	}
+	var region Region
+	if h.proc != nil {
+		region = h.proc.region
+	}
+	if !region.whole() {
+		hello.Region = &region
 	}
 	depth := 8
 	switch h.enc.codec {
@@ -1594,7 +1645,7 @@ func (h *hostSession) sendHello() bool {
 	if !h.enqueueJSON(frameHello, hello, false) {
 		return false
 	}
-	h.helloGen = h.gen
+	h.helloGen = h.wireGen()
 	h.setCursorLoop(hello.Cursor)
 	return true
 }
@@ -1788,7 +1839,7 @@ func (h *hostSession) sizeText() string {
 // while the bitrate is to change takes a restart.
 func (h *hostSession) requestKeyframe(now time.Time) {
 	gop := time.Duration(h.gopFrames()) * time.Second / time.Duration(h.fps)
-	if h.helloGen != h.gen {
+	if h.helloGen != h.wireGen() {
 		return // a key frame is already on its way
 	}
 	if h.next != nil {
@@ -1890,7 +1941,13 @@ func (h *hostSession) scheduleRestart(now time.Time) { h.scheduleRestartAt(now, 
 // scheduleRestartAt asks for a restart at at or as soon after as restarts
 // may be made (minRestartGap).
 func (h *hostSession) scheduleRestartAt(now, at time.Time) {
-	at = later(later(at, now), h.lastRestart.Add(minRestartGap))
+	h.scheduleRestartGap(now, at, minRestartGap)
+}
+
+// scheduleRestartGap is scheduleRestartAt with gap in place of
+// minRestartGap (a change of region, roi.go, waits less).
+func (h *hostSession) scheduleRestartGap(now, at time.Time, gap time.Duration) {
+	at = later(later(at, now), h.lastRestart.Add(gap))
 	h.keyOnly = false
 	if h.restartAt.IsZero() || at.Before(h.restartAt) {
 		h.restartAt = at
@@ -2069,6 +2126,8 @@ func (h *hostSession) onControl(c Control) {
 		}
 	case ctlKeyframe:
 		h.requestKeyframe(now)
+	case ctlROI:
+		h.onROI(now, c)
 	case ctlBehind:
 		// Deltas would only be skipped on the other side: stop sending
 		// them until a key frame, and slow down.
@@ -2120,6 +2179,9 @@ func (h *hostSession) onControl(c Control) {
 			h.setSpec(spec)
 		}
 		h.reply(c, nil)
+		if next.Scale != h.opts.Scale || next.MaxHeight != h.opts.MaxHeight || next.Display != h.opts.Display {
+			h.roiReset("the stream's size or monitor changed")
+		}
 		h.opts = next
 		h.fps = next.FPS
 		h.fpsCeil, h.limitWarn = 0, ""

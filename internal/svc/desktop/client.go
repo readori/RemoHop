@@ -294,6 +294,26 @@ func (s *Session) Realtime() RealtimeStats {
 	return r
 }
 
+// ErrNoROI is SetRegion's answer for a host that does not take regions
+// (Hello.ROI is false).
+var ErrNoROI = errors.New("desktop: the host does not send regions of its screen")
+
+// SetRegion asks the host to show only the region x, y, w, h of its screen,
+// in host screen pixels, at up to full resolution; w 0 asks for the whole
+// screen again (see "Regions" in protocol.go). It returns at once: the
+// Hello whose Region says what the frames show comes before the first
+// frame of the new region. A viewer that zooms calls it at most a few
+// times a second.
+func (s *Session) SetRegion(x, y, w, h float64) error {
+	if !s.Hello().ROI {
+		return ErrNoROI
+	}
+	if w <= 0 || h <= 0 {
+		x, y, w, h = 0, 0, 0, 0
+	}
+	return s.send(Control{Type: ctlROI, X: x, Y: y, W: w, H: h})
+}
+
 // ReportBehind tells the host the consumer (a decoder that cannot keep up)
 // is skipping to the next key frame, so it sends one and slows down.
 func (s *Session) ReportBehind() error { return s.send(Control{Type: ctlBehind}) }
@@ -573,6 +593,10 @@ func validateHello(h *Hello) error {
 	h.Unsupported = sanitizeReasons(h.Unsupported)
 	if h.Cursor && (h.ScreenWidth <= 0 || h.ScreenHeight <= 0 || h.ScreenWidth > 1<<16 || h.ScreenHeight > 1<<16) {
 		return errors.New("desktop: host sent a pointer without the screen size")
+	}
+	if r := h.Region; r != nil && (r.W <= 0 || r.H <= 0 || r.X < 0 || r.Y < 0 || h.ScreenWidth <= 0 || h.ScreenHeight <= 0 ||
+		r.X+r.W > h.ScreenWidth || r.Y+r.H > h.ScreenHeight) {
+		return errors.New("desktop: host sent a region outside its screen")
 	}
 	return nil
 }

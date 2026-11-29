@@ -80,7 +80,7 @@ func (f *fakeDesktop) serve(ctx context.Context, c *peer.Conn, s peer.Stream, re
 		switch ctl.Type {
 		case desktop.InputMove, desktop.InputMoveBy, desktop.InputButton, desktop.InputKey, desktop.InputWheel, desktop.InputReleaseAll:
 			f.input <- ctl
-		case "config":
+		case "config", "roi":
 			f.ctl <- ctl
 		case "decode_error":
 			f.ctl <- ctl
@@ -254,6 +254,34 @@ func TestDesktopBridgePointerAndRelative(t *testing.T) {
 	sendTerm(t, ws, map[string]any{"type": "view_only", "on": false})
 	sendTerm(t, ws, map[string]any{"type": "move_by", "dx": 7, "dy": 0})
 	f.want(t, "move_by after view only", func(c desktop.Control) bool { return c.Type == "move_by" && c.DX == 7 })
+}
+
+// A region the page asks for reaches a host that takes regions
+// (hello.roi), in screen pixels, and the whole screen (w 0) too; a host
+// that does not take them (an older one) is not sent any.
+func TestDesktopBridgeROI(t *testing.T) {
+	for _, roi := range []bool{true, false} {
+		f, reg := newFakeDesktop(t, desktop.Hello{Input: true, ROI: roi, ScreenWidth: 3840, ScreenHeight: 2160})
+		r := newRigServing(t, peertest.Options{}, reg)
+		ws := openDesk(t, r)
+		if h := readControl(t, ws, "hello"); (h["roi"] == true) != roi {
+			t.Fatalf("hello %v", h)
+		}
+		sendTerm(t, ws, map[string]any{"type": "roi", "x": 960, "y": 540, "w": 1920, "h": 1080})
+		sendTerm(t, ws, map[string]any{"type": "roi", "x": 0, "y": 0, "w": 0, "h": 0})
+		for i, want := range []desktop.Control{{X: 960, Y: 540, W: 1920, H: 1080}, {}} {
+			select {
+			case c := <-f.ctl:
+				if !roi || c.Type != "roi" || c.X != want.X || c.Y != want.Y || c.W != want.W || c.H != want.H {
+					t.Errorf("host with roi %v got %+v, want %+v", roi, c, want)
+				}
+			case <-time.After(time.Second):
+				if roi {
+					t.Errorf("region %d did not reach the host", i)
+				}
+			}
+		}
+	}
 }
 
 // An older page does not ask for the pointer: the host is not asked, and

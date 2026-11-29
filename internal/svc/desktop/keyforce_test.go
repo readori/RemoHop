@@ -148,3 +148,57 @@ func TestKeyForcerRefused(t *testing.T) {
 		}
 	}
 }
+
+// A region goes to the crop filter in one batch with the key frame's
+// command, and is sent again, with a key frame, after the filters were set
+// up anew; the region and the parity of its key frame are what the host
+// finds the frame by.
+func TestKeyForcerRegion(t *testing.T) {
+	k, err := newKeyForcer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.close()
+	cmds := fakeZMQ(t, k.sock, func(conn int, cmd string) string {
+		if conn == 0 && strings.HasPrefix(cmd, kfFilterName) && strings.HasSuffix(cmd, "+1") {
+			return "" // the first connection breaks on the key frame's command
+		}
+		return "0 Success"
+	})
+	k.start()
+	r := Region{X: 2, Y: 4, W: 640, H: 360}
+	k.requestRegion(r)
+	odd := kfFilterName + " expr " + kfPTS(true)
+	want := []string{roiFilterName + " w 640", roiFilterName + " h 360", roiFilterName + " x 2", roiFilterName + " y 4", odd}
+	for _, w := range want {
+		if c := nextCmd(t, cmds); c != w {
+			t.Fatalf("command %q, want %q", c, w)
+		}
+	}
+	// Again after reconnecting.
+	for _, w := range want {
+		if c := nextCmd(t, cmds); c != w {
+			t.Fatalf("after reconnecting: %q, want %q", c, w)
+		}
+	}
+	for deadline := time.Now().Add(5 * time.Second); k.roiDone.Load() == nil; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the region was not applied")
+		}
+	}
+	if a := k.roiDone.Load(); a.r != r || !a.odd || a.seq != 1 {
+		t.Errorf("applied %+v", a)
+	}
+	// The whole screen: the crop's input as it is.
+	k.requestRegion(Region{})
+	for _, w := range []string{roiFilterName + " w iw", roiFilterName + " h ih", roiFilterName + " x 0", roiFilterName + " y 0", kfFilterName + " expr " + kfPTS(false)} {
+		if c := nextCmd(t, cmds); c != w {
+			t.Fatalf("whole screen: %q, want %q", c, w)
+		}
+	}
+	// A key frame alone after that: no region commands.
+	k.request()
+	if c := nextCmd(t, cmds); c != odd {
+		t.Fatalf("key frame alone: %q, want %q", c, odd)
+	}
+}

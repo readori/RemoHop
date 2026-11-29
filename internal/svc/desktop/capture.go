@@ -55,9 +55,10 @@ type captureSpec struct {
 	// the capture device's GPU frames, replacing filter, the scaling and
 	// the encoder's pixel format conversion, and whether that works on
 	// this machine (Windows Desktop Duplication into a GPU encoder). w and
-	// h are the output size when the picture is scaled (0 otherwise); a
-	// chain that cannot scale says no.
-	gpu func(enc *encoder, w, h int) (chain string, ok bool)
+	// h are the output size when the picture is scaled (0 otherwise), and
+	// crop the region of the screen to scale to it (zero: the whole
+	// screen; see roi.go); a chain that cannot scale or crop says no.
+	gpu func(enc *encoder, w, h int, crop Region) (chain string, ok bool)
 	// gpuFailed records that an encoder fed by the gpu chain failed in a
 	// session, so that the next start uses the default chain.
 	gpuFailed func(enc *encoder)
@@ -130,14 +131,20 @@ func (m *moveAcc) steps(dx, dy float64) (sx, sy int) {
 }
 
 // scaleGPUChain makes a GPU chain (captureSpec.gpu) scale to w x h (w 0:
-// not scaled), if it can: only Quick Sync's video processor scales there;
-// NVENC and AMF take the captured textures as they are.
-func scaleGPUChain(chain string, w, h int) (string, bool) {
-	if w <= 0 {
+// not scaled), from the region crop of the screen (zero: all of it), if it
+// can: only Quick Sync's video processor scales and crops there; NVENC and
+// AMF take the captured textures as they are.
+func scaleGPUChain(chain string, w, h int, crop Region) (string, bool) {
+	if w <= 0 && crop.whole() {
 		return chain, true
 	}
-	if !strings.Contains(chain, "vpp_qsv=") {
+	if !strings.Contains(chain, "vpp_qsv=") || w <= 0 {
 		return "", false
 	}
-	return strings.Replace(chain, "vpp_qsv=", fmt.Sprintf("vpp_qsv=w=%d:h=%d:", w, h), 1), true
+	opts := fmt.Sprintf("vpp_qsv=w=%d:h=%d:", w, h)
+	if !crop.whole() {
+		// The video processor crops its input, then scales.
+		opts += fmt.Sprintf("cx=%d:cy=%d:cw=%d:ch=%d:", crop.X, crop.Y, crop.W, crop.H)
+	}
+	return strings.Replace(chain, "vpp_qsv=", opts, 1), true
 }

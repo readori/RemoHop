@@ -298,6 +298,10 @@ func TestProvidedHello(t *testing.T) {
 	if h.Width != 864 || h.Height != 1920 || !h.IsH264() || h.Encoder != "test-mediacodec" || !h.Hardware {
 		t.Fatalf("hello %+v", h)
 	}
+	// One encoder serves every viewer: no regions (roi.go).
+	if h.ROI || h.Region != nil {
+		t.Errorf("a provided screen offers regions: %+v", h)
+	}
 	if h.ScreenWidth != 1080 || h.ScreenHeight != 2400 || !h.Input || h.FPS != 30 {
 		t.Fatalf("hello %+v", h)
 	}

@@ -9,7 +9,9 @@
 // and not the page, and clicks nothing; past one stream pixel per device
 // pixel the pixels are sharp. And in the phone apps, whose injected
 // remohop-mobile.js has its own touch gestures, a pinch zooms the same
-// way (no CSS transform of the canvas, which blurred it). Prints
+// way (no CSS transform of the canvas, which blurred it). And regions (see
+// roi below): zoomed into a scaled-down picture, the page asks the host
+// for the part it shows and draws it at full resolution. Prints
 // "RESULT <json>".
 'use strict';
 const {chromium} = require('playwright');
@@ -209,10 +211,164 @@ async function run(browser, phone) {
   return out;
 }
 
+// Regions: a 3840x2160 screen sent as a 1920x1080 stream (hello.roi), and
+// a stand-in decoder whose frames say in each pixel which screen pixel it
+// is: of the whole screen, or of the region named by the last hello
+// (window.__region). Zoomed in, the page asks for the region it shows
+// (once the view settles, grown by a quarter); a hello with the region and
+// a frame make the canvas show the region's screen pixels where it covers
+// the view, with the last whole picture around it; clicks still reach the
+// screen pixel under them; zoomed out it asks for the whole screen.
+function screenDecoder({W, H, SW, SH}) {
+  const c = new OffscreenCanvas(W, H), g = c.getContext('2d');
+  const cache = new Map();
+  const paint = r => {
+    const key = JSON.stringify(r);
+    if (cache.has(key)) return cache.get(key);
+    const img = g.createImageData(W, H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const sx = Math.floor(r ? r.x + (x + 0.5) * r.w / W : (x + 0.5) * SW / W), sy = Math.floor(r ? r.y + (y + 0.5) * r.h / H : (y + 0.5) * SH / H);
+      const i = (y * W + x) * 4;
+      img.data[i] = sx & 255; img.data[i + 1] = sy & 255; img.data[i + 2] = ((sx >> 8) << 4) | (sy >> 8); img.data[i + 3] = 255;
+    }
+    const bmp = new OffscreenCanvas(W, H);
+    bmp.getContext('2d').putImageData(img, 0, 0);
+    cache.set(key, bmp);
+    return bmp;
+  };
+  window.__region = null;
+  window.VideoDecoder = class {
+    constructor(init) { this.init = init; this.state = 'unconfigured'; this.decodeQueueSize = 0; }
+    static async isConfigSupported(config) { return {supported: true, config}; }
+    configure() { this.state = 'configured'; }
+    decode(chunk) { const f = new VideoFrame(paint(window.__region), {timestamp: chunk.timestamp}); setTimeout(() => this.init.output(f), 0); }
+    close() { this.state = 'closed'; }
+    reset() {} flush() { return Promise.resolve(); }
+  };
+}
+
+async function roi(browser) {
+  const SW = 3840, SH = 2160;
+  const ctx = await browser.newContext({viewport: {width: 1200, height: 800}, deviceScaleFactor: 2});
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.addInitScript(screenDecoder, {W, H, SW, SH});
+  await page.goto(process.env.PAGE_URL);
+  const out = {errors};
+  const deliver = m => page.evaluate(m => window.__wss[window.__wss.length - 1].onmessage({data: JSON.stringify(m)}), m);
+  const frame = (n, region) => page.evaluate(([n, region]) => {
+    window.__region = region;
+    const b = new ArrayBuffer(31), dv = new DataView(b);
+    dv.setUint8(0, 0x56); dv.setUint8(1, 1); dv.setUint32(2, n); dv.setBigInt64(6, BigInt(n * 1000));
+    window.__wss[window.__wss.length - 1].onmessage({data: b});
+  }, [n, region]);
+  const hello = region => deliver({type: 'hello', input: true, cursor: true, roi: true, region, codec: 'avc1.42001f', width: W, height: H,
+    screen_width: SW, screen_height: SH, encoder: 'x', displays: []});
+  const rois = () => page.evaluate(() => window.__sent.splice(0).filter(m => m.type === 'roi'));
+  // The screen pixels the canvas shows at page points, and the screen
+  // pixels clicks there reach.
+  const at = pts => page.evaluate(pts => {
+    const c = document.getElementById('d-canvas'), r = c.getBoundingClientRect(), g = c.getContext('2d');
+    return pts.map(([x, y]) => {
+      const px = Math.floor((x - r.left) * c.width / r.width), py = Math.floor((y - r.top) * c.height / r.height);
+      const d = g.getImageData(px, py, 1, 1).data;
+      return {x: d[0] | ((d[2] >> 4) << 8), y: d[1] | ((d[2] & 15) << 8)};
+    });
+  }, pts);
+  const box = () => page.evaluate(() => { const r = document.getElementById('d-canvas').getBoundingClientRect(); return {l: r.left, t: r.top, w: r.width, h: r.height}; });
+  const clicks = async pts => {
+    await page.evaluate(() => { window.__sent.length = 0; });
+    const outp = [];
+    for (const [x, y] of pts) {
+      await page.mouse.click(x, y);
+      await sleep(30);
+      const m = (await page.evaluate(() => window.__sent.splice(0))).filter(m => m.type === 'button' && m.down);
+      outp.push(m.length ? {x: m[0].x * SW, y: m[0].y * SH} : null);
+    }
+    return outp;
+  };
+  // A row of points a device pixel apart: in a region shown at full
+  // resolution neighbours are neighbouring screen pixels, in the whole
+  // picture pairs of them.
+  const row = (b, fx, fy) => Array.from({length: 8}, (_, i) => [b.l + b.w * fx + i * 0.5, b.t + b.h * fy]);
+
+  await page.evaluate(() => window.SD.tabs.desktop.show('c1'));
+  for (let i = 0; i < 100 && !await page.evaluate(() => window.__wss.length); i++) await sleep(50);
+  await hello(undefined);
+  await sleep(200);
+  await frame(1, null);
+  await sleep(200);
+  await rois();
+
+  // Zoom to 4x about the middle in steps, as a pinch does: nothing is
+  // asked until the view settles, then once.
+  for (let z = 1.5; z <= 4; z += 0.5) {
+    await page.evaluate(z => { const r = document.getElementById('d-canvas').getBoundingClientRect(); window.remohopDesktop.zoomAt(z, r.left + r.width / 2, r.top + r.height / 2); }, z);
+    await sleep(20);
+  }
+  out.whileZooming = await rois();
+  await sleep(400);
+  out.asked = await rois();
+  out.view = await page.evaluate(() => window.remohopDesktop.view());
+  const b = await box();
+  out.wholeRow = await at(row(b, 0.5, 0.5));
+  // The host's answer: the region, grown to the stream's size.
+  const a = out.asked[0] || {x: 0, y: 0, w: SW, h: SH};
+  const cx = a.x + a.w / 2, cy = a.y + a.h / 2;
+  const region = {x: Math.round(cx - W / 2) & ~1, y: Math.round(cy - H / 2) & ~1, w: W, h: H};
+  out.region = region;
+  await hello(region);
+  await sleep(100);
+  out.keyAsked = (await page.evaluate(() => window.__sent.splice(0))).filter(m => m.type === 'keyframe').length;
+  await frame(2, region);
+  await sleep(150);
+  const pts = [[b.l + b.w * 0.3, b.t + b.h * 0.4], [b.l + b.w * 0.7, b.t + b.h * 0.65]];
+  out.regionPx = await at(pts);
+  out.regionRow = await at(row(b, 0.5, 0.5));
+  out.regionClicks = await clicks(pts);
+  out.shownRegion = await page.evaluate(() => window.remohopDesktop.view().region);
+  await page.click('#d-stats');
+  await sleep(700);
+  out.hud = await page.evaluate(() => document.getElementById('d-hud').textContent);
+  await page.click('#d-stats');
+  // Panned so that the view's left part lies outside the region: the
+  // whole picture fills it, the region the rest; the view left the region
+  // asked for, so a new one is asked for at once.
+  await rois();
+  await page.evaluate(() => { const v = window.remohopDesktop.view(); });
+  const vb = await page.evaluate(() => window.remohopDesktop.view());
+  // Move the view left by half its width (in stream pixels).
+  await page.evaluate(dx => {
+    const c = document.getElementById('d-canvas'), r = c.getBoundingClientRect();
+    const v = window.remohopDesktop.view();
+    const p = window.remohopDesktop.toPicture(r.left + r.width / 2, r.top + r.height / 2, true);
+    window.remohopDesktop.place(v.zoom, p.x - dx, p.y, r.left + r.width / 2, r.top + r.height / 2);
+  }, (vb.rect.w * 0.75) / W);
+  await sleep(60);
+  out.panAsked = await rois();
+  const pb = await box();
+  const ppts = [[pb.l + pb.w * 0.1, pb.t + pb.h * 0.5], [pb.l + pb.w * 0.9, pb.t + pb.h * 0.5]];
+  out.panPx = await at(ppts);
+  out.panClicks = await clicks(ppts);
+  out.panRowLeft = await at(row(pb, 0.05, 0.5));
+  out.panRowRight = await at(row(pb, 0.9, 0.5));
+  out.panView = await page.evaluate(() => window.remohopDesktop.view());
+  // Fit: the whole screen is asked for once the view settles.
+  await sleep(300);
+  await rois();
+  await page.click('#d-fit');
+  await sleep(400);
+  out.fitAsked = await rois();
+  await ctx.close();
+  return out;
+}
+
 (async () => {
   const browser = await chromium.launch({args: ['--no-sandbox']});
   const res = {};
   try {
+    res.roi = await roi(browser);
     res.desktop = await run(browser, false);
     res.phone = await run(browser, true);
     res.app = await app(browser);

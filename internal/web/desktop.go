@@ -36,7 +36,10 @@ import (
 //	server -> page, binary: 'V' flags(1, bit0 key) seq(4) pts_us(8) capture_us(8)
 //	    arrival_us(8) payload (big endian; capture and arrival on the gateway
 //	    clock, which the page treats as its own)
-//	page -> server, text JSON: ack{seq}, keyframe, config{fps,bitrate,max_height,ten_bit},
+//	page -> server, text JSON: ack{seq}, keyframe, roi{x,y,w,h} (the part of
+//	    the host's screen the page shows, in its pixels, w 0 for all of it;
+//	    only to a host whose hello sets roi: the hellos that follow say
+//	    which part the video shows in "region"), config{fps,bitrate,max_height,ten_bit},
 //	    display{display}, view_only{on}, and input: move{x,y}, button{button,down,x,y,rel},
 //	    wheel{dx,dy}, key{code,down}, release_all, move_by{dx,dy} (a locked
 //	    mouse; host pixels), and text{text}: type any Unicode text on the
@@ -77,6 +80,8 @@ type deskCtl struct {
 	TenBit    *bool   `json:"ten_bit"`
 	Codec     string  `json:"codec"`
 	Transport string  `json:"transport"`
+	W         float64 `json:"w"`
+	H         float64 `json:"h"`
 }
 
 type deskHello struct {
@@ -172,6 +177,10 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 				sess.Ack(m.Seq)
 			case "keyframe":
 				sess.RequestKeyframe()
+			case "roi":
+				// The part of the host's screen the page shows, zoomed
+				// in (hello.roi); w 0 for the whole screen.
+				sess.SetRegion(m.X, m.Y, m.W, m.H)
 			case "behind":
 				// The page's decoder cannot keep up: besides a key frame,
 				// the host lowers the frame rate (it only asked for a key

@@ -84,7 +84,7 @@ func discoverCaptureMonitor(display, fps int) (captureSpec, error) {
 		input:     dda(1),
 		noCursor:  dda(0),
 		filter:    "hwdownload,format=bgra",
-		gpu:       func(e *encoder, w, h int) (string, bool) { return ddagrabGPUChain(idx, e, w, h) },
+		gpu:       func(e *encoder, w, h int, crop Region) (string, bool) { return ddagrabGPUChain(idx, e, w, h, crop) },
 		gpuFailed: func(e *encoder) { forgetGPUChain(idx, e) },
 		backend:   "ddagrab",
 	}
@@ -258,14 +258,15 @@ var (
 )
 
 // ddagrabGPUChain returns the filter chain that feeds e from ddagrab's GPU
-// frames, scaled to w x h if w is not 0, and whether that works here.
-// REMOHOP_WIN_GPU_CHAIN=0 turns it off.
-func ddagrabGPUChain(idx int, e *encoder, w, h int) (string, bool) {
+// frames, scaled to w x h if w is not 0 from the region crop of the screen
+// (zero: all of it), and whether that works here. REMOHOP_WIN_GPU_CHAIN=0
+// turns it off.
+func ddagrabGPUChain(idx int, e *encoder, w, h int, crop Region) (string, bool) {
 	chain, known := ddagrabGPU[e.name]
 	if !known || os.Getenv("REMOHOP_WIN_GPU_CHAIN") == "0" {
 		return "", false
 	}
-	scaled, ok := scaleGPUChain(chain, w, h)
+	scaled, ok := scaleGPUChain(chain, w, h, crop)
 	if !ok {
 		return "", false
 	}
