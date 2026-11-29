@@ -160,11 +160,18 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 		},
 	}
 	if display != DisplayAll && len(ds) == 1 && unattendedCaptureMode() == "auto" {
-		dda, why, tell := consoleDDAGrab(fps, spec)
+		dda, why, tell, secure := consoleDDAGrab(fps, spec)
 		if why == "" {
 			return dda, true, nil
 		}
 		slog.Info("desktop: capturing the console session through the helper", "why", why)
+		if secure {
+			// Back to Desktop Duplication once the user's desktop is.
+			spec.better = func() bool {
+				d, err := unattended.InputDesktop()
+				return err == nil && strings.EqualFold(d, "Default")
+			}
+		}
 		if tell {
 			spec.warning = "Windows: Desktop Duplication does not work in the console session (" + why + "); capturing through the session helper (GDI), which is slower"
 		}
@@ -183,23 +190,23 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 // run there that works. One monitor only: the helper's monitor numbers are
 // not mapped to Desktop Duplication's outputs yet. why says why not; tell
 // whether the viewer should hear it (not for the secure desktop, which
-// passes).
-func consoleDDAGrab(fps int, gdi captureSpec) (spec captureSpec, why string, tell bool) {
+// passes), secure that the secure desktop is why.
+func consoleDDAGrab(fps int, gdi captureSpec) (spec captureSpec, why string, tell, secure bool) {
 	path, err := ffmpegPath()
 	if err != nil {
-		return spec, err.Error(), false
+		return spec, err.Error(), false, false
 	}
 	if !ffmpeg.TrustedForSystem(path) {
-		return spec, path + " can be changed by accounts other than SYSTEM and the Administrators", true
+		return spec, path + " can be changed by accounts other than SYSTEM and the Administrators", true, false
 	}
 	if d, err := unattended.InputDesktop(); err != nil {
-		return spec, "the input desktop is not known: " + err.Error(), false
+		return spec, "the input desktop is not known: " + err.Error(), false, false
 	} else if !strings.EqualFold(d, "Default") {
-		return spec, "the secure desktop (" + d + ") is shown", false
+		return spec, "the secure desktop (" + d + ") is shown", false, true
 	}
 	const idx = 0
 	if p := ddagrabProblem(path, idx); p != "" {
-		return spec, p, true
+		return spec, p, true, false
 	}
 	return captureSpec{
 		input:    ddagrabInput(idx, fps, 1),
@@ -216,7 +223,7 @@ func consoleDDAGrab(fps int, gdi captureSpec) (spec captureSpec, why string, tel
 		// and, while the failure is remembered, the next ones.
 		fallback:      func() (captureSpec, error) { return gdi, nil },
 		primaryFailed: func() { forgetDDAGrab(idx, "it delivered no picture in a session") },
-	}, "", false
+	}, "", false, false
 }
 
 // launchInConsole starts the encoder in the console session
