@@ -73,7 +73,8 @@ function fakeDecoder() {
     await deliver(hello('mediacodec', 2));
     await sleep(200);
     await frame(1);
-    await deliver({type: 'stats', host: {fps: 30, bitrate: 4e6, paused: 'the screen is locked'}, rtt_ms: 12});
+    await deliver({type: 'stats', host: {fps: 30, bitrate: 4e6, paused: 'the screen is locked', restarts: 2, restart_why: 'probing the frame rate or bitrate back up: 60 fps',
+      restart_counts: {'probing the frame rate or bitrate back up': 2}, capture: 'console-session helper (GDI)', cap_fps: 16, cap_changed_fps: 12, grab_ms: 41, pipe_ms: 6, cap_dropped: 3}, rtt_ms: 12});
     await sleep(700);
     await page.evaluate(() => { const r = document.getElementById('d-canvas').getBoundingClientRect(); window.remohopDesktop.zoomAt(2, r.left + r.width / 2, r.top + r.height / 2); });
     await sleep(100);

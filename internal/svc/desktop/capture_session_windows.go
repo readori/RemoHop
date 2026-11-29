@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/readori/RemoHop/internal/unattended"
@@ -79,6 +80,8 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 	if r.Empty() {
 		return captureSpec{}, true, fmt.Errorf("no display available in the console session")
 	}
+	// The newest stream, whose timings the session reports.
+	var cur atomic.Pointer[unattended.Stream]
 	spec = captureSpec{
 		input: []string{"-f", "rawvideo", "-pixel_format", "bgr0", "-video_size", fmt.Sprintf("%dx%d", r.Dx(), r.Dy()),
 			"-framerate", strconv.Itoa(fps), "-use_wallclock_as_timestamps", "1", "-i", "pipe:0"},
@@ -86,6 +89,18 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 		displays: infos,
 		all:      display == DisplayAll,
 		backend:  "console-session helper (GDI)",
+		stats: func() (captureStats, bool) {
+			st := cur.Load()
+			if st == nil {
+				return captureStats{}, false
+			}
+			c, ok := st.Stats()
+			if !ok || c.Window <= 0 {
+				return captureStats{}, false
+			}
+			return captureStats{fps: c.FPS(), changedFPS: float64(c.Frames) / c.Window, grabMS: c.GrabMS,
+				pipeMS: c.IPCMS + c.FeedMS, dropped: c.Dropped}, true
+		},
 		attach: func(fps int, _ bool) (*os.File, func(), func() (int64, error), error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 			defer cancel()
@@ -93,6 +108,7 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 			if err != nil {
 				return nil, nil, nil, err
 			}
+			cur.Store(st)
 			pr, pw, err := os.Pipe()
 			if err != nil {
 				st.Close()

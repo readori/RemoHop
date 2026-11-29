@@ -76,6 +76,15 @@ type captureSpec struct {
 	// with the fallback.
 	fallback      func() (captureSpec, error)
 	primaryFailed func()
+	// stats, when set, reports the capture's own timings (HostStats).
+	stats func() (captureStats, bool)
+}
+
+// captureStats is what a capture that times itself reports (see the Cap
+// fields of HostStats).
+type captureStats struct {
+	fps, changedFPS, grabMS, pipeMS float64
+	dropped                         int
 }
 
 // injector delivers input events on the host.

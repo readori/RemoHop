@@ -8,6 +8,7 @@ import (
 	"image"
 	"io"
 	"log/slog"
+	"maps"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -627,11 +628,14 @@ type hostSession struct {
 	// before the stream took it, and when; and since when the writer has
 	// been in the stream's Write (0: it is not). Unix microseconds.
 	writeLagUS, writeDoneUS, writeBusyUS atomic.Int64
-	// lastWhy is why the running encoder was started (HostStats).
-	lastWhy string
+	// lastWhy is why the running encoder was started (HostStats), and
+	// restartCounts the restarts by cause.
+	lastWhy       string
+	restartCounts map[string]int
 
 	// stats
 	sentFrames  int
+	totalFrames uint64
 	sentBytes   int64
 	dropped     uint64
 	restarts    int
@@ -1431,7 +1435,23 @@ func (h *hostSession) restartIfDue(now time.Time) error {
 		return err
 	}
 	h.restarts++
+	if h.restartCounts == nil {
+		h.restartCounts = map[string]int{}
+	}
+	if k := restartCause(h.lastWhy); k != "" && (len(h.restartCounts) < 16 || h.restartCounts[k] > 0) {
+		h.restartCounts[k]++
+	}
 	return nil
+}
+
+// restartCause is why without its numbers, the part before a colon or a
+// parenthesis: "probing the frame rate or bitrate back up: 60 fps, 37.0
+// Mbit/s" counts as "probing the frame rate or bitrate back up".
+func restartCause(why string) string {
+	if i := strings.IndexAny(why, ":("); i >= 0 {
+		why = why[:i]
+	}
+	return strings.TrimSpace(why)
 }
 
 // ended is run's answer to its context ending. When that is because the
@@ -1635,6 +1655,7 @@ func (h *hostSession) onFrame(f encFrame) {
 		h.restartAt, h.keyOnly, h.restartWhy = time.Time{}, false, nil
 	}
 	h.sentFrames++
+	h.totalFrames++
 	h.sentBytes += int64(len(f.data))
 }
 
@@ -2339,6 +2360,15 @@ func (h *hostSession) sendStats(now time.Time) {
 		Paused:     h.paused,
 		AckMS:      float64(h.acks.srtt.Microseconds()) / 1000,
 		WindowMS:   float64(h.acks.window(now).Milliseconds()),
+		Capture:    captureName(h.spec),
+		// A copy: the stats are encoded on another goroutine.
+		RestartCounts: maps.Clone(h.restartCounts),
+		FramesTotal:   h.totalFrames,
+	}
+	if h.spec.stats != nil {
+		if c, ok := h.spec.stats(); ok {
+			st.CapFPS, st.CapChangedFPS, st.GrabMS, st.PipeMS, st.CapDropped = c.fps, c.changedFPS, c.grabMS, c.pipeMS, c.dropped
+		}
 	}
 	h.rtStats(&st)
 	h.sentFrames, h.sentBytes, h.lastStatsAt = 0, 0, now

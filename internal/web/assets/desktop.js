@@ -60,7 +60,7 @@
   try { const v = localStorage.getItem('sd.transport'); if (TRANSPORTS.includes(v)) transport = v; } catch (e) { /* storage off */ }
   // swallowed: codes of the page's own shortcuts, kept from the host.
   const meta = new Map(), pressed = new Set(), buttons = new Set(), swallowed = new Set();
-  const stats = {decoded: 0, skipped: 0, errors: 0, fps: 0, mbps: 0, latency: 0, rtt: 0, host: null, rt: null, wf: 0, wb: 0, ws: performance.now(), bytes: 0};
+  const stats = {decoded: 0, skipped: 0, errors: 0, fps: 0, mbps: 0, latency: 0, rtt: 0, decodeMs: 0, presentMs: 0, host: null, rt: null, wf: 0, wb: 0, ws: performance.now(), bytes: 0};
   window.remohopDesktop = {stats: () => Object.assign({}, stats, {hello, configured: !!decoder && decoder.state === 'configured'}),
                           cursor: () => cursorInfo(),
                           audio: () => Object.assign({}, sound.stats(), {on: sound.on, muted: sound.muted, wanted: au.wanted, ctxState: sound.ctxState()})};
@@ -544,7 +544,7 @@
       waitKey = true; queuedSince = 0; behind(); return skip();
     }
     waitKey = false;
-    meta.set(pts, {seq, cap, arr, region: (hello && hello.region) || null});
+    meta.set(pts, {seq, cap, arr, at: performance.now(), region: (hello && hello.region) || null});
     if (meta.size > 240) meta.delete(meta.keys().next().value);
     try { decoder.decode(new EncodedVideoChunk({type: key ? 'key' : 'delta', timestamp: pts, data})); }
     catch (e) { stats.errors++; waitKey = true; requestKey(); skip(); }
@@ -559,6 +559,11 @@
       send({type: 'ack', seq: Math.max(m.seq, skippedSeq)});
       if (m.seq >= skippedSeq) skippedSeq = -1;
     }
+    // Decoding (from handing the chunk to the decoder) and presenting
+    // (from here to the next paint), for the HUD.
+    const t = performance.now();
+    if (m) stats.decodeMs = ewma(stats.decodeMs, Math.max(t - m.at, 0.01));
+    requestAnimationFrame(() => { stats.presentMs = ewma(stats.presentMs, Math.max(performance.now() - t, 0.01)); });
     show(frame, m ? m.region : (hello && hello.region) || null); stats.wf++;
     if (m && m.cap > 0) {
       const ms = (nowUs() - m.cap) / 1000;
@@ -1081,7 +1086,13 @@
         : h.pipeline_ms ? ` (${tr('d.hud.encode')} ${h.pipeline_ms.toFixed(0)} ms)` : '') + `\n${tr('d.hud.latency')} ${stats.latency ? stats.latency.toFixed(0) + ' ms' : tr('d.hud.na')} ${tr('d.hud.rtt')} ${stats.rtt.toFixed(1)} ms${h.ack_ms ? ' ' + tr('d.hud.ack', {ms: h.ack_ms.toFixed(0)}) : ''}\n` +
       tr('d.hud.host', {fps: (h.fps || 0).toFixed(0), total: num(h.dropped), recent: recent.dropped}) + (h.restarts ? ' ' + tr('d.hud.restarts', {n: h.restarts}) : '') +
       (stats.skipped ? ' ' + tr('d.hud.skipped', {total: num(stats.skipped), recent: recent.skipped}) : '') +
-      (h.restarts && h.restart_why ? '\n' + tr('d.hud.restartWhy', {why: h.restart_why}) : '') + '\n' + tr(inputOK() ? 'd.hud.input' : 'd.hud.viewonly') +
+      (h.restarts && h.restart_why ? '\n' + tr('d.hud.restartWhy', {why: h.restart_why}) : '') +
+      (h.restarts && h.restart_counts ? '\n' + tr('d.hud.restartCounts', {list: Object.entries(h.restart_counts).map(([k, v]) => `${k} ×${v}`).join('; ')}) : '') +
+      (h.cap_fps ? '\n' + tr('d.hud.capture', {name: h.capture || '?', fps: h.cap_fps.toFixed(0), changed: (h.cap_changed_fps || 0).toFixed(0), grab: (h.grab_ms || 0).toFixed(0), pipe: (h.pipe_ms || 0).toFixed(0)}) +
+        (h.cap_dropped ? ' ' + tr('d.hud.capDropped', {n: h.cap_dropped}) : '')
+        : h.capture ? '\n' + tr('d.hud.captureName', {name: h.capture}) : '') +
+      '\n' + tr('d.hud.local', {dec: stats.decodeMs.toFixed(1), pres: stats.presentMs.toFixed(1), n: num(stats.decoded)}) +
+      '\n' + tr(inputOK() ? 'd.hud.input' : 'd.hud.viewonly') +
       ' ' + tr(hello.cursor ? 'd.hud.ptr.page' : 'd.hud.ptr.video') + (cur.locked ? ' ' + tr('d.hud.locked') : '') +
       (view.z > 1.001 ? '\n' + tr('d.hud.zoom', {z: view.z.toFixed(1), px: (view.k * dpr()).toFixed(1)}) : '') +
       (shownRegion ? '\n' + tr('d.hud.region', {w: shownRegion.w, h: shownRegion.h, sw: hello.screen_width, sh: hello.screen_height}) : '') +

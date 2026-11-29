@@ -273,3 +273,17 @@ func TestAPISiblings(t *testing.T) {
 		t.Fatalf("siblings of libx264: %v", s)
 	}
 }
+
+// The stats count restarts by cause, without the numbers.
+func TestRestartCause(t *testing.T) {
+	for why, want := range map[string]string{
+		"probing the frame rate or bitrate back up: 60 fps, 37.0 Mbit/s": "probing the frame rate or bitrate back up",
+		"repeated congestion (3 in 30 s)":                                "repeated congestion",
+		"the encoder exited":                                             "the encoder exited",
+		"":                                                               "",
+	} {
+		if got := restartCause(why); got != want {
+			t.Errorf("restartCause(%q) = %q, want %q", why, got, want)
+		}
+	}
+}

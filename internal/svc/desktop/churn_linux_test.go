@@ -176,6 +176,16 @@ func TestSlowViewerChurnXvfb(t *testing.T) {
 	if st.Restarts > 0 && st.RestartWhy == "" {
 		t.Error("no reason for the last restart in the stats")
 	}
+	n := 0
+	for _, c := range st.RestartCounts {
+		n += c
+	}
+	if n != st.Restarts {
+		t.Errorf("restart counts %v add up to %d, want %d", st.RestartCounts, n, st.Restarts)
+	}
+	if st.FramesTotal == 0 || st.Capture == "" {
+		t.Errorf("frames_total %d, capture %q", st.FramesTotal, st.Capture)
+	}
 }
 
 // REMOHOP_CHURN_REPORT=1 runs a slow viewer for longer and prints the
