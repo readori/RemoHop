@@ -321,6 +321,7 @@
     if (dec.decode10.length) params.decode10 = dec.decode10.join(',');
     if (tenBit) params.ten_bit = '1';
     params.transport = transport;
+    if (compatCapture) params.capture = 'compatible';
     const mh = +$('d-quality').value; if (mh) params.max_height = mh;
     params.fps = wantFPS();
     // This page draws the host's pointer (see "The remote pointer").
@@ -377,7 +378,7 @@
     const ds = $('d-display'); ds.textContent = ''; ds.hidden = true;
     $('d-paused').hidden = true;
     au.wanted = false; stopSound();
-    lockButtons(); tenBitOption();
+    lockButtons(); tenBitOption(); captureOption();
     layout();
     g.fillStyle = '#000'; g.fillRect(0, 0, canvas.width, canvas.height);
   }
@@ -490,7 +491,7 @@
       ds.value = String(h.all_displays ? -1 : (h.display || 1));
     }
     ds.hidden = ds.options.length < 2;
-    tenBitOption();
+    tenBitOption(); captureOption();
     const want = {codec: h.codec, codedWidth: h.width, codedHeight: h.height, optimizeForLatency: true, hardwareAcceleration: softwareDecode ? 'prefer-software' : 'prefer-hardware'};
     if (h.codec_config) want.description = b64(h.codec_config);
     // The same stream only if the avcC record is the same too: hardware
@@ -1430,6 +1431,22 @@
     if (o) SD.say(o, TRANSPORT_KEYS[transport]);
   }
   transportOption();
+  // "Compatible capture", offered by a host whose hello sets capture_mode
+  // (the Windows unattended service capturing with Desktop Duplication):
+  // its slower helper capture (GDI) instead, for when the faster one shows
+  // a wrong picture or none. Remembered for the next sessions.
+  let compatCapture = false;
+  try { compatCapture = localStorage.getItem('sd.capture') === 'compatible'; } catch (e) { /* storage off */ }
+  function captureOption() {
+    let o = $('d-capture');
+    if (!(hello && hello.capture_mode)) { if (o) o.remove(); return; }
+    if (!o) {
+      o = document.createElement('option'); o.value = 'capture'; o.id = 'd-capture';
+      SD.sayAttr(o, 'title', 'd.q.capture.tip');
+      $('d-quality').appendChild(o);
+    }
+    SD.say(o, hello.capture_mode === 'compatible' ? 'd.q.capture.on' : 'd.q.capture.off');
+  }
   function crispOption() { SD.say($('d-crisp'), crisp ? 'd.q.crisp.on' : 'd.q.crisp.off'); }
   crispOption();
   $('d-quality').addEventListener('change', () => {
@@ -1439,6 +1456,13 @@
       try { localStorage.setItem('sd.transport', transport); } catch (e) { /* storage off */ }
       transportOption();
       send({type: 'transport', transport});
+      return;
+    }
+    if ($('d-quality').value === 'capture') {
+      $('d-quality').value = qualityValue;
+      compatCapture = !(hello && hello.capture_mode === 'compatible');
+      try { localStorage.setItem('sd.capture', compatCapture ? 'compatible' : 'auto'); } catch (e) { /* storage off */ }
+      send({type: 'config', capture: compatCapture ? 'compatible' : 'auto'});
       return;
     }
     if ($('d-quality').value === 'crisp') {
