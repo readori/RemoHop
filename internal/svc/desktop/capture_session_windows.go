@@ -39,7 +39,7 @@ func logCaptureStats(st *unattended.Stream, done <-chan struct{}) {
 				"grab_ms", fmt.Sprintf("%.1f", c.GrabMS), "grab_max_ms", fmt.Sprintf("%.1f", c.GrabMaxMS),
 				"compare_ms", fmt.Sprintf("%.1f", c.CmpMS), "write_ms", fmt.Sprintf("%.1f", c.WriteMS),
 				"ipc_ms", fmt.Sprintf("%.1f", c.IPCMS), "feed_ms", fmt.Sprintf("%.1f", c.FeedMS),
-				"changed", c.Frames, "same", c.Same, "failed", c.Fails)
+				"changed", c.Frames, "same", c.Same, "failed", c.Fails, "dropped", c.Dropped)
 		}
 	}
 }
