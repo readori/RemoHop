@@ -106,3 +106,84 @@ func TestBitrateProbeHoldsBelowCeiling(t *testing.T) {
 		t.Errorf("spent %v below 70%% of what the link carries", below)
 	}
 }
+
+// On the local network the target is higher, but a weak Wi-Fi link that
+// carries less than the fast path's target still gets down to what it
+// carries, and a clean one climbs back to just below the rate that met
+// congestion within 15 s (30 s elsewhere).
+func TestBitrateLAN(t *testing.T) {
+	t0 := time.Unix(10000, 0)
+	newLAN := func() *hostSession {
+		h := &hostSession{opts: Options{FPS: 60, Scale: 1}, fps: 60, start: t0.Add(-time.Hour),
+			spec: captureSpec{width: 1920, height: 1080}, fast: true, lan: true}
+		h.bitrate = h.targetBitrate()
+		return h
+	}
+	h := newLAN()
+	fast := autoBitrate(1920*1080, 60, pathFast)
+	if want := int64(1920 * 1080 * 60 * lanBPP); h.bitrate != want || h.bitrate < 2*fast {
+		t.Fatalf("1080p60 LAN target %d, want %d (the fast path's is %d)", h.bitrate, want, fast)
+	}
+	if got := autoBitrate(3840*2160, 144, pathLAN); got != maxLANBitrate {
+		t.Fatalf("4K144 LAN: %d, want the cap", got)
+	}
+
+	// A link that carries a third of the fast path's target.
+	capacity := fast / 3
+	for now := t0; now.Before(t0.Add(5 * time.Minute)); now = now.Add(100 * time.Millisecond) {
+		if h.bitrate > capacity && now.Sub(h.lastRestart) > 3*time.Second {
+			h.onCongestion(now, true)
+			h.scheduleRestart(now)
+		}
+		h.adapt(now)
+		if !h.restartAt.IsZero() && !now.Before(h.restartAt) {
+			h.lastRestart, h.restartAt = now, time.Time{}
+		}
+	}
+	if h.bitrate > capacity {
+		t.Errorf("after 5 minutes on a link carrying %d bit/s the bitrate is %d", capacity, h.bitrate)
+	}
+
+	// A clean link after one congestion event.
+	h = newLAN()
+	h.onCongestion(t0, true)
+	target := h.targetBitrate()
+	var back time.Duration
+	for now := t0; now.Before(t0.Add(5 * time.Minute)); now = now.Add(100 * time.Millisecond) {
+		h.adapt(now)
+		if !h.restartAt.IsZero() && !now.Before(h.restartAt) {
+			h.lastRestart, h.restartAt = now, time.Time{}
+		}
+		if h.bitrate >= target*9/10 {
+			back = now.Sub(t0)
+			break
+		}
+	}
+	if back == 0 || back > 15*time.Second {
+		t.Errorf("back at 90%% of the target after %v", back)
+	}
+}
+
+func TestClassifyPath(t *testing.T) {
+	ms := time.Millisecond
+	for _, c := range []struct {
+		kind       string
+		rtt        time.Duration
+		sent, lost uint64
+		want       pathSpeed
+	}{
+		{"lan", 2 * ms, 100, 0, pathLAN},
+		{"lan", 12 * ms, 100, 1, pathLAN},     // Wi-Fi with a slow access point
+		{"lan", 12 * ms, 100, 5, pathFast},    // lossy Wi-Fi
+		{"lan", 40 * ms, 100, 0, pathWAN},     // a private network across the internet
+		{"direct", 1 * ms, 100, 0, pathLAN},   // public addresses, but next door
+		{"punched", 8 * ms, 100, 0, pathFast}, // across the city
+		{"tailnet", 2 * ms, 100, 0, pathLAN},  // a tailnet on the same LAN
+		{"tailnet", 30 * ms, 100, 0, pathWAN}, // a tailnet across the internet
+		{"", 0, 0, 0, pathWAN},                // no RTT sample yet
+	} {
+		if got := classifyPath(c.kind, c.rtt, c.sent, c.lost); got != c.want {
+			t.Errorf("%q, %v, %d/%d lost: %v, want %v", c.kind, c.rtt, c.lost, c.sent, got, c.want)
+		}
+	}
+}
