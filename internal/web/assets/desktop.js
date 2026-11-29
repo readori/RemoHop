@@ -158,7 +158,12 @@
   // says so instead of retrying forever.
   async function cannotDecode(h, height) {
     resetDecoder(); cfg = null;
-    if (await codecFallback(h)) return;
+    const my = gen;
+    const switched = await codecFallback(h);
+    // The host can take up to 15 s to answer: a session closed or replaced
+    // meanwhile (another host) must not be stepped down or told it cannot
+    // be decoded.
+    if (my !== gen || switched) return;
     if (stepDown(height)) return;
     ended = true;
     msg('d.cannot', {codec: h ? codecLabel(h) : ''}, false); if (ws) ws.close();
@@ -293,6 +298,7 @@
     const my = ++gen;
     close(false);
     ended = false; gone = false; lost = false;
+    if (fallbackDone) fallbackDone({error: 'closed'}); // asked of the session this one replaces
     startWaiting(my);
     let t, dec;
     try { [t, dec] = await Promise.all([SD.ticket('ws'), decodable()]); } catch (e) { if (my === gen) { stopWaiting(); msg('raw', {s: SD.errVar(e)}, true); } return; }
