@@ -219,6 +219,16 @@ html.pseudo-fs, html.pseudo-fs body { overflow: hidden; }
 #d-msg .errdetail { max-width: min(640px, 100%); text-align: left; color: #ccc; }
 .paused { position: absolute; z-index: 4; top: 10px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 6px 12px; border-radius: 6px; background: rgba(90, 60, 0, .9); color: #fff; font-size: .9rem; text-align: center; pointer-events: none; }
 .paused[hidden] { display: none; }
+/* A session the host lets only watch: says so on the picture (also in full
+   screen, where the toolbar is out of sight), with Request control at hand
+   and why behind ⓘ. */
+.viewbar { position: absolute; z-index: 4; left: 10px; bottom: 10px; max-width: calc(100% - 20px); display: flex; flex-direction: column; gap: 6px; padding: 6px 6px 6px 12px; border-radius: 8px; background: rgba(16, 20, 32, .85); color: #fff; font-size: .95rem; }
+.viewbar[hidden] { display: none; }
+.viewbar .vbrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.viewbar button { min-height: 40px; padding: 0 12px; }
+.viewbar button[hidden], .viewbar #d-viewwhytext[hidden] { display: none; }
+.viewbar .infobtn { min-width: 40px; padding: 0 8px; }
+.viewbar #d-viewwhytext { max-width: 420px; padding-right: 6px; line-height: 1.4; }
 /* The remote pointer, drawn where the host says it is (desktop.js). */
 .stage canvas#d-rcursor { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; background: transparent; }
 .stage canvas#d-rcursor[hidden] { display: none; }

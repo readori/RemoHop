@@ -222,3 +222,19 @@ func SetHostReadmit(minutes int) error { return mobile.SetHostReadmit(minutes) }
 
 // HostReadmitMinutes is what SetHostReadmit set: minutes, or ReadmitAlways.
 func HostReadmitMinutes() int { return mobile.HostReadmitMinutes() }
+
+// SetHostScreenSharing tells the core whether the owner's screen sharing
+// runs right now (Android: the app holds the MediaProjection the owner
+// allowed). While it does not, a device allowed earlier in this sharing is
+// asked about again (the request's "returning") instead of being let in
+// to a session without a picture.
+func SetHostScreenSharing(on bool) { mobile.SetHostScreenSharing(on) }
+
+// HostRequestLeftMillis is how long request n still waits for the owner,
+// in milliseconds; 0 when it no longer waits.
+func HostRequestLeftMillis(n int) int64 { return mobile.HostRequestLeftMillis(n) }
+
+// HoldHostRequest: the owner has started to allow request n (the screen
+// recording prompt follows Allow); it waits at least 30 s more, and the
+// request's deadline in the state moves.
+func HoldHostRequest(n int) error { return mobile.HoldHostRequest(n) }

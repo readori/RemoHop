@@ -102,6 +102,10 @@
     <string name="hm_req_enable_control">Turn on control</string>
     <string name="hm_req_left">Refused in %1$d s</string>
     <string name="hm_req_gone">This request is no longer waiting.</string>
+    <string name="hm_req_expired">This request has expired.</string>
+    <string name="hm_req_returning">Allowed earlier in this sharing</string>
+    <string name="hm_req_public_title">A device wants to connect to this phone</string>
+    <string name="hm_close">Close</string>
     <string name="hm_consent_denied">Screen sharing was not allowed, so the request was denied.</string>
 
     <!-- The ongoing notification (HostService) -->

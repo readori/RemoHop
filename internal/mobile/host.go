@@ -66,6 +66,11 @@ import (
 // HostAskTimeout is how long a connection request waits for the owner.
 const HostAskTimeout = 60 * time.Second
 
+// HostAnswerHold is how long a request still waits, at least, once its
+// owner has started to allow it (HoldHostRequest): long enough for the
+// system's own screen recording prompt that follows Allow on Android.
+const HostAnswerHold = 30 * time.Second
+
 // Phases of host mode (HostStateJSON "phase").
 const (
 	hostOff      = "off"       // not running
@@ -151,7 +156,14 @@ type hostState struct {
 
 	mu        sync.Mutex
 	firstSeen map[int]bool // approval N -> the device never asked before
-	own       string       // the owner's own password given to the host ("": temporary)
+	// silent: approval N is a device let in again without asking
+	// (onApproval); it is not listed as a request.
+	silent map[int]bool
+	// returning: approval N is a device the owner allowed in this sharing
+	// that is asked again because the screen is not shared any more; the
+	// value is whether it could control the phone then.
+	returning map[int]bool
+	own       string // the owner's own password given to the host ("": temporary)
 	readmit   map[string]readmission
 }
 
@@ -195,6 +207,43 @@ func SetHostListener(l HostListener) {
 		run.poke()
 	}
 }
+
+// Whether the app shares the screen right now (SetHostScreenSharing):
+// screenUnknown until it says, then screenOn or screenOff.
+const (
+	screenUnknown int32 = iota
+	screenOn
+	screenOff
+)
+
+var screenSharing atomic.Int32
+
+// SetHostScreenSharing tells the core whether the owner's screen sharing
+// runs right now (Android: whether the app holds a MediaProjection the
+// owner allowed). While it does not, a device the owner allowed earlier in
+// this sharing is not let in again silently: it would get a session with
+// no picture and nobody at the phone asked to share the screen again.
+// Instead the owner is asked as for any request (the request's
+// "returning" says why), and allowing it starts the sharing again. An app
+// that never calls this (iOS, whose host runs only while the screen is
+// broadcast) keeps silent readmission as it was.
+func SetHostScreenSharing(on bool) {
+	v := screenOff
+	if on {
+		v = screenOn
+	}
+	if screenSharing.Swap(v) != v {
+		hostMu.Lock()
+		run := hostRun
+		hostMu.Unlock()
+		if run != nil {
+			run.poke()
+		}
+	}
+}
+
+// screenSharingOff reports whether the app said its screen sharing is off.
+func screenSharingOff() bool { return screenSharing.Load() == screenOff }
 
 // SetScreenSource sets (nil clears) the native screen capture.
 func SetScreenSource(s ScreenSource) {
@@ -415,7 +464,8 @@ func StartHost() error {
 	log := quietLogger()
 	screen := desktop.NewScreen(desktop.ScreenConfig{Source: screenProxy{}, Input: inputProxy{}, Encoder: screenEncoder, MaxFPS: screenMaxFPS, Logger: log})
 	screen.SetScreenInfo(screenInfo[0], screenInfo[1], screenInfo[2])
-	run := &hostState{screen: screen, started: time.Now(), wake: make(chan struct{}, 1), firstSeen: map[int]bool{}, readmit: map[string]readmission{}}
+	run := &hostState{screen: screen, started: time.Now(), wake: make(chan struct{}, 1), firstSeen: map[int]bool{},
+		silent: map[int]bool{}, returning: map[int]bool{}, readmit: map[string]readmission{}}
 	hc := hostd.Config{
 		Dir:        d,
 		AskTimeout: HostAskTimeout,
@@ -555,15 +605,27 @@ func (r *hostState) watch(ctx context.Context) {
 
 // refreshReadmit keeps the readmission of each connected device open and
 // notes when one's sessions all ended; those whose time (readmitWindow, as
-// the owner chose it now) ran out go.
+// the owner chose it now) ran out go. It also forgets what it noted about
+// requests that are no longer waiting.
 func (r *hostState) refreshReadmit(now time.Time) {
 	connected := map[string]bool{}
 	for _, s := range r.h.Sessions() {
 		connected[auth.Fingerprint(s.Auth.ClientKey)] = true
 	}
+	waiting := map[int]bool{}
+	for _, p := range r.h.Pending() {
+		waiting[p.N] = true
+	}
 	window := readmitWindow()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for _, m := range []map[int]bool{r.firstSeen, r.silent, r.returning} {
+		for n := range m {
+			if !waiting[n] {
+				delete(m, n)
+			}
+		}
+	}
 	for id, a := range r.readmit {
 		switch {
 		case connected[id]:
@@ -637,8 +699,22 @@ func (r *hostState) onApproval(p hostd.Approval) {
 		return
 	}
 	if login {
-		if control, ok := r.readmitted(p.Identity, time.Now()); ok {
+		control, ok := r.readmitted(p.Identity, time.Now())
+		switch {
+		case ok && screenSharingOff():
+			// Let in now, it would wait for a picture that only the owner
+			// can start, and nothing would ask them to: ask as for any
+			// request, saying it was allowed before (and with control or
+			// not, which the approval offers again).
+			quietLogger().Info("host request: allowed earlier in this sharing, but the screen is not shared now; asking the owner", "n", p.N, "control", control)
+			r.mu.Lock()
+			r.returning[p.N] = control
+			r.mu.Unlock()
+		case ok:
 			quietLogger().Info("host request allowed again: the owner allowed this device in this sharing", "n", p.N, "control", control)
+			r.mu.Lock()
+			r.silent[p.N] = true
+			r.mu.Unlock()
 			go func() {
 				r.h.DecideWith(p.N, true, hostFeatures(control && controlOffered()))
 				r.poke()
@@ -669,14 +745,23 @@ type hostRequest struct {
 	Identity string `json:"identity"`
 	From     string `json:"from,omitempty"`
 	Auth     string `json:"auth"`
-	// Left is how many seconds remain before it is refused.
-	Left int `json:"left"`
+	// Left is how many seconds remain before it is refused, and Deadline
+	// when that is, in Unix milliseconds: the host's own deadline, which a
+	// countdown should follow (it moves when the owner starts to answer,
+	// HoldHostRequest).
+	Left     int   `json:"left"`
+	Deadline int64 `json:"deadline"`
 	// FirstSeen: this device never asked before.
 	FirstSeen bool `json:"first_seen"`
 	// Access is set for a connected session that asks for more
 	// ("input"); Session is its ID.
 	Access  []string `json:"access,omitempty"`
 	Session int      `json:"session,omitempty"`
+	// Returning: the owner allowed this device earlier in this sharing; it
+	// is asked again because the screen is not shared any more. Control:
+	// it could control the phone then (the approval offers it again).
+	Returning bool `json:"returning,omitempty"`
+	Control   bool `json:"control,omitempty"`
 }
 
 // hostSession is a connected device.
@@ -688,7 +773,10 @@ type hostSession struct {
 	From     string `json:"from,omitempty"`
 	Path     string `json:"path"`
 	Seconds  int    `json:"seconds"`
-	Control  bool   `json:"control"`
+	// Since is when it connected, in Unix milliseconds, for a duration
+	// that counts on between two state reports.
+	Since   int64 `json:"since"`
+	Control bool  `json:"control"`
 }
 
 // hostDoc is HostStateJSON's document.
@@ -722,16 +810,28 @@ type hostDoc struct {
 }
 
 func (r *hostState) requestOf(p hostd.Approval, now time.Time) hostRequest {
-	left := int((HostAskTimeout - now.Sub(p.Since) + time.Second - 1) / time.Second)
+	deadline := approvalDeadline(p)
+	left := int((deadline.Sub(now) + time.Second - 1) / time.Second)
 	r.mu.Lock()
 	first := r.firstSeen[p.N]
+	control, returning := r.returning[p.N]
 	r.mu.Unlock()
 	q := hostRequest{N: p.N, Name: cleanLabel(p.Name), Device: cleanLabel(p.Device), Identity: p.Identity, From: addrOnly(p.From),
-		Auth: string(p.Auth), Left: max(left, 0), FirstSeen: first, Session: p.Session}
+		Auth: string(p.Auth), Left: max(left, 0), Deadline: deadline.UnixMilli(), FirstSeen: first, Session: p.Session,
+		Returning: returning, Control: control && returning}
 	for _, f := range p.Access {
 		q.Access = append(q.Access, string(f))
 	}
 	return q
+}
+
+// approvalDeadline is when p is refused unanswered: the host's deadline, or
+// for a host that sets none, HostAskTimeout after it started.
+func approvalDeadline(p hostd.Approval) time.Time {
+	if p.Deadline.IsZero() {
+		return p.Since.Add(HostAskTimeout)
+	}
+	return p.Deadline
 }
 
 func cleanLabel(s string) string { return cli.Sanitize(auth.CleanText(s, auth.MaxTokenName)) }
@@ -757,9 +857,10 @@ func addrOnly(ap netip.AddrPort) string {
 //	the input injector works, and why not), control_offered (an
 //	injector is set: offer control at all), readmit_minutes
 //	(SetHostReadmit, also while host mode is off), ask_timeout (seconds),
-//	requests [{n, name, device, identity, from, auth, left, first_seen,
-//	access, session}] and sessions [{id, label, device, identity, from,
-//	path, seconds, control}].
+//	requests [{n, name, device, identity, from, auth, left, deadline
+//	(Unix ms), first_seen, access, session, returning, control}] and
+//	sessions [{id, label, device, identity, from, path, seconds, since
+//	(Unix ms), control}].
 func HostStateJSON() (string, error) {
 	hostMu.Lock()
 	run, phase, herr := hostRun, hostPhase, hostErr
@@ -797,7 +898,10 @@ func HostStateJSON() (string, error) {
 			doc.Addresses = append(doc.Addresses, hs.Direct...)
 		}
 		for _, p := range run.h.Pending() {
-			if _, ok := run.readmitted(p.Identity, now); ok && len(p.Access) == 0 && p.Action == "" {
+			run.mu.Lock()
+			silent := run.silent[p.N]
+			run.mu.Unlock()
+			if silent {
 				continue // being let in again (onApproval): nothing to ask
 			}
 			doc.Requests = append(doc.Requests, run.requestOf(p, now))
@@ -813,7 +917,7 @@ func HostStateJSON() (string, error) {
 				label = id
 			}
 			doc.Sessions = append(doc.Sessions, hostSession{ID: s.ID(), Label: label, Device: cleanLabel(s.Auth.ClientName), Identity: id,
-				From: addrOnly(s.Remote), Path: s.Path(), Seconds: int(now.Sub(s.Started) / time.Second),
+				From: addrOnly(s.Remote), Path: s.Path(), Seconds: int(now.Sub(s.Started) / time.Second), Since: s.Started.UnixMilli(),
 				Control: all || slices.Contains(fs, perm.Input)})
 		}
 		sort.Slice(doc.Sessions, func(i, j int) bool { return doc.Sessions[i].ID < doc.Sessions[j].ID })
@@ -863,12 +967,47 @@ func DecideHostRequest(n int, allow, control bool) error {
 			run.setReadmit(p.Identity, control && controlOffered())
 		}
 	}
-	run.mu.Lock()
-	delete(run.firstSeen, n)
-	run.mu.Unlock()
 	quietLogger().Info("host request answered", "n", n, "allow", allow, "control", control)
 	run.poke()
 	return err
+}
+
+// HostRequestLeftMillis is how long request n still waits for the owner's
+// answer, in milliseconds; 0 when it no longer waits (answered, refused at
+// its deadline, or its device gave up). The apps ask before they start
+// what follows an Allow, such as the screen recording prompt, so that
+// nothing starts for a request that has expired.
+func HostRequestLeftMillis(n int) int64 {
+	run, err := runningHost()
+	if err != nil {
+		return 0
+	}
+	now := time.Now()
+	for _, p := range run.h.Pending() {
+		if p.N == n {
+			return max(approvalDeadline(p).Sub(now).Milliseconds(), 0)
+		}
+	}
+	return 0
+}
+
+// HoldHostRequest tells the core that the owner has started to allow
+// request n and needs a moment (Android asks them to allow screen
+// recording in a prompt of its own after Allow): the request then waits
+// at least HostAnswerHold more, within the host's limit, and its deadline
+// in the state moves. An error says it no longer waits.
+func HoldHostRequest(n int) error {
+	run, err := runningHost()
+	if err != nil {
+		return err
+	}
+	until, err := run.h.ExtendApproval(n, HostAnswerHold)
+	if err != nil {
+		return errors.New("that request is no longer waiting")
+	}
+	quietLogger().Info("host request: the owner is answering; it waits longer", "n", n, "left", time.Until(until).Round(time.Second))
+	run.poke()
+	return nil
 }
 
 // SetHostSessionControl gives connected session id control of the phone,

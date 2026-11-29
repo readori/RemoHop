@@ -720,3 +720,79 @@ func TestDesktopTabConnect(t *testing.T) {
 		t.Errorf("strings: %+v", res.Strings)
 	}
 }
+
+// A session the host lets only watch, on a phone-sized page (see
+// testdata/desktop_viewonly.js): the picture itself says "View only", with
+// Request control (a full-size button inside the stage and the window)
+// and the reason behind ⓘ; Request control asks the gateway and reopens
+// the desktop, and a hello with input removes the bar. A host that cannot
+// be controlled at all says why, with nothing to ask; a session the user
+// chose to only watch shows no bar.
+func TestDesktopTabViewOnlyBar(t *testing.T) {
+	j := runDesktopScript(t, "desktop_viewonly.js")
+	type box struct{ X, Y, W, H float64 }
+	type look struct {
+		Bar        bool
+		BarBox     box
+		Stage      box
+		Ask        bool
+		AskBox     box
+		AskText    string
+		Why        bool
+		WhyText    string
+		ToolbarAsk bool
+		FontPx     float64
+		Inner      struct{ W, H float64 }
+	}
+	var res struct {
+		Fatal                                                    string
+		Errors                                                   []string
+		Before, Limited, LimitedWhy, Controlling, Cannot, Chosen look
+		API                                                      []struct {
+			Method, Path string
+			Body         struct {
+				C        string
+				Features []string
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
+		t.Fatalf("result %s: %v", j, err)
+	}
+	if res.Fatal != "" || len(res.Errors) > 0 {
+		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
+	}
+	t.Logf("%+v", res)
+	if res.Before.Bar {
+		t.Errorf("the bar shows before the host's hello: %+v", res.Before)
+	}
+	l := res.Limited
+	inside := func(in, out box) bool {
+		return in.X >= out.X-0.5 && in.Y >= out.Y-0.5 && in.X+in.W <= out.X+out.W+0.5 && in.Y+in.H <= out.Y+out.H+0.5
+	}
+	if !l.Bar || !l.Ask || !l.ToolbarAsk || l.Why || l.AskText == "" {
+		t.Fatalf("admitted view-only: %+v", l)
+	}
+	if !inside(l.AskBox, l.BarBox) || !inside(l.BarBox, l.Stage) || !inside(l.AskBox, box{0, 0, l.Inner.W, l.Inner.H}) {
+		t.Errorf("Request control is not on the picture in the window: button %+v, bar %+v, stage %+v, window %+v", l.AskBox, l.BarBox, l.Stage, l.Inner)
+	}
+	if l.AskBox.H < 40 || l.FontPx < 14 {
+		t.Errorf("Request control too small on a phone: %.0f px high, text %.1f px", l.AskBox.H, l.FontPx)
+	}
+	if w := res.LimitedWhy; !w.Why || w.WhyText != "d.viewwhy.ask" {
+		t.Errorf("ⓘ on a limited session: %+v", w)
+	}
+	if len(res.API) != 1 || res.API[0].Method != "POST" || res.API[0].Path != "access" || res.API[0].Body.C != "P" ||
+		strings.Join(res.API[0].Body.Features, ",") != "input" {
+		t.Errorf("Request control asked %+v", res.API)
+	}
+	if c := res.Controlling; c.Bar || c.ToolbarAsk {
+		t.Errorf("with control: %+v", c)
+	}
+	if c := res.Cannot; !c.Bar || c.Ask || c.ToolbarAsk || !c.Why || !strings.Contains(c.WhyText, "cannot be controlled, only viewed") {
+		t.Errorf("a host that cannot be controlled: %+v", c)
+	}
+	if c := res.Chosen; c.Bar || c.ToolbarAsk {
+		t.Errorf("view only by the user's choice: %+v", c)
+	}
+}
