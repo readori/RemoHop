@@ -1174,7 +1174,30 @@
   // autorepeat below where input is injected.
   const noRepeat = new Set(['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight',
                             'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn']);
-  canvas.addEventListener('keydown', e => {
+  // Where the keys go. On Windows the local input method (Microsoft
+  // Pinyin in 中 mode, say) can stay on while the picture has the focus:
+  // letters still reach the host by their key codes, but Enter commits the
+  // local composition and never arrives. A password field turns any input
+  // method off (英) while it has the focus, and its keys arrive as they
+  // are, so there the keys go to a hidden one (#d-kbd): whatever focuses
+  // the picture (a click, the page itself) passes the focus on to it. Only
+  // in the desktop app (embed=1, in its tabs and windows), whose WebView2
+  // is where it happens (Edge itself gives a canvas raw keys) and saves no
+  // passwords: a browser could offer saved ones at the field. Not for a
+  // touch: a field would bring up the on-screen keyboard.
+  const kbd = $('d-kbd');
+  const useKbd = !!kbd && /Windows/.test(navigator.userAgent) && new URLSearchParams(location.search).get('embed') === '1';
+  let lastPointer = '';
+  addEventListener('pointerdown', e => { lastPointer = e.pointerType; }, true);
+  if (useKbd) {
+    kbd.hidden = false;
+    canvas.addEventListener('focus', () => { if (lastPointer !== 'touch') kbd.focus({preventScroll: true}); });
+    kbd.addEventListener('input', () => { kbd.value = ''; });
+  }
+  // The picture has the keyboard: the canvas, or the field it passed it to.
+  const keysHere = () => document.activeElement === canvas || (useKbd && document.activeElement === kbd);
+  const keyTargets = useKbd ? [canvas, kbd] : [canvas];
+  const onKeyDown = e => {
     if (!inputOK()) return;
     e.preventDefault(); e.stopPropagation();
     // The page's own shortcut, kept from the host: Ctrl+Alt+Shift+M locks
@@ -1187,23 +1210,26 @@
     if (!e.code) return;
     if (e.repeat && pressed.has(e.code) && noRepeat.has(e.code)) return;
     pressed.add(e.code); send({type: 'key', code: e.code, down: true});
-  });
-  canvas.addEventListener('keyup', e => {
+  };
+  const onKeyUp = e => {
     if (!inputOK()) return;
     e.preventDefault();
     if (swallowed.delete(e.code || 'KeyM') || !e.code) return;
     pressed.delete(e.code); send({type: 'key', code: e.code, down: false});
-  });
+  };
+  for (const el of keyTargets) { el.addEventListener('keydown', onKeyDown); el.addEventListener('keyup', onKeyUp); }
   function releaseAll() { btnMask = 0; swallowed.clear(); if (pressed.size || buttons.size) { pressed.clear(); buttons.clear(); send({type: 'release_all'}); } }
   // The shortcut works with the focus elsewhere on the Desktop tab too (a
   // toolbar button), but not in a text field.
   document.addEventListener('keydown', e => {
-    if (e.target === canvas || $('panel-desktop').hidden || !P.isLockKey(e)) return;
+    if (keyTargets.includes(e.target) || $('panel-desktop').hidden || !P.isLockKey(e)) return;
     if (e.target.closest && e.target.closest('input, textarea, [contenteditable]')) return;
     e.preventDefault();
     if (!e.repeat) toggleLock();
   });
-  canvas.addEventListener('blur', releaseAll);
+  // Losing the keyboard lets go of what is held; passing it between the
+  // canvas and its field does not.
+  for (const el of keyTargets) el.addEventListener('blur', e => { if (!keyTargets.includes(e.relatedTarget)) releaseAll(); });
   addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
@@ -1461,7 +1487,7 @@
     canvas.focus();
   });
   $('d-exitfs').addEventListener('click', exitFs);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && pseudoOn() && document.activeElement !== canvas) pseudoFs(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && pseudoOn() && !keysHere()) pseudoFs(false); });
   document.addEventListener('fullscreenchange', () => SD.say($('d-fs'), document.fullscreenElement ? 'd.exitfs' : 'd.fs'));
 
   SD.tabs.desktop = {

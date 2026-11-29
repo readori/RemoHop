@@ -194,6 +194,9 @@ html.fill #workspace, html.fill #panel-desktop:not([hidden]), html.fill #panel-t
 .stage { position: relative; background: #000; border-radius: 10px; overflow: auto; display: flex; flex: 1 1 0; min-height: 200px; contain: size; touch-action: none; }
 .stage canvas { display: block; outline: none; touch-action: none; max-width: none; background: #000; }
 .stage > #d-canvas { margin: auto; }
+/* Where the keys go on Windows while the picture has the focus (desktop.js,
+   kbd): there, but not seen, clicked or read out as a field. */
+.stage > .kbd-sink { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .stage:fullscreen { height: 100vh; border-radius: 0; }
 .hud { position: absolute; top: 6px; left: 6px; max-width: calc(100% - 12px); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; background: rgba(0,0,0,.7); color: #ddd; padding: 4px 8px; border-radius: 4px; font: 12px var(--mono); pointer-events: none; }
 /* Full screen without the Fullscreen API (iPhone Safari, the apps): the

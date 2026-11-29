@@ -232,6 +232,40 @@ async function imeShortcut(page, canvasId, buttonId, lockedFn) {
       const d = m.querySelector('details');
       return {text: m.firstChild ? m.firstChild.textContent : '', details: d ? d.querySelector('code').textContent : ''};
     });
+
+    // In the desktop app on Windows (embed=1, a Windows browser), the keys
+    // go to a hidden password field, which turns the local input method
+    // off: focusing the picture passes the focus on to it, Enter and
+    // letters reach the host from it, moving the focus between the two
+    // lets go of nothing, and a tap keeps the focus on the canvas (no
+    // on-screen keyboard). Elsewhere the field stays hidden.
+    out.kbdElsewhere = await page.evaluate(() => document.getElementById('d-kbd').hidden);
+    const win = await browser.newPage({viewport: {width: 1200, height: 800},
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0', hasTouch: true});
+    win.on('pageerror', e => errors.push(String(e)));
+    const u = new URL(process.env.PAGE_URL); u.searchParams.set('embed', '1');
+    await win.goto(u.toString());
+    await win.evaluate(() => window.SD.tabs.desktop.show('c3'));
+    for (let i = 0; i < 100 && await win.evaluate(() => window.__wss.length) < 1; i++) await sleep(50);
+    await win.evaluate(m => window.__wss[window.__wss.length - 1].onmessage({data: JSON.stringify(m)}), hello(true, 1));
+    await sleep(300);
+    const wbox = await win.locator('#d-canvas').boundingBox();
+    await win.mouse.click(wbox.x + wbox.width / 2, wbox.y + wbox.height / 2);
+    await win.evaluate(() => { window.__sent.length = 0; });
+    out.kbdFocus = await win.evaluate(() => document.activeElement && document.activeElement.id);
+    await win.keyboard.press('KeyA');
+    await win.keyboard.press('Enter');
+    out.kbdValue = await win.evaluate(() => document.getElementById('d-kbd').value);
+    await win.keyboard.down('ShiftLeft');
+    await win.evaluate(() => document.getElementById('d-canvas').focus());
+    out.kbdRefocus = await win.evaluate(() => document.activeElement && document.activeElement.id);
+    await win.keyboard.up('ShiftLeft');
+    out.kbdSent = await win.evaluate(() => window.__sent.filter(m => m.type === 'key' || m.type === 'release_all').map(m => m.type === 'key' ? m.code + (m.down ? '+' : '-') : m.type));
+    await win.evaluate(() => document.getElementById('d-stats').focus());
+    await win.touchscreen.tap(wbox.x + wbox.width / 2, wbox.y + wbox.height / 2);
+    await sleep(100);
+    out.kbdTap = await win.evaluate(() => document.activeElement && document.activeElement.id);
+    await win.close();
   } catch (e) {
     out.fatal = String(e && e.stack || e);
   }
