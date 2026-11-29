@@ -240,6 +240,7 @@ func classify(err error) *apiError {
 type attempt struct {
 	id     string
 	cancel context.CancelFunc
+	target string // as normalized; see startConnect
 
 	mu      sync.Mutex
 	state   string // dialing, waiting_approval, connected, failed, canceled
@@ -367,11 +368,22 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 	s.wg.Add(1)
 	s.mu.Unlock()
 	ws.mu.Lock()
+	// An attempt still running for the same host is superseded: it was
+	// started by a page that is gone or gave up on it (the app's web view
+	// was recreated while the host's owner was being asked), and left
+	// running it would keep a second request on the owner's screen, from
+	// the same device, that nobody waits for any more.
 	running := 0
+	var superseded []*attempt
 	for _, a := range ws.attempts {
-		if !a.finished() {
-			running++
+		if a.finished() {
+			continue
 		}
+		if a.target == target {
+			superseded = append(superseded, a)
+			continue
+		}
+		running++
 	}
 	if ws.closed || running >= maxAttempts {
 		ws.mu.Unlock()
@@ -380,9 +392,13 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 		return nil, &apiError{Status: http.StatusTooManyRequests, Code: "busy", Message: "too many connections in progress"}
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, s.cfg.DialTimeout)
-	a := &attempt{id: randToken(9), cancel: cancel, state: "dialing"}
+	a := &attempt{id: randToken(9), cancel: cancel, state: "dialing", target: target}
 	ws.attempts[a.id] = a
 	ws.mu.Unlock()
+	for _, old := range superseded {
+		s.log.Info("web: a new connect to the same host replaces one still in progress", "target", target)
+		old.cancel()
+	}
 
 	password := req.Password
 	req.Password = ""
