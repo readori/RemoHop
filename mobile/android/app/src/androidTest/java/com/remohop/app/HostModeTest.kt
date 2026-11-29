@@ -128,6 +128,44 @@ class HostModeTest {
         }
     }
 
+    /**
+     * A device that cancels its request and asks again: the dialog that
+     * says the first request no longer waits gives way to the second one.
+     * Before, the stale dialog stayed in front and the second request went
+     * unseen until the core refused it (round-2 phone test, 10:44:51Z).
+     */
+    @Test fun aNewRequestReplacesAStaleDialog() {
+        page().use { _ ->
+            ins.waitForIdleSync()
+            val st = startHost()
+            val target = st.addresses.first()
+            val pool = Executors.newSingleThreadExecutor()
+            val first: Future<String> = pool.submit<String> { Remohopcore.pairWithPassword(target, st.password, "") }
+            var approval: ApprovalActivity? = null
+            fun resumedApproval() = ins.runOnMainSync {
+                approval = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<ApprovalActivity>().firstOrNull()
+            }
+            assertTrue("no approval dialog", waitUntil(30_000) { resumedApproval(); approval?.dialog?.isShowing == true })
+            val n1 = approval!!.showing
+            // The device gives up: the dialog says the request no longer waits.
+            Remohopcore.cancelPair()
+            first.get()
+            assertTrue("the dialog did not say the request ended", waitUntil(15_000) { resumedApproval(); approval?.stale == true })
+            // It asks again: the new request's dialog, with Allow, in its place.
+            val second: Future<String> = pool.submit<String> { Remohopcore.pairWithPassword(target, st.password, "") }
+            assertTrue("the second request got no dialog", waitUntil(30_000) {
+                resumedApproval()
+                val a = approval
+                a != null && a.showing != n1 && a.showing != 0 && !a.stale && a.dialog?.isShowing == true &&
+                    a.dialog?.getButton(DialogInterface.BUTTON_POSITIVE)?.isShown == true
+            })
+            ins.runOnMainSync { approval!!.dialog!!.getButton(DialogInterface.BUTTON_NEGATIVE).performClick() }
+            assertFalse(JSONObject(second.get()).optBoolean("ok"))
+            assertTrue(waitUntil(5_000) { HostMode.state.requests.isEmpty() && HostMode.state.sessions.isEmpty() })
+            pool.shutdown()
+        }
+    }
+
     companion object {
         const val TAG = "RemoHopE2E"
 
