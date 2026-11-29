@@ -421,7 +421,10 @@ class HostSessionTest {
     /** Leave a fresh gateway (new port, token and page storage) for whatever test runs next in this process. */
     @After
     fun freshGateway() {
+        // Ended here, so the next gateway does not log in to it again (open-sessions.json).
+        Remohopcore.disconnectAll()
         Remohopcore.stopGateway()
+        java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "remohop/open-sessions.json").delete()
     }
 
     @Test

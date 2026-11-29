@@ -44,8 +44,11 @@ class SmokeTest {
     }
 
     @Test fun connectFormLoadsWithBridge() {
-        // A fresh gateway: another test in this process may have left a connected page session.
+        // A fresh gateway: another test in this process may have left a connected page session,
+        // and the gateway logs in again to the sessions the app had open (open-sessions.json).
+        Remohopcore.disconnectAll()
         Remohopcore.stopGateway()
+        java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "remohop/open-sessions.json").delete()
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             assertTrue("connect form", waitFor(s, "!!document.getElementById('connect') && !document.getElementById('connect').hidden"))
             assertTrue("injected script", waitFor(s, "typeof window.remohopMobile === 'object'"))
