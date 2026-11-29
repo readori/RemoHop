@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/readori/RemoHop/internal/peer"
 	"github.com/readori/RemoHop/internal/peer/peertest"
 )
 
@@ -70,5 +71,23 @@ func TestSafeReplacesControlAndFormatCharacters(t *testing.T) {
 	}
 	if safe("plain-host.example") != "plain-host.example" {
 		t.Error("safe altered printable text")
+	}
+}
+
+// A host that shows a screen the platform probe cannot see (a phone in
+// host mode) adjusts the answer: clients open their Desktop tab first
+// where Display is true.
+func TestHandlerAdjusts(t *testing.T) {
+	reg := peer.NewRegistry()
+	reg.Handle(serviceName, Handler(func(i *Info) { i.Display = true; i.Shell = "" }))
+	client, _ := peertest.PairWith(t, reg)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	info, err := Get(ctx, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Display || info.Shell != "" || info.OS != runtime.GOOS {
+		t.Fatalf("adjusted info: display %v, shell %q, os %q", info.Display, info.Shell, info.OS)
 	}
 }
