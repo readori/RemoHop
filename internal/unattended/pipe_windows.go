@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,6 +41,15 @@ type pipeConn struct {
 }
 
 const pipeChunk = 1 << 20
+
+// directMin: reads and writes of at least this many bytes go straight to
+// and from the caller's buffer, without the copy through the connection's
+// own. They are frames (8 MB at 1080p, two copies saved per frame on each
+// side of the pipe), which are always on the heap, where nothing moves;
+// the operation is waited for before returning, so the buffer outlives it
+// (runtime.KeepAlive). Small buffers keep the copy: one could be on a
+// goroutine's stack.
+const directMin = 64 << 10
 
 func newPipeConn(h windows.Handle) (*pipeConn, error) {
 	c := &pipeConn{h: h, rbuf: make([]byte, pipeChunk), wbuf: make([]byte, pipeChunk)}
@@ -93,11 +103,27 @@ func (c *pipeConn) Read(b []byte) (int, error) {
 		return 0, errPipeClosed
 	}
 	buf := c.rbuf[:min(len(b), len(c.rbuf))]
+	direct := len(b) >= directMin
+	if direct {
+		buf = b[:min(len(b), pipeChunk)]
+	}
 	start(&c.rov)
 	var n uint32
 	err := windows.ReadFile(c.h, buf, &n, &c.rov)
 	if err == windows.ERROR_IO_PENDING {
 		n, err = c.wait(&c.rov)
+	}
+	runtime.KeepAlive(b)
+	if direct {
+		switch {
+		case err == windows.ERROR_BROKEN_PIPE || err == windows.ERROR_PIPE_NOT_CONNECTED:
+			return 0, io.EOF
+		case err != nil:
+			return int(n), err
+		case n == 0:
+			return 0, io.EOF
+		}
+		return int(n), nil
 	}
 	switch {
 	case err == windows.ERROR_BROKEN_PIPE || err == windows.ERROR_PIPE_NOT_CONNECTED:
@@ -118,13 +144,19 @@ func (c *pipeConn) Write(b []byte) (int, error) {
 		if c.isClosed() {
 			return done, errPipeClosed
 		}
-		k := copy(c.wbuf, b[done:])
+		var chunk []byte
+		if len(b) >= directMin {
+			chunk = b[done:min(len(b), done+pipeChunk)]
+		} else {
+			chunk = c.wbuf[:copy(c.wbuf, b[done:])]
+		}
 		start(&c.wov)
 		var n uint32
-		err := windows.WriteFile(c.h, c.wbuf[:k], &n, &c.wov)
+		err := windows.WriteFile(c.h, chunk, &n, &c.wov)
 		if err == windows.ERROR_IO_PENDING {
 			n, err = c.wait(&c.wov)
 		}
+		runtime.KeepAlive(b)
 		done += int(n)
 		if err != nil {
 			if err == windows.ERROR_NO_DATA || err == windows.ERROR_BROKEN_PIPE {
