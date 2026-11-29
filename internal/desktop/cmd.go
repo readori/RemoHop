@@ -132,6 +132,9 @@ func run(ctx context.Context, env *cli.Env, args []string) int {
 		logOut = io.MultiWriter(f, logOut)
 	}
 	log := slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{Level: level}))
+	// The services this app hosts log to the default logger (see hostd's
+	// host command): into desktop.log with the rest.
+	slog.SetDefault(log)
 
 	// One app per user: a second start shows the first one's window.
 	unlock, lerr := config.Lock(filepath.Join(dir, "desktop"))
