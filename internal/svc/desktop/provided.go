@@ -656,7 +656,13 @@ func (p *providedSession) targetBitrate() int64 {
 	if p.opts.Bitrate > 0 {
 		return p.opts.Bitrate
 	}
-	return min(autoBitrate(p.outputPixels(), p.fps, p.fast), p.sc.cfg.MaxBitrate)
+	// A phone's hardware encoder keeps the fast path's bitrate on the
+	// local network too.
+	path := pathWAN
+	if p.fast {
+		path = pathFast
+	}
+	return min(autoBitrate(p.outputPixels(), p.fps, path), p.sc.cfg.MaxBitrate)
 }
 
 func (p *providedSession) setWants() {

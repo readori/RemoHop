@@ -78,9 +78,14 @@ type BenchResult struct {
 	// HostPipelineMS is the host's own capture-to-encoded delay (mean of
 	// its reports), RTTMS the session's round-trip time.
 	HostPipelineMS float64 `json:"host_pipeline_ms"`
-	RTTMS          float64 `json:"rtt_ms"`
-	HostDropped    uint64  `json:"host_dropped"`
-	LocalDrops     uint64  `json:"local_drops"`
+	// HostCaptureMS and HostEncodeMS split it where frames go into the
+	// encoder (means of the host's reports; zero when the host does not
+	// say, as older hosts and an ffmpeg before 6.1 do not).
+	HostCaptureMS float64 `json:"host_capture_ms,omitempty"`
+	HostEncodeMS  float64 `json:"host_encode_ms,omitempty"`
+	RTTMS         float64 `json:"rtt_ms"`
+	HostDropped   uint64  `json:"host_dropped"`
+	LocalDrops    uint64  `json:"local_drops"`
 	// Restarts counts encoder restarts during the run (a stable run has
 	// none beyond start-up).
 	Restarts int `json:"encoder_restarts"`
@@ -165,7 +170,7 @@ func Bench(ctx context.Context, conn *peer.Conn, opts Options, bo BenchOptions) 
 
 	var lat []float64
 	var bytes int
-	var pipeline []float64
+	var pipeline, capture, encode []float64
 	var lastStats *HostStats
 	var firstStats *HostStats
 	var sawFrame bool
@@ -196,6 +201,10 @@ func Bench(ctx context.Context, conn *peer.Conn, opts Options, bo BenchOptions) 
 				if ev.Stats.PipelineMS > 0 {
 					pipeline = append(pipeline, ev.Stats.PipelineMS)
 				}
+				if ev.Stats.CaptureMS > 0 || ev.Stats.EncodeMS > 0 {
+					capture = append(capture, ev.Stats.CaptureMS)
+					encode = append(encode, ev.Stats.EncodeMS)
+				}
 			}
 		case ev.Frame != nil:
 			f := ev.Frame
@@ -222,13 +231,8 @@ func Bench(ctx context.Context, conn *peer.Conn, opts Options, bo BenchOptions) 
 	res.FPS = float64(res.Frames) / res.Seconds
 	res.BitrateMbps = float64(bytes) * 8 / res.Seconds / 1e6
 	res.Latency = summarize(lat)
-	if len(pipeline) > 0 {
-		var s float64
-		for _, v := range pipeline {
-			s += v
-		}
-		res.HostPipelineMS = s / float64(len(pipeline))
-	}
+	res.HostPipelineMS = meanOf(pipeline)
+	res.HostCaptureMS, res.HostEncodeMS = meanOf(capture), meanOf(encode)
 	res.RTTMS = float64(sess.RTT().Microseconds()) / 1000
 	if lastStats != nil {
 		res.HostDropped = lastStats.Dropped
@@ -257,7 +261,11 @@ func (r BenchResult) String() string {
 	fmt.Fprintf(&b, "  frame rate     %.1f fps (requested %d), %d frames, %d key frames\n", r.FPS, r.RequestedFPS, r.Frames, r.KeyFrames)
 	fmt.Fprintf(&b, "  video bitrate  %.2f Mbit/s\n", r.BitrateMbps)
 	fmt.Fprintf(&b, "  latency        capture to received: %s\n", r.Latency)
-	fmt.Fprintf(&b, "  host pipeline  capture to encoded %.1f ms; round trip %.2f ms\n", r.HostPipelineMS, r.RTTMS)
+	fmt.Fprintf(&b, "  host pipeline  capture to encoded %.1f ms", r.HostPipelineMS)
+	if r.HostCaptureMS > 0 || r.HostEncodeMS > 0 {
+		fmt.Fprintf(&b, " (capture %.1f, encode %.1f)", r.HostCaptureMS, r.HostEncodeMS)
+	}
+	fmt.Fprintf(&b, "; round trip %.2f ms\n", r.RTTMS)
 	fmt.Fprintf(&b, "  drops          %d on the host, %d locally; %d encoder restarts\n", r.HostDropped, r.LocalDrops, r.Restarts)
 	switch rt := r.Realtime; r.Transport {
 	case TransportRealtime:
@@ -270,6 +278,18 @@ func (r BenchResult) String() string {
 	}
 	b.WriteString("  A browser adds decoding and drawing; the viewer's Stats overlay shows the full capture-to-display latency.\n")
 	return b.String()
+}
+
+// meanOf is the mean of v, 0 if it is empty.
+func meanOf(v []float64) float64 {
+	if len(v) == 0 {
+		return 0
+	}
+	var s float64
+	for _, x := range v {
+		s += x
+	}
+	return s / float64(len(v))
 }
 
 func (l Latency) String() string {

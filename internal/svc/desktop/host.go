@@ -58,6 +58,13 @@ const (
 	recoverFactor  = 1.25
 	recoverAfter   = 15 * time.Second
 	minAutoBitrate = 500_000
+	// lanRecoverAfter replaces recoverAfter on the local network, where
+	// the automatic bitrate has further to climb back (autoBitrate) and
+	// the key frame of each step's encoder restart takes a few
+	// milliseconds on the wire: from the floor (floorBitrate) back to the
+	// target at 1080p60 takes about 50 s instead of two and a half
+	// minutes.
+	lanRecoverAfter = 5 * time.Second
 	// ceilHold is how long the bitrate stays just below the rate that last
 	// caused congestion before probing past it; that rate is remembered for
 	// ceilLife (see probeBitrate).
@@ -114,7 +121,7 @@ func serveDesktop(ctx context.Context, c *peer.Conn, s peer.Stream, raw json.Raw
 	if opts.Probe {
 		return serveProbe(ctx, s, opts, hostOff)
 	}
-	h, err := newHostSession(ctx, s, opts, hostOff, fastPath(c))
+	h, err := newHostSession(ctx, s, opts, hostOff, pathSpeedOf(c))
 	if err != nil {
 		writeFatal(s, err)
 		return err
@@ -136,22 +143,86 @@ func serveDesktop(ctx context.Context, c *peer.Conn, s peer.Stream, raw json.Raw
 // buffer (see autoBitrate and vbv).
 const fastPathRTT = 15 * time.Millisecond
 
-// fastPath reports whether the session's connection runs over a fast path:
-// directly (not relayed, not through a websocket bridge) with a LAN-like
-// round trip. A variable so tests can choose.
-var fastPath = func(c *peer.Conn) bool {
-	if c == nil {
-		return false
+// lanRTT is the largest smallest-round-trip of a path that is taken to be
+// the local network whatever its addresses look like (a wired LAN or good
+// Wi-Fi measures 0.2-5 ms; across a city it is 5 ms and more).
+const lanRTT = 3 * time.Millisecond
+
+// pathSpeed is what the host takes the session's path to carry.
+type pathSpeed int
+
+const (
+	// pathWAN: the internet, a relay, or a path that is not known.
+	pathWAN pathSpeed = iota
+	// pathFast: a direct path with a LAN-like round trip (fastPathRTT).
+	pathFast
+	// pathLAN: a fast path that is the local network: the client's
+	// address is a private one (hostd's "lan" path) or the round trip is
+	// at most lanRTT, and QUIC has lost (next to) no packets. The
+	// automatic bitrate may climb much higher here (autoBitrate).
+	pathLAN
+)
+
+func (p pathSpeed) String() string {
+	switch p {
+	case pathFast:
+		return "fast"
+	case pathLAN:
+		return "lan"
 	}
-	if s := hostd.SessionOf(c); s != nil && s.Path() == "relayed" {
-		return false
+	return "wan"
+}
+
+// pathSpeedOf classifies the session's connection: not relayed, not
+// through a websocket bridge, and with a round trip of at most
+// fastPathRTT it is a fast path; see pathLAN for the local network. A
+// variable so tests can choose.
+var pathSpeedOf = func(c *peer.Conn) pathSpeed {
+	if c == nil {
+		return pathWAN
+	}
+	kind := ""
+	if s := hostd.SessionOf(c); s != nil {
+		kind = s.Path()
+	}
+	if kind == "relayed" || strings.HasPrefix(kind, "relayed ") {
+		return pathWAN
 	}
 	q := peer.QUICConn(c)
 	if q == nil {
-		return false
+		return pathWAN
 	}
-	rtt := q.ConnectionStats().MinRTT
-	return rtt > 0 && rtt <= fastPathRTT
+	st := q.ConnectionStats()
+	return classifyPath(kind, st.MinRTT, st.PacketsSent, st.PacketsLost)
+}
+
+// classifyPath is pathSpeedOf for a direct path of hostd's kind with
+// that smallest round trip and QUIC's packet counts so far.
+func classifyPath(kind string, minRTT time.Duration, sent, lost uint64) pathSpeed {
+	if minRTT <= 0 || minRTT > fastPathRTT {
+		return pathWAN
+	}
+	// More than one packet in a hundred lost is not a clean local link
+	// (a weak Wi-Fi signal): it keeps the fast path's bitrate.
+	if (kind == "lan" || minRTT <= lanRTT) && lost*100 <= sent {
+		return pathLAN
+	}
+	return pathFast
+}
+
+// fastPath reports whether the session's connection runs over a fast
+// path (pathFast or pathLAN).
+func fastPath(c *peer.Conn) bool { return pathSpeedOf(c) >= pathFast }
+
+// pathSpeed is the session's path as it was classified.
+func (h *hostSession) pathSpeed() pathSpeed {
+	switch {
+	case h.lan:
+		return pathLAN
+	case h.fast:
+		return pathFast
+	}
+	return pathWAN
 }
 
 // watchInput calls fn whenever the host's owner allows or stops allowing
@@ -237,6 +308,9 @@ type encFrame struct {
 	data   []byte
 	ptsUS  int64
 	readAt time.Time
+	// encAt is when the frame went into the encoder (encstats.go), zero
+	// if that is not known.
+	encAt time.Time
 }
 
 type encExit struct {
@@ -274,6 +348,8 @@ type encProc struct {
 	gpu     bool
 	// kf asks the encoder for key frames (nil: it takes a restart).
 	kf *keyForcer
+	// times notes when frames go into the encoder (nil: not known).
+	times *encTimes
 	// noCursor: the capture leaves the mouse pointer out, for a client
 	// that draws it (cursor.go).
 	noCursor bool
@@ -341,8 +417,9 @@ type hostSession struct {
 	enc    *encoder
 	spec   captureSpec
 	start  time.Time
-	// fast: the connection runs over a fast path (fastPath).
-	fast bool
+	// fast: the connection runs over a fast path (fastPath); lan: over
+	// the local network (pathLAN).
+	fast, lan bool
 	// Real-time mode (realtime.go), owned by run's goroutine.
 	rtHost
 
@@ -451,6 +528,9 @@ type hostSession struct {
 	forceAsked  time.Time
 	forceSeq    int64
 	kfArgs      *keyForcer
+	// encStatsOK: ffmpeg reports when frames go into the encoder
+	// (encstats.go).
+	encStatsOK bool
 	// gpuChain: the next encoder is fed by the capture's GPU chain
 	// (captureSpec.gpu); noGPU: that chain failed in this session.
 	gpuChain, noGPU bool
@@ -501,9 +581,12 @@ type hostSession struct {
 	forcedKeys  int
 	pipelineEW  float64
 	lastStatsAt time.Time
+	// captureEW and encodeEW split pipelineEW at the encoder's input
+	// (encstats.go).
+	captureEW, encodeEW float64
 }
 
-func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff, fast bool) (*hostSession, error) {
+func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff bool, path pathSpeed) (*hostSession, error) {
 	ffmpeg, err := ffmpegPath()
 	if err != nil {
 		return nil, err
@@ -520,7 +603,8 @@ func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff, f
 		ctl:    make(chan Control, 256),
 		wdone:  make(chan struct{}),
 		fps:    opts.FPS,
-		fast:   fast,
+		fast:   path >= pathFast,
+		lan:    path == pathLAN,
 
 		viewOnly:     opts.ViewOnly,
 		hostOff:      hostOff,
@@ -540,6 +624,7 @@ func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff, f
 	h.enc = preferGPUChain(ctx, ffmpeg, spec, h.enc, req)
 	h.updateTenBit(ctx)
 	h.kfOK = !forceKeyOff() && keyForceWorks(ctx, ffmpeg)
+	h.encStatsOK = encStatsWorks(ctx, ffmpeg)
 	h.ctx, h.cancel = context.WithCancel(ctx)
 	h.bitrate = h.targetBitrate()
 	// Room for a full window of video at the highest frame rate a config
@@ -690,11 +775,20 @@ func (h *hostSession) scaleFactor() float64 {
 	return min(k, 1)
 }
 
+// floorBitrate is the least congestion lowers the automatic bitrate to: a
+// quarter of the target, and on the local network a quarter of the fast
+// path's, so that a weak Wi-Fi link can still go as low as it did before
+// the local network's higher target.
+func (h *hostSession) floorBitrate() int64 {
+	path := min(h.pathSpeed(), pathFast)
+	return autoBitrate(h.outputPixels(), h.fps, path) / 4
+}
+
 func (h *hostSession) targetBitrate() int64 {
 	if h.opts.Bitrate > 0 {
 		return h.opts.Bitrate
 	}
-	return autoBitrate(h.outputPixels(), h.fps, h.fast)
+	return autoBitrate(h.outputPixels(), h.fps, h.pathSpeed())
 }
 
 func (h *hostSession) windowFrames() int {
@@ -712,9 +806,18 @@ func (h *hostSession) framePeriod() time.Duration { return time.Second / time.Du
 // (measured with x264 standing in, 1080p60 text at 7.5 Mbit/s and a tenth
 // of a second of buffer: SSIM 0.9994 dropping to 0.960, 21 of every 120
 // frames visibly softer); libx264, with a quarter of a second of buffer,
-// shows no such pulse and keeps two seconds.
+// shows no such pulse while the text scrolls and keeps two seconds. On a
+// still screen it does: every key frame took 1080p60 text from 60 to 42
+// dB PSNR on a fast path, back after ten frames, and from 59 to 51 dB at
+// the local network's bitrate (TestSharpnessReportXvfb), a visible blink
+// every two seconds. So on the local network, where a lost frame is rare
+// and is repaired with a key frame on demand anyway, it gets the long one
+// too.
 func (h *hostSession) gopFrames() int {
 	if h.enc != nil && h.enc.hw {
+		return 10 * h.fps
+	}
+	if h.lan {
 		return 10 * h.fps
 	}
 	return 2 * h.fps
@@ -807,6 +910,9 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 	// timestamps, which for x11grab are wall-clock: the host then knows
 	// when each frame was captured and the viewer can show true latency.
 	args = append(args, "-copyts", "-fps_mode", "passthrough", "-enc_time_base", "1:1000")
+	if h.encStatsOK {
+		args = append(args, encStatsArgs()...)
+	}
 	args = append(args, h.enc.args(encParams{fps: h.fps, bitrate: h.bitrate, gop: h.gopFrames(), pixels: h.outputPixels(), fast: h.fast, tenBit: h.tenBitArgs})...)
 	args = append(args, color.encArgs()...)
 	if h.kfArgs != nil {
@@ -897,6 +1003,11 @@ func (h *hostSession) startEncoder() error {
 	}
 	tail := &tailBuffer{max: 8 << 10}
 	cmd.Stderr = tail
+	var times *encTimes
+	if h.encStatsOK {
+		times = newEncTimes(tail)
+		cmd.Stderr = times
+	}
 	if err := startGroup(cmd); err != nil {
 		release()
 		closeKF()
@@ -905,7 +1016,7 @@ func (h *hostSession) startEncoder() error {
 	if kf != nil {
 		kf.start()
 	}
-	p := &encProc{gen: gen, cmd: cmd, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, flv: h.enc.codec != codecAV1, release: release, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs}
+	p := &encProc{gen: gen, cmd: cmd, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, flv: h.enc.codec != codecAV1, release: release, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs, times: times}
 	p.cfg = encConfig{enc: h.enc, fps: h.fps, bitrate: h.bitrate, gpu: h.gpuChain, kf: kf != nil, noCursor: h.cursorArgs,
 		tenBit: h.tenBitArgs, altCapture: h.altCapture, backend: captureName(spec)}
 	p.args, p.started, p.stallAfter = args, time.Now(), firstStall.get()
@@ -920,7 +1031,7 @@ func (h *hostSession) startEncoder() error {
 		h.adopt(p)
 	}
 	slog.Info("desktop: encoder started", "gen", p.gen, "encoder", h.enc.name, "capture", p.cfg.backend, "pointer", pointerText(p.cfg.noCursor),
-		"fps", h.fps, "bitrate", h.bitrate, "ten_bit", h.tenBitArgs, "gpu_chain", p.gpu, "fast_path", h.fast, "overlap", overlap,
+		"fps", h.fps, "bitrate", h.bitrate, "ten_bit", h.tenBitArgs, "gpu_chain", p.gpu, "path", h.pathSpeed(), "overlap", overlap,
 		"key_frames_on_demand", kf != nil, "reason", h.takeWhy())
 	slog.Debug("desktop: encoder arguments", "gen", p.gen, "args", strings.Join(args, " "))
 	go h.readEncoder(p, stdout)
@@ -1005,6 +1116,9 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 			} else {
 				f.ptsUS = int64(ms) * 1000
 			}
+		}
+		if p.times != nil && !f.config {
+			f.encAt, _ = p.times.at(f.ptsUS)
 		}
 		select {
 		case h.frames <- f:
@@ -1325,10 +1439,10 @@ func (h *hostSession) onFrame(f encFrame) {
 		ms := float64(d) / 1000
 		h.encWinPipe += ms
 		h.encWinPipeN++
-		if h.pipelineEW == 0 {
-			h.pipelineEW = ms
-		} else {
-			h.pipelineEW += (ms - h.pipelineEW) / 16
+		ewma(&h.pipelineEW, ms)
+		if enc := f.encAt.UnixMicro(); !f.encAt.IsZero() && enc >= capture && !f.encAt.After(f.readAt) {
+			ewma(&h.captureEW, float64(enc-capture)/1000)
+			ewma(&h.encodeEW, float64(f.readAt.Sub(f.encAt).Microseconds())/1000)
 		}
 	}
 
@@ -1393,6 +1507,15 @@ func (h *hostSession) onFrame(f encFrame) {
 	}
 	h.sentFrames++
 	h.sentBytes += int64(len(f.data))
+}
+
+// ewma folds v into the moving average *avg (zero: none yet).
+func ewma(avg *float64, v float64) {
+	if *avg == 0 {
+		*avg = v
+	} else {
+		*avg += (v - *avg) / 16
+	}
 }
 
 // onDelivering runs when the encoder delivers its first frame after the
@@ -1498,7 +1621,7 @@ func (h *hostSession) onCongestion(now time.Time, link bool) {
 			h.ceilFails = 0
 		}
 		h.ceilBitrate, h.ceilAt = h.bitrate, now
-		h.bitrate = max(minAutoBitrate, h.targetBitrate()/4, int64(float64(h.bitrate)*backoffFactor))
+		h.bitrate = max(minAutoBitrate, h.floorBitrate(), int64(float64(h.bitrate)*backoffFactor))
 	}
 	recent := h.congestion[:0]
 	for _, t := range h.congestion {
@@ -1544,7 +1667,11 @@ func (h *hostSession) adapt(now time.Time) {
 			h.restartFor(now, "acks come back ever later: a lower bitrate")
 		}
 	}
-	if !h.restartAt.IsZero() || now.Sub(h.lastDrop) < recoverAfter || now.Sub(h.lastRestart) < recoverAfter {
+	wait := recoverAfter
+	if h.lan {
+		wait = lanRecoverAfter
+	}
+	if !h.restartAt.IsZero() || now.Sub(h.lastDrop) < wait || now.Sub(h.lastRestart) < wait {
 		return
 	}
 	changed := false
@@ -2010,6 +2137,8 @@ func (h *hostSession) sendStats(now time.Time) {
 		Dropped:    h.dropped,
 		InFlight:   int(h.seq - h.acked),
 		PipelineMS: h.pipelineEW,
+		CaptureMS:  h.captureEW,
+		EncodeMS:   h.encodeEW,
 		Restarts:   h.restarts,
 		ForcedKeys: h.forcedKeys,
 		Paused:     h.paused,

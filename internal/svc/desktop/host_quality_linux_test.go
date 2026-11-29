@@ -68,7 +68,11 @@ func TestEncoderQuality(t *testing.T) {
 		var cfgs []config
 		cfgs = append(cfgs, config{"before (hardware VBV)", oldRate, oldRate * 2 / fps})
 		for _, fast := range []bool{false, true} {
-			p := encParams{fps: fps, bitrate: autoBitrate(pixels, fps, fast), gop: 2 * fps, pixels: pixels, fast: fast}
+			path := pathWAN
+			if fast {
+				path = pathFast
+			}
+			p := encParams{fps: fps, bitrate: autoBitrate(pixels, fps, path), gop: 2 * fps, pixels: pixels, fast: fast}
 			v, _ := strconv.ParseInt(vbv(p), 10, 64)
 			label := "after, internet path"
 			if fast {

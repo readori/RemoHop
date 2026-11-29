@@ -3,8 +3,10 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"math/rand"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -80,6 +82,13 @@ func TestBenchXvfb(t *testing.T) {
 	}
 	if res.KeyFrames > 2 {
 		t.Errorf("%d key frames in 3 s: the encoder restarted", res.KeyFrames)
+	}
+	// The pipeline splits into capture and encode where ffmpeg says when
+	// frames go into the encoder.
+	if ffmpeg, err := exec.LookPath("ffmpeg"); err == nil && encStatsWorks(ctx, ffmpeg) {
+		if res.HostCaptureMS <= 0 || res.HostEncodeMS <= 0 || math.Abs(res.HostCaptureMS+res.HostEncodeMS-res.HostPipelineMS) > res.HostPipelineMS/4+2 {
+			t.Errorf("capture %.1f ms + encode %.1f ms, pipeline %.1f ms", res.HostCaptureMS, res.HostEncodeMS, res.HostPipelineMS)
+		}
 	}
 }
 

@@ -477,6 +477,12 @@ type HostStats struct {
 	InFlight   int     `json:"in_flight"`   // unacknowledged frames
 	PipelineMS float64 `json:"pipeline_ms"` // capture -> encoded, when known
 	Restarts   int     `json:"restarts"`    // encoder restarts so far
+	// CaptureMS and EncodeMS split PipelineMS where the frame goes into
+	// the encoder: capture, colour conversion and scaling up to there,
+	// and the encoder from there (zero when the host cannot tell; older
+	// hosts never set them).
+	CaptureMS float64 `json:"capture_ms,omitempty"`
+	EncodeMS  float64 `json:"encode_ms,omitempty"`
 	// ForcedKeys counts the key frames the running encoder was asked for
 	// (served without a restart, see keyforce.go).
 	ForcedKeys int `json:"forced_keys,omitempty"`

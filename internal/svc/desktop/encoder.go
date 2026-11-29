@@ -502,25 +502,49 @@ func vaapiDevice() string {
 // whenever the screen is still. Above 60 fps each further frame counts
 // half: at 120 fps consecutive frames differ half as much, so the bits a
 // frame needs fall (1080p120 on a fast path gets ≈22 Mbit/s, not 30).
-func autoBitrate(pixels, fps int, fast bool) int64 {
+//
+// On the local network (pathLAN) it is lanBPP, and the cap maxLANBitrate.
+func autoBitrate(pixels, fps int, path pathSpeed) int64 {
 	if pixels <= 0 {
 		pixels = 1920 * 1080
 	}
-	bpp := 0.06
-	if fast {
+	bpp, ceiling := 0.06, int64(maxAutoBitrate)
+	switch path {
+	case pathFast:
 		bpp = 0.12
+	case pathLAN:
+		bpp, ceiling = lanBPP, maxLANBitrate
 	}
 	rate := float64(fps)
 	if rate > 60 {
 		rate = 60 + (rate-60)/2
 	}
 	b := int64(float64(pixels) * rate * bpp)
-	return min(max(b, 1_000_000), maxAutoBitrate)
+	return min(max(b, 1_000_000), ceiling)
 }
 
 // maxAutoBitrate caps the automatic bitrate (4K at 60 fps on a fast path
 // fits below it).
 const maxAutoBitrate = 100_000_000
+
+// lanBPP is the automatic bitrate's bits per pixel per frame on the local
+// network: ≈37 Mbit/s for 1080p60, ≈66 for 1440p60, ≈149 for 4K60.
+// Measured with libx264 on 1080p60 text (TestSharpnessReportXvfb), the
+// first key frame of a session came out at 46 dB PSNR against 35 at the
+// fast path's 0.12 and 26 at the internet's 0.06, and the still screen
+// was at 59 dB after half a second; 0.2 gave 45 and 58, 0.5 gave 54 and
+// 60. A still screen costs less than the target, not more (≈5 Mbit/s at
+// 1080p60, as on a fast path: the picture settles sooner), so the target
+// only matters while much of the screen changes. 0.3 keeps 1080p60 inside
+// H.264 level 4.2 (62.5 Mbit/s for the High profile), which every
+// hardware decoder of the last decade handles.
+const lanBPP = 0.3
+
+// maxLANBitrate caps the automatic bitrate on the local network: 4K60 at
+// lanBPP fits below it, and a 5 GHz Wi-Fi link to a phone or laptop
+// carries 200 Mbit/s or more; a link that carries less makes the host
+// lower the bitrate (onCongestion).
+const maxLANBitrate = 150_000_000
 
 // ffmpegPath finds the ffmpeg binary (ffmpeg.Find): $REMOHOP_FFMPEG, then
 // PATH, then RemoHop's downloaded copy.
