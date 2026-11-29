@@ -228,6 +228,12 @@ type Options struct {
 	// TransportRealtime (as datagrams wherever the session has them) or
 	// TransportStream (on the stream). See realtime.go.
 	Transport string `json:"transport,omitempty"`
+	// Capture is how the client wants the screen captured: "" or
+	// CaptureAuto for the host's choice, CaptureCompatible for its most
+	// compatible capture (slower, but where the host's faster one shows
+	// a wrong picture or none). Only a host whose Hello sets CaptureMode
+	// has a choice; the others ignore it.
+	Capture string `json:"capture,omitempty"`
 	// RealtimeID, when not zero, says the client receives video
 	// datagrams on this session and names its stream in them. Open sets
 	// it; it is not for applications to choose.
@@ -246,6 +252,12 @@ type Options struct {
 	// host; it must not block.
 	Waiting func(HostStats) `json:"-"`
 }
+
+// Options.Capture and Hello.CaptureMode values.
+const (
+	CaptureAuto       = "auto"
+	CaptureCompatible = "compatible"
+)
 
 const (
 	defaultFPS = 60
@@ -285,6 +297,13 @@ func (o *Options) normalize() error {
 	}
 	if !validTransport(o.Transport) {
 		return fmt.Errorf("unknown transport %q (want auto, realtime or stream)", o.Transport)
+	}
+	switch o.Capture {
+	case CaptureAuto:
+		o.Capture = ""
+	case "", CaptureCompatible:
+	default:
+		return fmt.Errorf("unknown capture %q (want auto or compatible)", o.Capture)
 	}
 	if !validCodec(o.Codec) && o.Codec != "" {
 		return fmt.Errorf("unknown codec %q (want av1, hevc or h264)", o.Codec)
@@ -449,6 +468,12 @@ type Hello struct {
 	// ROI says the host takes the "roi" control (see "Regions" above).
 	// Older hosts never set it.
 	ROI bool `json:"roi,omitempty"`
+	// CaptureMode, set by a host with more than one way to capture the
+	// screen (the Windows unattended-access service with
+	// Desktop Duplication), is the capture the client chose: CaptureAuto
+	// or CaptureCompatible. Such a host takes Config.Capture; older hosts
+	// and hosts without a choice leave it empty.
+	CaptureMode string `json:"capture_mode,omitempty"`
 	// Region, when set, is the part of the screen the frames after this
 	// Hello show, in host screen pixels: that part scaled to Width x
 	// Height. nil means the whole screen.
@@ -605,6 +630,7 @@ type Control struct {
 	Scale     float64 `json:"scale,omitempty"`
 	Display   *int    `json:"display,omitempty"`
 	TenBit    *bool   `json:"ten_bit,omitempty"`
+	Capture   string  `json:"capture,omitempty"`
 
 	// decode_error: the codec string of the stream the client failed to
 	// decode.
@@ -736,4 +762,8 @@ type Config struct {
 	// TenBit switches 10-bit video on or off (see Hello.TenBitAvailable);
 	// nil keeps it as it is.
 	TenBit *bool
+	// Capture switches the capture (see Options.Capture; CaptureAuto for
+	// the host's choice) on a host whose Hello sets CaptureMode; ""
+	// keeps it.
+	Capture string
 }

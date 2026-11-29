@@ -48,7 +48,17 @@ func logCaptureStats(st *unattended.Stream, done <-chan struct{}) {
 	}
 }
 
-func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) {
+// captureChoice says the client may choose the capture (Hello.CaptureMode):
+// the unattended service set to capture with Desktop Duplication where it
+// can ("auto"), whose helper's capture (GDI) is the compatible one.
+func captureChoice() bool {
+	return unattended.Active() && unattendedCaptureMode() == "auto"
+}
+
+// unattendedCapture is the unattended service's capture; ok false outside
+// the service. compat (Options.Capture CaptureCompatible) keeps to the
+// helper's capture.
+func unattendedCapture(display, fps int, compat bool) (spec captureSpec, ok bool, err error) {
 	if !unattended.Active() {
 		return captureSpec{}, false, nil
 	}
@@ -159,7 +169,7 @@ func unattendedCapture(display, fps int) (spec captureSpec, ok bool, err error) 
 			return pr, st.Close, fed, nil
 		},
 	}
-	if display != DisplayAll && len(ds) == 1 && unattendedCaptureMode() == "auto" {
+	if display != DisplayAll && len(ds) == 1 && !compat && unattendedCaptureMode() == "auto" {
 		dda, why, tell, secure := consoleDDAGrab(fps, spec)
 		if why == "" {
 			return dda, true, nil

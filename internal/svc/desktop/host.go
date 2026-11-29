@@ -576,6 +576,9 @@ type hostSession struct {
 	// tenBitOff that a 10-bit stream failed in the viewer, and tenBitArgs
 	// that the encoder whose arguments are being built encodes 10 bits.
 	tenBitWant, tenBitOK, tenBitOff, tenBitArgs bool
+	// capChoice: the client may choose the capture (captureChoice when
+	// the session started; see Options.Capture).
+	capChoice bool
 	// lastKeyRestart is when a restart was last made to get a key frame.
 	lastKeyRestart time.Time
 	// Key frames on demand (keyforce.go): kfOK if ffmpeg can force them,
@@ -683,12 +686,13 @@ func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff bo
 	if err != nil {
 		return nil, err
 	}
-	spec, err := discoverCapture(opts.Display, opts.FPS)
+	choice := captureChoice()
+	spec, err := discoverCaptureFor(opts.Display, opts.FPS, opts.Capture, choice)
 	if err != nil {
 		return nil, err
 	}
 	h := &hostSession{
-		s: s, opts: opts,
+		s: s, opts: opts, capChoice: choice,
 		ffmpeg: ffmpeg, spec: spec, ctlSpec: spec, start: time.Now(),
 		frames: make(chan encFrame, 4),
 		exits:  make(chan encExit, 4),
@@ -931,7 +935,7 @@ func (h *hostSession) scaleFilter() string {
 }
 
 func (h *hostSession) ffmpegArgs() ([]string, captureSpec, error) {
-	spec, err := discoverCapture(h.opts.Display, h.fps)
+	spec, err := discoverCaptureFor(h.opts.Display, h.fps, h.opts.Capture, h.capChoice)
 	if err != nil {
 		return nil, spec, err
 	}
@@ -1774,6 +1778,7 @@ func (h *hostSession) sendHello() bool {
 		CodecFallback:   true,
 		Transport:       h.transport(),
 		ROI:             h.roiOffered(),
+		CaptureMode:     h.captureMode(),
 	}
 	var region Region
 	if h.proc != nil {
@@ -2456,13 +2461,17 @@ func (h *hostSession) onControl(c Control) {
 		if c.TenBit != nil {
 			h.tenBitWant = *c.TenBit
 		}
+		if c.Capture != "" {
+			next.Capture = c.Capture
+		}
 		if err := next.normalize(); err != nil {
 			h.reply(c, err)
 			return
 		}
-		if next.Display != h.opts.Display {
-			// Another monitor: capture it, and aim input at it.
-			spec, err := discoverCapture(next.Display, next.FPS)
+		if next.Display != h.opts.Display || next.Capture != h.opts.Capture && h.capChoice {
+			// Another monitor: capture it, and aim input at it. Or
+			// another capture of the same one.
+			spec, err := discoverCaptureFor(next.Display, next.FPS, next.Capture, h.capChoice)
 			if err != nil {
 				h.reply(c, err)
 				return
@@ -2480,6 +2489,18 @@ func (h *hostSession) onControl(c Control) {
 		h.bitrate = h.targetBitrate()
 		h.restartFor(now, "the viewer changed the settings")
 	}
+}
+
+// captureMode is Hello.CaptureMode: the capture the client chose, where it
+// has a choice.
+func (h *hostSession) captureMode() string {
+	switch {
+	case !h.capChoice:
+		return ""
+	case h.opts.Capture == CaptureCompatible:
+		return CaptureCompatible
+	}
+	return CaptureAuto
 }
 
 func (h *hostSession) sendStats(now time.Time) {

@@ -174,3 +174,14 @@ func scaleGPUChain(chain string, w, h int, crop Region) (string, bool) {
 	}
 	return strings.Replace(chain, "vpp_qsv=", opts, 1), true
 }
+
+// discoverCaptureFor is discoverCapture for a client that asked for the
+// capture in Options.Capture, on a host that offers the choice (choice:
+// captureChoice when the session started).
+// Tests replace it.
+var discoverCaptureFor = func(display, fps int, capture string, choice bool) (captureSpec, error) {
+	if choice && capture == CaptureCompatible {
+		return discoverCompatCapture(display, fps)
+	}
+	return discoverCapture(display, fps)
+}

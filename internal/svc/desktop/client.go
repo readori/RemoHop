@@ -322,7 +322,7 @@ func (s *Session) ReportBehind() error { return s.send(Control{Type: ctlBehind})
 // negative Bitrate returns to automatic bitrate and a negative MaxHeight
 // removes the height limit. The host restarts its encoder to apply it.
 func (s *Session) Configure(c Config) error {
-	return s.send(Control{Type: ctlConfig, FPS: c.FPS, Bitrate: c.Bitrate, MaxHeight: c.MaxHeight, Scale: c.Scale, Display: c.Display, TenBit: c.TenBit})
+	return s.send(Control{Type: ctlConfig, FPS: c.FPS, Bitrate: c.Bitrate, MaxHeight: c.MaxHeight, Scale: c.Scale, Display: c.Display, TenBit: c.TenBit, Capture: c.Capture})
 }
 
 // ErrNoCodecFallback is DecodeFailed's answer for a host that cannot switch
@@ -586,6 +586,9 @@ func validateHello(h *Hello) error {
 	}
 	if !validTransport(h.Transport) || h.Transport == TransportAuto {
 		h.Transport = ""
+	}
+	if h.CaptureMode != CaptureAuto && h.CaptureMode != CaptureCompatible {
+		h.CaptureMode = ""
 	}
 	h.Encoder = sanitize(h.Encoder, 64)
 	h.InputError = sanitize(h.InputError, 300)

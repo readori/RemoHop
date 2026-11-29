@@ -29,7 +29,8 @@ import (
 //	    10-bit video), view_only, fps, max_height, display, cursor=1:
 //	    the page draws the host's pointer itself (see below), and
 //	    transport: auto, realtime or stream (how the video travels; see
-//	    internal/svc/desktop/realtime.go)
+//	    internal/svc/desktop/realtime.go), and capture: auto or compatible
+//	    (desktop.Options.Capture)
 //	server -> page, text JSON:
 //	    {"type":"hello", ...desktop.Hello, "view_only":bool}
 //	    {"type":"cursor","shapes":[desktop.CursorShape],"state":desktop.CursorState}
@@ -50,7 +51,8 @@ import (
 //	page -> server, text JSON: ack{seq}, keyframe, roi{x,y,w,h} (the part of
 //	    the host's screen the page shows, in its pixels, w 0 for all of it;
 //	    only to a host whose hello sets roi: the hellos that follow say
-//	    which part the video shows in "region"), config{fps,bitrate,max_height,ten_bit},
+//	    which part the video shows in "region"), config{fps,bitrate,max_height,ten_bit,capture}
+//	    (capture only to a host whose hello sets capture_mode),
 //	    display{display}, view_only{on}, and input: move{x,y}, button{button,down,x,y,rel},
 //	    wheel{dx,dy}, key{code,down}, release_all, move_by{dx,dy} (a locked
 //	    mouse; host pixels), and text{text}: type any Unicode text on the
@@ -98,6 +100,7 @@ type deskCtl struct {
 	TenBit    *bool   `json:"ten_bit"`
 	Codec     string  `json:"codec"`
 	Transport string  `json:"transport"`
+	Capture   string  `json:"capture"`
 	W         float64 `json:"w"`
 	H         float64 `json:"h"`
 }
@@ -147,6 +150,10 @@ func (s *Server) handleDesktopWS(w http.ResponseWriter, r *http.Request) {
 	switch t := q.Get("transport"); t {
 	case desktop.TransportAuto, desktop.TransportRealtime, desktop.TransportStream:
 		opts.Transport = t
+	}
+	switch c := q.Get("capture"); c {
+	case desktop.CaptureAuto, desktop.CaptureCompatible:
+		opts.Capture = c
 	}
 	websocket.Server{
 		Handshake: func(*websocket.Config, *http.Request) error { return nil },
@@ -252,7 +259,12 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 				// frame before, so a slow decoder kept falling behind).
 				sess.ReportBehind()
 			case "config":
-				sess.Configure(desktop.Config{FPS: m.FPS, Bitrate: m.Bitrate, MaxHeight: m.MaxHeight, TenBit: m.TenBit})
+				var capture string
+				switch m.Capture {
+				case desktop.CaptureAuto, desktop.CaptureCompatible:
+					capture = m.Capture
+				}
+				sess.Configure(desktop.Config{FPS: m.FPS, Bitrate: m.Bitrate, MaxHeight: m.MaxHeight, TenBit: m.TenBit, Capture: capture})
 			case "decode_error":
 				// The page cannot decode the stream: the host moves to
 				// another codec (or back to 8 bits) if it can.

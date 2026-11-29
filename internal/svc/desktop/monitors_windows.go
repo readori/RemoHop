@@ -19,7 +19,18 @@ import (
 // monitor N or of the virtual desktop needs only its own origin and size.
 // Not verified on a multi-monitor Windows machine.
 func discoverCapture(display, fps int) (captureSpec, error) {
-	if spec, ok, err := unattendedCapture(display, fps); ok {
+	return discoverCaptureWith(display, fps, false)
+}
+
+// discoverCompatCapture is discoverCapture for Options.Capture
+// CaptureCompatible: the unattended service's helper (GDI) rather than
+// Desktop Duplication in the console session.
+func discoverCompatCapture(display, fps int) (captureSpec, error) {
+	return discoverCaptureWith(display, fps, true)
+}
+
+func discoverCaptureWith(display, fps int, compat bool) (captureSpec, error) {
+	if spec, ok, err := unattendedCapture(display, fps, compat); ok {
 		return spec, err // the service's console-session capture
 	}
 	ds := windowsMonitors()

@@ -69,6 +69,28 @@ const hvcC = 'AQFgAAAAkAAAAAAAHvAA/P34+AAADwMgAAEAGEABDAH//wFgAAADAJAAAAMAAAMAHr
     out.optionOn = await option();
     out.configs = await sent('config');
     out.stored = await page.evaluate(() => localStorage.getItem('sd.tenbit'));
+
+    // "Compatible capture": only offered by a host whose hello sets
+    // capture_mode; it asks for the other capture now and in the next
+    // session, and the next hello says which one runs.
+    const capture = () => page.evaluate(() => {
+      const o = document.getElementById('d-capture');
+      return o ? o.textContent : '';
+    });
+    out.captureNone = await capture();
+    await deliver({type: 'hello', input: true, codec: 'av01.0.04M.10', width: 320, height: 240, encoder: 'av1_nvenc', hardware: true,
+                   bit_depth: 10, ten_bit_available: true, codec_fallback: true, displays: [], capture_mode: 'auto'});
+    await sleep(200);
+    out.captureOff = await capture();
+    await page.evaluate(() => { window.__sent.length = 0; });
+    await page.selectOption('#d-quality', 'capture');
+    out.captureConfigs = await sent('config');
+    out.captureStored = await page.evaluate(() => localStorage.getItem('sd.capture'));
+    out.captureQuality = await page.evaluate(() => document.getElementById('d-quality').value);
+    await deliver({type: 'hello', input: true, codec: 'av01.0.04M.10', width: 320, height: 240, encoder: 'av1_nvenc', hardware: true,
+                   bit_depth: 10, ten_bit_available: true, codec_fallback: true, displays: [], capture_mode: 'compatible'});
+    await sleep(200);
+    out.captureOn = await capture();
     // The next session asks for it from the start.
     await page.evaluate(() => { window.SD.tabs.desktop.hide(); window.SD.tabs.desktop.show('c1'); });
     await waitWS(2);
@@ -83,6 +105,7 @@ const hvcC = 'AQFgAAAAkAAAAAAAHvAA/P34+AAADwMgAAEAGEABDAH//wFgAAADAJAAAAMAAAMAHr
       return t.startsWith('d.cannot') && t;
     });
     out.oldHostSent = await sent('decode_error');
+    out.captureOldHost = await capture();
   } catch (e) {
     out.fatal = String(e && e.stack || e);
   }

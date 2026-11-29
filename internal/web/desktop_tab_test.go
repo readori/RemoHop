@@ -220,7 +220,8 @@ func TestDesktopTabBrowser(t *testing.T) {
 // makes it ask the host for another codec instead of showing a black
 // picture, and an older host, which cannot switch, gets the old message.
 // A 10-bit stream shows in Stats, and "10-bit colour" in the quality menu
-// asks for it, now and in the next session, keeping the size limit.
+// asks for it, now and in the next session, keeping the size limit; so
+// does "Compatible capture", offered only by a host with a choice.
 func TestDesktopTabCodecs(t *testing.T) {
 	j := runDesktopScript(t, "desktop_codecs.js")
 	var res struct {
@@ -238,6 +239,10 @@ func TestDesktopTabCodecs(t *testing.T) {
 		Stored      string
 		OldHost     string
 		OldHostSent []map[string]any
+
+		CaptureNone, CaptureOff, CaptureOn, CaptureOldHost string
+		CaptureConfigs                                     []map[string]any
+		CaptureStored, CaptureQuality                      string
 	}
 	if err := json.Unmarshal([]byte(j), &res); err != nil {
 		t.Fatalf("%v: %s", err, j)
@@ -262,7 +267,13 @@ func TestDesktopTabCodecs(t *testing.T) {
 	if len(res.Configs) != 2 || res.Configs[1]["ten_bit"] != true || res.Stored != "1" {
 		t.Errorf("configs %v, stored %q", res.Configs, res.Stored)
 	}
-	if q, _ := url.Parse(res.URL2); q.Query().Get("ten_bit") != "1" || q.Query().Get("max_height") != "720" {
+	if res.CaptureNone != "" || res.CaptureOff != "d.q.capture.off" || res.CaptureOn != "d.q.capture.on" || res.CaptureOldHost != "" {
+		t.Errorf("compatible capture option: none %q, off %q, on %q, older host %q", res.CaptureNone, res.CaptureOff, res.CaptureOn, res.CaptureOldHost)
+	}
+	if len(res.CaptureConfigs) != 1 || res.CaptureConfigs[0]["capture"] != "compatible" || res.CaptureStored != "compatible" || res.CaptureQuality != "720" {
+		t.Errorf("compatible capture: configs %v, stored %q, quality %q", res.CaptureConfigs, res.CaptureStored, res.CaptureQuality)
+	}
+	if q, _ := url.Parse(res.URL2); q.Query().Get("ten_bit") != "1" || q.Query().Get("max_height") != "720" || q.Query().Get("capture") != "compatible" {
 		t.Errorf("next session %s", res.URL2)
 	}
 	if !strings.HasPrefix(res.OldHost, "d.cannot") || len(res.OldHostSent) > 0 {
