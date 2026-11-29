@@ -962,7 +962,13 @@ func addrOnly(ap netip.AddrPort) string {
 }
 
 func (a *App) requestOf(p hostd.Approval, now time.Time) Request {
-	left := int((a.cfg.AskTimeout - now.Sub(p.Since) + time.Second - 1) / time.Second)
+	// The host's own deadline, which moves if it is extended; the ask
+	// timeout from the start only for a host that sets none.
+	deadline := p.Deadline
+	if deadline.IsZero() {
+		deadline = p.Since.Add(a.cfg.AskTimeout)
+	}
+	left := int((deadline.Sub(now) + time.Second - 1) / time.Second)
 	a.mu.Lock()
 	first := a.firstSeen[p.N]
 	a.mu.Unlock()
