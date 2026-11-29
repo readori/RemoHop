@@ -162,6 +162,9 @@ func run(ctx context.Context, env *cli.Env, args []string) int {
 		logOut = io.MultiWriter(f, logOut)
 	}
 	log := slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{Level: level}))
+	// The services this window hosts log to the default logger (see
+	// hostd's host command): into its log with the rest.
+	slog.SetDefault(log)
 
 	app := NewApp(AppConfig{Signal: env.Globals.Signal, Logger: log,
 		Prompt: func(ctx context.Context, r Request) (bool, bool) { return nativeAsk(ctx, uiLang(), r, AskTimeout) }})
