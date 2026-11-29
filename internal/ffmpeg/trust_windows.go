@@ -36,6 +36,26 @@ func trustedCopy(p string) bool {
 	return true
 }
 
+// TrustedForSystem reports whether the program at path, from any source
+// (REMOHOP_FFMPEG, PATH or RemoHop's copy), may be run as LocalSystem in a
+// user's session, as the service does to capture with ddagrab: only if
+// nobody but SYSTEM and the Administrators can change it, its directory or
+// the directory above (as for trustedCopy, but asked whatever this
+// process runs as). Otherwise the service keeps capturing through its
+// helper.
+func TrustedForSystem(path string) bool {
+	p, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	for _, x := range []string{p, filepath.Dir(p), filepath.Dir(filepath.Dir(p))} {
+		if !adminOnly(x) {
+			return false
+		}
+	}
+	return true
+}
+
 func runningAsSystem() bool {
 	u, err := windows.GetCurrentProcessToken().GetTokenUser()
 	return err == nil && u.User.Sid.IsWellKnown(windows.WinLocalSystemSid)

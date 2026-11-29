@@ -7,3 +7,7 @@ package ffmpeg
 // macOS or Linux service started by RemoHop's desktop app runs as the
 // user, with the user's directory.
 func trustedCopy(string) bool { return true }
+
+// TrustedForSystem: only the Windows service runs ffmpeg as LocalSystem in
+// a user's session (trust_windows.go).
+func TrustedForSystem(string) bool { return true }
