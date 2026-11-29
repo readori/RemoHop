@@ -73,12 +73,13 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 		spec.input = hubInput(w, h, fps)
 		spec.noCursor = spec.input
 		spec.filter = yuvSource(hubColor)
-		spec.attach = func(fps int, cursor bool) (*os.File, func(), error) {
+		spec.attach = func(fps int, cursor bool) (*os.File, func(), func() (int64, error), error) {
 			ffmpeg, err := ffmpegPath()
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
-			return attachCapture(key, ffmpeg, device, nil, w, h, fps, cursor)
+			r, release, err := attachCapture(key, ffmpeg, device, nil, w, h, fps, cursor)
+			return r, release, nil, err
 		}
 		spec.cursorShown = func() bool { return hubShowsCursor(key) }
 	}
