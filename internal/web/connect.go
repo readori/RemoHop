@@ -354,6 +354,18 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 	if aerr != nil {
 		return nil, aerr
 	}
+	// The dial is counted in s.wg, so that Close returns only once no dial
+	// is running any more: one that finished after Close would otherwise
+	// go on using what its caller has already torn down. Under s.mu, as in
+	// adopt: Close cancels s.ctx before it takes s.mu.
+	s.mu.Lock()
+	if s.ctx.Err() != nil {
+		s.mu.Unlock()
+		release()
+		return nil, &apiError{Status: http.StatusServiceUnavailable, Code: "closing", Message: "the gateway is stopping"}
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
 	ws.mu.Lock()
 	running := 0
 	for _, a := range ws.attempts {
@@ -364,6 +376,7 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 	if ws.closed || running >= maxAttempts {
 		ws.mu.Unlock()
 		release()
+		s.wg.Done()
 		return nil, &apiError{Status: http.StatusTooManyRequests, Code: "busy", Message: "too many connections in progress"}
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, s.cfg.DialTimeout)
@@ -374,6 +387,7 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 	password := req.Password
 	req.Password = ""
 	go func() {
+		defer s.wg.Done()
 		defer cancel()
 		conn, err := s.cfg.Dial(ctx, DialRequest{Target: target, Password: password, Notify: a.notice})
 		// typed is kept until the pairing step: a host that refuses to
