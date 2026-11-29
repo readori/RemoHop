@@ -18,6 +18,7 @@ import (
 	"github.com/readori/RemoHop/internal/svc/screenshot"
 
 	"github.com/readori/RemoHop/internal/dpiaware"
+	"github.com/readori/RemoHop/internal/wincursor"
 )
 
 const (
@@ -243,6 +244,19 @@ func (h *helper) serveRPC(c *pipeConn) {
 				if r, _, err := procLockWorkStation.Call(); r == 0 {
 					return fmt.Errorf("LockWorkStation: %v", err)
 				}
+			case opPointer:
+				r, err := wincursor.Read()
+				rep.X, rep.Y, rep.Visible, rep.Handle = r.X, r.Y, r.Visible, uint64(r.Handle)
+				return err
+			case opPointerImage:
+				b, err := wincursor.Image(uintptr(req.Handle))
+				if err != nil {
+					return err
+				}
+				if len(b.Mask)+len(b.Color) > maxJSON/2 { // base64 in JSON
+					return fmt.Errorf("pointer image of %dx%d is too large", b.W, b.H)
+				}
+				rep.W, rep.H, rep.HX, rep.HY, rep.Mask, rep.Color = b.W, b.H, b.HX, b.HY, b.Mask, b.Color
 			case opDesktop:
 				// Answered below from the thread's state.
 			default:

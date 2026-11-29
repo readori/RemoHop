@@ -16,6 +16,7 @@ import (
 
 	"github.com/readori/RemoHop/internal/inject"
 	"github.com/readori/RemoHop/internal/svc/screenshot"
+	"github.com/readori/RemoHop/internal/wincursor"
 )
 
 const (
@@ -490,8 +491,8 @@ type Stream struct {
 
 // OpenStream starts capturing area r (screen pixels of the console
 // session's virtual desktop) at fps frames per second, with the pointer
-// drawn in.
-func OpenStream(ctx context.Context, r image.Rectangle, fps int) (*Stream, error) {
+// drawn in if cursor is set (otherwise it is read with OpenPointer).
+func OpenStream(ctx context.Context, r image.Rectangle, fps int, cursor bool) (*Stream, error) {
 	b := current.Load()
 	if b == nil {
 		return nil, ErrNotActive
@@ -504,7 +505,7 @@ func OpenStream(ctx context.Context, r image.Rectangle, fps int) (*Stream, error
 	h, err := b.helper(ctx)
 	var c *pipeConn
 	if err == nil {
-		c, err = b.dialHelper(ctx, h, request{Op: opStream, Rect: &ar, FPS: fps, Cursor: true})
+		c, err = b.dialHelper(ctx, h, request{Op: opStream, Rect: &ar, FPS: fps, Cursor: cursor})
 	}
 	if err != nil {
 		b.use(-1)
@@ -583,4 +584,113 @@ func InputDesktop() (string, error) {
 	}
 	rep, err := b.call(request{Op: opDesktop})
 	return rep.Desktop, err
+}
+
+// Pointer reads the console session's pointer through the helper, on a
+// connection of its own: it is read every few milliseconds, which must
+// not hold up input on the shared one.
+type Pointer struct {
+	b      *broker
+	mu     sync.Mutex
+	c      *pipeConn
+	h      *helperProc
+	closed bool
+}
+
+// OpenPointer connects to the helper for reading the pointer.
+func OpenPointer(ctx context.Context) (*Pointer, error) {
+	b := current.Load()
+	if b == nil {
+		return nil, ErrNotActive
+	}
+	b.use(1)
+	p := &Pointer{b: b}
+	if err := p.connect(ctx); err != nil {
+		b.use(-1)
+		return nil, err
+	}
+	return p, nil
+}
+
+func (p *Pointer) connect(ctx context.Context) error {
+	h, err := p.b.helper(ctx)
+	if err != nil {
+		return err
+	}
+	c, err := p.b.dialHelper(ctx, h, request{Op: opRPC})
+	if err != nil {
+		return err
+	}
+	p.c, p.h = c, h
+	return nil
+}
+
+// call makes one call, connecting again once if the helper was replaced
+// or the connection broke.
+func (p *Pointer) call(req request) (reply, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return reply{}, ErrStreamClosed
+	}
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if p.c == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), launchTimeout+callTimeout)
+			err := p.connect(ctx)
+			cancel()
+			if err != nil {
+				return reply{}, err
+			}
+		}
+		stop := p.c.closeAfter(callTimeout)
+		var rep reply
+		err := writeJSON(p.c, msgRequest, req)
+		if err == nil {
+			err = readJSON(p.c, msgReply, &rep)
+		}
+		stop()
+		if err != nil {
+			p.c.Close()
+			p.c = nil
+			lastErr = err
+			continue
+		}
+		return rep, rep.err()
+	}
+	return reply{}, fmt.Errorf("unattended: the session helper does not answer: %w", lastErr)
+}
+
+// Read reads where the pointer is, whether it shows and its handle. It
+// fails while the helper cannot read it (a desktop switch in progress).
+func (p *Pointer) Read() (wincursor.Reading, error) {
+	rep, err := p.call(request{Op: opPointer})
+	if err != nil {
+		return wincursor.Reading{}, err
+	}
+	return wincursor.Reading{X: rep.X, Y: rep.Y, Visible: rep.Visible, Handle: uintptr(rep.Handle)}, nil
+}
+
+// Image reads the bitmaps of the pointer with handle h (from Read).
+func (p *Pointer) Image(h uintptr) (wincursor.Bitmaps, error) {
+	rep, err := p.call(request{Op: opPointerImage, Handle: uint64(h)})
+	if err != nil {
+		return wincursor.Bitmaps{}, err
+	}
+	return wincursor.Bitmaps{W: rep.W, H: rep.H, HX: rep.HX, HY: rep.HY, Mask: rep.Mask, Color: rep.Color}, nil
+}
+
+// Close ends the connection.
+func (p *Pointer) Close() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return
+	}
+	p.closed = true
+	if p.c != nil {
+		p.c.Close()
+		p.c = nil
+	}
+	p.b.use(-1)
 }
