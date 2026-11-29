@@ -571,6 +571,9 @@ func FFmpegInstalled() (ok bool, hint string) {
 }
 
 func installHint() string {
+	if ffmpeg.IsService() {
+		return ffmpeg.ServiceHint()
+	}
 	own := ffmpeg.InstallHint()
 	switch runtime.GOOS {
 	case "windows":

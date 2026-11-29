@@ -87,6 +87,44 @@ func TestFindPrecedence(t *testing.T) {
 	}
 }
 
+// TestFindAsService: the Windows service also looks on the PATH it would
+// start with now (an ffmpeg installed for all users after Windows started
+// it), after its own PATH and before its copy; and says how to install one
+// for it, not for a user.
+func TestFindAsService(t *testing.T) {
+	isolate(t)
+	t.Cleanup(func() { servicePath = nil })
+	if IsService() {
+		t.Fatal("a process is not the service until it says so")
+	}
+	fresh := t.TempDir()
+	AsService(func() string { return fresh })
+	if !IsService() {
+		t.Fatal("AsService did not take")
+	}
+	if _, err := Find(); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("nothing anywhere: %v", err)
+	}
+	own, err := path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeExe(t, own)
+	writeExe(t, filepath.Join(fresh, exeName()))
+	if f, err := Find(); err != nil || f.Kind != KindSystem || filepath.Dir(f.Path) != fresh {
+		t.Fatalf("the machine's PATH as it is now: %+v %v", f, err)
+	}
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	writeExe(t, filepath.Join(bin, exeName()))
+	if f, err := Find(); err != nil || filepath.Dir(f.Path) != bin {
+		t.Fatalf("its own PATH first: %+v %v", f, err)
+	}
+	if h := ServiceHint(); !strings.Contains(h, "--service") || strings.Contains(h, "winget") {
+		t.Errorf("hint for the service: %q", h)
+	}
+}
+
 // TestDownloadSwitch: REMOHOP_FFMPEG_DOWNLOAD=off and the setting switch
 // downloads off; the variable wins.
 func TestDownloadSwitch(t *testing.T) {

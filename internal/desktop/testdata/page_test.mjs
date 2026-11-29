@@ -427,6 +427,15 @@ try {
   await p.eval(`document.getElementById('diag-export').click()`);
   await p.eval(`document.getElementById('diag-svc').click(); document.getElementById('diag-ok').click()`);
   check(await p.waitFor(`window.__diag.length === 3 && window.__diag[2].service === false`), 'and without it, does not');
+  // A Windows service still running an older copy says so on its card,
+  // with a button that stays (the banner can be dismissed).
+  check(await p.eval(`document.getElementById('un-upd').hidden`), 'no update button while the service is current');
+  await control('/unattended/fake?on=1&outdated=v1.0.5');
+  check(await p.waitFor(`!document.getElementById('un-upd').hidden && document.getElementById('un-sub').textContent.includes('v1.0.5')`), 'an outdated service shows its version and an update button on its card');
+  await p.eval(`window.__svcupd = 0; window.fetch = (u, o) => String(u).endsWith('api/update/service')
+    ? (window.__svcupd++, Promise.resolve(new Response('{}', {status: 200}))) : window.__fetch(u, o)`);
+  await p.eval(`document.getElementById('un-upd').click()`);
+  check(await p.waitFor(`window.__svcupd === 1`), 'the button updates the service');
   await p.eval(`window.fetch = window.__fetch`);
   await control('/unattended/fake?on=0');
   await p.eval(`document.getElementById('srv-row').click()`);

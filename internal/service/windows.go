@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
+	"github.com/readori/RemoHop/internal/ffmpeg"
 	"github.com/readori/RemoHop/internal/unattended"
 )
 
@@ -401,6 +402,9 @@ func runAsService(ctx context.Context, name string, args []string, unattendedAcc
 	if !isSvc {
 		return errors.New("`remohop service run` is started by the Windows service manager; use `remohop host` in a terminal")
 	}
+	// Screen sharing finds ffmpeg as the service, which may not use a
+	// user's copy, and sees the machine's PATH as it is now.
+	ffmpeg.AsService(func() string { return serviceEnv(name)("PATH") })
 	return svc.Run(name, &handler{args: args, log: log, unattended: unattendedAccess})
 }
 

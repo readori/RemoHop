@@ -563,7 +563,7 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 		}
 		switch op {
 		case "ffmpeg":
-			serviceFFmpeg(ctx, &r, false, func() {})
+			serviceFFmpeg(ctx, &r, func() {})
 			return nil
 		case "disable":
 			return runService(ctx, "uninstall")
@@ -623,10 +623,11 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 			if err != nil {
 				return err
 			}
-			// Its ffmpeg, when RemoHop installed it from an earlier pin
-			// than this program's, is replaced too: the app goes on
-			// while it downloads.
-			serviceFFmpeg(ctx, &r, true, func() {
+			// Its ffmpeg: installed when it has none (a service from
+			// before RemoHop installed one for it), replaced when RemoHop
+			// installed it from an earlier pin than this program's. The
+			// app goes on while it downloads.
+			serviceFFmpeg(ctx, &r, func() {
 				r.More = true
 				writeElevatedResult(*result, r)
 				r.More = false
@@ -675,7 +676,7 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 		// Unattended access is on now: the app may go on while a
 		// download runs.
 		backToUserSettings()
-		serviceFFmpeg(ctx, &r, false, func() {
+		serviceFFmpeg(ctx, &r, func() {
 			r.More = true
 			writeElevatedResult(*result, r)
 			r.More = false
@@ -710,15 +711,19 @@ func writeElevatedResult(path string, r elevatedResult) error {
 // switched off (this user's switches and the machine's). A copy RemoHop
 // installed there from an earlier pin is replaced with this program's
 // (Plan.Refresh); the old one stays in use until the new one is in place,
-// and if replacing it fails the service keeps it. refreshOnly: only that,
-// never a first install (the update step). starting is called before a
-// download. The outcome goes into r.
+// and if replacing it fails the service keeps it. starting is called
+// before a download. The outcome goes into r.
 //
 // This is the only way the service's copy changes: in an administrator
-// step the user asked for. The service's own program, which holds the pin,
-// changes only in such a step too (update), so its copy is replaced as
-// soon as there is a newer pin, without a prompt of its own.
-func serviceFFmpeg(ctx context.Context, r *elevatedResult, refreshOnly bool, starting func()) {
+// step the user asked for (enable, update, ffmpeg). The service's own
+// program, which holds the pin, changes only in such a step too (update),
+// so its copy is replaced as soon as there is a newer pin, without a prompt
+// of its own. The update step installs a first copy too: a service from
+// before RemoHop installed ffmpeg for it (v1.0.8 and older) has none, and
+// without one unattended access cannot share the screen at all, which the
+// person who updates it to use it would only find out from the remote
+// side ("ffmpeg not found on the host").
+func serviceFFmpeg(ctx context.Context, r *elevatedResult, starting func()) {
 	if ffmpeg.Service == nil {
 		return
 	}
@@ -734,9 +739,6 @@ func serviceFFmpeg(ctx context.Context, r *elevatedResult, refreshOnly bool, sta
 	r.FFmpegNote = note
 	if err != nil {
 		r.FFmpeg, r.FFmpegError = &ffmpeg.Plan{}, err.Error()
-		return
-	}
-	if refreshOnly && !plan.Refresh {
 		return
 	}
 	if plan.Install || plan.Refresh {

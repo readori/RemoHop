@@ -91,7 +91,11 @@ type Found struct {
 var ErrNotFound = errors.New("ffmpeg not found")
 
 // Find is the ffmpeg screen sharing uses: $REMOHOP_FFMPEG (as it is, as
-// before), else one on PATH, else RemoHop's copy.
+// before), else one on PATH, else RemoHop's copy. In the Windows service
+// (AsService), PATH is also the machine's PATH as it is now: Windows gives
+// services the environment it had when it started, so an ffmpeg installed
+// for all users since then would otherwise be missed until a restart of
+// the computer.
 func Find() (Found, error) {
 	if p := os.Getenv(PathEnv); p != "" {
 		return Found{Path: p, Kind: KindEnv}, nil
@@ -99,10 +103,45 @@ func Find() (Found, error) {
 	if p, err := exec.LookPath("ffmpeg"); err == nil {
 		return Found{Path: p, Kind: KindSystem}, nil
 	}
+	if fresh := servicePath; fresh != nil {
+		if p, ok := lookPathIn(fresh()); ok {
+			return Found{Path: p, Kind: KindSystem}, nil
+		}
+	}
 	if p, ok := installed(); ok {
 		return Found{Path: p, Kind: KindRemoHop}, nil
 	}
 	return Found{}, ErrNotFound
+}
+
+// servicePath, set in the Windows service process (AsService), reads the
+// PATH the service would start with now.
+var servicePath func() string
+
+// AsService tells the package that this process is the Windows service,
+// which has a copy of ffmpeg of its own (target.go) and cannot use a
+// user's. path reads the PATH it would start with now (the machine's, and
+// its own Environment value): Find looks there too.
+func AsService(path func() string) {
+	if path == nil {
+		path = func() string { return "" }
+	}
+	servicePath = path
+}
+
+// IsService reports whether this process is the Windows service
+// (AsService).
+func IsService() bool { return servicePath != nil }
+
+// ServiceHint is what to do when the Windows service has no ffmpeg: it
+// cannot use one installed for a user (winget's default, the desktop app's
+// button), only its own copy, the machine's PATH or REMOHOP_FFMPEG in its
+// own environment.
+func ServiceHint() string {
+	return "The unattended-access service cannot use an ffmpeg installed for a user account. " +
+		"In the RemoHop desktop app on this computer, update the unattended-access service " +
+		"(or turn unattended access off and on again), which installs ffmpeg for it; " +
+		"or run `remohop ffmpeg install --service` from an administrator prompt."
 }
 
 // Pinned is the build RemoHop downloads on this system, if any.
