@@ -75,7 +75,12 @@ data class HostState(
 
         val OFF = HostState(false, PHASE_OFF, "", "", "", false, "", emptyList(), "", 0, false, "", 60, emptyList(), emptyList())
 
-        fun parse(json: String?): HostState {
+        /**
+         * Parses the core's document; [now] (Unix ms) dates what it gives in
+         * seconds only (an older core): a request's deadline and a session's
+         * start.
+         */
+        fun parse(json: String?, now: Long = System.currentTimeMillis()): HostState {
             if (json.isNullOrBlank()) return OFF
             return try {
                 val o = JSONObject(json)
@@ -93,8 +98,8 @@ data class HostState(
                     controlAvailable = o.optBoolean("control_available"),
                     controlUnavailable = o.optString("control_unavailable"),
                     askTimeout = o.optInt("ask_timeout", 60),
-                    requests = objects(o.optJSONArray("requests")).map { HostRequest.of(it) },
-                    sessions = objects(o.optJSONArray("sessions")).map { HostSession.of(it) },
+                    requests = objects(o.optJSONArray("requests")).map { HostRequest.of(it, now) },
+                    sessions = objects(o.optJSONArray("sessions")).map { HostSession.of(it, now) },
                     controlOffered = o.optBoolean("control_offered", true),
                     // Anything unknown is the temporary password, as before the setting existed.
                     passwordMode = if (o.optString("password_mode") == PASSWORD_FIXED) PASSWORD_FIXED else PASSWORD_TEMPORARY,
@@ -113,7 +118,11 @@ data class HostState(
     }
 }
 
-/** A connection (or access) request waiting for the phone's owner. */
+/**
+ * A connection (or access) request waiting for the phone's owner. Its
+ * countdown follows [deadline], the core's own (Unix ms), so that what the
+ * owner reads agrees with when the core refuses it.
+ */
 data class HostRequest(
     val n: Int,
     val name: String,
@@ -125,6 +134,15 @@ data class HostRequest(
     /** Set when a connected session asks for more ("input"). */
     val access: List<String>,
     val session: Int,
+    /** When the core refuses it unanswered, in Unix milliseconds. */
+    val deadline: Long = 0L,
+    /**
+     * The owner allowed this device earlier in this sharing; it asks again
+     * because the screen is not shared any more.
+     */
+    val returning: Boolean = false,
+    /** A [returning] device could control the phone then: the approval offers it ticked. */
+    val control: Boolean = false,
 ) {
     /** The name to show: what the device calls itself, its pairing name, or "". */
     val label: String get() = device.ifEmpty { name }
@@ -132,8 +150,21 @@ data class HostRequest(
     /** A connected session asks for more; otherwise it is a login. */
     val isAccess: Boolean get() = access.isNotEmpty()
 
+    /** Whole seconds until the core refuses it, at [now] (Unix ms); 0 once its time is up. */
+    fun secondsLeft(now: Long): Int = if (deadline <= now) 0 else ((deadline - now + 999) / 1000).toInt()
+
+    /** Its time is up at [now]: nothing it leads to (screen sharing above all) may start. */
+    fun expired(now: Long): Boolean = deadline <= now
+
+    /**
+     * Allow may be offered on the notification itself, without the dialog:
+     * only for a device the owner allowed earlier in this sharing. For any
+     * other the owner should see who asks, and the scam warning, first.
+     */
+    val allowFromNotification: Boolean get() = returning && !isAccess
+
     companion object {
-        fun of(o: JSONObject) = HostRequest(
+        fun of(o: JSONObject, now: Long = System.currentTimeMillis()) = HostRequest(
             n = o.optInt("n"),
             name = o.optString("name"),
             device = o.optString("device"),
@@ -143,10 +174,14 @@ data class HostRequest(
             firstSeen = o.optBoolean("first_seen"),
             access = o.optJSONArray("access")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
             session = o.optInt("session"),
+            // An older core gives only the seconds left.
+            deadline = o.optLong("deadline").takeIf { it > 0 } ?: (now + o.optInt("left") * 1000L),
+            returning = o.optBoolean("returning"),
+            control = o.optBoolean("control"),
         )
 
-        fun parse(json: String?): HostRequest? = try {
-            if (json.isNullOrBlank()) null else of(JSONObject(json)).takeIf { it.n > 0 }
+        fun parse(json: String?, now: Long = System.currentTimeMillis()): HostRequest? = try {
+            if (json.isNullOrBlank()) null else of(JSONObject(json), now).takeIf { it.n > 0 }
         } catch (e: Exception) {
             null
         }
@@ -162,9 +197,14 @@ data class HostSession(
     val path: String,
     val seconds: Int,
     val control: Boolean,
+    /** When it connected, in Unix milliseconds: its duration counts on between two states. */
+    val since: Long = 0L,
 ) {
+    /** How long it has been connected at [now] (Unix ms), in seconds. */
+    fun secondsAt(now: Long): Int = maxOf(0L, (now - since) / 1000).toInt()
+
     companion object {
-        fun of(o: JSONObject) = HostSession(
+        fun of(o: JSONObject, now: Long = System.currentTimeMillis()) = HostSession(
             id = o.optInt("id"),
             label = o.optString("label"),
             identity = o.optString("identity"),
@@ -172,6 +212,8 @@ data class HostSession(
             path = o.optString("path"),
             seconds = o.optInt("seconds"),
             control = o.optBoolean("control"),
+            // An older core gives only the seconds so far.
+            since = o.optLong("since").takeIf { it > 0 } ?: (now - o.optInt("seconds") * 1000L),
         )
     }
 }

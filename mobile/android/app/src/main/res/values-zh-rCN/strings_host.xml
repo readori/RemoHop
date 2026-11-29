@@ -96,6 +96,10 @@
     <string name="hm_req_enable_control">开启控制</string>
     <string name="hm_req_left">%1$d 秒后自动拒绝</string>
     <string name="hm_req_gone">这个请求已经不在等待了。</string>
+    <string name="hm_req_expired">这个请求已过期。</string>
+    <string name="hm_req_returning">本次共享中已允许过</string>
+    <string name="hm_req_public_title">有设备请求连接这台手机</string>
+    <string name="hm_close">关闭</string>
     <string name="hm_consent_denied">没有允许共享屏幕，请求已拒绝。</string>
 
     <string name="hm_notif_waiting">正在接受连接请求</string>

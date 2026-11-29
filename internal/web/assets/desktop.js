@@ -333,6 +333,7 @@
     if (shown) { shown.close(); shown = null; }
     shownRegion = null; base = null;
     hello = null; hostInput = false; cfg = null;
+    viewBar();
     view.z = 1; view.x = 0; view.y = 0;
     src = {w: 16, h: 9};
     Object.assign(stats, {decoded: 0, skipped: 0, errors: 0, fps: 0, mbps: 0, latency: 0, rtt: 0, host: null, rt: null, wf: 0, wb: 0, bytes: 0});
@@ -410,6 +411,24 @@
     $('d-msg').appendChild(d);
   }
 
+  // viewBar: a session the host lets only watch, though the user did not
+  // ask for view only, says so on the picture (the toolbar may be out of
+  // sight: full screen, a phone), and offers Request control when asking
+  // can help: the host's owner limited it (the desktop app's default for a
+  // device it does not know, a phone's owner who did not tick control). A
+  // host that cannot be controlled at all says why behind ⓘ instead.
+  function viewBar() {
+    const show = !!hello && !hostInput && !openedViewOnly;
+    const why = show ? String(hello.input_error || '').slice(0, 300) : '';
+    const askable = show && (!why || /feature "input"/.test(why));
+    $('d-askctl').hidden = !askable;
+    $('d-askctl2').hidden = !askable;
+    const bar = $('d-viewbar'), p = $('d-viewwhytext');
+    if (bar.hidden !== !show) { p.hidden = true; $('d-viewwhy').setAttribute('aria-expanded', 'false'); }
+    bar.hidden = !show;
+    if (askable) SD.say(p, 'd.viewwhy.ask'); else if (show) SD.say(p, 'd.viewwhy.host', {s: why});
+  }
+
   async function onHello(h) {
     stopWaiting();
     const prev = hello;
@@ -421,9 +440,7 @@
     const cb = $('d-viewonly');
     cb.disabled = !hostInput && !openedViewOnly;
     cb.checked = viewOnly || !hostInput;
-    // The host's owner let this session only watch (the desktop app's
-    // default for a device it does not know): it can ask for control.
-    $('d-askctl').hidden = hostInput || openedViewOnly;
+    viewBar();
     if (cur.locked && (!inputOK() || !h.relative)) document.exitPointerLock();
     lockButtons();
     scheduleCursor();
@@ -1250,15 +1267,22 @@
   // Reconnect reopens the desktop, or after the host session itself ended,
   // connects to the host again (app.js).
   $('d-reconnect').addEventListener('click', () => { if (gone && SD.connectAgain) SD.connectAgain(conn); else open(); });
-  $('d-askctl').addEventListener('click', async () => {
-    const b = $('d-askctl'), c = conn;
-    b.disabled = true;
-    SD.say(b, 'd.asking');
+  // Request control: in the toolbar and on the picture's view-only bar.
+  async function askControl() {
+    const bs = [$('d-askctl'), $('d-askctl2')], c = conn;
+    for (const b of bs) { b.disabled = true; SD.say(b, 'd.asking'); }
     try {
       await SD.api('POST', 'access', {c, features: ['input']});
       if (c === conn) open(); // a new stream gets the input the host now allows
     } catch (e) { msg('d.askfailed', {msg: SD.errVar(e)}, false); setTimeout(() => { if (c === conn && !ended) msg(null); }, 6000); }
-    finally { b.disabled = false; SD.say(b, 'd.askctl'); }
+    finally { for (const b of bs) { b.disabled = false; SD.say(b, 'd.askctl'); } }
+  }
+  $('d-askctl').addEventListener('click', askControl);
+  $('d-askctl2').addEventListener('click', askControl);
+  $('d-viewwhy').addEventListener('click', () => {
+    const p = $('d-viewwhytext'), b = $('d-viewwhy');
+    p.hidden = !p.hidden;
+    b.setAttribute('aria-expanded', String(!p.hidden));
   });
   // The quality menu: a size limit, or "10-bit colour", which switches
   // 10-bit video on or off (smoother gradients where the host's encoder
@@ -1372,7 +1396,7 @@
       else msg('d.lost', {err: (err && err.message) || {k: 'd.closed'}}, true);
     },
     hide() {
-      gen++; close(true); hello = null; hostInput = false; lockButtons();
+      gen++; close(true); hello = null; hostInput = false; lockButtons(); viewBar();
       au.wanted = false; audioButtons(); // another host: its sound only if asked for
       const ds = $('d-display'); ds.textContent = ''; ds.hidden = true;
       $('d-paused').hidden = true;

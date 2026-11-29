@@ -39,7 +39,10 @@ import com.google.android.material.R as M
  * page's ⓘ and the ⓘ of the control row (the owner's UI rule).
  *
  * It follows [HostMode]'s state: values change in place, and the page is
- * built again ([rebuild]) only when what it lists changes.
+ * built again ([rebuild]) only when what it lists changes. Each connected
+ * device's row says whether it watches or controls, for how long (counted
+ * here every second from when it connected, so it moves between two
+ * states), and offers Allow control right there while it only watches.
  */
 class HostPage(
     private val a: AppCompatActivity,
@@ -59,6 +62,15 @@ class HostPage(
     private var revealed = false
     private var controlRow: SettingsUi.Row? = null
     private val sessionRows = HashMap<Int, SettingsUi.Row>()
+    private val controlButtons = HashMap<Int, View>()
+    private val clock = android.os.Handler(android.os.Looper.getMainLooper())
+    private val second = object : Runnable {
+        override fun run() {
+            val now = System.currentTimeMillis()
+            for (x in current.sessions) sessionRows[x.id]?.summary(sessionText(x, now))
+            clock.postDelayed(this, 1000)
+        }
+    }
     private var shape: String? = null
     private var current: HostState = HostState.OFF
     private val listener: (HostState) -> Unit = { s -> update(s) }
@@ -114,9 +126,19 @@ class HostPage(
             }) { if (ControlService.instance == null) ControlDisclosure.show(a) else ControlService.openSettings(a) }
         if (s.sessions.isNotEmpty()) {
             c = ui.section(col, str(R.string.hm_connected), SettingsUi.Tone.TERTIARY)
+            val now = System.currentTimeMillis()
             for (x in s.sessions) {
-                sessionRows[x.id] = ui.row(c, x.label, summary = sessionText(x), leading = ui.avatar(x.label, SettingsUi.Tone.TERTIARY), chevron = true) { sessionActions(x.id) }
+                // Watching: Allow control at hand (the row's menu has the rest).
+                val give = ui.button(str(R.string.hm_give_control), SettingsUi.ButtonStyle.TONAL).apply {
+                    setOnClickListener { giveControl(x.id) }
+                    shown(!x.control && s.controlOffered)
+                }
+                controlButtons[x.id] = give
+                sessionRows[x.id] = ui.row(c, x.label, summary = sessionText(x, now), leading = ui.avatar(x.label, SettingsUi.Tone.TERTIARY),
+                    trailing = give, chevron = true) { sessionActions(x.id) }
             }
+            clock.removeCallbacks(second)
+            clock.postDelayed(second, 1000)
             ui.row(c, str(R.string.hm_disconnect_all), icon = R.drawable.ic_delete, danger = true) { HostMode.disconnect(0) }
         }
         HostMode.listen(listener)
@@ -125,7 +147,10 @@ class HostPage(
     }
 
     /** Stops following the state (the page is left or built again). */
-    fun dispose() = HostMode.unlisten(listener)
+    fun dispose() {
+        HostMode.unlisten(listener)
+        clock.removeCallbacks(second)
+    }
 
     /** Masks the owner's own password again (the screen is left). */
     fun mask() { if (revealed) reveal(false) }
@@ -143,7 +168,11 @@ class HostPage(
         modeRow?.value(modeText(s))
         readmitRow?.value(readmitText(s.readmitMinutes))
         controlRow?.summary(controlText(s))
-        for (x in s.sessions) sessionRows[x.id]?.summary(sessionText(x))
+        val now = System.currentTimeMillis()
+        for (x in s.sessions) {
+            sessionRows[x.id]?.summary(sessionText(x, now))
+            controlButtons[x.id]?.shown(!x.control && s.controlOffered)
+        }
     }
 
     /** The password as the row shows it: the owner's own as dots unless revealed. */
@@ -198,9 +227,15 @@ class HostPage(
         else -> str(R.string.hm_control_off)
     }
 
-    private fun sessionText(x: HostSession): String {
-        val t = HostTime.duration(x.seconds)
+    private fun sessionText(x: HostSession, now: Long): String {
+        val t = HostTime.duration(x.secondsAt(now))
         return str(if (x.control) R.string.hm_controlling else R.string.hm_viewing, t)
+    }
+
+    /** Allow control for session [id]; with the accessibility service off, its disclosure first. */
+    private fun giveControl(id: Int) {
+        if (ControlService.instance == null) ControlDisclosure.show(a) { HostMode.setControl(id, true) }
+        else HostMode.setControl(id, true)
     }
 
     private fun sessionActions(id: Int) {
@@ -210,7 +245,7 @@ class HostPage(
             .setTitle(x.label)
             .setItems(items) { _, i ->
                 when (i) {
-                    0 -> HostMode.setControl(id, !x.control)
+                    0 -> if (x.control) HostMode.setControl(id, false) else giveControl(id)
                     1 -> HostMode.disconnect(id)
                 }
             }
