@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -481,6 +482,32 @@ func connectAllowed(t *testing.T, c *freshClient, h scenarioHost, control bool) 
 	if err := h.answer(onePending(t, h), true, control); err != nil {
 		t.Fatal(err)
 	}
+	return connected(t, c, att)
+}
+
+// connectAgain connects the page to h once more, answering for the owner
+// if the host asks (a phone lets a device it allowed back in by itself).
+func connectAgain(t *testing.T, c *freshClient, h scenarioHost, control bool) string {
+	t.Helper()
+	att := c.startConnect(h.addr(), h.password())
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if p := h.pending(); len(p) == 1 {
+			if err := h.answer(p[0], true, control); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+		var a attemptDoc
+		c.call("GET", "connect/"+att.Attempt, nil, &a)
+		if a.State != "dialing" && a.State != "waiting_approval" || time.Now().After(end) {
+			break
+		}
+	}
+	return connected(t, c, att)
+}
+
+func connected(t *testing.T, c *freshClient, att attemptDoc) string {
+	t.Helper()
 	att = c.settle(att.Attempt, 15*time.Second)
 	if att.State != "connected" || att.Conn == nil {
 		t.Fatalf("allowed connect: %+v %+v", att, att.Error)
@@ -940,4 +967,55 @@ func TestScenarioPairedToken(t *testing.T) {
 	if strings.Contains(att.Notice, hostPassword) {
 		t.Fatal("the password shows in a notice")
 	}
+}
+
+// Sessions that end leave nothing running in the gateway or the hosts: a
+// phone that connects, watches and disconnects all day must not grow.
+func TestScenarioNoLeaks(t *testing.T) {
+	eachKind(t, 0, func(t *testing.T, h scenarioHost, c *freshClient) {
+		cycle := func(drop bool) {
+			key := connectAgain(t, c, h, true)
+			d, _ := picture(t, c, h, key)
+			if drop {
+				before := c.reconnects(key)
+				DropSessionsForTest()
+				waitFor(t, "the session back", 20*time.Second, func() bool {
+					if p := h.pending(); len(p) == 1 {
+						h.answer(p[0], true, true)
+					}
+					s := c.states()
+					return len(s) == 1 && s[0].State == "connected" && s[0].Reconnects > before
+				})
+				d.close()
+				d, _ = picture(t, c, h, key)
+			}
+			d.close()
+			c.call("POST", "disconnect", map[string]string{"c": key}, nil)
+			waitFor(t, "the session to end at the host", 10*time.Second, func() bool { return len(h.sessions()) == 0 && len(h.pending()) == 0 })
+		}
+		settle := func() int {
+			n := 0
+			for i := 0; i < 40; i++ {
+				runtime.GC()
+				time.Sleep(25 * time.Millisecond)
+				n = runtime.NumGoroutine()
+			}
+			return n
+		}
+		cycle(false) // what lives as long as the gateway and the host starts here
+		before := settle()
+		for i := 0; i < 4; i++ {
+			cycle(i%2 == 1)
+		}
+		if after := settle(); after > before+6 {
+			buf := make([]byte, 1<<20)
+			stacks := string(buf[:runtime.Stack(buf, true)])
+			var heads []string
+			for _, g := range strings.Split(stacks, "\n\n") {
+				lines := strings.SplitN(g, "\n", 4)
+				heads = append(heads, strings.Join(lines[:min(len(lines), 3)], " | "))
+			}
+			t.Fatalf("%d goroutines after one session, %d after four more:\n%s", before, after, strings.Join(heads, "\n"))
+		}
+	})
 }
