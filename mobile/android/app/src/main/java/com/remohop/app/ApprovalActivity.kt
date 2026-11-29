@@ -120,6 +120,42 @@ class ApprovalActivity : AppCompatActivity() {
         HostMode.listen(listener)
     }
 
+    /**
+     * The notification of another request, tapped while this dialog is up
+     * (singleTop delivers it here): a dialog whose request no longer waits
+     * shows that one instead. One still waiting stays; [next] opens the
+     * other when it is answered.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val m = intent.getIntExtra(EXTRA_N, 0)
+        if (m != 0 && m != n && stale) replaceWith(m)
+    }
+
+    /** The dialog only says its request no longer waits (Close): a new request may take its place. */
+    val stale: Boolean get() = over && !answered && !consentShowing
+
+    /**
+     * Shows request [m] in place of this dialog's, which no longer waits.
+     * Before, the expired dialog stayed in front, and HostMode opened no
+     * dialog over it: the next request from the same device went unseen
+     * until the core refused it.
+     */
+    fun replaceWith(m: Int) {
+        val r = HostMode.request(m)
+        if (r == null || HostMode.gone(m) || HostMode.answeredHere(m)) return
+        Diag.log("host mode: a new request replaces the dialog of one that no longer waits")
+        main.removeCallbacks(ticker)
+        dialog?.setOnDismissListener(null)
+        dialog?.dismiss()
+        dialog = null
+        left = null; control = null; controlNote = null; mayText = null
+        answered = false; over = false; pendingControl = false
+        n = m
+        setIntent(intent(this, m))
+        show(r)
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(EXTRA_N, n)
@@ -280,6 +316,9 @@ class ApprovalActivity : AppCompatActivity() {
      */
     private fun showOver() {
         if (over || answered) return
+        // Another request already waits (the same device asking again, say): show that one.
+        val other = HostMode.state.requests.firstOrNull { it.n != n && !HostMode.gone(it.n) && !HostMode.answeredHere(it.n) }
+        if (other != null && !consentShowing) { replaceWith(other.n); return }
         over = true
         main.removeCallbacks(ticker)
         Diag.log("host mode: the request ended while its dialog was open; the dialog says so")

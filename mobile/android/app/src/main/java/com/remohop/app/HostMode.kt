@@ -259,10 +259,17 @@ object HostMode : HostListener {
      * Opens request [n]'s dialog over the app in front: from its activity
      * when one is resumed (always allowed), else from the application.
      * False when it could not, or another request's dialog is up (that one
-     * opens the next request when answered).
+     * opens the next request when answered); a dialog that only says its
+     * request expired shows this one instead.
      */
     private fun showDialog(n: Int): Boolean {
-        ApprovalActivity.current?.get()?.let { if (!it.isFinishing && !it.isDestroyed) return it.showing == n }
+        ApprovalActivity.current?.get()?.let {
+            if (!it.isFinishing && !it.isDestroyed) {
+                // A dialog left saying its request expired gives way to the new one.
+                if (it.showing != n && it.stale) { it.replaceWith(n); return it.showing == n }
+                return it.showing == n
+            }
+        }
         val a = resumed?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
         return try {
             if (a != null) a.startActivity(ApprovalActivity.intent(a, n))
