@@ -166,6 +166,32 @@ class HostModeTest {
         }
     }
 
+    /**
+     * A dialog left saying its request no longer waits closes by itself:
+     * one stayed in front until 关闭 was tapped (round-2 phone test,
+     * finding 2).
+     */
+    @Test fun aStaleDialogClosesByItself() {
+        page().use { _ ->
+            ins.waitForIdleSync()
+            val st = startHost()
+            val pool = Executors.newSingleThreadExecutor()
+            val first: Future<String> = pool.submit<String> { Remohopcore.pairWithPassword(st.addresses.first(), st.password, "") }
+            var approval: ApprovalActivity? = null
+            fun resumedApproval() = ins.runOnMainSync {
+                approval = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<ApprovalActivity>().firstOrNull()
+            }
+            assertTrue("no approval dialog", waitUntil(30_000) { resumedApproval(); approval?.dialog?.isShowing == true })
+            Remohopcore.cancelPair()
+            first.get()
+            assertTrue("the dialog did not say the request ended", waitUntil(15_000) { resumedApproval(); approval?.stale == true })
+            val since = System.currentTimeMillis()
+            assertTrue("the stale dialog stayed", waitUntil(ApprovalActivity.STALE_CLOSE_MS + 10_000) { resumedApproval(); approval == null })
+            assertTrue("closed too soon, before it could be read", System.currentTimeMillis() - since >= ApprovalActivity.STALE_CLOSE_MS - 2_000)
+            pool.shutdown()
+        }
+    }
+
     companion object {
         const val TAG = "RemoHopE2E"
 
