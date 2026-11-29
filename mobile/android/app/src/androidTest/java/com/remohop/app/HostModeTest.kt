@@ -187,14 +187,26 @@ class HostModeTest {
     @Test fun aStaleDialogClosesByItself() {
         page().use { _ ->
             ins.waitForIdleSync()
-            val st = startHost()
+            var st = startHost()
             val pool = Executors.newSingleThreadExecutor()
-            val first: Future<String> = pool.submit<String> { Remohopcore.pairWithPassword(st.addresses.first(), st.password, "") }
             var approval: ApprovalActivity? = null
             fun resumedApproval() = ins.runOnMainSync {
                 approval = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<ApprovalActivity>().firstOrNull()
             }
+            // Request 1 of a host, denied; then host mode off and on: the new
+            // host's request 1 is a new request, not one answered already
+            // (it was taken as answered, and its dialog closed without a word).
+            val denied: Future<String> = pool.submit<String> { Remohopcore.pairWithPassword(st.addresses.first(), st.password, "") }
             assertTrue("no approval dialog", waitUntil(30_000) { resumedApproval(); approval?.dialog?.isShowing == true })
+            val n0 = approval!!.showing
+            ins.runOnMainSync { approval!!.dialog!!.getButton(DialogInterface.BUTTON_NEGATIVE).performClick() }
+            assertFalse(JSONObject(denied.get()).optBoolean("ok"))
+            ins.runOnMainSync { HostMode.setEnabled(ctx, false) }
+            assertTrue("host mode did not stop", waitUntil(10_000) { !Remohopcore.hostRunning() && !HostMode.state.on })
+            st = startHost()
+            val first: Future<String> = pool.submit<String> { Remohopcore.pairWithPassword(st.addresses.first(), st.password, "") }
+            assertTrue("no approval dialog after the restart", waitUntil(30_000) { resumedApproval(); approval?.dialog?.isShowing == true })
+            Log.i(TAG, "request numbers: ${n0} before the restart, ${approval!!.showing} after")
             Remohopcore.cancelPair()
             first.get()
             if (!waitUntil(15_000) { resumedApproval(); approval?.stale == true }) throw AssertionError(explain("the dialog did not say the request ended", approval))
