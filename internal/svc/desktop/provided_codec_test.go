@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/readori/RemoHop/internal/svc/desktop/h264test"
 )
@@ -178,5 +179,134 @@ func TestProvidedCodecPlainSourceAndRefusal(t *testing.T) {
 	json.Unmarshal(v3.next(frameInfo).payload, &info)
 	if info.Encoders[codecHEVC] != "test-enc" || info.Encoders[codecH264] != "test-enc" {
 		t.Fatalf("probe %+v", info)
+	}
+}
+
+// pSlice is an H.264 P slice with nal_ref_idc 2 (first byte 0x41), whose
+// header bytes read as an HEVC VPS (type 32, second byte 0x9a).
+func pSlice(n int) []byte {
+	out := []byte{0x41, 0x9a}
+	for i := 0; i < n; i++ {
+		out = append(out, byte(0x10+i))
+	}
+	return out
+}
+
+// H.264 P slices that look like HEVC NAL headers are delivered, whether or
+// not the source could encode HEVC.
+func TestProvidedCodecH264DeltasLookingLikeHEVC(t *testing.T) {
+	h264Only := Options{FPS: 30, Bitrate: 4_000_000}
+	h264Only.SetDecodable([]string{"h264"}, nil)
+	for _, tc := range []struct {
+		name   string
+		codecs []string
+		opts   Options
+	}{
+		{"h264 source", nil, hevcViewer()},
+		{"hevc source, h264 viewer", []string{"hevc", "h264"}, h264Only},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &codecSource{fakeSource: newFakeSource()}
+			sc := newCodecScreen(src, tc.codecs...)
+			v := openPViewer(t, sc, tc.opts)
+			waitStart(t, src.fakeSource)
+			if err := sc.PushFrame(h264test.AnnexB(h264test.SPS(640, 1280), h264test.PPS(), h264test.IDR(10)), 0); err != nil {
+				t.Fatal(err)
+			}
+			if h := v.hello(); !strings.HasPrefix(h.Codec, "avc1.") {
+				t.Fatalf("codec %q", h.Codec)
+			}
+			if hdr, _ := v.video(); !hdr.key {
+				t.Fatalf("frame %+v", hdr)
+			}
+			for i := range 3 {
+				if err := sc.PushFrame(h264test.AnnexB(pSlice(20+i)), 0); err != nil {
+					t.Fatal(err)
+				}
+				hdr, data := v.video()
+				if hdr.key || len(data) != 4+22+i || data[4] != 0x41 || data[5] != 0x9a {
+					t.Fatalf("delta %d: %+v % x", i, hdr, data)
+				}
+			}
+		})
+	}
+}
+
+// After a switch to HEVC, the old encoder's H.264 frames are dropped without
+// an error, even those whose header bytes read as HEVC parameter sets, until
+// the first HEVC key frame.
+func TestProvidedCodecSwitchDropsStale(t *testing.T) {
+	src := &codecSource{fakeSource: newFakeSource()}
+	sc := newCodecScreen(src, "hevc", "h264")
+	v := openPViewer(t, sc, hevcViewer())
+	waitStart(t, src.fakeSource)
+	for _, b := range [][]byte{
+		h264test.AnnexB(pSlice(20)),
+		h264test.AnnexB(pSlice(2000)), // an oversized "VPS"
+		h264test.AnnexB(h264test.SPS(640, 1280), h264test.PPS(), h264test.IDR(10)),
+		hevcAnnexB(t, false), // HEVC, but no key frame yet
+	} {
+		if err := sc.PushFrame(b, 0); err != nil {
+			t.Fatalf("% x: %v", b[:6], err)
+		}
+		sc.mu.Lock()
+		conf, vps := sc.conf, sc.vps
+		sc.mu.Unlock()
+		if conf != nil || vps != nil {
+			t.Fatalf("% x configured the stream", b[:6])
+		}
+	}
+	if err := sc.PushFrame(hevcAnnexB(t, true), 0); err != nil {
+		t.Fatal(err)
+	}
+	if h := v.hello(); !strings.HasPrefix(h.Codec, "hvc1.") {
+		t.Fatalf("codec %q", h.Codec)
+	}
+	if err := sc.PushFrame(hevcAnnexB(t, false), 0); err != nil {
+		t.Fatal(err)
+	}
+	if hdr, _ := v.video(); !hdr.key {
+		t.Fatalf("frame %+v", hdr)
+	}
+	if hdr, _ := v.video(); hdr.key {
+		t.Fatalf("frame %+v", hdr)
+	}
+}
+
+// A viewer that decodes H.264 only and joins while HEVC runs never gets an
+// HEVC hello, not even from a frame already on its way to it.
+func TestProvidedCodecNoHEVCForH264Viewer(t *testing.T) {
+	src := &codecSource{fakeSource: newFakeSource()}
+	sc := newCodecScreen(src, "hevc", "h264")
+	v1 := openPViewer(t, sc, hevcViewer())
+	waitStart(t, src.fakeSource)
+	sc.PushFrame(hevcAnnexB(t, true), 0)
+	if h := v1.hello(); !strings.HasPrefix(h.Codec, "hvc1.") {
+		t.Fatalf("codec %q", h.Codec)
+	}
+	sc.mu.Lock()
+	hevcConf := sc.conf
+	sc.mu.Unlock()
+
+	o := Options{FPS: 30, Bitrate: 4_000_000}
+	o.SetDecodable([]string{"h264"}, nil)
+	v2 := openPViewer(t, sc, o)
+	var s2 *providedSession
+	waitFor(t, "the second session", func() bool {
+		sc.mu.Lock()
+		defer sc.mu.Unlock()
+		for s := range sc.subs {
+			if !s.hevcOK {
+				s2 = s
+			}
+		}
+		return s2 != nil
+	})
+	// An HEVC key frame pushed just before the hub switched.
+	s2.offer(providedFrame{conf: hevcConf, key: true, data: []byte{0, 0, 0, 2, 0x26, 0x01}, at: time.Now()})
+	waitStart(t, src.fakeSource) // the restart in H.264
+	sc.PushFrame(h264test.AnnexB(h264test.SPS(640, 1280), h264test.PPS(), h264test.IDR(10)), 0)
+	if h := v2.hello(); !strings.HasPrefix(h.Codec, "avc1.") {
+		t.Fatalf("codec %q", h.Codec)
 	}
 }

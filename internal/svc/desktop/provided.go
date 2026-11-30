@@ -157,10 +157,13 @@ type Screen struct {
 	sps, pps []byte
 	vps      []byte // HEVC only
 	// codec is the codec the source runs ("" until chosen: H.264); told is
-	// the one last given to SetScreenCodec (srcMu).
-	codec string
-	told  string
-	gen   int
+	// the one last given to SetScreenCodec (srcMu). switching: the codec
+	// changed, and what the source pushes is stale until a buffer carries
+	// parameter sets that configure the new codec.
+	codec     string
+	told      string
+	switching bool
+	gen       int
 	// The screen in device pixels and its rotation (0, 90, 180, 270), as
 	// the source reported (SetScreenInfo).
 	width, height, rotation int
@@ -271,29 +274,32 @@ func (sc *Screen) Close() {
 // captured, in Unix microseconds (0 if unknown). The data is copied.
 func (sc *Screen) PushFrame(annexB []byte, capture int64) error {
 	sc.mu.Lock()
-	codec := sc.codecLocked()
+	codec, switching := sc.codecLocked(), sc.switching
 	sc.mu.Unlock()
-	if c := sniffCodec(splitAnnexB(annexB)); c != "" && c != codec {
-		return nil // stale: from before the source switched codec
-	}
 	var u hevcUnit
+	var err error
 	if codec == codecHEVC {
-		var err error
-		if u, err = parseAnnexBHEVC(annexB); err != nil {
-			return err
-		}
+		u, err = parseAnnexBHEVC(annexB)
 	} else {
-		h, err := parseAnnexB(annexB)
-		if err != nil {
-			return err
-		}
+		var h annexBUnit
+		h, err = parseAnnexB(annexB)
 		u = hevcUnit{sps: h.sps, pps: h.pps, sample: h.sample, key: h.key}
+	}
+	if err != nil {
+		if switching {
+			return nil // stale: the other codec's bytes
+		}
+		return err
 	}
 	now := time.Now()
 	sc.mu.Lock()
 	if sc.codecLocked() != codec {
 		sc.mu.Unlock()
 		return nil
+	}
+	if sc.switching && !sc.takeSwitchLocked(u) {
+		sc.mu.Unlock()
+		return nil // stale: from before the source switched codec
 	}
 	if u.vps != nil {
 		sc.vps = bytes.Clone(u.vps)
@@ -385,24 +391,25 @@ func parseAnnexBHEVC(b []byte) (hevcUnit, error) {
 	return u, nil
 }
 
-// sniffCodec tells the codec of a buffer from its parameter sets ("" if it
-// has none): H.264's SPS and PPS and HEVC's VPS, SPS and PPS cannot be
-// mistaken for one another.
-func sniffCodec(nals [][]byte) string {
-	for _, n := range nals {
-		if len(n) < 2 || n[0]&0x80 != 0 {
-			continue
-		}
-		// HEVC's second byte is layer 0, temporal id + 1 (1 without
-		// temporal layers); an H.264 SPS or PPS has other bytes there.
-		if t := hevcNALType(n); t >= hevcNALVPS && t <= hevcNALPPS && n[1]&7 != 0 {
-			return codecHEVC
-		}
-		if t := n[0] & 0x1f; (t == nalSPS || t == nalPPS) && n[0]&0x60 != 0 && n[1] != 1 {
-			return codecH264
-		}
+// takeSwitchLocked decides, after a codec switch, whether u is the first
+// output of the source in the new codec: a key frame or a codec-config
+// buffer whose parameter sets are complete and configure the stream. What
+// comes before it is the old codec's and is dropped. Nothing is sniffed:
+// the bytes of one codec can look like the other's NAL headers (an H.264 P
+// slice, 0x41, reads as an HEVC VPS), but they never parse as a complete
+// set of the other codec's parameter sets.
+func (sc *Screen) takeSwitchLocked(u hevcUnit) bool {
+	complete := u.sps != nil && u.pps != nil && (sc.codecLocked() != codecHEVC || u.vps != nil)
+	if !complete || u.sample != nil && !u.key {
+		return false
 	}
-	return ""
+	sc.vps, sc.sps, sc.pps = bytes.Clone(u.vps), bytes.Clone(u.sps), bytes.Clone(u.pps)
+	if sc.configureLocked() != nil {
+		sc.conf, sc.vps, sc.sps, sc.pps = nil, nil, nil, nil
+		return false
+	}
+	sc.switching = false
+	return true
 }
 
 // codecLocked is the codec the source runs now.
@@ -556,7 +563,7 @@ func (sc *Screen) loop() {
 		if c := sc.chooseCodecLocked(); c != sc.codecLocked() {
 			// The source must produce another codec: what it sent before
 			// is stale.
-			sc.codec = c
+			sc.codec, sc.switching = c, true
 			sc.conf, sc.sps, sc.pps, sc.vps = nil, nil, nil, nil
 			codecChanged = sc.started
 			sc.log.Info("desktop: provided screen codec", "codec", c)
@@ -647,6 +654,9 @@ func (sc *Screen) stopIfIdle() bool {
 	}
 	started := sc.started
 	sc.started, sc.running, sc.startErr, sc.startOwner, sc.applied = false, false, "", false, screenParams{}
+	if sc.codecLocked() != codecH264 {
+		sc.switching = true // back to H.264: a late frame of the old codec is stale
+	}
 	sc.conf, sc.sps, sc.pps, sc.vps, sc.codec = nil, nil, nil, nil, "" // the next start brings its own
 	sc.mu.Unlock()
 	if started {
@@ -747,9 +757,9 @@ type providedSession struct {
 	opts   Options
 	start  time.Time
 	fast   bool
-	// hevcOK: the viewer asks for nothing but HEVC at most and decodes it
-	// (fixed at the start).
-	hevcOK bool
+	// hevcOK, h264OK: the viewer asks for nothing but that codec at most
+	// and decodes it (fixed at the start).
+	hevcOK, h264OK bool
 
 	frames chan providedFrame
 	// overflow: frames were dropped because the session did not take
@@ -814,6 +824,7 @@ func (sc *Screen) newSession(ctx context.Context, s peer.Stream, opts Options, h
 		viewOnly:     opts.ViewOnly,
 		fps:          min(opts.FPS, sc.cfg.MaxFPS),
 		hevcOK:       viewerDecodes(opts, codecHEVC),
+		h264OK:       viewerDecodes(opts, codecH264),
 	}
 	p.ctx, p.cancel = context.WithCancelCause(ctx)
 	p.out = make(chan []byte, int(maxFPS*window.Seconds())*2+32)
@@ -1041,6 +1052,11 @@ func (p *providedSession) askKeyframe(now time.Time) {
 }
 
 func (p *providedSession) onFrame(f providedFrame) {
+	if f.conf.codec == codecHEVC && !p.hevcOK || f.conf.codec != codecHEVC && !p.h264OK {
+		// The other codec ran when this viewer joined; the hub switches
+		// for it, and a key frame in its codec follows.
+		return
+	}
 	now := time.Now()
 	p.gotFrame = true
 	if p.overflow.Swap(false) {
