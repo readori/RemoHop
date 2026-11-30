@@ -6,19 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
-	"runtime"
 	"time"
 
 	"github.com/readori/RemoHop/internal/auth"
-	"github.com/readori/RemoHop/internal/config"
 )
 
 // controlSocket is the running host's local control channel: a Unix socket
 // in the config directory. The directory is mode 0700 and the socket 0600,
 // so only the user the host runs as can reach it; that is the whole access
 // control. It carries one JSON request and one JSON reply per connection.
+//
+// On Windows the channel is a named pipe instead, named after the config
+// directory and open to the same user (control_windows.go).
 const controlSocket = "host.sock"
 
 type controlRequest struct {
@@ -59,26 +58,14 @@ type ControlSession struct {
 // listen (a config directory path too long for a socket address, say) only
 // costs the commands that talk to the running host.
 func (h *Host) serveControl(ctx context.Context) {
-	path := filepath.Join(h.dir, controlSocket)
-	if runtime.GOOS == "windows" {
-		// A socket file has no mode there; the directory's access list is
-		// all that keeps other users away from it (config.MakePrivate).
-		if private, err := config.IsPrivate(h.dir); err != nil || !private {
-			h.log.Warn("no local control socket: the config directory is not private to this user", "dir", h.dir, "err", err)
-			return
-		}
-	}
-	os.Remove(path) // left by a host that died; a live one holds the status lock
-	ln, err := net.Listen("unix", path)
+	ln, err := listenControl(h.dir)
 	if err != nil {
 		h.log.Warn("no local control socket: `remohop host approve` and `remohop host otp` will not work", "err", err)
 		return
 	}
-	os.Chmod(path, 0o600)
 	go func() {
 		<-ctx.Done()
 		ln.Close()
-		os.Remove(path)
 	}()
 	backoff := 5 * time.Millisecond
 	for {
@@ -202,7 +189,7 @@ var errNotRunning = errors.New("no host is running here (start one with `remohop
 
 // controlCall sends one request to the host running on dir.
 func controlCall(dir string, req controlRequest) (*controlReply, error) {
-	c, err := net.DialTimeout("unix", filepath.Join(dir, controlSocket), 2*time.Second)
+	c, err := dialControl(dir)
 	if err != nil {
 		return nil, errNotRunning
 	}
