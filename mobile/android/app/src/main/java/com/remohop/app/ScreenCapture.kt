@@ -119,10 +119,23 @@ object ScreenCapture : ScreenSource {
         restart()
     }
 
+    /**
+     * Nobody watches: the sharing pauses, the projection stays. The encoder
+     * goes, and the virtual display is left without a surface, which
+     * Android reports as a display that is off (VirtualDisplayAdapter: no
+     * surface, STATE_OFF), so nothing is composited or encoded for it. The
+     * display listener goes too (it wakes this thread on every refresh rate
+     * change of the screen). What remains is the projection itself and an
+     * idle virtual display: unattended access holds this for hours
+     * ([HostSharing]), and [startScreen] resumes from it without a new
+     * consent (the virtual display is resized and given the new encoder's
+     * surface, never made again: Android 14 allows one per projection).
+     */
     override fun stopScreen() = sync {
         running = false
         stopEncoder()
         display?.surface = null
+        unlistenDisplay()
         Unit
     }
 
@@ -291,14 +304,17 @@ object ScreenCapture : ScreenSource {
         stopEncoder()
         display?.release()
         display = null
-        if (listening) {
-            runCatching { app.getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener) }
-            listening = false
-        }
+        unlistenDisplay()
         val p = projection
         projection = null
         if (stopProjection) runCatching { p?.stop() }
         if (p != null) HostMode.screenShared(false)
+    }
+
+    private fun unlistenDisplay() {
+        if (!listening) return
+        runCatching { app.getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener) }
+        listening = false
     }
 
     // ---- the display ----

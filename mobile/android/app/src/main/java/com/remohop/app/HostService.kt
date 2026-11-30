@@ -30,6 +30,26 @@ import androidx.core.app.ServiceCompat
  * The sharing ends when the last device disconnects (a few seconds' grace
  * for the one being admitted just after the consent): the projection is
  * released, and the next connection asks for consent again.
+ *
+ * Unattended access ("Reconnect without asking" always, with a device
+ * allowed: [HostState.unattended]) holds the projection with nobody
+ * connected, paused ([ScreenCapture.stopScreen]: no encoder, the virtual
+ * display without a surface), so that an allowed device can come back with
+ * nobody at the phone: Android 14 and later need the owner's consent for
+ * every new projection, so it must never be stopped and made again. The
+ * notification then says that unattended access is on and who may connect,
+ * with Stop (which forgets them all and ends the sharing) and Turn off.
+ * If the system ends the projection (the status bar chip's stop; Android
+ * 15 QPR1 and later when the phone locks), the core ends the sessions and
+ * keeps the allowed devices, who are asked until the owner taps the
+ * notification ("consent needed") and allows the sharing again
+ * ([ShareAgainActivity]).
+ *
+ * No wake lock: idle, the paused projection costs nothing to keep, and
+ * with a viewer the screen is on (the CPU awake) whenever there is
+ * something to see; with the screen off there is no picture to keep
+ * awake for, and a dropped session of an allowed device comes back by
+ * itself.
  */
 class HostService : Service() {
     private val main = Handler(Looper.getMainLooper())
@@ -44,15 +64,19 @@ class HostService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private var shown: Triple<Boolean, String, String>? = null
+    private var shown: List<Any>? = null
     private val listener: (HostState) -> Unit = { s ->
         if (foreground) stopIfOff()
-        val key = Triple(s.controlled, s.sessions.joinToString(", ") { it.label }, s.reachableAs)
+        val key = noticeKey(s)
         if (key != shown) {
             shown = key
             refreshNotification(s)
         }
     }
+
+    /** What the notification shows of [s]: it is posted again when this changes. */
+    private fun noticeKey(s: HostState): List<Any> = listOf(HostSharing.notice(s, projecting), s.controlled, s.unattended,
+        s.sessions.map { it.label }, s.allowed.map { it.label }, s.reachableAs)
 
     override fun onCreate() {
         super.onCreate()
@@ -68,9 +92,10 @@ class HostService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_STOP -> {
-                // Stop sharing: every device is disconnected; host mode stays on.
+                // Stop sharing: every device is disconnected and forgotten (unattended
+                // access ends with it); host mode stays on.
                 HostMode.disconnect(0)
-                stopProjection()
+                stopProjection(revoked = true)
                 return START_NOT_STICKY
             }
             ACTION_DENY -> {
@@ -92,6 +117,9 @@ class HostService : Service() {
                     projecting = true
                     emptySince = System.currentTimeMillis()
                     ScreenCapture.attach(this, mp) { main.post { onProjectionEnded() } }
+                    // Unattended and shared again: "consent needed" gives way at once
+                    // (the core's state does not change for it).
+                    renotify()
                 } else {
                     enterForeground(false)
                     stopIfOff()
@@ -118,11 +146,11 @@ class HostService : Service() {
     private var foreground = false
 
     /** Enters (or updates) the foreground with the type the current sharing needs. */
-    private fun enterForeground(project: Boolean): Boolean {
+    private fun enterForeground(project: Boolean, s: HostState = HostMode.state): Boolean {
         var type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         if (project && Build.VERSION.SDK_INT >= 29) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         return try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(HostMode.state), type)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(s), type)
             foreground = true
             true
         } catch (e: Exception) {
@@ -131,32 +159,50 @@ class HostService : Service() {
         }
     }
 
-    /** Ends the sharing once nobody has been connected for a little while. */
+    /**
+     * Ends the sharing once nobody has been connected for a little while,
+     * unless unattended access holds it ([HostSharing.holds]).
+     */
     private fun checkSharing() {
         if (!projecting) return
         val s = HostMode.state
         val now = System.currentTimeMillis()
-        if (s.connected || s.requests.isNotEmpty()) {
+        if (HostSharing.holds(s)) {
             emptySince = now
-        } else if (now - emptySince > SHARING_GRACE_MS) {
+        } else if (now - emptySince > HostSharing.GRACE_MS) {
             Diag.log("screen: nobody is connected; screen sharing ends")
             stopProjection()
         }
     }
 
-    private fun stopProjection() {
+    /**
+     * Ends the sharing. [revoked]: the owner's Stop, which forgets the
+     * allowed devices too; until the core's next state says so, the
+     * notification already shows host mode waiting, not unattended access
+     * that needs consent.
+     */
+    private fun stopProjection(revoked: Boolean = false) {
         if (!projecting) return
         projecting = false
         ScreenCapture.detach()
-        if (HostMode.state.on) enterForeground(false) else stopSelf()
+        val s = if (revoked) HostMode.state.copy(allowed = emptyList(), unattended = false) else HostMode.state
+        if (s.on) enterForeground(false, s) else stopSelf()
+        renotify(s)
     }
 
-    /** The system (or the owner, from its cast indicator) ended the projection: the viewers are disconnected. */
+    /**
+     * The system (or the owner, from its screen sharing chip, or by locking
+     * the phone on Android 15 QPR1 and later) ended the projection: the
+     * viewers are disconnected. Unattended, the allowed devices stay
+     * allowed (asked until the owner shares again, which the notification
+     * offers); otherwise they are forgotten, as before.
+     */
     private fun onProjectionEnded() {
         if (!projecting) return
         projecting = false
-        HostMode.disconnect(0)
+        HostMode.sharingEnded()
         if (HostMode.state.on) enterForeground(false) else stopSelf()
+        renotify()
     }
 
     override fun onDestroy() {
@@ -176,6 +222,12 @@ class HostService : Service() {
         getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification(s))
     }
 
+    /** Posts the notification for [s] and the current sharing (after [projecting] changed). */
+    private fun renotify(s: HostState = HostMode.state) {
+        shown = noticeKey(s)
+        if (s.on) refreshNotification(s)
+    }
+
     private fun str(id: Int, vararg args: Any): String = Lang.localized(this).getString(id, *args)
 
     private fun notification(s: HostState): Notification {
@@ -188,15 +240,38 @@ class HostService : Service() {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (s.connected) {
-            val names = s.sessions.joinToString(", ") { it.label }
-            b.setContentTitle(str(if (s.controlled) R.string.hm_notif_controlled else R.string.hm_notif_viewed, names))
-                .setContentText(str(R.string.hm_notif_stop_hint))
-                .addAction(0, str(R.string.hm_stop), service(ACTION_STOP, 2))
-        } else {
-            b.setContentTitle(str(R.string.hm_notif_waiting))
-                .setContentText(if (s.reachableAs.isNotEmpty()) str(R.string.hm_notif_id, s.reachableAs) else str(R.string.hm_status_starting))
-                .addAction(0, str(R.string.hm_turn_off), service(ACTION_OFF, 3))
+        when (HostSharing.notice(s, projecting)) {
+            HostSharing.Notice.CONNECTED -> {
+                val names = s.sessions.joinToString(", ") { it.label }
+                b.setContentTitle(str(if (s.controlled) R.string.hm_notif_controlled else R.string.hm_notif_viewed, names))
+                    .setContentText(str(if (s.unattended) R.string.hm_notif_stop_hint_unattended else R.string.hm_notif_stop_hint))
+                    .addAction(0, str(R.string.hm_stop), service(ACTION_STOP, 2))
+            }
+            HostSharing.Notice.UNATTENDED -> {
+                // Who may come back with nobody at the phone, and Stop, always in view.
+                val text = str(R.string.hm_notif_unattended_text, HostSharing.names(s.allowed.map { it.label }))
+                b.setContentTitle(str(R.string.hm_notif_unattended))
+                    .setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                    .addAction(0, str(R.string.hm_stop), service(ACTION_STOP, 2))
+                    .addAction(0, str(R.string.hm_turn_off), service(ACTION_OFF, 3))
+            }
+            HostSharing.Notice.CONSENT_NEEDED -> {
+                // Tapping it asks Android's screen sharing consent again (needs the phone unlocked).
+                val again = PendingIntent.getActivity(this, 4, ShareAgainActivity.intent(this), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                val text = str(R.string.hm_notif_consent_text)
+                b.setContentTitle(str(R.string.hm_notif_consent))
+                    .setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                    .setContentIntent(again)
+                    .addAction(0, str(R.string.hm_share_again), again)
+                    .addAction(0, str(R.string.hm_stop), service(ACTION_STOP, 2))
+            }
+            HostSharing.Notice.WAITING -> {
+                b.setContentTitle(str(R.string.hm_notif_waiting))
+                    .setContentText(if (s.reachableAs.isNotEmpty()) str(R.string.hm_notif_id, s.reachableAs) else str(R.string.hm_status_starting))
+                    .addAction(0, str(R.string.hm_turn_off), service(ACTION_OFF, 3))
+            }
         }
         return b.build()
     }
@@ -206,7 +281,6 @@ class HostService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 2
-        private const val SHARING_GRACE_MS = 8_000L
         const val ACTION_OFF = "com.remohop.app.HOST_OFF"
         const val ACTION_STOP = "com.remohop.app.HOST_STOP"
         const val ACTION_DENY = "com.remohop.app.HOST_DENY"

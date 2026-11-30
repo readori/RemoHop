@@ -100,10 +100,20 @@
             android:taskAffinity=""
             android:theme="@style/Theme.RemoHop.Approval" />
 
+        <!-- Unattended access lost its screen sharing: the notification's Share
+             again shows only Android's screen sharing prompt from here. -->
+        <activity
+            android:name=".ShareAgainActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.RemoHop.Approval" />
+
         <!-- Host mode's foreground service: while host mode is on it keeps the
              app reachable for connection requests (specialUse), and while the
              owner shares the screen it holds the MediaProjection
-             (mediaProjection, after the owner's consent for that sharing). -->
+             (mediaProjection, after the owner's consent for that sharing; with
+             unattended access also while nobody is connected, paused). -->
         <service
             android:name=".HostService"
             android:exported="false"
