@@ -1189,9 +1189,9 @@ test_hard() {
 		hard_up cone; start_services
 		measure "cone - cone" 'punched path'
 		hard_up cone; far_nat sd-natA; start_services
-		measure "cone - cone, the host's NAT four hops out, no relay" 'punched path'
+		WITHIN=1200 measure "cone - cone, the host's NAT four hops out, no relay" 'punched path'
 		hard_up cone; far_nat sd-natA; RELAY=1 start_services
-		measure "cone - cone, the host's NAT four hops out, relay" 'punched path|relayed path'
+		WITHIN=1200 measure "cone - cone, the host's NAT four hops out, relay" 'punched path'
 		hard_up cone; cgnat; start_services
 		measure "carrier-grade NAT on both sides (two NATs each)" 'punched path'
 		NAT_B=symmetric hard_up cone; start_services

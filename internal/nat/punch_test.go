@@ -738,6 +738,54 @@ func TestPunchThroughConntrackNATs(t *testing.T) {
 	})
 }
 
+// A host whose NAT is several hops away (an office firewall behind core
+// routers, a carrier-grade NAT inside the provider's network) cannot open
+// it with the first priming probes, whose TTL runs out before they get
+// there. The priming ladder reaches it long before the hold ends, so the
+// punch takes a fraction of a second instead of the whole hold, and is
+// done before a relay would be set up alongside it.
+func TestPunchPrimesDistantNAT(t *testing.T) {
+	const lead = 40 * time.Millisecond
+	for _, distance := range []int{2, 4, 7} {
+		for _, clientKind := range []vnet.NATKind{vnet.PortRestrictedCone, vnet.ConntrackCone} {
+			w := newWorld(t)
+			w.net.SetHops(12) // an ordinary path across the Internet
+			client := w.behind("203.0.113.10", "192.168.1.10", clientKind)
+			// (Not a NAT that remembers unsolicited packets: one of those,
+			// this far out, has seen the client's probes before any
+			// priming probe could open it, and that punch is lost.)
+			hostNAT := w.net.NAT("203.0.113.20", vnet.PortRestrictedCone)
+			hostNAT.SetDistance(distance)
+			host := w.peer(hostNAT.Host("10.0.0.20"))
+			serve(t, host)
+			start := time.Now()
+			addr, err := connectAfter(t, client, host, 5*time.Second, lead)
+			if err != nil {
+				t.Fatalf("NAT %d hops out, %v client: %v", distance, clientKind, err)
+			}
+			if addr != host.reflexive {
+				t.Errorf("path %s, want the host's reflexive address %s", addr, host.reflexive)
+			}
+			if took := time.Since(start) - lead; took > 1400*time.Millisecond {
+				t.Errorf("NAT %d hops out, %v client: connect took %s; the ladder should have opened the NAT within a second", distance, clientKind, took)
+			}
+		}
+	}
+
+	// The ladder climbs slowly enough for a client that takes its time:
+	// by the time a probe can reach a NAT five hops from the host's, a
+	// client 150 ms behind has sent, and its NAT expects the probe.
+	t.Run("a slow client next door", func(t *testing.T) {
+		w := newWorld(t)
+		client := w.behind("203.0.113.10", "192.168.1.10", vnet.ConntrackCone)
+		host := w.behind("203.0.113.20", "10.0.0.20", vnet.ConntrackCone)
+		serve(t, host)
+		if _, err := connectAfter(t, client, host, 5*time.Second, 150*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 // A host must not be usable to spray probes at addresses of somebody's
 // choosing: of the globally routable candidates it is handed, it probes
 // only a few (maxRoutable). Private candidates are not limited that way.

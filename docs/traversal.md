@@ -27,8 +27,8 @@ Five dials per class; median time. "Relay" means the server was started with `--
 | Class | In the real world | First dial | Time |
 |---|---|---|---|
 | cone ↔ cone | two home routers | punched, 5/5 | 40 ms |
-| cone ↔ cone, the host's NAT four hops out | a host in an office network (the firewall sits behind switches and core routers) or behind a carrier-grade NAT deep in a provider's network | punched, 5/5 | 2070 ms |
-| the same, relay | | **relayed**, 5/5 (a direct path exists; the session moves to it about 5 s later) | 1540 ms |
+| cone ↔ cone, the host's NAT four hops out | a host in an office network (the firewall sits behind switches and core routers) or behind a carrier-grade NAT deep in a provider's network | punched, 5/5 | 360 ms |
+| the same, relay | | punched, 5/5 | 360 ms |
 | carrier-grade NAT on both sides | each side behind a home router and its provider's NAT | punched, 5/5 | 35 ms |
 | cone host ↔ symmetric client (random ports) | a client on a mobile network or behind an enterprise firewall | **none**, 0/5 | fails after 4030 ms |
 | the same, relay | | relayed, 5/5 | 1535 ms |
@@ -37,6 +37,8 @@ Five dials per class; median time. "Relay" means the server was started with `--
 | symmetric ↔ symmetric | both sides on mobile networks or enterprise firewalls | **none**, 0/5 | fails after 1235 ms |
 | the same, relay | | relayed, 5/5 | 40 ms |
 | cone ↔ cone, 20 % packet loss | a bad Wi-Fi or mobile link | punched, 5/5 | 1030 ms |
+
+A host opens its own NAT for the client with probes that are not meant to reach the client's NAT (low TTLs, see `internal/nat`). A NAT four or more hops from the host is out of reach of the first of them; the TTL is raised every 200 ms until the host hears from the client, which is where the 360 ms come from. A home router is opened at once.
 
 The lab's symmetric NAT hands out ports at random. One that hands them out in sequence is punched by port prediction (see [how-it-works.md](en/how-it-works.md)); the kernel has no such NAT, so that case is covered by the tests on the simulated network (`internal/nat`, `TestPunchMatrix`) instead.
 

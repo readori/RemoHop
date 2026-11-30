@@ -63,12 +63,8 @@ const (
 	// round to probing, which on a loaded or slow machine can take a good
 	// part of a second. A hold that ends too soon loses the punch between
 	// NATs that remember unsolicited packets. A long one costs time only
-	// when the client's probes cannot reach the host at all, and those
-	// punches fail either way: a client that can reach a primed host
-	// always does so within a round trip. TTL 2 opens a NAT one hop away,
-	// TTL 3 also a second NAT right behind it (a home router behind the
-	// provider's box); higher values would more and more often reach the
-	// client's NAT, which is exactly what the hold is there to prevent.
+	// when the client's probes cannot reach the host, which is the case
+	// until the host's own NAT has been opened: see primeLadder.
 	hostHold = 2 * time.Second
 
 	// hostLinger is how long a host keeps a punch session going after the
@@ -79,7 +75,43 @@ const (
 	hostLinger = 2 * time.Second
 )
 
-var primeTTLs = [...]int{2, 3}
+// primeLadder is what a holding host probes the client's public candidates
+// with: the TTLs of each rung, from the time after the start of the punch
+// that the rung names.
+//
+// A priming probe has to get past the host's own NATs, to open them for
+// the client, without reaching the client's NAT before the client has sent
+// (see "Who sends first"). TTL 2 opens a NAT one hop away, TTL 3 also a
+// second one right behind it (a home router behind the provider's box),
+// and neither gets anywhere near the other side. That is all the first
+// rung sends, and it is enough at home.
+//
+// It is not enough where the NAT is further out: an office's firewall
+// behind its switches and core routers, a carrier-grade NAT some hops into
+// the provider's network. There the first rung opens nothing, the client's
+// probes are dropped at the host's NAT, and the host hears nothing until
+// the hold ends: every such punch took two seconds, long enough that a
+// relay, where one is offered, was set up first and carried the session
+// although a direct path existed. So the TTL grows while the hold lasts,
+// slowly: each higher rung comes later, when the client is more certain
+// to have sent its first probe (it does within a round trip or two of the
+// host's answer, which is when the ladder starts), and a probe that does
+// reach the client's NAT after that is expected there and does no harm.
+// A rung that is still short of the host's NAT costs 200 ms; one that
+// overshoots matters only towards a NAT that remembers unsolicited
+// packets and a client that had not sent by then.
+var primeLadder = [...]primeRung{
+	{0, [2]int{2, 3}},
+	{200 * time.Millisecond, [2]int{4, 5}},
+	{400 * time.Millisecond, [2]int{6, 7}},
+	{600 * time.Millisecond, [2]int{8, 10}},
+	{800 * time.Millisecond, [2]int{12, 16}},
+}
+
+type primeRung struct {
+	after time.Duration
+	ttls  [2]int
+}
 
 // Session is one punch in progress towards one peer.
 type Session struct {
@@ -100,8 +132,10 @@ type Session struct {
 	closed    chan struct{}
 
 	// holding is set while the host holds back normal probes (see
-	// "Who sends first"); the predicted-port sweep reads it.
+	// "Who sends first"); the predicted-port sweep reads it. rung is the
+	// rung of primeLadder its priming probes are on.
 	holding atomic.Bool
+	rung    atomic.Int32
 	// predicted is the window of predicted ports being probed (fixed
 	// before the session is registered), hit closed when a packet from
 	// one of them has arrived, which ends the sweep.
@@ -242,7 +276,7 @@ func (s *Socket) PunchWith(cfg PunchConfig) (*Session, error) {
 			// a NAT that remembers unsolicited packets would otherwise
 			// close the very port it came from.
 			for _, to := range sweep {
-				for _, ttl := range primeTTLs {
+				for _, ttl := range sess.primeTTLs() {
 					s.ttl(sess.packet(pktProbe, nil), to, ttl)
 				}
 			}
@@ -280,7 +314,7 @@ func (p *Session) sweep(targets []netip.AddrPort, passes int, lead time.Duration
 		}
 		for _, to := range targets {
 			if p.holding.Load() {
-				for _, ttl := range primeTTLs {
+				for _, ttl := range p.primeTTLs() {
 					p.sock.ttl(p.packet(pktProbe, nil), to, ttl)
 				}
 			} else {
@@ -318,13 +352,18 @@ func (p *Session) round(holding bool) {
 		// an IPv4-only machine, say) and simply mean that candidate will
 		// not answer.
 		if holding && r.Addr().Is4() && !lanLike(r.Addr()) {
-			for _, ttl := range primeTTLs {
+			for _, ttl := range p.primeTTLs() {
 				p.sock.ttl(p.packet(pktProbe, nil), r, ttl)
 			}
 			continue
 		}
 		p.sock.send(p.packet(pktProbe, nil), r)
 	}
+}
+
+// primeTTLs are the TTLs of the priming probes right now (see primeLadder).
+func (p *Session) primeTTLs() [2]int {
+	return primeLadder[min(int(p.rung.Load()), len(primeLadder)-1)].ttls
 }
 
 // Paths delivers each remote address a probe-ack arrived from, i.e. each
@@ -349,31 +388,45 @@ func (p *Session) run(lifetime time.Duration, holding bool) {
 	if p.role != RoleHost {
 		proven = nil // the dialling side closes the session itself
 	}
-	var holdEnd <-chan time.Time
+	var holdEnd, nextRung <-chan time.Time
+	var rungTimer *time.Timer
 	heard := p.heard
 	if holding {
 		t := time.NewTimer(min(hostHold, lifetime))
 		defer t.Stop()
 		holdEnd = t.C
+		if len(primeLadder) > 1 {
+			rungTimer = time.NewTimer(primeLadder[1].after)
+			defer rungTimer.Stop()
+			nextRung = rungTimer.C
+		}
 	} else {
 		heard = nil
 	}
 
 	interval := probeFirstInterval
 	for {
-		// Punch sent the first round; each later one follows a pause, or
-		// the end of the hold.
+		// Punch sent the first round; each later one follows a pause, the
+		// next rung of the priming ladder, or the end of the hold.
 		t := time.NewTimer(interval)
 		select {
 		case <-t.C:
 			interval = min(interval*3/2, probeMaxInterval)
+		case <-nextRung:
+			t.Stop()
+			n := int(p.rung.Add(1))
+			if n+1 < len(primeLadder) {
+				rungTimer.Reset(primeLadder[n+1].after - primeLadder[n].after)
+			} else {
+				nextRung = nil
+			}
 		case <-heard:
 			t.Stop()
-			heard, holdEnd, holding = nil, nil, false
+			heard, holdEnd, nextRung, holding = nil, nil, nil, false
 			p.holding.Store(false)
 		case <-holdEnd:
 			t.Stop()
-			heard, holdEnd, holding = nil, nil, false
+			heard, holdEnd, nextRung, holding = nil, nil, nil, false
 			p.holding.Store(false)
 		case <-proven:
 			t.Stop()

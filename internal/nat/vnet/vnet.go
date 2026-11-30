@@ -210,6 +210,18 @@ type NAT struct {
 	step     int  // stride between ports handed out in sequence
 	random   bool // hand out ports at random instead
 	forwards map[uint16]*forward
+	distance int // routers between the LAN's machines and the NAT
+}
+
+// SetDistance puts n routers between the machines on the NAT's LAN and the
+// NAT itself, as in an office network whose firewall sits behind switches
+// and core routers, or with a carrier-grade NAT some hops into a
+// provider's network: a packet needs a TTL of at least n+2 to be
+// translated at all. The default is 0, a home router.
+func (b *NAT) SetDistance(n int) {
+	b.mu.Lock()
+	b.distance = n
+	b.mu.Unlock()
 }
 
 // forward is a static port forward; see Forward.
@@ -355,11 +367,13 @@ func (b *NAT) Host(privateIP string) *Host {
 
 // outbound translates and forwards a packet leaving the LAN.
 func (b *NAT) outbound(src, dst netip.AddrPort, data []byte, ttl int) {
+	b.mu.Lock()
+	ttl -= b.distance // the routers on the way to the NAT
 	if ttl < 2 {
-		return // expired at this router, before any mapping is made
+		b.mu.Unlock()
+		return // expired at or before this router, before any mapping is made
 	}
 	ttl--
-	b.mu.Lock()
 	for port, f := range b.forwards {
 		if f.inside == src && f.peers[dst] {
 			b.mu.Unlock()

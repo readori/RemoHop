@@ -63,7 +63,11 @@
 // NAT and open the mapping there, not enough to reach the client's NAT.
 // Normal probes follow once the host has heard from the client, whose own
 // first probe has then already opened the client's NAT, or after hostHold
-// at the latest. The client just sends. Where a per-packet TTL is not
+// at the latest. While it has not heard from the client, the host raises
+// the TTL step by step (primeLadder): its own NAT may be more hops away
+// than the first probes get, as an office firewall or a carrier-grade NAT
+// is, and until that NAT is open the client's probes cannot get in. The
+// client just sends. Where a per-packet TTL is not
 // available (not Linux, or not a kernel UDP socket) the host sends normal
 // probes from the start, as it would have to anyway to open its own NAT.
 //
