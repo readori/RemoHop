@@ -151,7 +151,29 @@ func (h *hostSession) pathQueue(now time.Time) (q time.Duration, ok bool) {
 	if srtt <= 0 {
 		return 0, false
 	}
-	return max(0, srtt-least) + h.sendQueue(now), true
+	return max(0, srtt-least) + max(h.sendQueue(now), h.recentQueue(now)), true
+}
+
+// noteQueue keeps how long video has been waiting on the host to go out,
+// as seen on every tick, for recentQueue.
+func (h *hostSession) noteQueue(now time.Time) {
+	h.queueI = (h.queueI + 1) % len(h.queues)
+	h.queues[h.queueI], h.queuesAt[h.queueI] = h.sendQueue(now), now
+}
+
+// recentQueue is the longest video waited on the host to go out over the
+// last half second. The acks' round trips are smoothed over the frames of
+// about that long, and each includes the frame's wait here: a wait that
+// has just ended (QUIC's congestion window shrinks for a moment at every
+// loss) still shows in them, and looked at only now it was taken for a
+// viewer slow to decode, which lowers the frame rate.
+func (h *hostSession) recentQueue(now time.Time) (q time.Duration) {
+	for i, at := range h.queuesAt {
+		if !at.IsZero() && now.Sub(at) <= 500*time.Millisecond {
+			q = max(q, h.queues[i])
+		}
+	}
+	return q
 }
 
 // consumerLate reports whether acks come back late (against the floor) for

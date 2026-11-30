@@ -25,6 +25,7 @@ import (
 // REMOHOP_WEAKNET_REPORT=/some/dir also writes one JSON file per profile
 // there (the per-second timeline included). REMOHOP_WEAKNET_PROFILES=a,b
 // runs only those, REMOHOP_WEAKNET_DEBUG=1 logs the host's reasoning,
+// REMOHOP_WEAKNET_COLD=1 measures a host's first session (see weakSession),
 // REMOHOP_WEAKNET_SIZE=1920x1080 and REMOHOP_WEAKNET_FPS
 // change the stream (1280x720 at 60 fps: 3.3 Mbit/s of automatic bitrate
 // off a fast path, which a 4-core machine encodes with room to spare, so
@@ -94,7 +95,10 @@ type weakRun struct {
 	MaxGapMS float64 `json:"max_gap_ms"`
 	// Restarts and their causes, from the host's stats; KeyFrames and
 	// Hellos as the client saw them.
-	Restarts      int            `json:"restarts"`
+	Restarts int `json:"restarts"`
+	// RateChanges are the changes of frame rate the host made without a
+	// restart (rate.go).
+	RateChanges   int            `json:"rate_changes"`
 	RestartCounts map[string]int `json:"restart_counts,omitempty"`
 	KeyFrames     int            `json:"key_frames"`
 	Hellos        int            `json:"hellos"`
@@ -122,9 +126,9 @@ type weakRun struct {
 const weakLate = 150 * time.Millisecond
 
 func (r weakRun) String() string {
-	s := fmt.Sprintf("%-18s %5.1f fps %5.2f Mbit/s | latency p50 %4.0f p95 %4.0f max %5.0f ms | freezes %2d (%5.0f ms, longest %4.0f) | restarts %2d keys %2d dropped %3d lost %3d | target min %5.2f mean %5.2f end %5.2f | first frame %4.0f ms",
+	s := fmt.Sprintf("%-18s %5.1f fps %5.2f Mbit/s | latency p50 %4.0f p95 %4.0f max %5.0f ms | freezes %2d (%5.0f ms, longest %4.0f) | restarts %2d (%3d in place) keys %2d dropped %3d lost %3d | target min %5.2f mean %5.2f end %5.2f | first frame %4.0f ms",
 		r.Profile, r.FPS, r.Mbps, r.Latency.P50, r.Latency.P95, r.Latency.Max, r.Freezes, r.FrozenMS, r.MaxGapMS,
-		r.Restarts, r.KeyFrames, r.HostDropped, r.Lost, r.MinTargetMbps, r.MeanTargetMbps, r.EndTargetMbps, r.FirstFrameMS)
+		r.Restarts, r.RateChanges, r.KeyFrames, r.HostDropped, r.Lost, r.MinTargetMbps, r.MeanTargetMbps, r.EndTargetMbps, r.FirstFrameMS)
 	if r.RecoverDownMS != 0 || r.RecoverUpMS != 0 {
 		s += fmt.Sprintf(" | recovered %.0f ms after the drop, %.0f ms after the return", r.RecoverDownMS, r.RecoverUpMS)
 	}
@@ -147,6 +151,16 @@ func weakSession(t *testing.T, w, h, fps int, p weakProfile) weakRun {
 	t.Helper()
 	x := startXvfb(t, w, h)
 	scrollText(t, x, w, h)
+	// As on a host that has run a session before: its first session tests
+	// the encoder's chain for the frame rate in place (rateprobe.go;
+	// TestRateProbeXvfb runs that test on this chain), and every session
+	// after it starts with the result.
+	if ffmpeg, err := ffmpegPath(); err == nil && os.Getenv("REMOHOP_WEAKNET_COLD") == "" {
+		chain := rateChain{ffmpeg: ffmpeg, encoder: "libx264", backend: "x11grab"}
+		if _, known := rateProbed(chain); !known {
+			rateProbeSet(chain, nil, "taken as tested, for the benchmark")
+		}
+	}
 	client, link := shapedPair(t, p.link)
 	ctx, cancel := context.WithTimeout(context.Background(), p.d+60*time.Second)
 	defer cancel()
@@ -220,6 +234,7 @@ func weakSession(t *testing.T, w, h, fps int, p weakProfile) weakRun {
 	rt := sess.Realtime()
 	run.Transport, run.Lost, run.Recovered = rt.Transport, rt.Lost, rt.Recovered
 	run.Restarts, run.RestartCounts, run.HostDropped = stats.Restarts, stats.RestartCounts, stats.Dropped
+	run.RateChanges = stats.RateChanges
 
 	ms := func(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 	var lat []float64

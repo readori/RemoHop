@@ -1089,6 +1089,7 @@
       `${stats.fps.toFixed(0)} fps ${stats.mbps.toFixed(2)} Mbit/s` + (h.capture_ms || h.encode_ms ? ` (${tr('d.hud.split', {c: (h.capture_ms || 0).toFixed(0), e: (h.encode_ms || 0).toFixed(0)})})`
         : h.pipeline_ms ? ` (${tr('d.hud.encode')} ${h.pipeline_ms.toFixed(0)} ms)` : '') + `\n${tr('d.hud.latency')} ${stats.latency ? stats.latency.toFixed(0) + ' ms' : tr('d.hud.na')} ${tr('d.hud.rtt')} ${stats.rtt.toFixed(1)} ms${h.ack_ms ? ' ' + tr('d.hud.ack', {ms: h.ack_ms.toFixed(0)}) : ''}\n` +
       tr('d.hud.host', {fps: (h.fps || 0).toFixed(0), total: num(h.dropped), recent: recent.dropped}) + (h.restarts ? ' ' + tr('d.hud.restarts', {n: h.restarts}) : '') +
+      (h.rate_changes ? ' ' + tr('d.hud.inplace', {n: h.rate_changes}) : '') + (h.passes_fps ? ' ' + tr('d.hud.passes', {fps: h.passes_fps}) : '') +
       (stats.skipped ? ' ' + tr('d.hud.skipped', {total: num(stats.skipped), recent: recent.skipped}) : '') +
       (h.restarts && h.restart_why ? '\n' + tr('d.hud.restartWhy', {why: h.restart_why}) : '') +
       (h.restarts && h.restart_counts ? '\n' + tr('d.hud.restartCounts', {list: Object.entries(h.restart_counts).map(([k, v]) => `${k} ×${v}`).join('; ')}) : '') +

@@ -299,7 +299,7 @@ func forcedSession(t *testing.T, asked time.Time) (*hostSession, *keyForcer) {
 	t.Cleanup(k.close)
 	k.connected.Store(true)
 	h := &hostSession{ctx: context.Background(), enc: lookupEncoder("h264_qsv"), ffmpeg: "test-ffmpeg-" + t.Name(), fps: 60, bitrate: 8e6, gen: 1, helloGen: 1, kfOK: true}
-	h.proc = &encProc{gen: 1, kf: k, bitrate: 8e6}
+	h.proc = &encProc{gen: 1, kf: k, bitrate: 8e6, fps: 60, rate: 60}
 	h.requestKeyframe(asked)
 	if h.forcedKeys != 1 {
 		t.Fatalf("forced %d key frames", h.forcedKeys)
@@ -377,7 +377,7 @@ func TestForcedKeySocketGone(t *testing.T) {
 // A request that comes later is served again.
 func TestKeyRequestEchoes(t *testing.T) {
 	h := &hostSession{ctx: context.Background(), enc: lookupEncoder("hevc_qsv"), fps: 60, bitrate: 8e6, gen: 2, helloGen: 2}
-	h.proc = &encProc{gen: 2, bitrate: 8e6}
+	h.proc = &encProc{gen: 2, bitrate: 8e6, fps: 60, rate: 60}
 	h.acks.srtt = 30 * time.Millisecond
 	h.lastWhy = keyRestartWhy
 	for i := 1; i <= 3; i++ {
