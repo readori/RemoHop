@@ -399,6 +399,11 @@ type rtHost struct {
 	sent []rtSent
 	// softSince is since when frames have been queueing (rtQueueing).
 	softSince time.Time
+	// gaveUp: the client reported frames lost when the newest frame it
+	// had seen was gaveUpSeq, and the session has not taken that yet
+	// (rtGivenUp).
+	gaveUp    bool
+	gaveUpSeq uint32
 }
 
 // rtAckTimeout: see rtStalled.
@@ -449,6 +454,40 @@ func (r *rtHost) rtStalled(now time.Time, acked uint32, srtt time.Duration) bool
 	r.ackAt = now
 	r.sent = r.sent[:0]
 	return true
+}
+
+// rtGivenUp is the frame up to which the client has given up what it did
+// not consume, if it reported so since the last call and that is news:
+// past acked, and no later than seq, the last frame sent. A client that
+// lost frames drops those that follow until a key frame; it has seen them,
+// so they do not count as lost (rtStalled), and one that predates
+// Session.ackDrops does not acknowledge them before it consumes a frame
+// again. When they filled the window, that frame, the key frame it waits
+// for, was never sent. The caller takes them as acknowledged.
+func (r *rtHost) rtGivenUp(acked, seq uint32) (uint32, bool) {
+	if !r.gaveUp || !hostTakesGivenUp {
+		return 0, false
+	}
+	r.gaveUp = false
+	if d := r.gaveUpSeq - acked; d == 0 || d > seq-acked {
+		return 0, false
+	}
+	return r.gaveUpSeq, true
+}
+
+// rtSuperseded reports whether the frames sent so far no longer count as
+// on their way now that the Hello of a new generation goes out: video goes
+// as datagrams and some are unacknowledged. A client drops the frames of
+// the generation before that reach it after that Hello (the new one starts
+// with a key frame), and one that predates Session.ackDrops acknowledges
+// them only with the next frame it consumes: when they filled the window
+// (it is counted in frames, so it also shrinks under them when the restart
+// lowers the frame rate), that frame, the new generation's key frame, was
+// dropped for it. The pace of the datagrams and their queue (rtBusy) still
+// hold back what the path does not take. On the stream frames arrive in
+// order, behind their Hello.
+func (r *rtHost) rtSuperseded(acked, seq uint32) bool {
+	return r.rt != nil && acked != seq && hostTakesGivenUp
 }
 
 // rtAcked notes that the client's acks moved forward.
@@ -587,6 +626,9 @@ func (r *rtHost) rtControl(c Control, opts *Options) (handled bool, err error) {
 		// Only frames that were sent count.
 		if d := c.RT.Seen - r.seen; d != 0 && d < 1<<31 && r.lastRT-c.RT.Seen < 1<<31 {
 			r.seen = c.RT.Seen
+		}
+		if c.RT.Lost > 0 && c.RT.Seen == r.seen {
+			r.gaveUp, r.gaveUpSeq = true, r.seen
 		}
 		return true, nil
 	case ctlTransport:

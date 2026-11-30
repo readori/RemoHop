@@ -1669,6 +1669,10 @@ func (h *hostSession) onFrame(f encFrame) {
 		if !h.sendHello() {
 			return
 		}
+		if h.rtSuperseded(h.acked, h.seq) {
+			h.acked = h.seq
+			h.rtAcked(time.Now())
+		}
 	}
 
 	if h.rtFailed() {
@@ -2416,6 +2420,10 @@ func (h *hostSession) onControl(c Control) {
 		if c.Type == ctlTransport {
 			h.reply(c, err)
 		}
+		if seq, ok := h.rtGivenUp(h.acked, h.seq); ok {
+			h.acked = seq
+			h.rtAcked(now)
+		}
 		return
 	}
 	switch c.Type {
@@ -2428,7 +2436,9 @@ func (h *hostSession) onControl(c Control) {
 				h.rtAcked(now)
 			}
 			h.acked = c.Seq
-			h.acks.onAck(c.Seq, now)
+			if !c.Dropped {
+				h.acks.onAck(c.Seq, now)
+			}
 		}
 	case ctlKeyframe:
 		if h.keyEcho(now) {

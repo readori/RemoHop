@@ -18,8 +18,9 @@ import (
 // lost one cannot be decoded, so the session drops them up to the next key
 // frame, as it does when the application falls behind, and asks the host
 // for a key frame (again every rtKeyRetry while none comes). Frames lost
-// on the way are acknowledged with the next one consumed, so the host's
-// flow control does not wait for them.
+// on the way, and those dropped after them, are acknowledged with the next
+// one consumed, or by the session itself when nothing is left to consume
+// (Session.ackGivenUp), so the host's flow control does not wait for them.
 
 const (
 	rtReorderWait = 20 * time.Millisecond
@@ -270,6 +271,7 @@ func (r *rtReceiver) run() {
 		s.flushOrder(time.Now())
 		at := s.orderDeadline()
 		s.dmu.Unlock()
+		s.ackGivenUp()
 		if !at.IsZero() {
 			due.Reset(max(time.Until(at), time.Millisecond))
 		}

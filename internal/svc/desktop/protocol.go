@@ -622,6 +622,10 @@ type Control struct {
 
 	Seq uint32 `json:"seq,omitempty"` // ack
 	T   int64  `json:"t,omitempty"`   // ping: client clock, echoed
+	// Dropped, on an ack: the frame was not consumed but given up (lost on
+	// the way, or dropped for want of a key frame after one was), so the
+	// time the ack took says nothing about the path. Older hosts ignore it.
+	Dropped bool `json:"dropped,omitempty"`
 
 	// config
 	FPS       int     `json:"fps,omitempty"`
