@@ -206,7 +206,10 @@ type Server struct {
 	// making the client prove it owns its source address.
 	handshakes *rateTable[struct{}]
 
-	altPort  atomic.Int32
+	altPort atomic.Int32
+	// wsURL, once AnnounceBridge has set it, is the bridge address
+	// announced to peers in place of Config.WSURL.
+	wsURL    atomic.Pointer[string]
 	mainPort atomic.Int32 // set by Serve; the websocket bridge needs it
 	ws       wsRegistry
 
@@ -285,6 +288,18 @@ func (c *serverConn) via() string {
 
 // NewServer loads (or creates) the server's key and ID table from
 // cfg.DataDir.
+// bridgeURL is the websocket bridge announced to peers, or "".
+func (s *Server) bridgeURL() string {
+	if u := s.wsURL.Load(); u != nil {
+		return *u
+	}
+	return s.cfg.WSURL
+}
+
+// AnnounceBridge sets the bridge address announced to peers from now on,
+// in place of Config.WSURL; "" announces none.
+func (s *Server) AnnounceBridge(url string) { s.wsURL.Store(&url) }
+
 func NewServer(cfg Config) (*Server, error) {
 	cfg.Limits.defaults()
 	cfg.Ext.defaults()
@@ -914,7 +929,7 @@ func (s *Server) handleRegister(c *serverConn, st *quic.Stream, req *request, fa
 	if s.accounts != nil {
 		s.accounts.deviceSeen(key)
 	}
-	writeMsg(st, response{OK: true, ID: id, You: c.peerAddr().String(), AltPort: int(s.altPort.Load()), WS: s.cfg.WSURL})
+	writeMsg(st, response{OK: true, ID: id, You: c.peerAddr().String(), AltPort: int(s.altPort.Load()), WS: s.bridgeURL()})
 }
 
 // handlePresence tells a client which of the IDs it names are online. It
@@ -1067,7 +1082,7 @@ func (s *Server) handleConnect(c *serverConn, st *quic.Stream, req *request, fai
 		Peer:    &peerInfo{Reflexive: host.peerAddr().String(), Local: formatCandidates(hostLocal), NAT: cleanNAT(answer.NAT), Via: host.via()},
 		You:     c.peerAddr().String(),
 		AltPort: int(s.altPort.Load()),
-		WS:      s.cfg.WSURL,
+		WS:      s.bridgeURL(),
 		Relay:   s.cfg.Relay != nil,
 	})
 }

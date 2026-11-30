@@ -220,7 +220,7 @@ func TestServerAnnouncesBridge(t *testing.T) {
 	ctx := testCtx(t)
 	w := newWSWorld(t, &RelayConfig{}, WSConfig{})
 	const announced = "wss://bridge.example.org/remohop/v1/udp"
-	w.srv.cfg.WSURL = announced
+	w.srv.AnnounceBridge(announced)
 
 	hostDir, cliDir := t.TempDir(), t.TempDir()
 	hc, err := Dial(ctx, w.udpSocket(), w.main, Options{HintDir: hostDir})
@@ -260,7 +260,7 @@ func TestServerAnnouncesBridge(t *testing.T) {
 	}
 
 	// A server that no longer announces one is believed.
-	w.srv.cfg.WSURL = ""
+	w.srv.AnnounceBridge("")
 	if _, err := cc.Connect(ctx, reg.ID, nil, nat.TypeUnknown); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestServerAnnouncesBridge(t *testing.T) {
 		t.Fatalf("still remembers %q after the server stopped announcing", got)
 	}
 	// Through the bridge nothing is noted: the server has no name there.
-	w.srv.cfg.WSURL = announced
+	w.srv.AnnounceBridge(announced)
 	wc, bsock := w.bridge(nil)
 	bc, err := DialBridge(ctx, bsock, wc, Options{HintDir: cliDir})
 	if err != nil {
