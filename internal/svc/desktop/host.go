@@ -910,11 +910,18 @@ func (h *hostSession) framePeriod() time.Duration { return time.Second / time.Du
 // every two seconds. So on the local network, where a lost frame is rare
 // and is repaired with a key frame on demand anyway, it gets the long one
 // too.
-func (h *hostSession) gopFrames() int {
-	if h.enc != nil && h.enc.hw {
-		return 10 * h.fps
-	}
-	if h.lan {
+//
+// And so does every encoder that serves key frames on demand (onDemand),
+// whatever the path. Off a fast path a key frame is the largest thing the
+// session sends: up to the whole rate-control buffer, a quarter of a second
+// of a link that runs at the bitrate. On 2 Mbit/s with a 100 ms round trip
+// (TestWeakNetReportXvfb) every one of libx264's stood out as a frame that
+// came 150 to 250 ms later than those around it, every two seconds, for a
+// viewer that had asked for none of them: a viewer that loses a frame asks
+// (rtrecv.go), and one that joins gets a key frame from the encoder's
+// start.
+func (h *hostSession) gopFrames(onDemand bool) int {
+	if h.enc != nil && h.enc.hw || h.lan || onDemand {
 		return 10 * h.fps
 	}
 	return 2 * h.fps
@@ -1018,7 +1025,7 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 	if h.encStatsOK {
 		args = append(args, encStatsArgs()...)
 	}
-	args = append(args, h.enc.args(encParams{fps: h.fps, bitrate: h.bitrate, gop: h.gopFrames(), pixels: h.outputPixels(), fast: h.fast, tenBit: h.tenBitArgs})...)
+	args = append(args, h.enc.args(encParams{fps: h.fps, bitrate: h.bitrate, gop: h.gopFrames(h.kfArgs != nil), pixels: h.outputPixels(), fast: h.fast, tenBit: h.tenBitArgs})...)
 	args = append(args, color.encArgs()...)
 	if h.kfArgs != nil {
 		args = append(args, "-force_key_frames", kfExpr)
@@ -2065,7 +2072,7 @@ func (h *hostSession) sizeText() string {
 // also applies any pending bitrate change, which is why a request made
 // while the bitrate is to change takes a restart.
 func (h *hostSession) requestKeyframe(now time.Time) {
-	gop := time.Duration(h.gopFrames()) * time.Second / time.Duration(h.fps)
+	gop := time.Duration(h.gopFrames(h.proc != nil && h.proc.kf != nil)) * time.Second / time.Duration(h.fps)
 	if h.helloGen != h.wireGen() {
 		return // a key frame is already on its way
 	}
