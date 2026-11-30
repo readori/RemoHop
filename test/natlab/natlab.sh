@@ -17,7 +17,7 @@
 # as it was, since a process inside a namespace can still reach host-global
 # state through shared files and the system bus (see root_snapshot).
 #
-# Usage: sudo test/natlab/natlab.sh [cone|symmetric|permissive|relay|wsrelay|vpn|mesh|tailnet|samelan|mtu|rebind|routeloss|all]
+# Usage: sudo test/natlab/natlab.sh [cone|symmetric|permissive|relay|wsrelay|vpn|mesh|tailnet|samelan|mtu|rebind|routeloss|hard|all]
 #
 #   cone        home-router NATs: MASQUERADE, unsolicited WAN input dropped.
 #               Every feature must work over a punched path.
@@ -58,6 +58,18 @@
 #               be reachable over a punched path at the new address.
 #   routeloss   the client's default route disappears for a second during a
 #               shell session (Wi-Fi roam, DHCP, VPN): the session survives.
+#   hard        the hard network classes, one after the other, as a matrix of
+#               what a first dial ends up on and how long it takes: mixed
+#               and double (carrier-grade) NATs, packet loss, UDP blocked,
+#               only TCP 443, an HTTP proxy without and with Basic, NTLM,
+#               Negotiate and Kerberos authentication, a TLS-inspecting
+#               proxy, a captive portal, and a NAT that takes a new address
+#               under a running session. NATLAB_RUNS dials per class
+#               (default 3); NATLAB_HARD=nat,loss,udp,proxy,tls,captive,rebind
+#               picks sections; NATLAB_MATRIX=FILE keeps the table. Classes
+#               that are known not to connect are listed as gaps (dialled
+#               once unless NATLAB_RUNS is set) and do not fail the run;
+#               see docs/traversal.md.
 set -euo pipefail
 
 MODE=${1:-all}
@@ -113,6 +125,9 @@ for tool in ip iptables go; do
 done
 
 (cd "$ROOT" && CGO_ENABLED=0 go build -o "$REMOHOP" ./cmd/remohop)
+# The lab's middlebox: proxies, a TLS inspection, a captive portal, certificates.
+LABPROXY=$LAB/labproxy
+(cd "$ROOT" && CGO_ENABLED=0 go build -o "$LABPROXY" ./test/natlab/labproxy)
 
 # root_snapshot: the host-global state that nothing in the lab may change.
 # Everything the lab does happens inside the sd-* namespaces, but some state
@@ -188,8 +203,12 @@ lab_up() { # mode
 	link sd-natB lan 192.168.2.1/24 sd-cli eth0 192.168.2.2/24
 	ip -n sd-host route add default via 192.168.1.1
 	ip -n sd-cli route add default via 192.168.2.1
+	local kind
 	for r in sd-natA sd-natB; do
-		if [ "$1" = symmetric ]; then
+		# NAT_A and NAT_B (cone or symmetric) choose one side's NAT.
+		kind=$1
+		if [ $r = sd-natA ]; then kind=${NAT_A:-$1}; else kind=${NAT_B:-$1}; fi
+		if [ "$kind" = symmetric ]; then
 			ip netns exec $r iptables -t nat -A POSTROUTING -o wan -j MASQUERADE --random-fully
 		else
 			ip netns exec $r iptables -t nat -A POSTROUTING -o wan -j MASQUERADE
@@ -991,6 +1010,261 @@ test_routeloss() {
 	fi
 }
 
+# ---- hard networks -------------------------------------------------------
+# The network classes where a session is hardest to get, as a matrix: what
+# a first dial ends up on (punched, relayed, the websocket bridge, nothing)
+# and how long it takes. docs/traversal.md has the table and what each
+# class is in the real world.
+RUNS=${NATLAB_RUNS:-3}
+RUNS_SET=${NATLAB_RUNS:+1}   # asked for: gaps are then dialled as often as the rest
+MATRIX=$LAB/matrix.tsv
+PKI=$LAB/pki       # the CA of the lab's "public" web, and signal.lab's certificate
+CORP=$LAB/corp     # the CA of the TLS-inspecting proxy
+WSS=wss://signal.lab/remohop/v1/udp
+
+# hard_up MODE: lab_up, and names: the rendezvous server is signal.lab and
+# the client network's proxy and portal have names too. Nothing answers
+# DNS, so a name is in the hosts file or unknown at once.
+hard_up() {
+	lab_up "$1"
+	local n
+	for n in sd-cli sd-host sd-natA sd-natB sd-inet; do
+		mkdir -p "/etc/netns/$n"
+		printf '127.0.0.1\tlocalhost\n100.64.0.1\tsignal.lab\n192.168.2.1\tproxy.lab portal.lab\n' >"/etc/netns/$n/hosts"
+		echo 'nameserver 127.0.0.1' >"/etc/netns/$n/resolv.conf"
+	done
+	PROXY_PID=
+}
+
+# cgnat: the provider routers translate as well (carrier-grade NAT), so
+# each side sits behind two NATs and its router's WAN address is private.
+cgnat() {
+	local r
+	for r in sd-ispA sd-ispB; do
+		ip netns exec $r iptables -t nat -A POSTROUTING -o upl -j MASQUERADE
+		ip netns exec $r iptables -A FORWARD -i upl -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+		ip netns exec $r iptables -A FORWARD -i upl -j DROP
+		# The two carrier NATs are neighbours here (real ones are many
+		# hops apart), so a probe sent with a low TTL to open the sender's
+		# own NATs arrives at the other one. A carrier-grade NAT drops
+		# what it did not ask for without remembering it.
+		ip netns exec $r iptables -A INPUT -i upl -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+		ip netns exec $r iptables -A INPUT -i upl -j DROP
+	done
+	ip -n sd-inet route del 100.65.1.0/24; ip -n sd-inet route del 100.65.2.0/24
+	ip -n sd-ispA route del 100.65.2.0/24; ip -n sd-ispB route del 100.65.1.0/24
+}
+
+# far_nat ROUTER: the router behaves like a NAT four or more hops away from
+# the machine behind it (an office network's firewall behind its switches
+# and core routers, a carrier-grade NAT deep in a provider's network):
+# packets sent with a TTL below four never reach it, so they open nothing.
+far_nat() {
+	ip netns exec "$1" iptables -t mangle -A PREROUTING -i lan -m ttl --ttl-lt 4 -j DROP
+}
+
+# hard_section NAME: whether NATLAB_HARD (a comma-separated list of
+# sections, default all of them) asks for this section of the matrix.
+hard_section() {
+	case ",${NATLAB_HARD:-all}," in *,all,* | *,"$1",*) return 0 ;; esac
+	return 1
+}
+
+# proxy_start ARGS: (re)starts the middlebox on the client network's router.
+proxy_start() {
+	[ -z "${PROXY_PID:-}" ] || { kill "$PROXY_PID" 2>/dev/null || true; wait "$PROXY_PID" 2>/dev/null || true; }
+	ip netns exec sd-natB "$LABPROXY" "$@" >>"$LAB/proxy.log" 2>&1 </dev/null &
+	PROXY_PID=$!
+	sleep 0.3
+}
+
+# measure CLASS WANT [VAR=value...]: RUNS first dials (nothing remembered
+# from the one before) with the client's environment extended, one line of
+# the matrix, and a verdict. WANT is a regular expression the path must
+# match on every dial, or "gap" for a class that is known not to connect:
+# listed, not failed. WITHIN, if set, bounds the median time in ms.
+measure() {
+	local class=$1 want=$2; shift 2
+	local i okc=0 bad=0 code ms t0 p path times="" why="" med lo hi runs=$RUNS
+	# A class that is known not to connect is dialled once, unless asked.
+	[ "$want" != gap ] || [ -n "$RUNS_SET" ] || runs=1
+	: >"$LAB/m.paths"
+	for i in $(seq 1 "$runs"); do
+		rm -f "$LAB/cfg-cli/relay-hints.json" "$LAB/cfg-cli/ws-hints.json"
+		t0=$(date +%s%N); code=0
+		cli env REMOHOP_PASSWORD=$PASSWORD "$@" timeout 90 "$REMOHOP" "$ID" ping -c 1 >"$LAB/m.txt" 2>&1 || code=$?
+		ms=$((($(date +%s%N) - t0) / 1000000))
+		times="$times $ms"
+		if [ "$code" = 0 ]; then
+			okc=$((okc + 1))
+			p=$(sed -nE 's/^PING .* over ([a-z]+ path( \(websocket\))?) .*/\1/p' "$LAB/m.txt" | head -1)
+			echo "$p" >>"$LAB/m.paths"
+			[ "$want" = gap ] || echo "$p" | grep -qE "^($want)\$" || bad=$((bad + 1))
+		else
+			why=$(grep -v '^$' "$LAB/m.txt" | tail -1 | cut -c1-160)
+			cp "$LAB/m.txt" "$LAB/m.failed.txt"
+		fi
+	done
+	times=$(echo $times | tr ' ' '\n' | sort -n)
+	med=$(echo "$times" | sed -n "$(((runs + 1) / 2))p"); lo=$(echo "$times" | head -1); hi=$(echo "$times" | tail -1)
+	# every path a dial took, most frequent first
+	path=$(sort "$LAB/m.paths" | uniq -c | sort -rn | awk '{ $1 = ""; sub(/^ /, ""); printf "%s%s", sep, $0; sep = ", " }')
+	[ "$okc" -gt 0 ] || path="no connection"
+	printf '%s\t%s/%s\t%s\t%s\t%s\t%s\n' "$class" "$okc" "$runs" "$path" "$med" "$lo" "$hi" >>"$MATRIX"
+	if [ "$want" = gap ]; then
+		if [ "$okc" = 0 ]; then printf '   gap   %s: no connection, known (%s ms: %s)\n' "$class" "$med" "$why"
+		else printf '   note  %s: listed as a gap, but %s of %s dials connected (%s, %s ms)\n' "$class" "$okc" "$runs" "$path" "$med"; fi
+	elif [ "$okc" = "$runs" ] && [ "$bad" = 0 ] && [ "$med" -le "${WITHIN:-90000}" ]; then
+		ok "$class: $path, $med ms ($lo to $hi)"
+	else
+		fail "$class: $okc of $runs dials connected ($path, $med ms, $lo to $hi; wanted $want${WITHIN:+ within $WITHIN ms})"
+		sed 's/^/         /' "$([ -s "$LAB/m.failed.txt" ] && echo "$LAB/m.failed.txt" || echo "$LAB/m.txt")" | tail -4
+	fi
+	rm -f "$LAB/m.failed.txt"
+}
+
+# session_through CLASS WANT EVENT...: a 12-second shell session that
+# prints a line every 100 ms, with EVENT run three seconds in. The matrix
+# gets how many of the 120 lines arrived and the longest silence. WANT is
+# the longest silence allowed in ms, or "gap".
+session_through() {
+	local class=$1 want=$2; shift 2
+	rm -f "$LAB/cfg-cli/relay-hints.json" "$LAB/cfg-cli/ws-hints.json"
+	(
+		cli env REMOHOP_PASSWORD=$PASSWORD timeout 90 "$REMOHOP" "$ID" shell -c 'for i in $(seq 120); do echo $i; sleep 0.1; done' 2>"$LAB/sess.err" |
+			while read -r l; do echo "$(date +%s%N) $l"; done >"$LAB/sess.out"
+	) &
+	local sh=$! got gap
+	sleep 3
+	"$@"
+	wait $sh || true
+	got=$(grep -cE '^[0-9]+ [0-9]+$' "$LAB/sess.out" || true)
+	gap=$(awk 'NR > 1 { g = ($1 - p) / 1e6; if (g > m) m = g } { p = $1 } END { printf "%d", m }' "$LAB/sess.out")
+	printf '%s\t%s/120 lines\t%s\t%s\n' "$class" "$got" "$([ "$got" = 120 ] && echo "session survived" || echo "session lost")" "$gap" >>"$MATRIX"
+	if [ "$want" = gap ]; then
+		if [ "$got" != 120 ]; then printf '   gap   %s: the session was lost, known (%s of 120 lines)\n' "$class" "$got"
+		else printf '   note  %s: listed as a gap, but the session survived (longest silence %s ms)\n' "$class" "$gap"; fi
+	elif [ "$got" = 120 ] && [ "$gap" -le "$want" ]; then
+		ok "$class: the session survived, longest silence $gap ms"
+	else
+		fail "$class: $got of 120 lines, longest silence $gap ms (wanted at most $want ms)"; tail -3 "$LAB/sess.err" | sed 's/^/         /'
+	fi
+}
+
+# new_address ROUTER ADDR: the router's public address changes, and with
+# it every mapping (the kernel drops the old address's translations).
+new_address() {
+	local old; old=$(ip -n "$1" -o -4 addr show dev wan | awk '{print $4}')
+	ip -n "$1" addr del "$old" dev wan
+	ip -n "$1" addr add "$2" dev wan
+	ip -n "$1" route replace default via "${2%.*}.1"
+}
+
+test_hard() {
+	: >"$MATRIX"
+	"$LABPROXY" gen "$PKI" signal.lab
+	"$LABPROXY" gen "$CORP"
+	local wss="--ws-listen 100.64.0.1:443 --ws-tls-cert $PKI/signal.lab.pem --ws-tls-key $PKI/signal.lab-key.pem"
+	local trust="SSL_CERT_FILE=$PKI/ca.pem" bridge="REMOHOP_SIGNAL_WS=$WSS" byname="REMOHOP_SIGNAL=signal.lab:21116"
+	local proxy="HTTPS_PROXY=http://proxy.lab:3128" cred="HTTPS_PROXY=http://alice:s3cret@proxy.lab:3128"
+	local ntcred='HTTPS_PROXY=http://LAB%5Calice:s3cret@proxy.lab:3128'
+	local r
+	# proxied: cone NATs, a relay and the bridge on TCP 443 with a
+	# certificate; nothing leaves the client's network but through
+	# whatever proxy_start puts on its router.
+	proxied() { hard_up cone; RELAY=1 SIGNAL_FLAGS=$wss start_services; block_udp sd-natB -; }
+
+	if hard_section nat; then
+		say "hard networks: NAT combinations"
+		hard_up cone; start_services
+		measure "cone - cone" 'punched path'
+		hard_up cone; far_nat sd-natA; start_services
+		measure "cone - cone, the host's NAT four hops out, no relay" 'punched path'
+		hard_up cone; far_nat sd-natA; RELAY=1 start_services
+		measure "cone - cone, the host's NAT four hops out, relay" 'punched path|relayed path'
+		hard_up cone; cgnat; start_services
+		measure "carrier-grade NAT on both sides (two NATs each)" 'punched path'
+		NAT_B=symmetric hard_up cone; start_services
+		measure "cone host - symmetric client, no relay" gap
+		NAT_B=symmetric hard_up cone; RELAY=1 start_services
+		measure "cone host - symmetric client, relay" 'relayed path'
+		NAT_A=symmetric hard_up cone; start_services
+		measure "symmetric host - cone client, no relay" gap
+		NAT_A=symmetric hard_up cone; RELAY=1 start_services
+		measure "symmetric host - cone client, relay" 'relayed path'
+		hard_up symmetric; start_services
+		measure "symmetric - symmetric, no relay" gap
+		hard_up symmetric; RELAY=1 start_services
+		measure "symmetric - symmetric, relay" 'relayed path'
+	fi
+
+	if hard_section loss; then
+		say "hard networks: a fifth of all packets lost between the NATs and the server"
+		hard_up cone
+		for r in sd-ispA sd-ispB; do ip netns exec $r iptables -I FORWARD -m statistic --mode random --probability 0.2 -j DROP; done
+		RELAY=1 start_services
+		measure "cone - cone, 20 % packet loss" 'punched path|relayed path'
+	fi
+
+	if hard_section udp; then
+		say "hard networks: no UDP out of the client's network"
+		hard_up cone; RELAY=1 SIGNAL_FLAGS=$wss start_services
+		block_udp sd-natB 100.64.0.1:443
+		measure "UDP blocked, only TCP 443 out, bridge configured" 'relayed path \(websocket\)' $bridge $trust
+		measure "UDP blocked, only TCP 443 out, server set by name only" gap $byname $trust
+	fi
+
+	if hard_section proxy; then
+		say "hard networks: only an HTTP proxy gets out (CONNECT to port 443)"
+		proxied
+		proxy_start connect -listen 192.168.2.1:3128 -ports 443
+		measure "HTTP proxy, no authentication" 'relayed path \(websocket\)' $bridge $trust $proxy
+		proxy_start connect -listen 192.168.2.1:3128 -ports 443 -auth basic -user alice -pass s3cret
+		measure "HTTP proxy, Basic authentication" 'relayed path \(websocket\)' $bridge $trust $cred
+		proxy_start connect -listen 192.168.2.1:3128 -ports 443 -auth ntlm -user alice -pass s3cret -domain LAB
+		measure "HTTP proxy, NTLM authentication" gap $bridge $trust $ntcred
+		proxy_start connect -listen 192.168.2.1:3128 -ports 443 -auth negotiate -user alice -pass s3cret -domain LAB
+		measure "HTTP proxy, Negotiate authentication (NTLM inside)" gap $bridge $trust $ntcred
+		proxy_start connect -listen 192.168.2.1:3128 -ports 443 -auth kerberos -user alice -pass s3cret -domain LAB
+		measure "HTTP proxy, Negotiate authentication (Kerberos only)" gap $bridge $trust $ntcred
+	fi
+
+	if hard_section tls; then
+		say "hard networks: a TLS-inspecting proxy"
+		proxied
+		proxy_start connect -listen 192.168.2.1:3128 -ports 443 -bump "$CORP" -roots "$PKI/ca.pem"
+		measure "TLS inspection, its CA trusted by the machine" 'relayed path \(websocket\)' $bridge "SSL_CERT_FILE=$CORP/ca.pem" $proxy
+		if grep -q '^BUMP signal.lab:443$' "$LAB/proxy.log"; then ok "the proxy did inspect the bridge's TLS"; else fail "the bridge's TLS was not inspected (lab broken)"; tail -3 "$LAB/proxy.log"; fi
+		measure "TLS inspection, its CA not trusted" gap $bridge $trust $proxy
+		proxy_start connect -listen 192.168.2.1:3128 -ports 443 -bump "$CORP" -roots "$PKI/ca.pem" -no-websocket
+		measure "TLS inspection that refuses WebSocket" gap $bridge "SSL_CERT_FILE=$CORP/ca.pem" $proxy
+	fi
+
+	if hard_section captive; then
+		say "hard networks: a captive portal (every connection answered by its login page)"
+		proxied
+		proxy_start captive -listen 192.168.2.1:8000
+		ip netns exec sd-natB "$LABPROXY" captive -listen 192.168.2.1:8443 -tls "$CORP" >>"$LAB/proxy.log" 2>&1 </dev/null &
+		ip netns exec sd-natB iptables -t nat -A PREROUTING -i lan -p tcp --dport 443 -j REDIRECT --to-ports 8443
+		ip netns exec sd-natB iptables -t nat -A PREROUTING -i lan -p tcp -j REDIRECT --to-ports 8000
+		measure "captive portal" gap $bridge $trust
+	fi
+
+	if hard_section rebind; then
+		say "hard networks: a NAT takes a new public address under a running session"
+		hard_up cone; start_services
+		session_through "the client's NAT is rebound, punched session" gap new_address sd-natB 100.65.2.3/24
+		hard_up cone; start_services
+		session_through "the host's NAT is rebound, punched session" gap new_address sd-natA 100.65.1.3/24
+		hard_up symmetric; RELAY=1 start_services
+		session_through "the client's NAT is rebound, relayed session" gap new_address sd-natB 100.65.2.3/24
+	fi
+
+	say "the matrix ($RUNS dials per class; median time from the command's start to its end)"
+	awk -F'\t' '{ printf "   %-58s %-12s %-28s %6s ms%s\n", $1, $2, $3, $4, ($5 != "" ? "  (" $5 " to " $6 ")" : "") }' "$MATRIX"
+	[ -z "${NATLAB_MATRIX:-}" ] || cp "$MATRIX" "$NATLAB_MATRIX"
+}
+
 run() { # mode: the test, its namespaces gone, then the root namespace compared
 	"test_$1"
 	teardown
@@ -998,9 +1272,9 @@ run() { # mode: the test, its namespaces gone, then the root namespace compared
 }
 
 case "$MODE" in
-	cone|symmetric|permissive|relay|wsrelay|vpn|mesh|tailnet|samelan|mtu|rebind|routeloss) run "$MODE" ;;
-	all) for m in cone symmetric permissive relay wsrelay tailnet mesh samelan mtu rebind routeloss; do run $m; done ;;
-	*) echo "usage: $0 [cone|symmetric|permissive|relay|wsrelay|vpn|mesh|tailnet|samelan|mtu|rebind|routeloss|all]" >&2; exit 2 ;;
+	cone|symmetric|permissive|relay|wsrelay|vpn|mesh|tailnet|samelan|mtu|rebind|routeloss|hard) run "$MODE" ;;
+	all) for m in cone symmetric permissive relay wsrelay tailnet mesh samelan mtu rebind routeloss hard; do run $m; done ;;
+	*) echo "usage: $0 [cone|symmetric|permissive|relay|wsrelay|vpn|mesh|tailnet|samelan|mtu|rebind|routeloss|hard|all]" >&2; exit 2 ;;
 esac
 
 echo

@@ -32,6 +32,7 @@ The user guide exists in two languages with the same pages: [中文](zh/README.m
 - [security.md](security.md): threat model and security mechanisms.
 - [troubleshooting.md](troubleshooting.md): connection errors, NAT problems and platform notes.
 - [agents.md](agents.md): handing a machine to an AI agent safely (grants, approvals, audit, kill switch) and MCP client setup.
+- [traversal.md](traversal.md): hard networks (symmetric and carrier-grade NATs, no UDP, proxies, TLS inspection): what connects over what and how fast, measured, and compared with Tailscale.
 - [net.md](net.md): the mesh network (`remohop net`) and using RemoHop with Tailscale, in detail.
 - [public-server.md](public-server.md): running a public rendezvous server and relay, with a privacy notice template.
 - [ARCHITECTURE.md](ARCHITECTURE.md): packages, session model and connection establishment.
