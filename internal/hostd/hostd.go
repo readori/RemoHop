@@ -512,6 +512,25 @@ func (h *Host) RotatePassword() error {
 	return nil
 }
 
+// SetTempPassword replaces the temporary password with pw, given in the
+// internal form or the displayed form ("abcd-efgh"). An empty or malformed
+// pw is an error and leaves the current password in place.
+func (h *Host) SetTempPassword(pw string) error {
+	pw = auth.NormalizePassword(pw)
+	if pw == "" {
+		return errors.New("hostd: empty password")
+	}
+	if err := auth.CheckPassword(pw); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	h.temp = pw
+	h.tempGen++
+	h.mu.Unlock()
+	h.notify()
+	return nil
+}
+
 // PublicKey is the host's identity key.
 func (h *Host) PublicKey() ed25519.PublicKey { return h.identity.Public() }
 
