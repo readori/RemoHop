@@ -388,9 +388,13 @@ func TestResolveBridgeSettings(t *testing.T) {
 		t.Fatal("no fallback wait")
 	}
 	// Another server named on the command line does not get this one's
-	// bridge.
-	if _, o, _ := Resolve("other:1"); o.WS != "" {
-		t.Fatalf("bridge carried over to --signal: %+v", o)
+	// bridge: it gets the conventional one of its own name, and an
+	// address gets none.
+	if _, o, _ := Resolve("other:1"); o.WS != "wss://other/remohop/v1/udp" || o.WSFound != BridgeGuessed {
+		t.Fatalf("bridge of --signal other:1: %+v", o)
+	}
+	if _, o, _ := Resolve("203.0.113.5:1"); o.WS != "" || o.UseWS() {
+		t.Fatalf("bridge for a server named by address: %+v", o)
 	}
 	t.Setenv("REMOHOP_TRANSPORT", "ws")
 	if _, o, _ := Resolve(""); o.UseUDP() || !o.UseWS() {
@@ -431,10 +435,42 @@ func TestResolveBridgeSettings(t *testing.T) {
 	if _, _, err := Resolve(""); err == nil || !strings.Contains(err.Error(), "secret") {
 		t.Fatalf("ID without secret: %v", err)
 	}
-	write(`{"signal":"sig.example.net"}`)
+	write(`{"signal":"203.0.113.5"}`)
 	t.Setenv("REMOHOP_TRANSPORT", "ws")
 	if _, _, err := Resolve(""); err == nil || !strings.Contains(err.Error(), "signal-ws") {
 		t.Fatalf("ws without a bridge: %v", err)
+	}
+	t.Setenv("REMOHOP_TRANSPORT", "")
+
+	// No bridge configured: the one the server announced, else the
+	// conventional one; never with the access token of a configured one,
+	// and not at all with the transport set to udp.
+	write(`{"signal":"sig.example.net:21116","signal-ws-access-id":"abc.access","signal-ws-access-secret-file":` + strconv.Quote(secret) + `}`)
+	_, o, err = Resolve("")
+	if err != nil || o.WS != "wss://sig.example.net/remohop/v1/udp" || o.WSFound != BridgeGuessed || len(o.WSHeader) != 0 || !o.UseWS() || o.HintDir != dir {
+		t.Fatalf("conventional bridge: %+v %v", o, err)
+	}
+	noteBridge(dir, "sig.example.net:21116", "wss://bridge.example.org/remohop/v1/udp")
+	if _, o, err = Resolve(""); err != nil || o.WS != "wss://bridge.example.org/remohop/v1/udp" || o.WSFound != BridgeAnnounced || len(o.WSHeader) != 0 {
+		t.Fatalf("announced bridge: %+v %v", o, err)
+	}
+	t.Setenv("REMOHOP_TRANSPORT", "udp")
+	if _, o, _ := Resolve(""); o.WS != "" || o.UseWS() {
+		t.Fatalf("REMOHOP_TRANSPORT=udp found a bridge: %+v", o)
+	}
+	t.Setenv("REMOHOP_TRANSPORT", "")
+	// A server that stops announcing is forgotten; what it may announce
+	// is narrow.
+	noteBridge(dir, "sig.example.net:21116", "")
+	if _, o, _ := Resolve(""); o.WSFound != BridgeGuessed {
+		t.Fatalf("after the server stopped announcing: %+v", o)
+	}
+	for _, bad := range []string{"ws://bridge.example.org/remohop/v1/udp", "wss://bridge.example.org/admin/delete",
+		"wss://bridge.example.org/remohop/v1/udp?x=1", "wss://user:pw@bridge.example.org/remohop/v1/udp", "https://bridge.example.org/"} {
+		noteBridge(dir, "sig.example.net:21116", bad)
+		if got := AnnouncedBridge(dir, "sig.example.net:21116"); got != "" {
+			t.Errorf("announced bridge %q was accepted as %q", bad, got)
+		}
 	}
 }
 

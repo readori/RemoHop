@@ -153,6 +153,14 @@ const signalWSHelp = `Websocket bridge flags of remohop signal:
   --ws-max-conns N      open websocket connections (default 512; 32 per
                         address). Each is rate limited like a relayed
                         session and closed after 2 minutes of silence.
+  --ws-url URL          the bridge's public address, wss://HOST/remohop/v1/udp,
+                  announced to every peer that reaches the server over
+                  UDP. Peers remember it and use it by themselves when
+                  UDP is blocked later, without signal-ws being set on
+                  them. Without it, a peer with no signal-ws tries
+                  wss://SERVER/remohop/v1/udp, the name it knows the
+                  server by, port 443: serve the bridge there, or say
+                  here where it is.
 
 Behind a Cloudflare Tunnel (only the websocket part goes through it; the
 UDP ports stay open as usual):
@@ -324,6 +332,7 @@ func runSignal(ctx context.Context, env *cli.Env, args []string) int {
 	wsCert := fs.String("ws-tls-cert", "", "")
 	wsKey := fs.String("ws-tls-key", "", "")
 	wsMax := fs.Int("ws-max-conns", 0, "")
+	wsURL := fs.String("ws-url", "", "")
 	accountsOn := fs.Bool("accounts", false, "")
 	smtpHost := fs.String("smtp-host", "", "")
 	smtpPort := fs.Int("smtp-port", 0, "")
@@ -369,6 +378,12 @@ func runSignal(ctx context.Context, env *cli.Env, args []string) int {
 	if err := checkWSFlags(*wsListen, *wsPath, *wsCert, *wsKey, *wsRealIP, *wsMax); err != nil {
 		env.Errorf("signal: %v", err)
 		return cli.ExitUsage
+	}
+	if u, err := checkWSURL(*wsURL, *wsListen, *wsPath); err != nil {
+		env.Errorf("signal: %v", err)
+		return cli.ExitUsage
+	} else {
+		*wsURL = u
 	}
 	if *printFW {
 		plan, err := firewallPlanFor(*listen, *alt, *relay, ports, *wsListen)
@@ -495,6 +510,7 @@ func runSignal(ctx context.Context, env *cli.Env, args []string) int {
 		DataDir:  dir,
 		Logger:   logger,
 		Limits:   Limits{MaxIDs: *maxIDs, MaxConns: *maxConns},
+		WSURL:    *wsURL,
 	})
 	if err != nil {
 		env.Errorf("signal: %v", err)
@@ -548,7 +564,7 @@ func runSignal(ctx context.Context, env *cli.Env, args []string) int {
 
 	if *wsListen != "" {
 		stopWS, err := startWS(ctx, srv, wsOptions{listen: *wsListen, path: *wsPath, cert: *wsCert, key: *wsKey,
-			realIP: *wsRealIP, maxConns: *wsMax, udpListen: mainConn.LocalAddr()}, env.Stdout, logger)
+			realIP: *wsRealIP, maxConns: *wsMax, url: *wsURL, udpListen: mainConn.LocalAddr()}, env.Stdout, logger)
 		if err != nil {
 			mainConn.Close()
 			if altConn != nil {

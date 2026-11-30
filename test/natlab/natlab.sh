@@ -235,8 +235,10 @@ start_services() {
 	ip netns exec sd-inet env REMOHOP_CONFIG_DIR="$LAB/cfg-signal" \
 		"$REMOHOP" signal --listen $SIGNAL --data "$LAB/cfg-signal" ${RELAY:+--relay} ${WS:+--ws-listen 100.64.0.1:8080} ${SIGNAL_FLAGS:-} >"$LAB/signal.log" 2>&1 </dev/null &
 	sleep 1
-	ip netns exec sd-host env REMOHOP_CONFIG_DIR="$LAB/cfg-host" ${HOST_WS:+REMOHOP_SIGNAL_WS=$WSURL} \
-		"$REMOHOP" -v host --signal $SIGNAL --password $PASSWORD >"$LAB/host.log" 2>&1 </dev/null &
+	# HOST_SIGNAL names the server to the host otherwise than by address,
+	# HOST_ENV adds to its environment.
+	ip netns exec sd-host env REMOHOP_CONFIG_DIR="$LAB/cfg-host" ${HOST_WS:+REMOHOP_SIGNAL_WS=$WSURL} ${HOST_ENV:-} \
+		"$REMOHOP" -v host --signal "${HOST_SIGNAL:-$SIGNAL}" --password $PASSWORD >"$LAB/host.log" 2>&1 </dev/null &
 	local i
 	for i in $(seq 1 100); do
 		grep -q 'ID:' "$LAB/host.log" 2>/dev/null && break
@@ -1030,7 +1032,7 @@ hard_up() {
 	local n
 	for n in sd-cli sd-host sd-natA sd-natB sd-inet; do
 		mkdir -p "/etc/netns/$n"
-		printf '127.0.0.1\tlocalhost\n100.64.0.1\tsignal.lab\n192.168.2.1\tproxy.lab portal.lab\n' >"/etc/netns/$n/hosts"
+		printf '127.0.0.1\tlocalhost\n100.64.0.1\tsignal.lab bridge.lab\n192.168.2.1\tproxy.lab portal.lab\n' >"/etc/netns/$n/hosts"
 		echo 'nameserver 127.0.0.1' >"/etc/netns/$n/resolv.conf"
 	done
 	PROXY_PID=
@@ -1162,7 +1164,7 @@ new_address() {
 
 test_hard() {
 	: >"$MATRIX"
-	"$LABPROXY" gen "$PKI" signal.lab
+	"$LABPROXY" gen "$PKI" signal.lab bridge.lab
 	"$LABPROXY" gen "$CORP"
 	local wss="--ws-listen 100.64.0.1:443 --ws-tls-cert $PKI/signal.lab.pem --ws-tls-key $PKI/signal.lab-key.pem"
 	local trust="SSL_CERT_FILE=$PKI/ca.pem" bridge="REMOHOP_SIGNAL_WS=$WSS" byname="REMOHOP_SIGNAL=signal.lab:21116"
@@ -1210,8 +1212,27 @@ test_hard() {
 		say "hard networks: no UDP out of the client's network"
 		hard_up cone; RELAY=1 SIGNAL_FLAGS=$wss start_services
 		block_udp sd-natB 100.64.0.1:443
-		measure "UDP blocked, only TCP 443 out, bridge configured" 'relayed path \(websocket\)' $bridge $trust
-		measure "UDP blocked, only TCP 443 out, server set by name only" gap $byname $trust
+		WITHIN=2500 measure "UDP blocked, only TCP 443 out, bridge configured" 'relayed path \(websocket\)' $bridge $trust
+		# Nothing but the server's name is configured: the bridge is found
+		# at that name, port 443.
+		WITHIN=2500 measure "UDP blocked, only TCP 443 out, server set by name only" 'relayed path \(websocket\)' $byname $trust
+		# The server is known by address and says where its bridge is
+		# (--ws-url): a client that reached it over UDP once finds the
+		# bridge when UDP is blocked later.
+		hard_up cone
+		RELAY=1 SIGNAL_FLAGS="--ws-listen 100.64.0.1:443 --ws-tls-cert $PKI/bridge.lab.pem --ws-tls-key $PKI/bridge.lab-key.pem --ws-url wss://bridge.lab/remohop/v1/udp" start_services
+		check "a dial over UDP, on which the server announces its bridge" cli env REMOHOP_PASSWORD=$PASSWORD $trust "$REMOHOP" "$ID" ping -c 1
+		if grep -q 'wss://bridge.lab/remohop/v1/udp' "$LAB/cfg-cli/bridges.json" 2>/dev/null; then ok "the client remembers the announced bridge"; else fail "the announced bridge was not remembered"; fi
+		block_udp sd-natB 100.64.0.1:443
+		WITHIN=2500 measure "UDP blocked later, server set by address, bridge announced" 'relayed path \(websocket\)' $trust
+		# The host's network is the one without UDP, and the host knows
+		# the server by name only: it registers through the bridge it
+		# finds, and a client on UDP reaches it through the relay.
+		hard_up cone
+		block_udp sd-natA 100.64.0.1:443
+		HOST_SIGNAL=signal.lab:21116 HOST_ENV=$trust RELAY=1 SIGNAL_FLAGS=$wss start_services
+		if grep -q 'through its websocket bridge' "$LAB/host.log"; then ok "a host without UDP, set up by name only, registered through the bridge it found"; else fail "host registration through a found bridge"; tail -3 "$LAB/host.log"; fi
+		WITHIN=2500 measure "host without UDP (server set by name only), client on UDP" 'relayed path'
 	fi
 
 	if hard_section proxy; then

@@ -80,19 +80,34 @@ type HostReport struct {
 
 // SignalReport is the rendezvous server.
 type SignalReport struct {
-	Server     string `json:"server,omitempty"`
-	Pinned     bool   `json:"pinned"`
-	Bridge     string `json:"bridge,omitempty"`
-	Checked    bool   `json:"checked"`
-	Reachable  bool   `json:"reachable"`
-	NAT        string `json:"nat,omitempty"`
-	Error      string `json:"error,omitempty"`
-	RelayLocal bool   `json:"relay_allowed"`
+	Server string `json:"server,omitempty"`
+	Pinned bool   `json:"pinned"`
+	Bridge string `json:"bridge,omitempty"`
+	// BridgeFound is how the bridge is known when it is not configured:
+	// "announced" by the server earlier, or "guessed" at the server's
+	// own name (see internal/signal, bridge.go). BridgeChecked says the
+	// bridge was tried, BridgeReachable that it answered, BridgeError why
+	// not.
+	BridgeFound     string `json:"bridge_found,omitempty"`
+	BridgeChecked   bool   `json:"bridge_checked,omitempty"`
+	BridgeReachable bool   `json:"bridge_reachable,omitempty"`
+	BridgeError     string `json:"bridge_error,omitempty"`
+	Checked         bool   `json:"checked"`
+	Reachable       bool   `json:"reachable"`
+	NAT             string `json:"nat,omitempty"`
+	Error           string `json:"error,omitempty"`
+	RelayLocal      bool   `json:"relay_allowed"`
 	// PinMismatch: the server presented another key than signal-pin.
 	PinMismatch bool `json:"pin_mismatch,omitempty"`
 	// WrongServer: something answered at the address, but not a
 	// rendezvous server.
 	WrongServer bool `json:"wrong_server,omitempty"`
+}
+
+// bridgeWorks reports whether the websocket bridge is a way to the server:
+// there is one, and it answered if it was tried.
+func (s SignalReport) bridgeWorks() bool {
+	return s.Bridge != "" && (!s.BridgeChecked || s.BridgeReachable)
 }
 
 // ScreenReport is what screen sharing to helpers needs here.
@@ -162,7 +177,7 @@ func run(ctx context.Context, env *cli.Env, args []string) int {
 		switch {
 		case r.Signal.Server == "" && r.Signal.Bridge == "":
 			down = "no rendezvous server is configured (see the advice)"
-		case r.Signal.Checked && !r.Signal.Reachable && r.Signal.Bridge == "":
+		case r.Signal.Checked && !r.Signal.Reachable && !r.Signal.bridgeWorks():
 			down = "the rendezvous server does not answer (see above)"
 		}
 		r.Target = CheckTarget(ctx, target, env.Globals.Signal, *offline || down != "")
@@ -197,7 +212,7 @@ func Collect(ctx context.Context, signalOverride string, offline bool) (*Report,
 	addr, sopts, rerr := signal.Resolve(signalOverride)
 	switch {
 	case rerr == nil:
-		r.Signal.Server, r.Signal.Pinned, r.Signal.Bridge = addr, sopts.Pin != "", sopts.WS
+		r.Signal.Server, r.Signal.Pinned, r.Signal.Bridge, r.Signal.BridgeFound = addr, sopts.Pin != "", sopts.WS, sopts.WSFound
 	case errors.Is(rerr, signal.ErrNotConfigured):
 		// Said by "none configured" and the advice, which list the choices.
 	default:
@@ -233,6 +248,24 @@ func Collect(ctx context.Context, signalOverride string, offline bool) (*Report,
 			sock.Close()
 		} else {
 			r.Signal.Error = err.Error()
+		}
+	}
+	if !offline && rerr == nil && sopts.UseWS() {
+		// The bridge is tried whether or not UDP answered: it is what
+		// this machine falls back to in the next network that blocks UDP.
+		r.Signal.BridgeChecked = true
+		if wc, err := sopts.NewBridge(nil); err == nil {
+			cctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+			err = wc.Connect(cctx)
+			cancel()
+			wc.Close()
+			if err == nil {
+				r.Signal.BridgeReachable = true
+			} else {
+				r.Signal.BridgeError = err.Error()
+			}
+		} else {
+			r.Signal.BridgeError = err.Error()
 		}
 	}
 	if f, err := desktop.FindFFmpeg(); err == nil {
@@ -284,13 +317,25 @@ func advise(r *Report) []string {
 	case r.Signal.WrongServer:
 		out = append(out, "Something answers at the rendezvous server's address, but it is not a RemoHop rendezvous server (see the problem above). "+
 			"Check the address and port: `remohop config get signal`.")
-	case r.Signal.Checked && !r.Signal.Reachable && r.Signal.Bridge == "":
+	case r.Signal.Checked && !r.Signal.Reachable && !r.Signal.bridgeWorks():
+		bridge := "Only if this network lets nothing but HTTPS out, use the server's websocket bridge as the last resort " +
+			"(`remohop config set signal-ws wss://...`)."
+		switch {
+		case r.Signal.Bridge != "" && r.Signal.BridgeFound == signal.BridgeGuessed:
+			bridge = "If this network lets nothing but HTTPS out: the server's websocket bridge was looked for at " + r.Signal.Bridge +
+				" (its own name, port 443) and not found there. Its operator can serve it there or say where it is (`remohop signal --ws-url`), " +
+				"or set it here: `remohop config set signal-ws wss://...`."
+		case r.Signal.Bridge != "":
+			bridge = "Its websocket bridge " + r.Signal.Bridge + " does not answer either: " + r.Signal.BridgeError + "."
+		}
 		out = append(out, fmt.Sprintf("The rendezvous server %s does not answer. Check, in this order: the address and port "+
 			"(`remohop config get signal`); that `remohop signal` is running there; that its firewall and its cloud provider's let UDP %s in "+
-			"(`remohop signal --print-firewall` on the server prints the commands). Only if this network lets nothing but HTTPS out, "+
-			"use the server's websocket bridge as the last resort (`remohop config set signal-ws wss://...`).", r.Signal.Server, udpPorts(r.Signal.Server)))
+			"(`remohop signal --print-firewall` on the server prints the commands). %s", r.Signal.Server, udpPorts(r.Signal.Server), bridge))
 	case r.Signal.Checked && !r.Signal.Reachable:
 		out = append(out, "The rendezvous server does not answer over UDP; connections will use its websocket bridge and therefore its relay.")
+	case r.Signal.Checked && r.Signal.BridgeChecked && !r.Signal.BridgeReachable && r.Signal.BridgeFound != signal.BridgeGuessed:
+		out = append(out, "The rendezvous server answers over UDP, but its websocket bridge "+r.Signal.Bridge+" does not ("+r.Signal.BridgeError+
+			"): in a network that blocks UDP this machine would not get through.")
 	}
 	if r.Screen.FFmpegError != "" {
 		out = append(out, "Helpers cannot see this machine's screen live: "+r.Screen.FFmpegError+
@@ -372,7 +417,23 @@ func Print(w io.Writer, r *Report) {
 		kv("server", "none configured")
 	}
 	if r.Signal.Bridge != "" {
-		kv("bridge", r.Signal.Bridge)
+		how := ""
+		switch r.Signal.BridgeFound {
+		case signal.BridgeAnnounced:
+			how = " (not configured: announced by the server)"
+		case signal.BridgeGuessed:
+			how = " (not configured: the usual place for this server)"
+		}
+		kv("bridge", r.Signal.Bridge+how)
+		switch {
+		case !r.Signal.BridgeChecked:
+		case r.Signal.BridgeReachable:
+			kv("over the bridge", "reachable (for networks without UDP; sessions through it are relayed)")
+		case r.Signal.BridgeFound == signal.BridgeGuessed:
+			kv("over the bridge", "none found there: "+r.Signal.BridgeError)
+		default:
+			kv("over the bridge", "no answer: "+r.Signal.BridgeError)
+		}
 	}
 	if r.Signal.Checked {
 		if r.Signal.Reachable {

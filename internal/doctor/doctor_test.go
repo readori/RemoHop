@@ -45,6 +45,28 @@ func TestAdvice(t *testing.T) {
 		t.Errorf("unreachable on another port: %s", a)
 	}
 
+	// The bridge: guessed and not there, found and working, configured
+	// and down.
+	r = base()
+	r.Signal = SignalReport{Server: "rv.example.net", Checked: true, Bridge: "wss://rv.example.net/remohop/v1/udp",
+		BridgeFound: signal.BridgeGuessed, BridgeChecked: true, BridgeError: "connection refused"}
+	if a := joined(advise(r)); !strings.Contains(a, "does not answer") || !strings.Contains(a, "--ws-url") || !strings.Contains(a, "not found there") {
+		t.Errorf("unreachable, no bridge at the usual place: %s", a)
+	}
+	r.Signal.BridgeReachable, r.Signal.BridgeError = true, ""
+	if a := joined(advise(r)); !strings.Contains(a, "will use its websocket bridge") || strings.Contains(a, "address and port") {
+		t.Errorf("UDP blocked, bridge found: %s", a)
+	}
+	r.Signal = SignalReport{Server: "rv.example.net", Checked: true, Reachable: true, Bridge: "wss://b.example.net/remohop/v1/udp",
+		BridgeChecked: true, BridgeError: "407 Proxy Authentication Required"}
+	if a := joined(advise(r)); !strings.Contains(a, "answers over UDP, but its websocket bridge") || !strings.Contains(a, "407") {
+		t.Errorf("UDP fine, configured bridge down: %s", a)
+	}
+	r.Signal.BridgeFound = signal.BridgeGuessed
+	if a := joined(advise(r)); strings.Contains(a, "websocket") {
+		t.Errorf("UDP fine, no bridge at the usual place is nothing to report: %s", a)
+	}
+
 	r = base()
 	r.Signal = SignalReport{Server: "rv.example.net", Pinned: true}
 	r.Screen.FFmpegError = "ffmpeg not found on the host: screen sharing needs ffmpeg."

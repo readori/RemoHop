@@ -45,7 +45,8 @@ CI 运行器、云容器和企业网络经常封锁 UDP，只放行 HTTPS，有�
 
 ```bash
 remohop signal --relay --relay-ports 40000-40099 \
-    --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP
+    --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP \
+    --ws-url wss://relay.example.com/remohop/v1/udp
 ```
 
 通过 Cloudflare Tunnel 对外提供（UDP 端口照旧开放，只有这个桥走隧道）。`cloudflared` 的 `config.yml`：
@@ -66,7 +67,11 @@ remohop config set signal relay.example.com:21116        # 和以前一样，用
 remohop config set signal-ws wss://relay.example.com/remohop/v1/udp
 ```
 
-- 设置了 `signal-ws` 时，如果 4 秒内 UDP 汇合没有应答，`remohop` 和 `remohop host` 会改走这个桥。`REMOHOP_TRANSPORT=ws`（或 `remohop config set signal-transport ws`）直接跳过 UDP 尝试；`REMOHOP_TRANSPORT=udp` 从不使用桥。`REMOHOP_SIGNAL_WS` 覆盖 URL。只配置了 `signal-ws` 的机器只用桥。
+- UDP 汇合没有应答时，`remohop` 和 `remohop host` 会改走这个桥，而且不必先把 UDP 等到超时：0.3 秒没有应答就同时去连桥，桥连上之后 UDP 最多再等到开始后约 1 秒（网络慢时更久，最长 4 秒），所以在没有 UDP 的网络里第一次连接大约只要 1 秒。UDP 可用的网络里根本不会碰桥。`REMOHOP_TRANSPORT=ws`（或 `remohop config set signal-transport ws`）直接跳过 UDP 尝试；`REMOHOP_TRANSPORT=udp` 从不使用桥。`REMOHOP_SIGNAL_WS` 覆盖 URL。只配置了 `signal-ws` 的机器只用桥。
+- **机器会自己找到桥。** 满足下面任意一条就不需要设置 `signal-ws`；桌面应用和快速协助只设置服务器地址，靠的就是这两条：
+  - 桥位于 `wss://NAME/remohop/v1/udp`（443 端口），`NAME` 是机器所知道的服务器名字（`signal`）。没有配置桥的机器会到这里找。用 IP 地址配置的服务器没有这样的位置。
+  - 服务器自己说明桥在哪里：给 `remohop signal` 加上 `--ws-url wss://relay.example.com/remohop/v1/udp`。每台通过 UDP 连上过服务器的机器都会记住这个地址（按服务器分别记在配置目录的 `bridges.json` 里），以后 UDP 被封时就用它。从未通过 UDP 连上过服务器的机器无从得知，这种情况靠第一条或 `signal-ws`。只能公布默认路径的 `wss://` 地址；使用其他路径（`--ws-path`）的桥要在机器上手动配置。
+- 使用 Cloudflare Tunnel 时，桥有自己的主机名（UDP 端口不能走隧道，所以服务器用于 UDP 的名字是另一个）：请使用 `--ws-url`。Cloudflare Access 令牌（`signal-ws-access-id`）只会发给用 `signal-ws` 配置的桥，绝不会发给这样找到的桥。
 - 桥遵循 `HTTPS_PROXY`、`HTTP_PROXY` 和 `NO_PROXY`（CONNECT 方式；代理认证写成 `http://USER:PASSWORD@proxy:port`）。
 - 经过桥无法打洞，所以这类会话总是走服务器的中继，中继必须开启（`--relay`）。`remohop <ID> ping` 显示 `relayed path (websocket)`，`remohop host status` 显示 `over its websocket bridge`。加密、密码交换和服务器公钥固定都和 UDP 完全一样：桥和 Cloudflare 只能看到 QUIC 密文。
 - `--ws-real-ip-header CF-Connecting-IP` 让按地址的限额使用 Cloudflare 传来的客户端地址；不加的话所有客户端都算作隧道自己的地址。`--ws-tls-cert`/`--ws-tls-key` 可以不经隧道直接提供 `wss://`。`--ws-max-conns`（默认 512，每个地址 32）限制同时打开的桥连接数。

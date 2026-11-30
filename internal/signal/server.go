@@ -70,6 +70,11 @@ type Config struct {
 	// Accounts, if not nil, offers accounts (see accounts.go). Off by
 	// default.
 	Accounts *AccountsConfig
+	// WSURL, if set, is the public URL of the server's websocket bridge
+	// (wsdgram.Advertised), announced to every peer that registers or
+	// asks for an introduction, so that peers find the bridge without
+	// being configured for it (bridge.go).
+	WSURL string
 }
 
 // RelayConfig bounds the relay service. Zero fields take the defaults
@@ -909,7 +914,7 @@ func (s *Server) handleRegister(c *serverConn, st *quic.Stream, req *request, fa
 	if s.accounts != nil {
 		s.accounts.deviceSeen(key)
 	}
-	writeMsg(st, response{OK: true, ID: id, You: c.peerAddr().String(), AltPort: int(s.altPort.Load())})
+	writeMsg(st, response{OK: true, ID: id, You: c.peerAddr().String(), AltPort: int(s.altPort.Load()), WS: s.cfg.WSURL})
 }
 
 // handlePresence tells a client which of the IDs it names are online. It
@@ -1062,6 +1067,7 @@ func (s *Server) handleConnect(c *serverConn, st *quic.Stream, req *request, fai
 		Peer:    &peerInfo{Reflexive: host.peerAddr().String(), Local: formatCandidates(hostLocal), NAT: cleanNAT(answer.NAT), Via: host.via()},
 		You:     c.peerAddr().String(),
 		AltPort: int(s.altPort.Load()),
+		WS:      s.cfg.WSURL,
 		Relay:   s.cfg.Relay != nil,
 	})
 }

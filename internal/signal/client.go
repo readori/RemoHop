@@ -49,11 +49,24 @@ type Options struct {
 	// Empty means auto.
 	Transport string
 
+	// WSFound says how WS was found when it was not configured:
+	// BridgeAnnounced or BridgeGuessed (bridge.go); empty for a configured
+	// one. A guessed bridge may well not exist, which is then no error of
+	// its own.
+	WSFound string
+
 	// HintDir is the configuration directory where Connect remembers that
 	// UDP to the server is blocked from the current network (see
-	// UDPBlocked); empty remembers in memory only.
+	// UDPBlocked), and Dial the bridge the server announces; empty
+	// remembers in memory only.
 	HintDir string
 }
+
+// How a bridge that was not configured was found (Options.WSFound).
+const (
+	BridgeAnnounced = "announced"
+	BridgeGuessed   = "guessed"
+)
 
 // Client is a connection to a rendezvous server, made from a peer's shared
 // socket.
@@ -64,6 +77,10 @@ type Client struct {
 	key    ed25519.PublicKey
 	// bridged: the connection runs over the websocket bridge.
 	bridged bool
+	// addr is the server as it was named to Dial and hintDir where what
+	// it announces is remembered (Options.HintDir).
+	addr    string
+	hintDir string
 
 	// OnRelay, set by a host before ServeOffers, is called when the server
 	// has opened a relay for an earlier offer (identified by its nonce)
@@ -130,7 +147,8 @@ func Dial(ctx context.Context, sock *nat.Socket, addr string, opts Options) (*Cl
 	}
 
 	ap := ua.AddrPort()
-	c := &Client{sock: sock, server: netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port()), natCh: make(chan nat.Type, 1), bridged: bridged}
+	c := &Client{sock: sock, server: netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port()), natCh: make(chan nat.Type, 1), bridged: bridged,
+		addr: addr, hintDir: opts.HintDir}
 	// Measure the NAT now, alongside the handshake: the result has to be
 	// in hand before an introduction is requested, both to send it along
 	// and because punching can change what a NAT answers. Through the
@@ -248,6 +266,16 @@ func (c *Client) roundTrip(ctx context.Context, fn func(st *quic.Stream) error) 
 	return nil
 }
 
+// noteBridge remembers the bridge the server announced in an answer (none
+// if ws is empty), for the day UDP to it is blocked. Only what was heard
+// over UDP counts: through the bridge the server has no name here, and the
+// bridge is evidently known.
+func (c *Client) noteBridge(ws string) {
+	if !c.bridged {
+		noteBridge(c.hintDir, c.addr, ws)
+	}
+}
+
 // Registration is what the server tells a registered host.
 type Registration struct {
 	ID        string         // the host's 9-digit ID
@@ -295,6 +323,7 @@ func (c *Client) Register(ctx context.Context, id *auth.Identity) (*Registration
 	}
 	reg := &Registration{ID: resp.ID, Alt: c.alt(resp.AltPort)}
 	reg.Reflexive, _ = parseAddr(resp.You)
+	c.noteBridge(resp.WS)
 	c.watching.Do(func() { go c.watch() })
 	return reg, nil
 }
@@ -574,6 +603,7 @@ func (c *Client) Connect(ctx context.Context, id string, local []netip.AddrPort,
 	}
 	in := &Introduction{Nonce: resp.Nonce, Peer: peer, Alt: c.alt(resp.AltPort), RelayOffered: resp.Relay}
 	in.Reflexive, _ = parseAddr(resp.You)
+	c.noteBridge(resp.WS)
 	return in, nil
 }
 

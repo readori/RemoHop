@@ -776,14 +776,17 @@ func (h *Host) dialSignal(ctx context.Context) (*signal.Client, *nat.Socket, err
 	opts := h.cfg.SignalOptions
 	var udpErr error
 	if opts.UseUDP() {
-		dctx, cancel := context.WithTimeout(ctx, opts.UDPWait(full))
-		c, err := signal.Dial(dctx, h.sock, h.cfg.Signal, opts)
-		cancel()
-		if err == nil || h.wc == nil || ctx.Err() != nil {
+		// Over UDP, unless UDP stays silent while the bridge answers
+		// (signal.DialOrBridge); the bridge is the host's own, h.wc.
+		if h.wc == nil {
+			opts.WS = ""
+		}
+		c, wc, err := signal.DialOrBridge(ctx, h.sock, h.cfg.Signal, opts, full, h.wc, h.log)
+		if wc == nil {
 			return c, h.sock, err
 		}
 		udpErr = err
-		h.log.Debug("rendezvous server not reachable over UDP; trying its websocket bridge", "err", err)
+		h.log.Debug("rendezvous server not reachable over UDP; going through its websocket bridge", "err", err)
 	}
 	if h.wc == nil {
 		return nil, nil, errors.New("no websocket bridge configured")
