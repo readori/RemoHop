@@ -1,0 +1,101 @@
+# Hard networks: what connects, over what, and how fast
+
+RemoHop connects two machines directly when it can and through the rendezvous server's relay when it cannot. This page lists the network classes where that is hardest, what a first connection ends up on in each, and how long it takes. The numbers come from the NAT lab, which anyone can run. Classes that do not connect are listed as plainly as those that do.
+
+[how-it-works.md](en/how-it-works.md) explains the mechanisms; [troubleshooting.md](troubleshooting.md) is for a connection that fails on your own network.
+
+## How it is measured
+
+```bash
+sudo test/natlab/natlab.sh hard                     # every class, 3 dials each
+sudo NATLAB_RUNS=5 NATLAB_HARD=nat,proxy test/natlab/natlab.sh hard
+```
+
+The lab runs the real `remohop` binary in Linux network namespaces: a host and a client, each behind its own kernel NAT router and its own provider router, and a rendezvous server on the "Internet" between them. For this mode a small middlebox (`test/natlab/labproxy`) plays what an enterprise network puts in the way: an HTTP CONNECT proxy that tunnels only to port 443 and can ask for Basic, NTLM (NTLMv2, verified) or Negotiate authentication, a TLS-inspecting proxy with its own CA, and a captive portal.
+
+- A **dial** is `remohop ID ping -c 1` with a password, from a client that remembers nothing of earlier dials (the relay and UDP-blocked hints are removed first). The **time** is the whole command, from its start to its end: rendezvous, the path, the login and one round trip. The lab's links have no latency, so times are what RemoHop itself adds: waits and timeouts. Add your round trips to them.
+- A **rebinding** row is a 12-second shell session that prints a line every 100 ms while a NAT is given a new public address 3 seconds in. It says whether all 120 lines arrived and how long the longest silence was.
+- Sections: `nat`, `loss`, `udp`, `proxy`, `tls`, `captive`, `rebind` (`NATLAB_HARD`, comma-separated). `NATLAB_MATRIX=FILE` keeps the table as tab-separated values.
+- The mode runs in CI with the rest of the lab. A class that is known not to connect is printed as `gap` and does not fail the run; a class that connects must keep connecting, on the expected path.
+
+## The matrix
+
+Five dials per class; median time. "Relay" means the server was started with `--relay`; nothing is relayed on a server without it.
+
+### NAT combinations
+
+| Class | In the real world | First dial | Time |
+|---|---|---|---|
+| cone ↔ cone | two home routers | punched, 5/5 | 40 ms |
+| cone ↔ cone, the host's NAT four hops out | a host in an office network (the firewall sits behind switches and core routers) or behind a carrier-grade NAT deep in a provider's network | punched, 5/5 | 2070 ms |
+| the same, relay | | **relayed**, 5/5 (a direct path exists; the session moves to it about 5 s later) | 1540 ms |
+| carrier-grade NAT on both sides | each side behind a home router and its provider's NAT | punched, 5/5 | 35 ms |
+| cone host ↔ symmetric client (random ports) | a client on a mobile network or behind an enterprise firewall | **none**, 0/5 | fails after 4030 ms |
+| the same, relay | | relayed, 5/5 | 1535 ms |
+| symmetric host ↔ cone client | the reverse | **none**, 0/5 | fails after 4030 ms |
+| the same, relay | | relayed, 5/5 | 1540 ms |
+| symmetric ↔ symmetric | both sides on mobile networks or enterprise firewalls | **none**, 0/5 | fails after 1235 ms |
+| the same, relay | | relayed, 5/5 | 40 ms |
+| cone ↔ cone, 20 % packet loss | a bad Wi-Fi or mobile link | punched, 5/5 | 1030 ms |
+
+The lab's symmetric NAT hands out ports at random. One that hands them out in sequence is punched by port prediction (see [how-it-works.md](en/how-it-works.md)); the kernel has no such NAT, so that case is covered by the tests on the simulated network (`internal/nat`, `TestPunchMatrix`) instead.
+
+### No UDP, proxies, inspection
+
+In all of these the client's network lets no UDP out (DNS aside), so the session runs through the server's websocket bridge and relay, both of which the server's operator must have switched on.
+
+| Class | In the real world | First dial | Time |
+|---|---|---|---|
+| UDP blocked, TCP 443 out, bridge configured (`signal-ws`) | a guest or office network that allows web traffic only | relayed over the bridge, 5/5 | 4050 ms |
+| UDP blocked, TCP 443 out, server set by name only | the same network, a machine set up as the desktop app does it: `signal` is set, `signal-ws` is not | **none**, 0/5 | fails after 5060 ms |
+| HTTP proxy (`HTTPS_PROXY`), no authentication | an office network where only the proxy reaches the Internet | relayed over the bridge, 5/5 | 4060 ms |
+| HTTP proxy, Basic authentication | | relayed over the bridge, 5/5 | 4060 ms |
+| HTTP proxy, NTLM authentication | a Windows-centred office network | **none**, 0/5 | fails after 4030 ms |
+| HTTP proxy, Negotiate authentication (NTLM inside) | | **none**, 0/5 | fails after 4030 ms |
+| HTTP proxy, Negotiate authentication (Kerberos only) | | **none**, 0/5 | fails after 4030 ms |
+| TLS-inspecting proxy, its CA trusted by the machine | a managed machine in a network that decrypts HTTPS | relayed over the bridge, 5/5 | 4060 ms |
+| TLS-inspecting proxy, its CA not trusted | an unmanaged machine in such a network | **none**, 0/5 (by design: the bridge's TLS is not to be trusted to a stranger; the session inside would still be end-to-end encrypted, but RemoHop does not weaken the check) | fails after 4040 ms |
+| TLS inspection that refuses WebSocket | an inspection that lets only plain HTTP requests through | **none**, 0/5 | fails after 4050 ms |
+| captive portal | hotel or airport Wi-Fi before signing in | **none**, 0/5 (nothing can connect until you sign in) | fails after 4040 ms |
+
+About four of the seconds in every row that connects are the wait for UDP to answer before the bridge is tried. The dials after the first remember that UDP is blocked (for five minutes per network) and take well under a second.
+
+### A NAT that changes under a running session
+
+| Class | In the real world | Session | Longest silence |
+|---|---|---|---|
+| the client's NAT takes a new public address, punched session | a router that reconnects to its provider, a mobile network that reassigns the address | **lost** (29 of 120 lines) | until the session times out |
+| the host's NAT takes a new public address, punched session | the same on the host's side | **lost** (29 of 120 lines) | until the session times out |
+| the client's NAT takes a new public address, relayed session | | **lost** (30 of 120 lines) | until the session times out |
+
+A change of the machine's own address (Wi-Fi to mobile data, a new DHCP lease) is a different case: QUIC follows it by itself when the other side's NAT lets the new address in.
+
+### Not in the lab
+
+- **IPv6-only networks with NAT64/DNS64.** The lab's kernel NATs are IPv4. The translation is covered by unit tests (`internal/nat/nat64_test.go`, `internal/dial/nat64_test.go`) with a simulated NAT64; it has been used on real networks only on iOS.
+- **Symmetric NATs with sequential ports**, see above.
+- **Latency.** The lab's links add none.
+
+## Compared with Tailscale
+
+Tailscale is the yardstick for reaching machines in hard networks. The mechanisms side by side, as of this page:
+
+| | Tailscale | RemoHop |
+|---|---|---|
+| Fallback when no direct path exists | DERP relays over HTTPS on port 443, always available, run by Tailscale | the rendezvous server's relay, only where its operator enabled it, with a per-session cap and a monthly budget |
+| Without UDP | DERP is TCP | websocket bridge to the same relay, where the operator enabled it and the client knows its URL |
+| HTTP proxy | environment and system settings, PAC on some systems; Basic, and on Windows the logged-on user's NTLM/Negotiate | `HTTPS_PROXY`/`NO_PROXY` from the environment; Basic |
+| Time to the first byte when UDP is blocked | DERP is connected from the start | waits 4 s for UDP on the first dial |
+| Hard NAT ↔ easy NAT | probing many ports at once (the "birthday paradox" of its NAT traversal write-up), else DERP | port prediction for sequential allocators, else the relay |
+| Router port mapping | UPnP, NAT-PMP, PCP | UPnP, NAT-PMP, PCP |
+| IPv6 | yes | one global address per peer; NAT64 on IPv6-only networks |
+| From relay to direct | continuous, both directions | the client retries in the background and moves the session |
+| A path that dies under a session | falls back to DERP at once, finds a new path | the session is lost |
+| Diagnosis | `tailscale netcheck` | `remohop doctor` |
+
+## For whoever runs the rendezvous server
+
+Everything in the second table needs two things switched on at the server, both off by default ([self-hosting.md](en/self-hosting.md), [public-server.md](public-server.md)):
+
+- `--relay` (with `--relay-ports`): the relay. Without it, the classes marked "relay" above do not connect, and neither does anything through the bridge.
+- `--ws-listen` (behind a TLS-terminating tunnel, or with `--ws-tls-cert`/`--ws-tls-key`): the websocket bridge, on TCP 443. Without it, a network without UDP cannot reach the server at all.
