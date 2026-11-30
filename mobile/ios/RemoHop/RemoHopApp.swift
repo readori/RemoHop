@@ -1,6 +1,60 @@
+import AppIntents
 import Network
 import SwiftUI
 import UIKit
+
+extension Notification.Name {
+    /// Posted (on the main thread) to open Settings → Share this screen.
+    static let remohopOpenShareScreen = Notification.Name("remohop.openShareScreen")
+}
+
+/// The Home Screen quick action and the Siri shortcut that open the
+/// sharing page at once.
+enum ShareShortcut {
+    static let type = "com.remohop.app.share-screen"
+
+    static func handles(_ type: String) -> Bool { type == Self.type }
+
+    /// A request that came before an AppModel was observing.
+    @MainActor static var pending = false
+    /// Whether an AppModel is observing the notification.
+    @MainActor static var observing = false
+
+    /// Asks the app to open the sharing page: posts the notification, or
+    /// remembers the request until the AppModel exists.
+    @MainActor
+    static func request() {
+        if observing {
+            NotificationCenter.default.post(name: .remohopOpenShareScreen, object: nil)
+        } else {
+            pending = true
+        }
+    }
+}
+
+/// "Share screen with RemoHop": opens the app on the sharing page.
+struct ShareScreenIntent: AppIntent {
+    static var title: LocalizedStringResource = "Share this screen"
+    static var openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        ShareShortcut.request()
+        return .result()
+    }
+}
+
+struct RemoHopShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: ShareScreenIntent(),
+            phrases: [
+                "Share screen with \(.applicationName)",
+                "用\(.applicationName)共享屏幕",
+            ]
+        )
+    }
+}
 
 @main
 struct RemoHopApp: App {
@@ -87,6 +141,14 @@ final class AppModel: ObservableObject {
         }
         pathMonitor.start(queue: DispatchQueue(label: "com.remohop.path"))
         // A screen-sharing request notification was tapped: its page.
+        shareShortcutObserver = NotificationCenter.default.addObserver(forName: .remohopOpenShareScreen, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.openShareScreen() }
+        }
+        ShareShortcut.observing = true
+        if ShareShortcut.pending {
+            ShareShortcut.pending = false
+            openShareScreen()
+        }
         sharePageObserver = NotificationCenter.default.addObserver(forName: BroadcastApprovals.openSharePage, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 self?.settingsPage = .shareScreen
@@ -96,6 +158,22 @@ final class AppModel: ObservableObject {
     }
 
     private var sharePageObserver: NSObjectProtocol?
+    private var shareShortcutObserver: NSObjectProtocol?
+
+    /// Opens Settings → Share this screen; an open sheet is closed and
+    /// opened again on the page.
+    func openShareScreen() {
+        if showSettings {
+            showSettings = false
+            DispatchQueue.main.async { [weak self] in
+                self?.settingsPage = .shareScreen
+                self?.showSettings = true
+            }
+        } else {
+            settingsPage = .shareScreen
+            showSettings = true
+        }
+    }
 
     private func networkChanged(_ desc: String) {
         defer { lastPath = desc }

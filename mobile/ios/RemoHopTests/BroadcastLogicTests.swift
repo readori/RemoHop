@@ -380,4 +380,43 @@ final class BroadcastLogicTests: XCTestCase {
         // A context with no entry of its own falls back to the plain translation.
         XCTAssertEqual(L10n.text("Password", context: "nowhere", lang: "zh"), "密码")
     }
+
+    // MARK: the share-screen shortcuts
+
+    func testShareShortcutHandlesOnlyItsType() {
+        XCTAssertTrue(ShareShortcut.handles("com.remohop.app.share-screen"))
+        XCTAssertFalse(ShareShortcut.handles("com.remohop.app.other"))
+        XCTAssertFalse(ShareShortcut.handles(""))
+    }
+
+    @MainActor
+    func testOpenShareScreenNotificationOpensThePage() async {
+        let model = AppModel()
+        model.openShareScreen()
+        XCTAssertEqual(model.settingsPage, .shareScreen)
+        XCTAssertTrue(model.showSettings)
+        // Already open: closed, then opened again on the next turn.
+        model.settingsPage = nil
+        model.openShareScreen()
+        XCTAssertFalse(model.showSettings)
+        await Task { @MainActor in }.value
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertTrue(model.showSettings)
+        XCTAssertEqual(model.settingsPage, .shareScreen)
+    }
+
+    @MainActor
+    func testShareShortcutPendingFlag() {
+        let was = (ShareShortcut.observing, ShareShortcut.pending)
+        defer { (ShareShortcut.observing, ShareShortcut.pending) = was }
+        ShareShortcut.observing = false
+        ShareShortcut.pending = false
+        ShareShortcut.request()
+        XCTAssertTrue(ShareShortcut.pending)
+    }
+
+    func testShareShortcutTitleIsTranslated() {
+        XCTAssertEqual(L10n.text("Share this screen", lang: "zh"), "共享此屏幕")
+        XCTAssertTrue(L10n.shareStrings.contains("Share this screen"))
+    }
 }

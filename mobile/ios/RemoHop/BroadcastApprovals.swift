@@ -43,6 +43,7 @@ enum BroadcastApprovals {
     static func languageChanged(_ choice: String) {
         AppGroup.defaults?.set(choice, forKey: AppGroup.languageKey)
         BroadcastStrings.registerCategory(lang: L10n.resolve(AppLanguage(rawValue: choice) ?? .system))
+        DispatchQueue.main.async { AppDelegate.refreshShortcutItems() }
     }
 }
 
@@ -52,7 +53,25 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         BroadcastApprovals.languageChanged(L10n.choice.rawValue)
+        Self.refreshShortcutItems()
         return true
+    }
+
+    /// The dynamic Home Screen quick action (titled in the app's language).
+    static func refreshShortcutItems() {
+        UIApplication.shared.shortcutItems = [
+            UIApplicationShortcutItem(type: ShareShortcut.type, localizedTitle: L("Share this screen"), localizedSubtitle: nil,
+                                      icon: UIApplicationShortcutIcon(systemImageName: "rectangle.on.rectangle"), userInfo: nil),
+        ]
+    }
+
+    /// Scenes get ShortcutSceneDelegate (quick actions arrive there); the
+    /// SwiftUI WindowGroup still makes the window.
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let config = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        config.delegateClass = ShortcutSceneDelegate.self
+        return config
     }
 
     /// A request while the app is open: shown as a banner too (the sharing
@@ -67,6 +86,25 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let content = response.notification.request.content
         BroadcastApprovals.handle(action: response.actionIdentifier, category: content.categoryIdentifier, userInfo: content.userInfo)
         completionHandler()
+    }
+}
+
+/// Receives the quick action: at a cold launch with the scene's connection
+/// options, otherwise in windowScene(_:performActionFor:).
+final class ShortcutSceneDelegate: UIResponder, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        if let item = connectionOptions.shortcutItem, ShareShortcut.handles(item.type) {
+            Task { @MainActor in ShareShortcut.request() }
+        }
+    }
+
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        guard ShareShortcut.handles(shortcutItem.type) else { completionHandler(false); return }
+        Task { @MainActor in
+            ShareShortcut.request()
+            completionHandler(true)
+        }
     }
 }
 
