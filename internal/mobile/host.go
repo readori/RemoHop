@@ -335,6 +335,15 @@ func (e waitingForOwner) Unwrap() []error { return []error{e.error, desktop.ErrW
 // until its owner allows screen recording (ScreenCapture.kt).
 const notSharingYet = "has not started screen sharing"
 
+// SetScreenCodec implements desktop.CodecSource: the hub says which codec
+// the next StartScreen must produce. It is kept for HostScreenCodec, which
+// the native encoder reads before it starts.
+func (screenProxy) SetScreenCodec(codec string) {
+	hostMu.Lock()
+	screenCodec = codec
+	hostMu.Unlock()
+}
+
 func (p screenProxy) StopScreen() {
 	if s := p.src(); s != nil {
 		s.StopScreen()
@@ -426,7 +435,39 @@ var hasInput atomic.Bool
 var (
 	screenEncoder = "mediacodec"
 	screenMaxFPS  = 60
+	// screenCodecs: what the native encoder offers; screenCodec: what the
+	// hub last asked it for.
+	screenCodecs = []string{"h264"}
+	screenCodec  = "h264"
 )
+
+// SetScreenCodecs lists the codecs the native encoder offers, comma
+// separated, with the desktop protocol's names ("h264", "hevc"). Unknown
+// names are ignored; an empty result means "h264". It applies from the next
+// StartHost.
+func SetScreenCodecs(list string) {
+	var out []string
+	for _, c := range strings.Split(list, ",") {
+		c = strings.ToLower(strings.TrimSpace(c))
+		if (c == "h264" || c == "hevc") && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	if len(out) == 0 {
+		out = []string{"h264"}
+	}
+	hostMu.Lock()
+	screenCodecs = out
+	hostMu.Unlock()
+}
+
+// HostScreenCodec is the codec the native encoder is to produce, "h264"
+// until the hub chooses otherwise (all viewers decode HEVC).
+func HostScreenCodec() string {
+	hostMu.Lock()
+	defer hostMu.Unlock()
+	return screenCodec
+}
 
 // SetScreenOptions names the native video encoder, as viewers see it (e.g.
 // "mediacodec" on Android, the default, or "videotoolbox" on iOS), and caps
@@ -478,7 +519,7 @@ func StartHost() error {
 		return nil
 	}
 	log := quietLogger()
-	screen := desktop.NewScreen(desktop.ScreenConfig{Source: screenProxy{}, Input: inputProxy{}, Encoder: screenEncoder, MaxFPS: screenMaxFPS, Logger: log})
+	screen := desktop.NewScreen(desktop.ScreenConfig{Source: screenProxy{}, Input: inputProxy{}, Encoder: screenEncoder, MaxFPS: screenMaxFPS, Codecs: slices.Clone(screenCodecs), Logger: log})
 	screen.SetScreenInfo(screenInfo[0], screenInfo[1], screenInfo[2])
 	run := &hostState{screen: screen, started: time.Now(), wake: make(chan struct{}, 1), firstSeen: map[int]bool{},
 		silent: map[int]bool{}, returning: map[int]bool{}, readmit: map[string]readmission{}}
@@ -876,6 +917,8 @@ type hostDoc struct {
 	// allowed, so it may come back with nobody at the phone (Android keeps
 	// the screen sharing running, paused, for it).
 	Unattended bool `json:"unattended"`
+	// Codec: what the native encoder is to produce now ("h264" or "hevc").
+	Codec string `json:"codec"`
 }
 
 func (r *hostState) requestOf(p hostd.Approval, now time.Time) hostRequest {
@@ -932,7 +975,7 @@ func addrOnly(ap netip.AddrPort) string {
 //	(Unix ms), control}], allowed [{identity, label, control,
 //	connected}] (the devices that may come back without asking) and
 //	unattended (readmit_minutes is ReadmitAlways and allowed is not
-//	empty).
+//	empty) and codec ("h264" or "hevc": what the encoder is to produce).
 func HostStateJSON() (string, error) {
 	hostMu.Lock()
 	run, phase, herr := hostRun, hostPhase, hostErr
@@ -949,6 +992,7 @@ func HostStateJSON() (string, error) {
 	why := inputProxy{}.Unavailable()
 	doc.Control, doc.NoControl, doc.Offered = why == "", why, controlOffered()
 	doc.ReadmitMinutes = HostReadmitMinutes()
+	doc.Codec = HostScreenCodec()
 	if run != nil {
 		now := time.Now()
 		hs := run.h.Status()

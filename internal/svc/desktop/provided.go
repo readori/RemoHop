@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -57,6 +58,13 @@ type ScreenSource interface {
 	SetBitrate(bitrate int64)
 }
 
+// CodecSource is implemented by a ScreenSource that can encode more than
+// H.264. The hub calls SetScreenCodec (codec is "h264" or "hevc") before the
+// StartScreen that must produce that codec.
+type CodecSource interface {
+	SetScreenCodec(codec string)
+}
+
 // InputSink delivers the input of sessions that may control the device.
 // Its methods are called from session goroutines, one at a time per
 // session.
@@ -94,7 +102,11 @@ type ScreenConfig struct {
 	MaxSize    int
 	MaxFPS     int
 	MaxBitrate int64
-	Logger     *slog.Logger
+	// Codecs lists the codecs the source can encode, in the desktop
+	// protocol's names (empty: H.264 only). The hub picks HEVC while every
+	// viewer decodes it, and falls back to H.264 otherwise.
+	Codecs []string
+	Logger *slog.Logger
 }
 
 // Defaults of ScreenConfig.
@@ -143,7 +155,12 @@ type Screen struct {
 	// and the parameter sets seen most recently.
 	conf     *streamConf
 	sps, pps []byte
-	gen      int
+	vps      []byte // HEVC only
+	// codec is the codec the source runs ("" until chosen: H.264); told is
+	// the one last given to SetScreenCodec (srcMu).
+	codec string
+	told  string
+	gen   int
 	// The screen in device pixels and its rotation (0, 90, 180, 270), as
 	// the source reported (SetScreenInfo).
 	width, height, rotation int
@@ -161,6 +178,10 @@ type streamConf struct {
 	gen  int
 	avc  AVCInfo
 	avcC []byte
+	// HEVC streams: codec is codecHEVC, hvcC the record and hevc its info.
+	codec string
+	hvcC  []byte
+	hevc  HEVCInfo
 }
 
 // providedFrame is one access unit on its way to the sessions.
@@ -192,6 +213,11 @@ func NewScreen(cfg ScreenConfig) *Screen {
 	log := cfg.Logger
 	if log == nil {
 		log = slog.Default()
+	}
+	if len(cfg.Codecs) == 0 {
+		cfg.Codecs = []string{codecH264}
+	} else {
+		cfg.Codecs = slices.Clone(cfg.Codecs)
 	}
 	return &Screen{cfg: cfg, log: log, subs: map[*providedSession]struct{}{}, wake: make(chan struct{}, 1)}
 }
@@ -244,19 +270,42 @@ func (sc *Screen) Close() {
 // may carry the parameter sets in front. capture is when the picture was
 // captured, in Unix microseconds (0 if unknown). The data is copied.
 func (sc *Screen) PushFrame(annexB []byte, capture int64) error {
-	u, err := parseAnnexB(annexB)
-	if err != nil {
-		return err
+	sc.mu.Lock()
+	codec := sc.codecLocked()
+	sc.mu.Unlock()
+	if c := sniffCodec(splitAnnexB(annexB)); c != "" && c != codec {
+		return nil // stale: from before the source switched codec
+	}
+	var u hevcUnit
+	if codec == codecHEVC {
+		var err error
+		if u, err = parseAnnexBHEVC(annexB); err != nil {
+			return err
+		}
+	} else {
+		h, err := parseAnnexB(annexB)
+		if err != nil {
+			return err
+		}
+		u = hevcUnit{sps: h.sps, pps: h.pps, sample: h.sample, key: h.key}
 	}
 	now := time.Now()
 	sc.mu.Lock()
+	if sc.codecLocked() != codec {
+		sc.mu.Unlock()
+		return nil
+	}
+	if u.vps != nil {
+		sc.vps = bytes.Clone(u.vps)
+	}
 	if u.sps != nil {
 		sc.sps = bytes.Clone(u.sps)
 	}
 	if u.pps != nil {
 		sc.pps = bytes.Clone(u.pps)
 	}
-	if sc.sps != nil && sc.pps != nil && (sc.conf == nil || u.sps != nil || u.pps != nil) {
+	have := sc.sps != nil && sc.pps != nil && (codec != codecHEVC || sc.vps != nil)
+	if have && (sc.conf == nil || u.sps != nil || u.pps != nil || u.vps != nil) {
 		if err := sc.configureLocked(); err != nil {
 			sc.mu.Unlock()
 			return err
@@ -292,9 +341,108 @@ func (sc *Screen) PushFrame(annexB []byte, capture int64) error {
 	return nil
 }
 
+// hevcUnit is one encoder output buffer taken apart, for either codec (vps
+// is HEVC's).
+type hevcUnit struct {
+	vps, sps, pps []byte
+	sample        []byte
+	key           bool
+}
+
+// parseAnnexBHEVC is parseAnnexB for HEVC: parameter sets and access unit
+// delimiters are taken out, the rest becomes a length-prefixed sample.
+func parseAnnexBHEVC(b []byte) (hevcUnit, error) {
+	var u hevcUnit
+	var rest [][]byte
+	for _, n := range splitAnnexB(b) {
+		if len(n) < 2 {
+			return u, errBadHEVC
+		}
+		switch t := hevcNALType(n); t {
+		case hevcNALVPS, hevcNALSPS, hevcNALPPS:
+			if len(n) > maxParamSet {
+				return u, errBadHEVC
+			}
+			switch t {
+			case hevcNALVPS:
+				u.vps = n
+			case hevcNALSPS:
+				u.sps = n
+			default:
+				u.pps = n
+			}
+		case hevcNALAUD:
+		default:
+			if t >= hevcBLAWLP && t <= hevcCRA {
+				u.key = true
+			}
+			rest = append(rest, n)
+		}
+	}
+	if len(rest) > 0 {
+		u.sample = lengthPrefixed(rest)
+	}
+	return u, nil
+}
+
+// sniffCodec tells the codec of a buffer from its parameter sets ("" if it
+// has none): H.264's SPS and PPS and HEVC's VPS, SPS and PPS cannot be
+// mistaken for one another.
+func sniffCodec(nals [][]byte) string {
+	for _, n := range nals {
+		if len(n) < 2 || n[0]&0x80 != 0 {
+			continue
+		}
+		// HEVC's second byte is layer 0, temporal id + 1 (1 without
+		// temporal layers); an H.264 SPS or PPS has other bytes there.
+		if t := hevcNALType(n); t >= hevcNALVPS && t <= hevcNALPPS && n[1]&7 != 0 {
+			return codecHEVC
+		}
+		if t := n[0] & 0x1f; (t == nalSPS || t == nalPPS) && n[0]&0x60 != 0 && n[1] != 1 {
+			return codecH264
+		}
+	}
+	return ""
+}
+
+// codecLocked is the codec the source runs now.
+func (sc *Screen) codecLocked() string {
+	if sc.codec == "" {
+		return codecH264
+	}
+	return sc.codec
+}
+
+// chooseCodecLocked picks HEVC while the source offers it and every viewer
+// asks for nothing else and decodes it.
+func (sc *Screen) chooseCodecLocked() string {
+	if !slices.Contains(sc.cfg.Codecs, codecHEVC) || len(sc.subs) == 0 {
+		return codecH264
+	}
+	for s := range sc.subs {
+		if !s.hevcOK {
+			return codecH264
+		}
+	}
+	return codecHEVC
+}
+
+// viewerDecodes reports whether the viewer asked for codec (or for any)
+// and can decode it.
+func viewerDecodes(o Options, codec string) bool {
+	if o.Codec != "" && o.Codec != codec {
+		return false
+	}
+	d := o.decodable()
+	return slices.Contains(d, codec) || codec == codecH264 && len(d) == 0
+}
+
 // configureLocked starts a new stream configuration when the parameter
 // sets changed.
 func (sc *Screen) configureLocked() error {
+	if sc.codecLocked() == codecHEVC {
+		return sc.configureHEVCLocked()
+	}
 	avcC := buildAVCC(sc.sps, sc.pps)
 	if sc.conf != nil && bytes.Equal(sc.conf.avcC, avcC) {
 		return nil
@@ -306,6 +454,25 @@ func (sc *Screen) configureLocked() error {
 	}
 	sc.gen++
 	sc.conf = &streamConf{gen: sc.gen, avc: info, avcC: avcC}
+	sc.log.Debug("desktop: provided stream configured", "gen", sc.gen, "width", info.Width, "height", info.Height, "codec", info.Codec())
+	return nil
+}
+
+func (sc *Screen) configureHEVCLocked() error {
+	hvcC, err := hvccFromNALs([][]byte{sc.vps, sc.sps, sc.pps})
+	if err == nil && sc.conf != nil && bytes.Equal(sc.conf.hvcC, hvcC) {
+		return nil
+	}
+	var info HEVCInfo
+	if err == nil {
+		info, err = parseHVCC(hvcC)
+	}
+	if err != nil {
+		sc.vps, sc.sps, sc.pps = nil, nil, nil
+		return fmt.Errorf("desktop: the encoder's parameter sets: %w", err)
+	}
+	sc.gen++
+	sc.conf = &streamConf{gen: sc.gen, codec: codecHEVC, hvcC: hvcC, hevc: info}
 	sc.log.Debug("desktop: provided stream configured", "gen", sc.gen, "width", info.Width, "height", info.Height, "codec", info.Codec())
 	return nil
 }
@@ -385,7 +552,19 @@ func (sc *Screen) loop() {
 		now := time.Now()
 		want := sc.wantLocked()
 		var start, bitrate, key bool
+		codecChanged := false
+		if c := sc.chooseCodecLocked(); c != sc.codecLocked() {
+			// The source must produce another codec: what it sent before
+			// is stale.
+			sc.codec = c
+			sc.conf, sc.sps, sc.pps, sc.vps = nil, nil, nil, nil
+			codecChanged = sc.started
+			sc.log.Info("desktop: provided screen codec", "codec", c)
+		}
+		codec := sc.codecLocked()
 		switch {
+		case codecChanged:
+			start = true
 		case !sc.started:
 			start = now.Sub(sc.lastTry) >= providedRetry
 		case want.maxSize != sc.applied.maxSize || want.fps != sc.applied.fps:
@@ -404,6 +583,12 @@ func (sc *Screen) loop() {
 		switch {
 		case start:
 			sc.srcMu.Lock()
+			if cs, ok := sc.cfg.Source.(CodecSource); ok {
+				if told := cmpOr(sc.told, codecH264); told != codec {
+					cs.SetScreenCodec(codec)
+					sc.told = codec
+				}
+			}
 			err := sc.cfg.Source.StartScreen(want.maxSize, want.fps, want.bitrate)
 			sc.srcMu.Unlock()
 			sc.mu.Lock()
@@ -462,7 +647,7 @@ func (sc *Screen) stopIfIdle() bool {
 	}
 	started := sc.started
 	sc.started, sc.running, sc.startErr, sc.startOwner, sc.applied = false, false, "", false, screenParams{}
-	sc.conf, sc.sps, sc.pps = nil, nil, nil // the next start brings its own
+	sc.conf, sc.sps, sc.pps, sc.vps, sc.codec = nil, nil, nil, nil, "" // the next start brings its own
 	sc.mu.Unlock()
 	if started {
 		sc.cfg.Source.StopScreen()
@@ -478,8 +663,12 @@ func (sc *Screen) Serve(ctx context.Context, c *peer.Conn, s peer.Stream, raw js
 	if err == nil {
 		err = opts.normalize()
 	}
-	if d := opts.decodable(); err == nil && (opts.Codec != "" && opts.Codec != codecH264 || len(d) > 0 && !slices.Contains(d, codecH264)) {
-		err = errors.New("this device streams H.264 only, which the viewer cannot decode")
+	if err == nil && !slices.ContainsFunc(sc.cfg.Codecs, func(c string) bool { return viewerDecodes(opts, c) }) {
+		if len(sc.cfg.Codecs) == 1 && sc.cfg.Codecs[0] == codecH264 {
+			err = errors.New("this device streams H.264 only, which the viewer cannot decode")
+		} else {
+			err = fmt.Errorf("this device streams %s, which the viewer cannot decode", strings.Join(sc.cfg.Codecs, " or "))
+		}
 	}
 	if err != nil {
 		writeFatal(s, fmt.Errorf("bad request: %w", err))
@@ -508,7 +697,10 @@ func (sc *Screen) Serve(ctx context.Context, c *peer.Conn, s peer.Stream, raw js
 
 func (sc *Screen) serveProbe(s peer.Stream, opts Options, hostOff bool) error {
 	w, h, _ := sc.ScreenInfo()
-	info := HostInfo{OS: sc.cfg.OS, ScreenWidth: w, ScreenHeight: h, Encoders: map[string]string{codecH264: sc.cfg.Encoder}}
+	info := HostInfo{OS: sc.cfg.OS, ScreenWidth: w, ScreenHeight: h, Encoders: map[string]string{}}
+	for _, c := range sc.cfg.Codecs {
+		info.Encoders[c] = sc.cfg.Encoder
+	}
 	info.InputError = sc.inputRefusal(opts, hostOff)
 	info.Input = info.InputError == ""
 	info.Unsupported = providedUnsupported(info.InputError)
@@ -555,6 +747,9 @@ type providedSession struct {
 	opts   Options
 	start  time.Time
 	fast   bool
+	// hevcOK: the viewer asks for nothing but HEVC at most and decodes it
+	// (fixed at the start).
+	hevcOK bool
 
 	frames chan providedFrame
 	// overflow: frames were dropped because the session did not take
@@ -618,6 +813,7 @@ func (sc *Screen) newSession(ctx context.Context, s peer.Stream, opts Options, h
 		hostOff:      hostOff,
 		viewOnly:     opts.ViewOnly,
 		fps:          min(opts.FPS, sc.cfg.MaxFPS),
+		hevcOK:       viewerDecodes(opts, codecHEVC),
 	}
 	p.ctx, p.cancel = context.WithCancelCause(ctx)
 	p.out = make(chan []byte, int(maxFPS*window.Seconds())*2+32)
@@ -906,14 +1102,20 @@ func (p *providedSession) sendHello(conf *streamConf) bool {
 	inErr := p.inErr
 	p.injMu.Unlock()
 	w, h, _ := p.sc.ScreenInfo()
-	info := conf.avc
-	if need := h264LevelFor(info.Width, info.Height, p.fps); need > info.Level {
-		info.Level = need
+	width, height, codec, config := 0, 0, "", []byte(nil)
+	if conf.codec == codecHEVC {
+		width, height, codec, config = conf.hevc.Width, conf.hevc.Height, conf.hevc.Codec(), conf.hvcC
+	} else {
+		info := conf.avc
+		if need := h264LevelFor(info.Width, info.Height, p.fps); need > info.Level {
+			info.Level = need
+		}
+		width, height, codec, config = info.Width, info.Height, info.Codec(), conf.avcC
 	}
 	p.hellos++
 	hello := Hello{
-		Width: info.Width, Height: info.Height, FPS: p.fps, Bitrate: p.bitrate,
-		Codec: info.Codec(), CodecConfig: conf.avcC, Encoder: p.sc.cfg.Encoder, Hardware: true,
+		Width: width, Height: height, FPS: p.fps, Bitrate: p.bitrate,
+		Codec: codec, CodecConfig: config, Encoder: p.sc.cfg.Encoder, Hardware: true,
 		ScreenWidth: w, ScreenHeight: h, Input: inErr == "", InputError: inErr,
 		Unsupported: providedUnsupported(inErr), Generation: p.hellos,
 		Transport: p.transport(),
@@ -1213,4 +1415,11 @@ func (p *providedSession) typeText(text string) error {
 		return errors.New("input is off for this session: " + p.inErr)
 	}
 	return p.sc.cfg.Input.TypeText(text)
+}
+
+func cmpOr(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a
 }
