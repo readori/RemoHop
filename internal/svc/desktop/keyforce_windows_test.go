@@ -2,52 +2,39 @@ package desktop
 
 import (
 	"context"
-	"os/exec"
 	"testing"
 	"time"
 )
 
-// TestWinEncodersKeyForceAbstract: on Windows, key frames on demand also
-// work through an abstract socket (newAbstractKeyForcer), the fallback for
-// a temporary directory where libzmq cannot bind a Unix socket: the probe
-// passes, and a running ffmpeg takes a key frame command from this process
-// through it.
-func TestWinEncodersKeyForceAbstract(t *testing.T) {
+// TestWinKeyForceSockets: on Windows the probe tries each kind of socket
+// (kfMakers: the temporary directory, %ProgramData%, an abstract name) and
+// counts one only when a command reaches ffmpeg's zmq filter through it;
+// the kind it settles on works for a forcer made by newKeyForcerFor.
+func TestWinKeyForceSockets(t *testing.T) {
 	ffmpeg := winDesktopE2E(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	pathErr := kfProbe(ctx, ffmpeg, newKeyForcer)
-	if pathErr != nil {
-		t.Logf("RESULT key frames on demand through a socket in the temporary directory: %v", pathErr)
+	names := []string{"temporary directory", "ProgramData", "abstract name"}
+	for i, m := range kfMakers() {
+		err := kfProbe(ctx, ffmpeg, m)
+		t.Logf("RESULT key frames on demand through the %s: %v", names[min(i, len(names)-1)], err)
 	}
-	if err := kfProbe(ctx, ffmpeg, newAbstractKeyForcer); err != nil {
+	kind, err := kfProbeAny(ctx, ffmpeg)
+	if err != nil {
 		// An ffmpeg without the zmq filter, or whose libzmq binds no Unix
-		// socket at all on Windows (the CI runner's build): the fallback
-		// cannot be shown here.
-		t.Logf("RESULT key frames on demand through an abstract socket: %v", err)
-		t.Skipf("this ffmpeg cannot bind a zmq Unix socket here (path: %v; abstract: %v)", pathErr, err)
+		// socket at all on Windows (the CI runner's build).
+		t.Skipf("this ffmpeg takes no zmq command through any socket here: %v", err)
 	}
-	k, err := newAbstractKeyForcer()
+	kfProbeMu.Lock()
+	kfKind[ffmpeg] = kind
+	kfProbeMu.Unlock()
+	k, err := newKeyForcerFor(ffmpeg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer k.close()
-	cmd := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-re",
-		"-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10", "-t", "30",
-		"-vf", k.filters(), "-enc_time_base", "1:1000", "-force_key_frames", kfExpr, "-f", "null", "-")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+	k.close()
+	if err := kfProbe(ctx, ffmpeg, func() (*keyForcer, error) { return newKeyForcerFor(ffmpeg) }); err != nil {
+		t.Fatalf("the kind the probe chose (%d) failed: %v", kind, err)
 	}
-	defer func() { cmd.Process.Kill(); cmd.Wait() }()
-	k.start()
-	n := k.request()
-	for end := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if _, ok := k.applied(n); ok {
-			break
-		}
-		if time.Now().After(end) || k.broken.Load() {
-			t.Fatalf("the filter did not take the key frame command through %s (broken %v)", k.addr, k.broken.Load())
-		}
-	}
-	t.Logf("RESULT key frames on demand through an abstract socket (%s) work", k.addr)
+	t.Logf("RESULT key frames on demand through kind %d (%s)", kind, names[min(kind, len(names)-1)])
 }

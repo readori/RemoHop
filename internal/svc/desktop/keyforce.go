@@ -131,6 +131,10 @@ type keyForcer struct {
 	roiDone atomic.Pointer[roiApplied]
 	roiN    atomic.Int64
 	roiSent int64
+	// dialWait, if set, replaces keyForceDial for the first connection
+	// (a probe's), and quiet keeps a probe's failures out of the log.
+	dialWait time.Duration
+	quiet    bool
 }
 
 // roiReq is a region asked of the encoder's crop filter; seq counts them.
@@ -163,9 +167,18 @@ func roiCommands(r Region) []string {
 }
 
 // newKeyForcer prepares a forcer: its socket's directory, private to this
-// user.
-func newKeyForcer() (*keyForcer, error) {
-	dir, err := os.MkdirTemp("", "remohop-kf-")
+// user, in the temporary directory.
+func newKeyForcer() (*keyForcer, error) { return newKeyForcerIn("") }
+
+// newKeyForcerIn is newKeyForcer with the socket's directory in base
+// ("" for the temporary directory), which it creates if need be.
+func newKeyForcerIn(base string) (*keyForcer, error) {
+	if base != "" {
+		if err := os.MkdirAll(base, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	dir, err := os.MkdirTemp(base, "remohop-kf-")
 	if err != nil {
 		return nil, err
 	}
@@ -179,9 +192,12 @@ func newKeyForcer() (*keyForcer, error) {
 }
 
 // newAbstractKeyForcer prepares a forcer whose socket has an abstract
-// name, a random one, rather than a path: for Windows, where libzmq
-// cannot bind a Unix socket in some directories ("Invalid argument" under
-// an encrypted %LocalAppData%, the temporary directory included).
+// name, a random one, rather than a path: the last resort on Windows,
+// where libzmq cannot bind a Unix socket in some directories ("Invalid
+// argument" under an encrypted %LocalAppData%, the temporary directory
+// included). Windows lets libzmq bind an abstract name but, on the test
+// PC, refused to connect to it ("An invalid argument was supplied"),
+// which is why the probe connects (kfProbe).
 func newAbstractKeyForcer() (*keyForcer, error) {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -191,16 +207,36 @@ func newAbstractKeyForcer() (*keyForcer, error) {
 	return &keyForcer{sock: name, addr: "ipc://" + name, want: make(chan struct{}, 1), stop: make(chan struct{})}, nil
 }
 
+// kfMaker prepares a forcer with one kind of socket.
+type kfMaker func() (*keyForcer, error)
+
+// kfMakers are the kinds of socket a forcer may use, in the order the
+// probe tries them (kfProbeAny): the temporary directory and, on Windows,
+// a directory under %ProgramData% (not encrypted where %LocalAppData% is)
+// and then an abstract name.
+func kfMakers() []kfMaker {
+	m := []kfMaker{newKeyForcer}
+	if runtime.GOOS == "windows" {
+		if pd := os.Getenv("ProgramData"); pd != "" {
+			base := filepath.Join(pd, "RemoHop", "kf")
+			m = append(m, func() (*keyForcer, error) { return newKeyForcerIn(base) })
+		}
+		m = append(m, newAbstractKeyForcer)
+	}
+	return m
+}
+
 // newKeyForcerFor prepares a forcer for ffmpeg, with the kind of socket its
 // probe found to work (keyForceWorks).
 func newKeyForcerFor(ffmpeg string) (*keyForcer, error) {
 	kfProbeMu.Lock()
-	abstract := kfAbstract[ffmpeg]
+	kind := kfKind[ffmpeg]
 	kfProbeMu.Unlock()
-	if abstract {
-		return newAbstractKeyForcer()
+	m := kfMakers()
+	if kind < 0 || kind >= len(m) {
+		kind = 0
 	}
-	return newKeyForcer()
+	return m[kind]()
 }
 
 // filters is the head of the encoder's filter chain.
@@ -274,7 +310,7 @@ func (k *keyForcer) run() {
 		}
 		var err error
 		if z, err = k.connect(tries == 0); err != nil {
-			if !k.stopped() {
+			if !k.stopped() && !k.quiet {
 				slog.Info("desktop: cannot reach the encoder for key frames; restarting it for them instead", "err", err)
 				k.broken.Store(true)
 			}
@@ -355,6 +391,9 @@ func (k *keyForcer) connect(first bool) (*zmtpConn, error) {
 	wait := 5 * time.Second
 	if first {
 		wait = keyForceDial
+		if k.dialWait > 0 {
+			wait = k.dialWait
+		}
 	}
 	deadline := time.Now().Add(wait)
 	for {
@@ -528,7 +567,7 @@ func keyForceWorks(ctx context.Context, ffmpeg string) bool {
 	if p, ok := kfProbeCache[ffmpeg]; ok && p.bin.current(bin, p.at, failedProbeLife) {
 		return p.err == nil
 	}
-	abstract, err := kfProbeAny(ctx, ffmpeg)
+	kind, err := kfProbeAny(ctx, ffmpeg)
 	if ctx.Err() != nil {
 		return false
 	}
@@ -536,23 +575,30 @@ func keyForceWorks(ctx context.Context, ffmpeg string) bool {
 		slog.Debug("desktop: ffmpeg cannot force key frames on demand; restarting the encoder for them instead", "err", err)
 	}
 	kfProbeCache[ffmpeg] = probed{err: err, at: time.Now(), bin: bin}
-	kfAbstract[ffmpeg] = abstract
+	kfKind[ffmpeg] = kind
 	return err == nil
 }
 
-// kfProbeAny probes ffmpeg with a socket in a private directory and, on
-// Windows where that fails, with an abstract one (newAbstractKeyForcer);
-// abstract says the latter works.
-func kfProbeAny(ctx context.Context, ffmpeg string) (abstract bool, err error) {
-	err = kfProbe(ctx, ffmpeg, newKeyForcer)
-	if err == nil || runtime.GOOS != "windows" || ctx.Err() != nil {
-		return false, err
+// kfProbeAny probes ffmpeg with each kind of socket (kfMakers) until one
+// works, and returns its index; err is the first kind's failure if none
+// does.
+func kfProbeAny(ctx context.Context, ffmpeg string) (kind int, err error) {
+	for i, m := range kfMakers() {
+		e := kfProbe(ctx, ffmpeg, m)
+		if e == nil {
+			if i > 0 {
+				slog.Info("desktop: key frames on demand through another socket", "kind", i, "first_err", err)
+			}
+			return i, nil
+		}
+		if i == 0 {
+			err = e
+		}
+		if ctx.Err() != nil {
+			break
+		}
 	}
-	if err2 := kfProbe(ctx, ffmpeg, newAbstractKeyForcer); err2 == nil {
-		slog.Debug("desktop: key frames on demand through an abstract socket", "path_err", err)
-		return true, nil
-	}
-	return false, err
+	return 0, err
 }
 
 // refreshKeyForce probes again, for refreshProbes, a key frame probe of
@@ -564,24 +610,28 @@ func refreshKeyForce(ctx context.Context, ffmpeg string, bin binStamp) {
 	if !ok || p.err == nil || time.Since(p.at) < failedProbeLife {
 		return
 	}
-	abstract, err := kfProbeAny(ctx, ffmpeg)
+	kind, err := kfProbeAny(ctx, ffmpeg)
 	kfProbeMu.Lock()
 	kfProbeCache[ffmpeg] = probed{err: err, at: time.Now(), bin: bin}
-	kfAbstract[ffmpeg] = abstract
+	kfKind[ffmpeg] = kind
 	kfProbeMu.Unlock()
 }
 
 var (
 	kfProbeMu    sync.Mutex
 	kfProbeCache = map[string]probed{}
-	// kfAbstract: ffmpeg's zmq filter binds an abstract socket only.
-	kfAbstract = map[string]bool{}
+	// kfKind: the kind of socket (an index into kfMakers) that worked
+	// with ffmpeg.
+	kfKind = map[string]int{}
 	// kfRefused are encoders (by ffmpeg and name) that did not code a key
 	// frame when one was forced: they get restarts instead from then on.
 	kfRefused sync.Map
 )
 
-func kfProbe(ctx context.Context, ffmpeg string, forcer func() (*keyForcer, error)) error {
+// kfProbe runs ffmpeg with the filters for key frames on demand and a
+// forcer of one kind, and reports whether a command reached the zmq
+// filter: binding the socket is not enough (an abstract one on Windows).
+func kfProbe(ctx context.Context, ffmpeg string, forcer kfMaker) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	k, err := forcer()
@@ -589,16 +639,43 @@ func kfProbe(ctx context.Context, ffmpeg string, forcer func() (*keyForcer, erro
 		return err
 	}
 	defer k.close()
-	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error",
-		"-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10", "-frames:v", "2",
+	k.dialWait, k.quiet = kfProbeDial, true
+	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-re",
+		"-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10", "-t", "15",
 		"-vf", k.filters(), "-enc_time_base", "1:1000", "-force_key_frames", kfExpr, "-f", "null", "-"}
 	var stderr bytes.Buffer
 	cmd := nowindow.Set(exec.CommandContext(ctx, ffmpeg, args...))
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return errors.New(lastLine(stderr.String(), err.Error()))
+	if err := cmd.Start(); err != nil {
+		return err
 	}
-	return nil
+	var waitErr error
+	done := make(chan struct{})
+	go func() { waitErr = cmd.Wait(); close(done) }()
+	defer func() { cmd.Process.Kill(); <-done }()
+	k.start()
+	n := k.request()
+	for {
+		if _, ok := k.applied(n); ok {
+			return nil
+		}
+		if k.broken.Load() {
+			return fmt.Errorf("cannot send ffmpeg's zmq filter a command through %s", k.addr)
+		}
+		select {
+		case <-done:
+			if waitErr != nil {
+				return errors.New(lastLine(stderr.String(), waitErr.Error()))
+			}
+			return errors.New("ffmpeg ended before its zmq filter took a command")
+		case <-ctx.Done():
+			return fmt.Errorf("ffmpeg's zmq filter took no command through %s: %w", k.addr, ctx.Err())
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
+
+// kfProbeDial is how long a probe's forcer tries to reach ffmpeg's socket.
+const kfProbeDial = 5 * time.Second
 
 func kfRefusedKey(ffmpeg, enc string) string { return ffmpeg + "\x00" + enc }
