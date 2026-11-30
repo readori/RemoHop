@@ -29,6 +29,8 @@
     <string name="hm_readmit_7d">7 days</string>
     <string name="hm_readmit_30d">30 days</string>
     <string name="hm_readmit_always">Always (unattended)</string>
+    <!-- Under Reconnect without asking: what it cannot do on Android (asked again once the screen sharing ended). -->
+    <string name="hm_readmit_note">Only while the screen is still shared. Sharing ends a few seconds after the last device leaves; after that Android needs your consent again, so a device that comes back is asked.</string>
 
     <!-- The password settings dialog (as in the desktop app) -->
     <string name="hm_pwm_title">Password for incoming connections</string>
@@ -61,7 +63,7 @@
 
     <!-- The page's ⓘ -->
     <string name="hm_info_what_t">What this does</string>
-    <string name="hm_info_what">While this is on, other RemoHop devices can ask to connect to this phone with its ID (or its address on this network) and the password. Every request asks you first, and nobody gets in unless you allow it. A device you allowed that drops out (for example because its app went to the background) comes back without asking again: for 10 minutes, or as long as you choose in Reconnect without asking, up to always (unattended). Disconnecting it or turning this off ends that; a new device is always asked.</string>
+    <string name="hm_info_what">While this is on, other RemoHop devices can ask to connect to this phone with its ID (or its address on this network) and the password. Every request asks you first, and nobody gets in unless you allow it. A device you allowed that drops out (for example because its app went to the background) comes back without asking again: for 10 minutes, or as long as you choose in Reconnect without asking, up to always (unattended). That holds only while the screen is still shared: the sharing ends a few seconds after the last device leaves, and then Android needs your consent to share the screen again, so a device that comes back after that is asked again (marked Allowed earlier in this sharing). Disconnecting it, Stop, or turning this off (also when the app restarts) ends it for good; a new device is always asked.</string>
     <string name="hm_info_access_t">Viewing and control</string>
     <string name="hm_info_access">A device you allow sees your screen. It can also tap, swipe and type only if you tick Control in the request, and only while RemoHop\'s accessibility service is on. You can take control away or disconnect it at any time.</string>
     <string name="hm_info_start_t">Starting and stopping</string>
