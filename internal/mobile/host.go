@@ -519,6 +519,9 @@ func StartHost() error {
 		return nil
 	}
 	log := quietLogger()
+	// A new hub starts in H.264 and calls SetScreenCodec only when it
+	// switches, so what the last run chose must not outlive it.
+	screenCodec = "h264"
 	screen := desktop.NewScreen(desktop.ScreenConfig{Source: screenProxy{}, Input: inputProxy{}, Encoder: screenEncoder, MaxFPS: screenMaxFPS, Codecs: slices.Clone(screenCodecs), Logger: log})
 	screen.SetScreenInfo(screenInfo[0], screenInfo[1], screenInfo[2])
 	run := &hostState{screen: screen, started: time.Now(), wake: make(chan struct{}, 1), firstSeen: map[int]bool{},

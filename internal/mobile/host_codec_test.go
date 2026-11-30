@@ -43,3 +43,18 @@ func TestHostScreenCodecAndState(t *testing.T) {
 		t.Fatalf("state codec %q", d.Codec)
 	}
 }
+
+// HEVC chosen in one run of host mode does not carry over to the next,
+// whose hub starts in H.264 without telling the source.
+func TestHostScreenCodecResetOnStart(t *testing.T) {
+	startPhoneHost(t)
+	(screenProxy{}).SetScreenCodec("hevc")
+	t.Cleanup(func() { (screenProxy{}).SetScreenCodec("h264") })
+	StopHost()
+	if err := StartHost(); err != nil {
+		t.Fatal(err)
+	}
+	if c := HostScreenCodec(); c != "h264" {
+		t.Fatalf("codec after a restart %q", c)
+	}
+}
