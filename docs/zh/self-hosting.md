@@ -72,7 +72,8 @@ remohop config set signal-ws wss://relay.example.com/remohop/v1/udp
   - 桥位于 `wss://NAME/remohop/v1/udp`（443 端口），`NAME` 是机器所知道的服务器名字（`signal`）。没有配置桥的机器会到这里找。用 IP 地址配置的服务器没有这样的位置。
   - 服务器自己说明桥在哪里：给 `remohop signal` 加上 `--ws-url wss://relay.example.com/remohop/v1/udp`。每台通过 UDP 连上过服务器的机器都会记住这个地址（按服务器分别记在配置目录的 `bridges.json` 里），以后 UDP 被封时就用它。从未通过 UDP 连上过服务器的机器无从得知，这种情况靠第一条或 `signal-ws`。只能公布默认路径的 `wss://` 地址；使用其他路径（`--ws-path`）的桥要在机器上手动配置。
 - 使用 Cloudflare Tunnel 时，桥有自己的主机名（UDP 端口不能走隧道，所以服务器用于 UDP 的名字是另一个）：请使用 `--ws-url`。Cloudflare Access 令牌（`signal-ws-access-id`）只会发给用 `signal-ws` 配置的桥，绝不会发给这样找到的桥。
-- 桥遵循 `HTTPS_PROXY`、`HTTP_PROXY` 和 `NO_PROXY`（CONNECT 方式；代理认证写成 `http://USER:PASSWORD@proxy:port`）。
+- **HTTP 代理。** 桥通过网络的代理连接（CONNECT 方式）。代理依次取自：环境变量 `HTTPS_PROXY`、`HTTP_PROXY` 和 `NO_PROXY`；`proxy` 设置（`remohop config set proxy http://HOST:PORT`，或 `off`），用于桌面应用和服务这类不是从 shell 启动的程序；系统自身的设置：Windows 上是当前用户的“Internet 选项”，macOS 上是网络的代理设置。系统设置里的代理自动配置脚本（PAC）不会被执行；有这种脚本时 `remohop doctor` 会指出来，它会选中的代理需要手动设置。
+- **代理认证。** Basic、NTLM（NTLMv2）和 Negotiate 都用代理 URL 里的用户名和密码应答：`http://USER:PASSWORD@proxy:port`，Windows 域用户写成 `DOMAIN%5CUSER`（`%5C` 就是反斜杠）。代理没有要求之前什么都不发送，并且使用它提供的最强方式，所以对接受 NTLM 的代理，密码不会以明文经过网络。在 Negotiate 下 RemoHop 发送的是 NTLM，和没有 Kerberos 票据的客户端一样；只接受 Kerberos 票据的代理无法通过。像浏览器那样以当前登录的 Windows 用户身份免密码登录，尚未实现。
 - 经过桥无法打洞，所以这类会话总是走服务器的中继，中继必须开启（`--relay`）。`remohop <ID> ping` 显示 `relayed path (websocket)`，`remohop host status` 显示 `over its websocket bridge`。加密、密码交换和服务器公钥固定都和 UDP 完全一样：桥和 Cloudflare 只能看到 QUIC 密文。
 - `--ws-real-ip-header CF-Connecting-IP` 让按地址的限额使用 Cloudflare 传来的客户端地址；不加的话所有客户端都算作隧道自己的地址。`--ws-tls-cert`/`--ws-tls-key` 可以不经隧道直接提供 `wss://`。`--ws-max-conns`（默认 512，每个地址 32）限制同时打开的桥连接数。
 - 如果主机名前面有 Cloudflare Access 应用，就给各台机器一个服务令牌。密钥永远不出现在命令行上：

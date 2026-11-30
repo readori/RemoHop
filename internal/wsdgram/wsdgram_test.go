@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"io"
 	"net"
@@ -309,8 +308,10 @@ func TestTLSAndProxy(t *testing.T) {
 	if connects.Load() != 1 {
 		t.Fatalf("CONNECTs = %d", connects.Load())
 	}
-	if want := "Basic " + base64.StdEncoding.EncodeToString([]byte("alice:s3cret")); sawAuth.Load() != want {
-		t.Fatalf("Proxy-Authorization = %v", sawAuth.Load())
+	// A proxy that does not ask is not told the password (proxy_test.go
+	// has the ones that ask).
+	if sawAuth.Load() != "" {
+		t.Fatalf("Proxy-Authorization sent unasked: %v", sawAuth.Load())
 	}
 	if !strings.HasPrefix(asked.Load().(string), "https://127.0.0.1:") {
 		t.Fatalf("proxy asked for %v", asked.Load())

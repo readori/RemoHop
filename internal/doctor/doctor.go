@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -25,7 +26,9 @@ import (
 	"github.com/readori/RemoHop/internal/nat"
 	"github.com/readori/RemoHop/internal/signal"
 	"github.com/readori/RemoHop/internal/svc/desktop"
+	"github.com/readori/RemoHop/internal/sysproxy"
 	"github.com/readori/RemoHop/internal/tailnet"
+	"github.com/readori/RemoHop/internal/wsdgram"
 )
 
 const usage = `Usage: remohop doctor [--json] [--offline] [TARGET]
@@ -92,11 +95,14 @@ type SignalReport struct {
 	BridgeChecked   bool   `json:"bridge_checked,omitempty"`
 	BridgeReachable bool   `json:"bridge_reachable,omitempty"`
 	BridgeError     string `json:"bridge_error,omitempty"`
-	Checked         bool   `json:"checked"`
-	Reachable       bool   `json:"reachable"`
-	NAT             string `json:"nat,omitempty"`
-	Error           string `json:"error,omitempty"`
-	RelayLocal      bool   `json:"relay_allowed"`
+	// Proxy is how the bridge is reached: the HTTP proxy and where it is
+	// configured, without credentials (sysproxy.Info.String).
+	Proxy      string `json:"proxy,omitempty"`
+	Checked    bool   `json:"checked"`
+	Reachable  bool   `json:"reachable"`
+	NAT        string `json:"nat,omitempty"`
+	Error      string `json:"error,omitempty"`
+	RelayLocal bool   `json:"relay_allowed"`
 	// PinMismatch: the server presented another key than signal-pin.
 	PinMismatch bool `json:"pin_mismatch,omitempty"`
 	// WrongServer: something answered at the address, but not a
@@ -250,6 +256,15 @@ func Collect(ctx context.Context, signalOverride string, offline bool) (*Report,
 			r.Signal.Error = err.Error()
 		}
 	}
+	if rerr == nil && sopts.WS != "" {
+		if u, err := wsdgram.ParseURL(sopts.WS); err == nil {
+			scheme := "https"
+			if u.Scheme == "ws" {
+				scheme = "http"
+			}
+			r.Signal.Proxy = sysproxy.Describe(&url.URL{Scheme: scheme, Host: u.Host}).String()
+		}
+	}
 	if !offline && rerr == nil && sopts.UseWS() {
 		// The bridge is tried whether or not UDP answered: it is what
 		// this machine falls back to in the next network that blocks UDP.
@@ -302,6 +317,38 @@ func containsAddr(list []netip.Addr, a netip.Addr) bool {
 	return false
 }
 
+// adviseBridge explains the ways a websocket bridge fails in an office
+// network, where the error alone does not say what to do. A bridge that
+// was only guessed and is not there is not explained: it need not exist.
+func adviseBridge(r *Report) []string {
+	e := r.Signal.BridgeError
+	if !r.Signal.BridgeChecked || r.Signal.BridgeReachable || e == "" {
+		return nil
+	}
+	switch {
+	case strings.Contains(e, "407"):
+		how := "Give RemoHop the proxy's user and password: `remohop config set proxy http://USER:PASSWORD@HOST:PORT` " +
+			"(DOMAIN%5CUSER for a Windows domain user), or HTTPS_PROXY in the environment. Basic, NTLM and Negotiate with NTLM are supported."
+		if strings.Contains(e, "Kerberos") {
+			how = "It takes Kerberos tickets only, which RemoHop cannot present: ask the network's operator to let the bridge's host through without authentication, or use another network."
+		}
+		return []string{"This network's HTTP proxy asks for authentication before it lets the websocket bridge through. " + how}
+	case strings.Contains(e, "x509") || strings.Contains(e, "certificate"):
+		return []string{"The websocket bridge's TLS certificate is not trusted on this machine (" + e + "). In an office network that usually means " +
+			"a proxy or firewall inspects TLS and presents a certificate of its own: its CA has to be in this machine's trust store, as it is on the " +
+			"organisation's managed machines (on Linux, SSL_CERT_FILE can name it). In a hotel or airport it means the network wants you to sign in " +
+			"first: open a web page in a browser. RemoHop does not connect through a certificate it cannot verify; sessions would be end-to-end " +
+			"encrypted regardless, but the check is not relaxed."}
+	case strings.Contains(e, "403") && r.Signal.BridgeFound != signal.BridgeGuessed, strings.Contains(e, "WebSocket upgrade"):
+		return []string{"Something between this machine and the websocket bridge answers in its place and does not let WebSocket through (" + e + "): " +
+			"a proxy or firewall that inspects web traffic. RemoHop has no other way through such a network; ask its operator to allow WebSocket to the bridge's host."}
+	case strings.Contains(e, "not a remohop endpoint") || strings.Contains(e, "no hello"):
+		return []string{"Something answers at the websocket bridge's address, but it is not a RemoHop bridge (" + e + "): a captive portal's sign-in page " +
+			"(open a web page in a browser first), or the wrong address."}
+	}
+	return nil
+}
+
 // advise turns findings into advice.
 func advise(r *Report) []string {
 	var out []string
@@ -337,6 +384,7 @@ func advise(r *Report) []string {
 		out = append(out, "The rendezvous server answers over UDP, but its websocket bridge "+r.Signal.Bridge+" does not ("+r.Signal.BridgeError+
 			"): in a network that blocks UDP this machine would not get through.")
 	}
+	out = append(out, adviseBridge(r)...)
 	if r.Screen.FFmpegError != "" {
 		out = append(out, "Helpers cannot see this machine's screen live: "+r.Screen.FFmpegError+
 			" Screenshots (`remohop ID screenshot`), files and commands work without it.")
@@ -425,6 +473,9 @@ func Print(w io.Writer, r *Report) {
 			how = " (not configured: the usual place for this server)"
 		}
 		kv("bridge", r.Signal.Bridge+how)
+		if r.Signal.Proxy != "" {
+			kv("HTTP proxy", r.Signal.Proxy)
+		}
 		switch {
 		case !r.Signal.BridgeChecked:
 		case r.Signal.BridgeReachable:

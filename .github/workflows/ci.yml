@@ -192,6 +192,17 @@ jobs:
           .\mesh.test.exe '-test.run=SysWindowsE2E' '-test.v' '-test.count=1'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # The proxy the websocket bridge goes through: the system's proxy
+      # settings as this OS keeps them (on Windows the test sets a proxy in
+      # the user's Internet Options and puts everything back; on macOS it
+      # reads what scutil reports), and proxy authentication.
+      - name: System proxy settings and proxy authentication
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOHOP_SYSPROXY_E2E: "1"
+        run: go test -count=1 -v ./internal/sysproxy/ ./internal/ntlm/ ./internal/wsdgram/
+
   cross:
     name: build ${{ matrix.target }}
     runs-on: ubuntu-24.04

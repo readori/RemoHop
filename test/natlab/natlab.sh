@@ -1243,9 +1243,25 @@ test_hard() {
 		proxy_start connect -listen 192.168.2.1:3128 -ports 443 -auth basic -user alice -pass s3cret
 		measure "HTTP proxy, Basic authentication" 'relayed path \(websocket\)' $bridge $trust $cred
 		proxy_start connect -listen 192.168.2.1:3128 -ports 443 -auth ntlm -user alice -pass s3cret -domain LAB
-		measure "HTTP proxy, NTLM authentication" gap $bridge $trust $ntcred
+		WITHIN=2500 measure "HTTP proxy, NTLM authentication" 'relayed path \(websocket\)' $bridge $trust $ntcred
+		if grep -q 'CONNECT signal.lab:443 user=LAB.alice' "$LAB/proxy.log"; then ok "the proxy verified the NTLMv2 response"; else fail "no NTLM-authenticated tunnel in the proxy's log"; tail -3 "$LAB/proxy.log"; fi
+		# The same from the proxy setting, for programs that are not started
+		# from a shell, and what doctor says while no credentials are set.
+		local out
+		out=$(cli env $bridge $trust $proxy "$REMOHOP" doctor 2>&1 || true)
+		if echo "$out" | grep -q 'HTTP proxy.*proxy.lab:3128 (from the environment' && echo "$out" | grep -q 'asks for authentication before it lets the websocket bridge through'; then
+			ok "doctor names the proxy and says that it asks for authentication"
+		else fail "doctor on an authenticating proxy"; echo "$out" | grep -iE 'proxy|bridge' | sed 's/^/         /' | head -6; fi
+		check "remohop config set proxy" cli "$REMOHOP" config set proxy 'http://LAB%5Calice:s3cret@proxy.lab:3128'
+		WITHIN=2500 measure "HTTP proxy, NTLM, from the proxy setting" 'relayed path \(websocket\)' $bridge $trust
+		check "remohop config unset proxy" cli "$REMOHOP" config unset proxy
 		proxy_start connect -listen 192.168.2.1:3128 -ports 443 -auth negotiate -user alice -pass s3cret -domain LAB
-		measure "HTTP proxy, Negotiate authentication (NTLM inside)" gap $bridge $trust $ntcred
+		WITHIN=2500 measure "HTTP proxy, Negotiate authentication (NTLM inside)" 'relayed path \(websocket\)' $bridge $trust $ntcred
+		# A wrong password is refused, and said so without repeating it.
+		if cli env REMOHOP_PASSWORD=$PASSWORD $bridge $trust 'HTTPS_PROXY=http://LAB%5Calice:wrong-pw@proxy.lab:3128' timeout 60 "$REMOHOP" "$ID" ping -c 1 >"$LAB/m.txt" 2>&1; then
+			fail "connected through the proxy with a wrong password"
+		elif grep -q 'did not accept' "$LAB/m.txt" && ! grep -q 'wrong-pw' "$LAB/m.txt"; then ok "a wrong proxy password is refused and the error does not repeat it"
+		else fail "wrong proxy password: unexpected error"; tail -2 "$LAB/m.txt" | sed 's/^/         /'; fi
 		proxy_start connect -listen 192.168.2.1:3128 -ports 443 -auth kerberos -user alice -pass s3cret -domain LAB
 		measure "HTTP proxy, Negotiate authentication (Kerberos only)" gap $bridge $trust $ntcred
 	fi
