@@ -232,9 +232,20 @@
   SD.cur = () => st.cur;
 
   // banner shows key (with vars) in the bar under the header; no key hides it.
+  // Notices that are news for a moment only (the password was kept, the
+  // host's key was pinned on the first connection) go away by themselves;
+  // errors and anything that needs doing stay until closed or replaced.
+  const passingNotices = new Set(['sess.firstkey', 'connect.pwsaved', 'pair2']);
+  SD.bannerPassMs = 8000;
+  SD.banner = (key, vars, bad) => banner(key, vars, bad);
+  let bannerTimer = 0;
   function banner(key, vars, bad) {
     const b = $('banner');
     I.say(b, key, vars); b.hidden = !key; b.classList.toggle('bad', !!bad);
+    clearTimeout(bannerTimer);
+    if (key && !bad && passingNotices.has(key)) {
+      bannerTimer = setTimeout(() => { if (b.getAttribute('data-i18n') === key) banner(null); }, SD.bannerPassMs);
+    }
   }
 
   // ---- session ----
