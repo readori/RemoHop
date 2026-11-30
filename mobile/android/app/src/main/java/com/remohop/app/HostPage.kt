@@ -118,7 +118,11 @@ class HostPage(
         // The password settings: with the password while host mode is on,
         // under the status while it is off (the setting is kept either way).
         modeRow = ui.row(c, str(R.string.hm_pw_settings), value = modeText(s), icon = R.drawable.ic_s_privacy, chevron = true) { passwordDialog() }
-        readmitRow = ui.row(c, str(R.string.hm_readmit), value = readmitText(s.readmitMinutes), icon = R.drawable.ic_refresh, chevron = true) { readmitDialog() }
+        // Its note says what it cannot do: once the screen sharing ended, a
+        // device that comes back is asked again (Android needs the owner's
+        // consent to share the screen again; internal/mobile onApproval).
+        readmitRow = ui.row(c, str(R.string.hm_readmit), value = readmitText(s.readmitMinutes), summary = str(R.string.hm_readmit_note),
+            icon = R.drawable.ic_refresh, chevron = true) { readmitDialog() }
         c = ui.section(col, str(R.string.hm_control), SettingsUi.Tone.SECONDARY)
         controlRow = ui.row(c, str(R.string.hm_control), summary = controlText(s), icon = R.drawable.ic_eye,
             trailing = iconButton(R.drawable.ic_info, str(R.string.info_about_screen)) {
