@@ -123,3 +123,44 @@ func TestHintStripsControl(t *testing.T) {
 		t.Fatalf("got %q", g)
 	}
 }
+
+func TestHintEmpty(t *testing.T) {
+	fakeClock(t)
+	r := newRig(t)
+	for _, text := range []string{"", "   ", "\u200b\x00"} {
+		if err := r.send(text); !errors.Is(err, ErrEmpty) {
+			t.Fatalf("%q: %v", text, err)
+		}
+	}
+	if g := r.delivered(); len(g) != 0 {
+		t.Fatalf("delivered %q", g)
+	}
+}
+
+// The rate limiter forgets a connection when it ends.
+func TestHintLimiterForgetsEndedConn(t *testing.T) {
+	tracked := func() int {
+		limMu.Lock()
+		defer limMu.Unlock()
+		return len(last)
+	}
+	waitTracked := func(want int) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); tracked() != want; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("tracked %d, want %d", tracked(), want)
+			}
+		}
+	}
+	waitTracked(0) // the connections of earlier tests have ended
+	fakeClock(t)
+	r := newRig(t)
+	if err := r.send("one"); err != nil {
+		t.Fatal(err)
+	}
+	if n := tracked(); n != 1 {
+		t.Fatalf("tracked %d", n)
+	}
+	r.client.Close()
+	waitTracked(0)
+}
