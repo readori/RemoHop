@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -686,26 +687,45 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 				"login", time.Since(loginStart).Round(time.Millisecond).String())
 			// A relay session is released when the session ends, so the
 			// relay frees it at once: synchronously on Close (before the
-			// process may exit), and when the host ends it.
-			var releaseOnce sync.Once
-			release := func() {
-				releaseOnce.Do(func() {
-					if rt.path == PathRelayed && rt.nonce != nil {
-						sock.ReleaseRelay(rt.remote, rt.nonce, nat.RoleClient)
-					}
-				})
-			}
+			// process may exit), and when the host ends it. Which relay
+			// session that is, if any, can change while the session lasts
+			// (upgrade.go, keeper.go): lp knows.
+			lp := &livePath{relayed: rt.path == PathRelayed && rt.nonce != nil, relay: rt.remote, nonce: rt.nonce}
+			release := func() { lp.release(sock) }
 			conn := peer.NewConn(peer.QUICClientMux(q), peer.Options{Role: peer.RoleClient, RemoteID: t.canonical, OnClose: release})
 			d.markSeen(t)
 			conn.SetValue(infoKey{}, info)
-			if rt.path == PathRelayed && t.id != "" && !d.onWS {
-				// Keep looking for a direct path (upgrade.go).
-				u := &upgrader{d: d, t: t, sock: sock, q: q, conn: conn, release: release, start: time.Now(), timing: currentTiming()}
-				if testHookUpgrader != nil {
-					testHookUpgrader(u)
+			if t.id != "" && !d.onWS {
+				// While the session is relayed, keep looking for a direct
+				// path (upgrade.go): from the start if it began on the
+				// relay, and again whenever the keeper has had to move it
+				// there.
+				var upgrading atomic.Bool
+				upgrade := func() {
+					if !upgrading.CompareAndSwap(false, true) {
+						return
+					}
+					u := &upgrader{d: d, t: t, sock: sock, q: q, conn: conn, lp: lp, release: release, start: time.Now(), timing: currentTiming()}
+					if testHookUpgrader != nil {
+						testHookUpgrader(u)
+					}
+					if d.opts.NoUpgrade || !upgradesAllowed() {
+						upgrading.Store(false)
+						return
+					}
+					go func() {
+						defer upgrading.Store(false)
+						u.run()
+					}()
 				}
-				if !d.opts.NoUpgrade && upgradesAllowed() {
-					go u.run()
+				if rt.path == PathRelayed {
+					upgrade()
+				}
+				// And when the path dies under the session, repair it
+				// (keeper.go).
+				if !d.opts.NoUpgrade && keeperAllowed() {
+					k := &keeper{d: d, t: t, sock: sock, q: q, conn: conn, lp: lp, upgrade: upgrade, dialled: rt.remote, timing: currentKeeperTiming()}
+					go k.run()
 				}
 			}
 			// The socket lives exactly as long as the session. A relay

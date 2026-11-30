@@ -62,15 +62,19 @@ In all of these the client's network lets no UDP out (DNS aside), so the session
 
 The second in every row that connects is how long UDP is given once the bridge has shown that the server is there: the bridge is connected alongside after 0.3 s of silence, and UDP has until one second after the start (more on a slow network). The dials after the first remember that UDP is blocked (for five minutes per network) and take a fraction of that. The rows that fail still take four seconds, the whole time UDP is given when no bridge answers.
 
-### A NAT that changes under a running session
+### A path that changes under a running session
 
 | Class | In the real world | Session | Longest silence |
 |---|---|---|---|
-| the client's NAT takes a new public address, punched session | a router that reconnects to its provider, a mobile network that reassigns the address | **lost** (29 of 120 lines) | until the session times out |
-| the host's NAT takes a new public address, punched session | the same on the host's side | **lost** (29 of 120 lines) | until the session times out |
-| the client's NAT takes a new public address, relayed session | | **lost** (30 of 120 lines) | until the session times out |
+| the client's NAT takes a new public address, punched session | a router that reconnects to its provider, a mobile network that reassigns the address | survives, 120 of 120 lines | 3.1 s |
+| the host's NAT takes a new public address, punched session | the same on the host's side | survives | 7.1 s |
+| the client's NAT takes a new public address, relayed session | | survives (binds to its relay again) | 3.3 s |
+| the host's NAT takes a new public address, relayed session | | survives (both get a new relay session) | 9 to 11 s |
+| the direct path is cut for good, relay | a firewall starts to block UDP between the two networks | survives, on the relay | 5.1 s |
 
-A change of the machine's own address (Wi-Fi to mobile data, a new DHCP lease) is a different case: QUIC follows it by itself when the other side's NAT lets the new address in.
+The client notices that the session has gone silent, or that nothing it sends is acknowledged, checks with a ping, and repairs the path with a fresh introduction ([how-it-works.md](en/how-it-works.md#when-the-path-dies-under-a-session)). About 3 seconds of every figure are the noticing: 2.5 s without a packet, then the ping. When the host's NAT changed, the host has to notice first, through its own connection to the rendezvous server (a keep-alive every 10 s), and register again. Without a relay the last row has no way out, and the session ends at its idle timeout.
+
+A change of the machine's own address (Wi-Fi to mobile data, a new DHCP lease) is a different case: QUIC follows it by itself when the other side's NAT lets the new address in, and the repair above covers it when it does not.
 
 ### Not in the lab
 
@@ -92,7 +96,7 @@ Tailscale is the yardstick for reaching machines in hard networks. The mechanism
 | Router port mapping | UPnP, NAT-PMP, PCP | UPnP, NAT-PMP, PCP |
 | IPv6 | yes | one global address per peer; NAT64 on IPv6-only networks |
 | From relay to direct | continuous, both directions | the client retries in the background and moves the session |
-| A path that dies under a session | falls back to DERP at once, finds a new path | the session is lost |
+| A path that dies under a session | falls back to DERP at once, finds a new path | noticed after about 3 s; repaired by a fresh introduction and punch, or moved onto the relay where there is one (3 to 7 s of silence, about 10 s when a relayed host's NAT changed) |
 | Diagnosis | `tailscale netcheck` | `remohop doctor` |
 
 ## For whoever runs the rendezvous server

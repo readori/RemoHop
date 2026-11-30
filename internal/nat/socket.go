@@ -123,6 +123,8 @@ func NewSocket(pc net.PacketConn) (*Socket, error) { return NewSocketWith(pc, So
 
 // NewSocketWith is NewSocket with options.
 func NewSocketWith(pc net.PacketConn, o SocketOptions) (*Socket, error) {
+	raw := pc
+	pc = redirectable(pc) // Redirect, for a session whose host moved (redirect.go)
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Socket{
 		pc:         pc,
@@ -136,13 +138,13 @@ func NewSocketWith(pc net.PacketConn, o SocketOptions) (*Socket, error) {
 		relayWaits: map[netip.AddrPort]relayWait{},
 		natType:    TypeUnknown,
 	}
-	if tc, ok := pc.(ttlPacketConn); ok {
+	if tc, ok := raw.(ttlPacketConn); ok {
 		s.ttl = func(p []byte, to netip.AddrPort, ttl int) error {
 			_, err := tc.WriteToTTL(p, net.UDPAddrFromAddrPort(to), ttl)
 			return err
 		}
 	} else {
-		s.ttl = udpTTLWriter(pc)
+		s.ttl = udpTTLWriter(raw)
 	}
 	// The transport only starts queueing non-QUIC packets once somebody has
 	// asked for one. Ask now, synchronously, so no probe that arrives after

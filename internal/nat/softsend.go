@@ -60,21 +60,22 @@ func transientSendError(err error) bool {
 // batching, GSO, ECN and DF (see quic.OOBCapablePacketConn).
 type softUDPConn struct {
 	*net.UDPConn
-	soft softSend
+	soft       softSend
+	redirector // redirect.go
 }
 
 func (c *softUDPConn) WriteTo(p []byte, addr net.Addr) (int, error) {
-	n, err := c.UDPConn.WriteTo(p, addr)
+	n, err := c.UDPConn.WriteTo(p, c.addr(p, addr))
 	return c.soft.result(len(p), n, err)
 }
 
 func (c *softUDPConn) WriteToUDP(p []byte, addr *net.UDPAddr) (int, error) {
-	n, err := c.UDPConn.WriteToUDP(p, addr)
+	n, err := c.UDPConn.WriteToUDP(p, c.udp(p, addr))
 	return c.soft.result(len(p), n, err)
 }
 
 func (c *softUDPConn) WriteMsgUDP(b, oob []byte, addr *net.UDPAddr) (int, int, error) {
-	n, oobn, err := c.UDPConn.WriteMsgUDP(b, oob, addr)
+	n, oobn, err := c.UDPConn.WriteMsgUDP(b, oob, c.udp(b, addr))
 	n, err = c.soft.result(len(b), n, err)
 	if err == nil {
 		oobn = len(oob)
@@ -84,17 +85,28 @@ func (c *softUDPConn) WriteMsgUDP(b, oob []byte, addr *net.UDPAddr) (int, int, e
 
 // softPacketConn does the same for any other packet connection (the NAT64
 // wrapper, which only has WriteTo).
+func (c *softUDPConn) writeDirect(p []byte, addr net.Addr) (int, error) {
+	n, err := c.UDPConn.WriteTo(p, addr)
+	return c.soft.result(len(p), n, err)
+}
+
 type softPacketConn struct {
 	net.PacketConn
-	soft softSend
+	soft       softSend
+	redirector // redirect.go
 }
 
 func (c *softPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
-	n, err := c.PacketConn.WriteTo(p, addr)
+	n, err := c.PacketConn.WriteTo(p, c.addr(p, addr))
 	return c.soft.result(len(p), n, err)
 }
 
 // softErrors wraps pc so that brief route losses are packet loss.
+func (c *softPacketConn) writeDirect(p []byte, addr net.Addr) (int, error) {
+	n, err := c.PacketConn.WriteTo(p, addr)
+	return c.soft.result(len(p), n, err)
+}
+
 func softErrors(pc net.PacketConn) net.PacketConn {
 	if uc, ok := pc.(*net.UDPConn); ok {
 		return &softUDPConn{UDPConn: uc}
