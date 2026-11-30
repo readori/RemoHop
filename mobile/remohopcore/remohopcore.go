@@ -169,6 +169,10 @@ func StartHost() error { return mobile.StartHost() }
 // StopHost stops host mode and ends every session.
 func StopHost() { mobile.StopHost() }
 
+// StopHostWithReason is StopHost with a reason: "locked" says the phone was
+// locked; anything else is the owner turning sharing off.
+func StopHostWithReason(reason string) { mobile.StopHostWithReason(reason) }
+
 // HostRunning reports whether host mode runs.
 func HostRunning() bool { return mobile.HostRunning() }
 

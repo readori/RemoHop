@@ -65,6 +65,7 @@
       // Why the host ended a session, from the reason it gave (known below).
       'ended.host': 'The other side ended the session.',
       'ended.phone': 'The other side disconnected it on the phone.',
+      'ended.locked': 'The other side\'s phone was locked.',
       'ended.athost': 'Someone at the host disconnected it.',
       'ended.owner': 'The host\'s owner disconnected it.',
       'ended.revoked': 'The host revoked the pairing.',
@@ -469,6 +470,7 @@
       'err.host_disconnected': '对方已断开连接。',
       'ended.host': '对方结束了会话。',
       'ended.phone': '对方在手机上断开了连接。',
+      'ended.locked': '对方的手机已锁定。',
       'ended.athost': '对方在被控端上断开了连接。',
       'ended.owner': '被控端的主人断开了连接。',
       'ended.revoked': '被控端撤销了配对。',
@@ -869,6 +871,7 @@
   // other text.
   const ENDED_BY = {
     'disconnected on the phone': 'ended.phone',
+    'the phone was locked': 'ended.locked',
     'disconnected at the host': 'ended.athost',
     'disconnected by the host\'s owner': 'ended.owner',
     'pairing revoked': 'ended.revoked',
