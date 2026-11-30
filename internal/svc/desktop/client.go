@@ -78,7 +78,18 @@ type Session struct {
 	localDrops  uint64
 	// lossDrop: dropping is for frames lost on the way, not for an
 	// application behind; those are counted in rtStats, not localDrops.
-	lossDrop    bool
+	lossDrop bool
+	// ackDrops: frames were dropped here (lost on the way, undecodable
+	// after a loss, of a generation whose successor's Hello overtook them,
+	// or more than the application took) and not acknowledged yet. The
+	// application's acks cover them (Ack) while it has frames to consume;
+	// once nothing waits for it the session acknowledges them itself
+	// (ackGivenUp). The host counts them as on their way until then, and
+	// when they were the last ones its window had room for, it sent
+	// nothing more, the key frame the client waits for included: the
+	// picture stood still until the host's measure of the path ran out,
+	// ten seconds later.
+	ackDrops    bool
 	lastKeyReq  time.Time
 	behindLater *time.Timer // a deferred "behind" (see onVideo)
 	viewOnly    bool
@@ -248,7 +259,7 @@ func (s *Session) Ack(seq uint32) error {
 	// Once the queue has drained, frames dropped locally are behind the
 	// consumer too: acknowledge them, or the host would keep waiting.
 	if len(s.events) == 0 && s.droppedHigh-seq < 1<<31 {
-		seq = s.droppedHigh
+		seq, s.ackDrops = s.droppedHigh, false
 	}
 	s.mu.Unlock()
 	return s.send(Control{Type: ctlAck, Seq: seq})
@@ -727,6 +738,7 @@ func (s *Session) readLoop(first chan<- error) {
 			}
 			if s.order == nil {
 				s.onVideo(hdr, payload[frameHeaderLen:])
+				s.ackGivenUp()
 				continue
 			}
 			// In order with the frames that come as datagrams.
@@ -816,6 +828,33 @@ func (s *Session) noteDrop(seq uint32, net bool) {
 	}
 	if seq-s.droppedHigh < 1<<31 {
 		s.droppedHigh = seq
+	}
+	s.ackDrops = true
+}
+
+// clientAcksGivenUp and hostTakesGivenUp are for tests that stand in for a
+// client or a host that predates the acks of frames the client gave up
+// (Session.ackDrops; rtHost.rtGivenUp and rtSuperseded).
+var clientAcksGivenUp, hostTakesGivenUp = true, true
+
+// givenUp returns the newest frame the session dropped, if the session has
+// to acknowledge it itself now (see ackDrops): nothing waits for the
+// application.
+func (s *Session) givenUp() (seq uint32, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.ackDrops || len(s.events) > 0 || !clientAcksGivenUp {
+		return 0, false
+	}
+	s.ackDrops = false
+	return s.droppedHigh, true
+}
+
+// ackGivenUp acknowledges the frames the session dropped, once nothing
+// waits for the application. It does not wait for the host.
+func (s *Session) ackGivenUp() {
+	if seq, ok := s.givenUp(); ok {
+		go s.send(Control{Type: ctlAck, Seq: seq, Dropped: true})
 	}
 }
 

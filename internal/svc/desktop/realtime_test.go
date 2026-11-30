@@ -815,3 +815,103 @@ func TestRealtimeOutage(t *testing.T) {
 		t.Errorf("transport %q after the outage", tr)
 	}
 }
+
+// TestRealtimeLostWindow: a burst of loss takes most of a window of frames,
+// and the frames after it arrive. The client cannot decode those and asks
+// for a key frame, but it consumes nothing any more, so its acks stop
+// while the host's window is full: the host sent nothing, the key frame
+// included, until its measure of the path ran out ten seconds later (the
+// client has seen the newest frame, so rtStalled does not take the window
+// as lost). Now the client acknowledges what it gives up, and the host
+// takes the client's report of lost frames as that; either is enough, so
+// each is also run against an end that predates it.
+func TestRealtimeLostWindow(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		client, host bool
+		limit        time.Duration
+	}{
+		{"both", true, true, time.Second},
+		{"a client that predates it", false, true, 2 * time.Second},
+		{"a host that predates it", true, false, time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			clientAcksGivenUp, hostTakesGivenUp = c.client, c.host
+			defer func() { clientAcksGivenUp, hostTakesGivenUp = true, true }()
+			gap, st := lostWindow(t)
+			t.Logf("the picture stood still for %v; %+v", gap.Round(time.Millisecond), st)
+			if gap > c.limit {
+				t.Errorf("the picture stood still for %v after a burst of loss, want at most %v", gap.Round(time.Millisecond), c.limit)
+			}
+		})
+	}
+}
+
+// lostWindow runs a 60 fps session, loses sixteen frames in a row (most of
+// the window: 300 ms on a short path) and returns how long the client went
+// without a frame.
+func lostWindow(t *testing.T) (time.Duration, RealtimeStats) {
+	src := &synthSource{fps: 60, keyBytes: 20_000, dBytes: 3000}
+	conn := synthPair(t, src, peertest.Options{})
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	sess, err := Open(ctx, conn, Options{FPS: 60, Transport: TransportRealtime})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	next := func() *Frame {
+		t.Helper()
+		for {
+			ev, err := sess.Next(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ev.Frame != nil {
+				if !checkSynth(ev.Frame) {
+					t.Fatalf("frame %d corrupt", ev.Frame.Seq)
+				}
+				return ev.Frame
+			}
+		}
+	}
+	var last *Frame
+	for range 40 {
+		last = next()
+	}
+	// The shards of frames first..first+15 are lost on the way.
+	first := last.Seq + 3
+	d, id, in := sess.rt.d, sess.rt.id, sess.rt.in
+	filter := make(chan []byte, rtQueue)
+	go func() {
+		for {
+			select {
+			case p := <-filter:
+				if len(p) >= 9 && binary.BigEndian.Uint32(p[5:9])-first < 16 {
+					continue
+				}
+				in <- p
+			case <-sess.Done():
+				return
+			}
+		}
+	}()
+	d.mu.Lock()
+	d.subs[id] = filter
+	d.mu.Unlock()
+	for last.Seq < first-1 {
+		last = next()
+	}
+	if last.Seq != first-1 {
+		t.Fatalf("frame %d came through, of %d to %d that were lost", last.Seq, first, first+15)
+	}
+	f := next()
+	gap := f.Received.Sub(last.Received)
+	if !f.Key {
+		t.Fatalf("resumed with frame %d, not a key frame", f.Seq)
+	}
+	for range 60 {
+		next()
+	}
+	return gap, sess.Realtime()
+}

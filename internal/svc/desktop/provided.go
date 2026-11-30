@@ -1072,6 +1072,10 @@ func (p *providedSession) onFrame(f providedFrame) {
 		if !p.sendHello(f.conf) {
 			return
 		}
+		if p.rtSuperseded(p.acked, p.seq) {
+			p.acked = p.seq
+			p.rtAcked(now)
+		}
 	}
 	if p.rtFailed() {
 		p.waitKey = true // what the sender held is lost
@@ -1215,6 +1219,10 @@ func (p *providedSession) onControl(c Control) {
 		if c.Type == ctlTransport {
 			p.reply(c, err)
 		}
+		if seq, ok := p.rtGivenUp(p.acked, p.seq); ok {
+			p.acked = seq
+			p.rtAcked(now)
+		}
 		return
 	}
 	switch c.Type {
@@ -1224,7 +1232,9 @@ func (p *providedSession) onControl(c Control) {
 				p.rtAcked(now)
 			}
 			p.acked = c.Seq
-			p.acks.onAck(c.Seq, now)
+			if !c.Dropped {
+				p.acks.onAck(c.Seq, now)
+			}
 		}
 	case ctlKeyframe:
 		p.askKeyframe(now)
