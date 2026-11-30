@@ -77,8 +77,8 @@ func TestEncoderCacheFollowsBinary(t *testing.T) {
 	}
 
 	// After a session has started, the old failure is tried again.
-	defer func(old time.Duration) { refreshDelay = old }(refreshDelay)
-	refreshDelay = 0
+	defer func(old int64) { refreshDelay.Store(old) }(refreshDelay.Load())
+	refreshDelay.Store(0)
 	for refreshing.Load() {
 		time.Sleep(10 * time.Millisecond)
 	}

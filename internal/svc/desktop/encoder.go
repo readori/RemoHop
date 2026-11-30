@@ -821,7 +821,9 @@ var refreshing atomic.Bool
 // refreshDelay is how long after a session has started refreshProbes
 // waits, so that its test encodes do not compete with the session's own
 // start. A variable for tests.
-var refreshDelay = 5 * time.Second
+var refreshDelay atomic.Int64 // nanoseconds; 5 s unless a test sets it
+
+func init() { refreshDelay.Store(int64(5 * time.Second)) }
 
 // refreshProbes tries again, in the background, the probes of ffmpeg that
 // failed more than failedProbeLife ago (and the key frame probe), so that
@@ -833,7 +835,7 @@ func refreshProbes(ffmpeg string) {
 	}
 	go func() {
 		defer refreshing.Store(false)
-		time.Sleep(refreshDelay)
+		time.Sleep(time.Duration(refreshDelay.Load()))
 		ctx := context.Background()
 		bin := stampOf(ffmpeg)
 		probeMu.Lock()
