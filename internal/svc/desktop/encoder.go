@@ -77,12 +77,36 @@ type encoder struct {
 // the default. A fast path gets a quarter of a second, where a 2 Mbit key
 // frame takes a few milliseconds on the wire; with the fast path's
 // bitrate the key frame reaches 0.979 and a scroll 0.9996.
-func vbv(p encParams) string {
+func vbv(p encParams) string { return strconv.FormatInt(vbvBits(p), 10) }
+
+func vbvBits(p encParams) int64 {
 	div := int64(10)
 	if p.fast {
 		div = 4
 	}
-	return strconv.FormatInt(max(p.bitrate/div, p.bitrate*2/int64(max(p.fps, 1))), 10)
+	return max(p.bitrate/div, p.bitrate*2/int64(max(p.fps, 1)))
+}
+
+// qsvMinVBV and qsvVBVPerPixel set the smallest rate-control buffer for
+// Quick Sync (qsvVBV), in bits: a megabit, or half a bit per output pixel
+// (1 Mbit at 1080p, 1.8 at 1440p, 4.1 at 2160p).
+const (
+	qsvMinVBV      = 1_000_000
+	qsvVBVPerPixel = 0.5
+)
+
+// qsvVBV is vbv for Quick Sync, with a floor. ffmpeg's QSV encoders take
+// the buffer each coded frame is written to from the rate-control buffer
+// (BufferSizeInKB, libavcodec/qsvenc.c); a frame that does not fit fails
+// the encoder for good ("Invalid FrameType", reported as "Error encoding a
+// frame: Invalid data found when processing input"). At the lowest
+// automatic bitrate (0.6 Mbit/s with a quarter of a second of buffer:
+// 19 KB) every hevc_qsv encoder of a session died at its first
+// scheduled key frame, frame -g, after the rate control had lowered the
+// quantiser over ten seconds of small frames; the first key frame, coded
+// with the initial quantiser, fitted.
+func qsvVBV(p encParams) string {
+	return strconv.FormatInt(max(vbvBits(p), qsvMinVBV, int64(float64(p.pixels)*qsvVBVPerPixel)), 10)
 }
 
 // qsvLowDelay is Quick Sync's LowDelayBRC switch. It holds every frame,
@@ -141,7 +165,7 @@ var encoders = []*encoder{
 		pixFmt10: "format=p010le",
 		args: func(p encParams) []string {
 			return []string{"-c:v", "av1_qsv", "-preset", "veryfast", "-low_delay_brc", qsvLowDelay(p), "-async_depth", "1",
-				"-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p), "-g", strconv.Itoa(p.gop), "-bf", "0", "-forced_idr", "1"}
+				"-b:v", br(p), "-maxrate", br(p), "-bufsize", qsvVBV(p), "-g", strconv.Itoa(p.gop), "-bf", "0", "-forced_idr", "1"}
 		},
 	},
 	{
@@ -209,7 +233,7 @@ var encoders = []*encoder{
 		pixFmt10: "format=p010le",
 		args: func(p encParams) []string {
 			return append([]string{"-c:v", "hevc_qsv", "-preset", "veryfast", "-low_delay_brc", qsvLowDelay(p), "-async_depth", "1",
-				"-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p),
+				"-b:v", br(p), "-maxrate", br(p), "-bufsize", qsvVBV(p),
 				"-g", strconv.Itoa(p.gop), "-bf", "0", "-forced_idr", "1"}, hevcProfile(p)...)
 		},
 	},
@@ -276,7 +300,7 @@ var encoders = []*encoder{
 		pixFmt: "format=nv12",
 		args: func(p encParams) []string {
 			return []string{"-c:v", "h264_qsv", "-preset", "veryfast", "-low_delay_brc", qsvLowDelay(p), "-async_depth", "1",
-				"-look_ahead", "0", "-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p),
+				"-look_ahead", "0", "-b:v", br(p), "-maxrate", br(p), "-bufsize", qsvVBV(p),
 				"-g", strconv.Itoa(p.gop), "-bf", "0", "-forced_idr", "1"}
 		},
 	},

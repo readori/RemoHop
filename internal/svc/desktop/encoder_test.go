@@ -363,3 +363,53 @@ func TestProbeHEVCRealFFmpeg(t *testing.T) {
 		t.Errorf("libx265 Main 10: %v", err)
 	}
 }
+
+// TestQSVBuffer: Quick Sync's rate-control buffer, which ffmpeg also makes
+// the buffer each coded frame is written to, has a floor that holds a key
+// frame (qsvVBV); the other encoders keep vbv.
+func TestQSVBuffer(t *testing.T) {
+	bufsize := func(e *encoder, p encParams) string {
+		args := e.args(p)
+		for i, a := range args {
+			if a == "-bufsize" {
+				return args[i+1]
+			}
+		}
+		t.Fatalf("%s: no -bufsize in %q", e.name, args)
+		return ""
+	}
+	low := encParams{fps: 10, bitrate: 622080, gop: 100, pixels: 2560 * 1440, fast: true}
+	high := encParams{fps: 60, bitrate: 23514624, gop: 600, pixels: 2560 * 1440, fast: true}
+	small := encParams{fps: 10, bitrate: 622080, gop: 100, pixels: 640 * 480}
+	for _, name := range []string{"hevc_qsv", "h264_qsv", "av1_qsv"} {
+		var e *encoder
+		for _, c := range encoders {
+			if c.name == name {
+				e = c
+			}
+		}
+		if e == nil {
+			t.Fatalf("no encoder %s", name)
+		}
+		if got := bufsize(e, low); got != "1843200" {
+			t.Errorf("%s at 0.6 Mbit/s, 1440p: -bufsize %s, want 1843200 (half a bit per pixel)", name, got)
+		}
+		if got := bufsize(e, small); got != "1000000" {
+			t.Errorf("%s at 0.6 Mbit/s, 480p: -bufsize %s, want 1000000 (the floor)", name, got)
+		}
+		if got, want := bufsize(e, high), vbv(high); got != want {
+			t.Errorf("%s at 23.5 Mbit/s: -bufsize %s, want %s (vbv)", name, got, want)
+		}
+	}
+	for _, e := range encoders {
+		if strings.HasSuffix(e.name, "_qsv") || e.args == nil {
+			continue
+		}
+		args := e.args(low)
+		for j, a := range args {
+			if a == "-bufsize" && args[j+1] != vbv(low) {
+				t.Errorf("%s: -bufsize %s, want %s", e.name, args[j+1], vbv(low))
+			}
+		}
+	}
+}
