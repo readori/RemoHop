@@ -19,6 +19,7 @@ struct ShareScreenView: View {
     @State private var confirmStop = false
     @State private var passwordSettings = false
     @State private var revealed = false
+    @State private var reminderDismissed = !PrivacyReminder.shouldShow()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -30,6 +31,7 @@ struct ShareScreenView: View {
                     Text(statusText(s, live: live)).foregroundStyle(live ? .green : .secondary)
                 }
                 if !live {
+                    if b.available && !reminderDismissed { privacyReminder }
                     BroadcastButton(title: L("Start sharing"))
                         .disabled(!b.available)
                 } else {
@@ -127,10 +129,24 @@ struct ShareScreenView: View {
             InfoItem(title: L("Start and stop"), text: L("Sharing starts only when you tap Start sharing and then Start Broadcast. Stop it any time from the red status bar or Control Center, or with Stop sharing here.")),
             InfoItem(title: L("Who can connect"), text: L("Someone with the ID and the password shown here. You are asked every time, in a notification and on this page; a request you do not answer is refused after a minute. The password is new each time sharing starts, unless you set your own in Password settings.")),
             InfoItem(title: L("Coming back"), text: L("A viewer you allowed that drops out, for example because its app went to the background, comes back without asking you again: for 10 minutes, or as long as you choose in Reconnect without asking, up to always (unattended). Disconnecting it or stopping sharing ends that; a new device is always asked.")),
-            InfoItem(title: L("What viewers see"), text: L("Everything on the screen while sharing, including notifications that appear. Close anything private first.")),
-            InfoItem(title: L("When it ends"), text: L("When you stop it, when the phone restarts, or when the system ends it, for example when memory runs short. Viewers are disconnected at once.")),
+            InfoItem(title: L("What viewers see"), text: L("Everything on the screen while sharing, including notifications, unless a Focus such as Do Not Disturb is on. Close anything private first.")),
+            InfoItem(title: L("When it ends"), text: L("When you stop it, when the phone restarts, or when the system ends it. Viewers are disconnected at once, and nothing is shared after that.")),
             InfoItem(title: L("Scams"), text: L("Did someone call you saying they are from support, your bank or the police, and ask you to install this or share your screen? Do not share. That is a scam.")),
         ]
+    }
+
+    private var privacyReminder: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(L("Turn on Do Not Disturb before sharing, so private notifications do not show to viewers."), systemImage: "exclamationmark.shield")
+                .foregroundStyle(.orange)
+            Text(L("Open Control Center and tap Focus."))
+                .font(.footnote).foregroundStyle(.secondary)
+            Button(L("Don't show again")) {
+                PrivacyReminder.dismiss()
+                reminderDismissed = true
+            }
+            .buttonStyle(.borderless)
+        }
     }
 
     private func statusText(_ s: BroadcastState, live: Bool) -> String {
@@ -190,6 +206,14 @@ struct ShareScreenView: View {
             .accessibilityLabel(L("Copy"))
         }
     }
+}
+
+/// Whether the "turn on Do Not Disturb" card is still shown; "Don't show
+/// again" stores true.
+enum PrivacyReminder {
+    static let key = "remohop.share.privacyReminderDismissed"
+    static func shouldShow(defaults: UserDefaults = .standard) -> Bool { !defaults.bool(forKey: key) }
+    static func dismiss(defaults: UserDefaults = .standard) { defaults.set(true, forKey: key) }
 }
 
 /// The owner's own password, by the core's rule (hostd.CheckOwnPassword,

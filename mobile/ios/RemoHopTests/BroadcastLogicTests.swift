@@ -323,6 +323,17 @@ final class BroadcastLogicTests: XCTestCase {
         XCTAssertEqual(BroadcastPicker.extensionID, (Bundle.main.bundleIdentifier ?? "com.remohop.app") + ".broadcast")
     }
 
+    func testPrivacyReminderShowsUntilDismissed() {
+        let name = "PrivacyReminderTests-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        defer { d.removePersistentDomain(forName: name) }
+        XCTAssertTrue(PrivacyReminder.shouldShow(defaults: d))
+        PrivacyReminder.dismiss(defaults: d)
+        XCTAssertFalse(PrivacyReminder.shouldShow(defaults: d))
+        XCTAssertEqual(PrivacyReminder.key, "remohop.share.privacyReminderDismissed")
+        XCTAssertEqual(L10n.text("Turn on Do Not Disturb before sharing, so private notifications do not show to viewers.", lang: "zh"), "共享前请先开启“勿扰模式”，以免私密通知被对方看到。")
+    }
+
     // MARK: the owner's own password
 
     /// The core's rule (hostd.CheckOwnPassword): spaces and dashes do not
