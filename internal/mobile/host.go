@@ -61,6 +61,7 @@ import (
 	"github.com/readori/RemoHop/internal/perm"
 	"github.com/readori/RemoHop/internal/signal"
 	"github.com/readori/RemoHop/internal/svc/desktop"
+	"github.com/readori/RemoHop/internal/svc/hint"
 	"github.com/readori/RemoHop/internal/svc/sysinfo"
 )
 
@@ -615,11 +616,99 @@ func phoneServices(screen *desktop.Screen) *peer.Registry {
 	if microphoneOn.Load() {
 		reg.Handle(desktop.AudioServiceName, hostAudio.Serve)
 	}
+	reg.Handle(hint.ServiceName, hint.Handler(deliverHint, func() bool { return HostHintsOn() && currentHintListener() != nil }))
 	// The platform probe finds no display on a phone (no X server, no
 	// console), and a client then opens its Terminal tab first, which the
 	// phone does not serve: its screen is what it shares.
 	reg.Handle("sysinfo", sysinfo.Handler(func(i *sysinfo.Info) { i.Display = true }))
 	return reg
+}
+
+// HintListener receives the text hints viewers send to the phone's owner.
+// The app implements it; its methods may be called from any goroutine.
+type HintListener interface {
+	// HostHint reports a hint from the viewer called from (its label, or its
+	// short identity), already cleaned and at most 120 characters.
+	HostHint(from, text string)
+}
+
+var (
+	hintMu       sync.Mutex
+	hintListener HintListener
+)
+
+// SetHintListener sets (nil clears) the receiver of viewers' hints.
+func SetHintListener(l HintListener) {
+	hintMu.Lock()
+	hintListener = l
+	hintMu.Unlock()
+}
+
+func currentHintListener() HintListener {
+	hintMu.Lock()
+	defer hintMu.Unlock()
+	return hintListener
+}
+
+// deliverHint passes a viewer's hint on to the listener.
+func deliverHint(c *peer.Conn, text string) error {
+	l := currentHintListener()
+	if l == nil {
+		return hint.ErrOff
+	}
+	from := ""
+	if s := hostd.SessionOf(c); s != nil {
+		from = sessionLabel(s)
+		if from == "" {
+			from = auth.Fingerprint(s.Auth.ClientKey)
+		}
+	}
+	l.HostHint(from, text)
+	return nil
+}
+
+// hostHintsFile holds the owner's choice about viewers' hints ("on" or
+// "off"; absent: on), kept in the configuration directory like
+// hostReadmitFile so a host in another process follows it.
+const hostHintsFile = "host-hints"
+
+// SetHostHints turns on or off accepting hints from viewers. Reported as
+// HostStateJSON's "hints".
+func SetHostHints(on bool) error {
+	d, err := configDir()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(d, hostHintsFile)
+	if on {
+		if err = os.Remove(path); errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+	} else {
+		err = config.WriteFileAtomic(path, []byte("off\n"), 0o600)
+	}
+	if err != nil {
+		return err
+	}
+	hostMu.Lock()
+	run := hostRun
+	hostMu.Unlock()
+	if run != nil {
+		run.poke()
+	} else {
+		notifyHost(nil)
+	}
+	return nil
+}
+
+// HostHintsOn reports whether viewers' hints are accepted (default: yes).
+func HostHintsOn() bool {
+	d, err := configDir()
+	if err != nil {
+		return true
+	}
+	b, err := os.ReadFile(filepath.Join(d, hostHintsFile))
+	return err != nil || strings.TrimSpace(string(b)) != "off"
 }
 
 // StartHost starts host mode. It is safe to call while it runs.
@@ -1048,6 +1137,8 @@ type hostDoc struct {
 	Unattended bool `json:"unattended"`
 	// Codec: what the native encoder is to produce now ("h264" or "hevc").
 	Codec string `json:"codec"`
+	// Hints: viewers may send text hints (SetHostHints).
+	Hints bool `json:"hints"`
 }
 
 func (r *hostState) requestOf(p hostd.Approval, now time.Time) hostRequest {
@@ -1104,7 +1195,8 @@ func addrOnly(ap netip.AddrPort) string {
 //	(Unix ms), control}], allowed [{identity, label, control,
 //	connected}] (the devices that may come back without asking) and
 //	unattended (readmit_minutes is ReadmitAlways and allowed is not
-//	empty) and codec ("h264" or "hevc": what the encoder is to produce).
+//	empty), codec ("h264" or "hevc": what the encoder is to produce)
+//	and hints (viewers may send hints: SetHostHints).
 func HostStateJSON() (string, error) {
 	hostMu.Lock()
 	run, phase, herr := hostRun, hostPhase, hostErr
@@ -1123,6 +1215,7 @@ func HostStateJSON() (string, error) {
 	doc.ReadmitMinutes = HostReadmitMinutes()
 	doc.Codec = HostScreenCodec()
 	doc.Microphone = microphoneOn.Load()
+	doc.Hints = HostHintsOn()
 	if run != nil {
 		now := time.Now()
 		hs := run.h.Status()
