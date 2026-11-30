@@ -3,11 +3,6 @@ import Network
 import SwiftUI
 import UIKit
 
-extension Notification.Name {
-    /// Posted (on the main thread) to open Settings → Share this screen.
-    static let remohopOpenShareScreen = Notification.Name("remohop.openShareScreen")
-}
-
 /// The Home Screen quick action and the Siri shortcut that open the
 /// sharing page at once.
 enum ShareShortcut {
@@ -20,19 +15,23 @@ enum ShareShortcut {
     /// Whether an AppModel is observing the notification.
     @MainActor static var observing = false
 
-    /// Asks the app to open the sharing page: posts the notification, or
-    /// remembers the request until the AppModel exists.
+    /// Asks the app to open the sharing page: posts the same notification
+    /// as a tapped request, or remembers the request until the AppModel
+    /// exists (a cold launch).
     @MainActor
     static func request() {
         if observing {
-            NotificationCenter.default.post(name: .remohopOpenShareScreen, object: nil)
+            NotificationCenter.default.post(name: BroadcastApprovals.openSharePage, object: nil)
         } else {
             pending = true
         }
     }
 }
 
-/// "Share screen with RemoHop": opens the app on the sharing page.
+/// "Share screen with RemoHop": opens the app on the sharing page. The
+/// title and the phrase are translated in zh-Hans.lproj (Localizable.strings
+/// and AppShortcuts.strings): Shortcuts and Siri use the system language,
+/// not the app's own choice.
 struct ShareScreenIntent: AppIntent {
     static var title: LocalizedStringResource = "Share this screen"
     static var openAppWhenRun = true
@@ -48,10 +47,7 @@ struct RemoHopShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: ShareScreenIntent(),
-            phrases: [
-                "Share screen with \(.applicationName)",
-                "用\(.applicationName)共享屏幕",
-            ]
+            phrases: ["Share screen with \(.applicationName)"]
         )
     }
 }
@@ -115,6 +111,12 @@ final class AppModel: ObservableObject {
     /// Settings closed: the page connects to the host chosen there, or lists
     /// the saved hosts again (they may have been renamed or forgotten).
     func settingsClosed() {
+        if reopenOnSharePage {
+            reopenOnSharePage = false
+            settingsPage = .shareScreen
+            showSettings = true
+            return
+        }
         if let t = pendingConnect, let data = try? JSONEncoder().encode(t), let q = String(data: data, encoding: .utf8) {
             pendingConnect = nil
             runOnPage?("window.remohopMobile && remohopMobile.connect && remohopMobile.connect(\(q))")
@@ -140,8 +142,9 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.networkChanged(desc) }
         }
         pathMonitor.start(queue: DispatchQueue(label: "com.remohop.path"))
-        // A screen-sharing request notification was tapped: its page.
-        shareShortcutObserver = NotificationCenter.default.addObserver(forName: .remohopOpenShareScreen, object: nil, queue: .main) { [weak self] _ in
+        // A screen-sharing request notification was tapped, or the quick
+        // action or the Siri shortcut was used: the sharing page.
+        sharePageObserver = NotificationCenter.default.addObserver(forName: BroadcastApprovals.openSharePage, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.openShareScreen() }
         }
         ShareShortcut.observing = true
@@ -149,28 +152,22 @@ final class AppModel: ObservableObject {
             ShareShortcut.pending = false
             openShareScreen()
         }
-        sharePageObserver = NotificationCenter.default.addObserver(forName: BroadcastApprovals.openSharePage, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                self?.settingsPage = .shareScreen
-                self?.showSettings = true
-            }
-        }
     }
 
     private var sharePageObserver: NSObjectProtocol?
-    private var shareShortcutObserver: NSObjectProtocol?
+    /// Settings was open when the sharing page was asked for: it opens
+    /// again on that page once it has closed (settingsClosed).
+    private var reopenOnSharePage = false
 
-    /// Opens Settings → Share this screen; an open sheet is closed and
-    /// opened again on the page.
+    /// Opens Settings → Share this screen. An open sheet keeps the page it
+    /// was opened on, so it is closed first and opened again from its
+    /// onDismiss (presenting before the dismissal ends can be dropped).
     func openShareScreen() {
+        settingsPage = .shareScreen
         if showSettings {
+            reopenOnSharePage = true
             showSettings = false
-            DispatchQueue.main.async { [weak self] in
-                self?.settingsPage = .shareScreen
-                self?.showSettings = true
-            }
         } else {
-            settingsPage = .shareScreen
             showSettings = true
         }
     }
