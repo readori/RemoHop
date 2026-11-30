@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 /// Settings → Share this screen: view-only screen sharing through the
 /// broadcast extension. Only the essentials are on the page (status, the
 /// start button, ID and password with Copy, Password settings, requests,
-/// viewers); every explanation, the scam warning included, is behind the ⓘ.
+/// viewers, and until it is dismissed a short privacy reminder card); every
+/// other explanation, the scam warning included, is behind the ⓘ.
 /// Each request keeps a short scam reminder of its own.
 ///
 /// The password is a new temporary one at every start, or the owner's own
@@ -129,17 +130,17 @@ struct ShareScreenView: View {
             InfoItem(title: L("Start and stop"), text: L("Sharing starts only when you tap Start sharing and then Start Broadcast. Stop it any time from the red status bar or Control Center, or with Stop sharing here.")),
             InfoItem(title: L("Who can connect"), text: L("Someone with the ID and the password shown here. You are asked every time, in a notification and on this page; a request you do not answer is refused after a minute. The password is new each time sharing starts, unless you set your own in Password settings.")),
             InfoItem(title: L("Coming back"), text: L("A viewer you allowed that drops out, for example because its app went to the background, comes back without asking you again: for 10 minutes, or as long as you choose in Reconnect without asking, up to always (unattended). Disconnecting it or stopping sharing ends that; a new device is always asked.")),
-            InfoItem(title: L("What viewers see"), text: L("Everything on the screen while sharing, including notifications, unless a Focus such as Do Not Disturb is on. Close anything private first.")),
-            InfoItem(title: L("When it ends"), text: L("When you stop it, when the phone restarts, or when the system ends it. Viewers are disconnected at once, and nothing is shared after that.")),
+            InfoItem(title: L("What viewers see"), text: L("Everything on the screen while sharing: notification banners and alerts, incoming calls with the caller's number and location, keyboard suggestions (which can show your e-mail addresses) and the Wi-Fi name in Control Center. Password fields show dots, but the number of characters can be seen. Turn on a Focus (Do Not Disturb) and close anything private first.")),
+            InfoItem(title: L("When it ends"), text: L("When you stop it, when you lock the phone, when the phone restarts, or when the system ends it, for example when memory runs short. Viewers are disconnected at once and told why; after a lock, start sharing again.")),
             InfoItem(title: L("Scams"), text: L("Did someone call you saying they are from support, your bank or the police, and ask you to install this or share your screen? Do not share. That is a scam.")),
         ]
     }
 
     private var privacyReminder: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(L("Turn on Do Not Disturb before sharing, so private notifications do not show to viewers."), systemImage: "exclamationmark.shield")
+            Label(L("Viewers can see notifications, incoming callers' numbers and keyboard suggestions. Turn on a Focus (Do Not Disturb) first."), systemImage: "exclamationmark.shield")
                 .foregroundStyle(.orange)
-            Text(L("Open Control Center and tap Focus."))
+            Text(controlCenterHint)
                 .font(.footnote).foregroundStyle(.secondary)
             Button(L("Don't show again")) {
                 PrivacyReminder.dismiss()
@@ -147,6 +148,18 @@ struct ShareScreenView: View {
             }
             .buttonStyle(.borderless)
         }
+    }
+
+    /// Control Center opens from the top-right corner, except on an iPhone
+    /// with a Home button (no bottom safe area), where it opens from the
+    /// bottom edge.
+    private var controlCenterHint: String {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        let homeButton = UIDevice.current.userInterfaceIdiom == .phone && window?.safeAreaInsets.bottom == 0
+        return homeButton
+            ? L("Swipe up from the bottom edge to open Control Center, then tap Focus.")
+            : L("Swipe down from the top-right corner to open Control Center, then tap Focus.")
     }
 
     private func statusText(_ s: BroadcastState, live: Bool) -> String {

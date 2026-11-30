@@ -331,7 +331,7 @@ final class BroadcastLogicTests: XCTestCase {
         PrivacyReminder.dismiss(defaults: d)
         XCTAssertFalse(PrivacyReminder.shouldShow(defaults: d))
         XCTAssertEqual(PrivacyReminder.key, "remohop.share.privacyReminderDismissed")
-        XCTAssertEqual(L10n.text("Turn on Do Not Disturb before sharing, so private notifications do not show to viewers.", lang: "zh"), "共享前请先开启“勿扰模式”，以免私密通知被对方看到。")
+        XCTAssertEqual(L10n.text("Viewers can see notifications, incoming callers' numbers and keyboard suggestions. Turn on a Focus (Do Not Disturb) first.", lang: "zh"), "对方能看到通知、来电号码、键盘联想词。建议先打开专注模式（勿扰）。")
     }
 
     // MARK: the owner's own password
