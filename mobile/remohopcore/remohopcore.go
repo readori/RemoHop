@@ -196,6 +196,13 @@ func DisconnectHostSession(id int) error { return mobile.DisconnectHostSession(i
 // and caps the frame rate (1..60; 0 keeps 60), from the next StartHost.
 func SetScreenOptions(encoder string, maxFPS int) { mobile.SetScreenOptions(encoder, maxFPS) }
 
+// SetScreenCodecs lists the codecs the native encoder offers, comma
+// separated ("h264", "hevc"; default h264), from the next StartHost.
+func SetScreenCodecs(list string) { mobile.SetScreenCodecs(list) }
+
+// HostScreenCodec is the codec the native encoder is to produce now.
+func HostScreenCodec() string { return mobile.HostScreenCodec() }
+
 // RegenerateHostPassword replaces the temporary password.
 func RegenerateHostPassword() error { return mobile.RegenerateHostPassword() }
 
