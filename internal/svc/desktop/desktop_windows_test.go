@@ -373,7 +373,8 @@ func winInput(t *testing.T) {
 // winKeyframe asks for key frames and measures the longest gap between
 // frames around each: the replacement encoder starts while the running one
 // streams (two captures side by side for a moment), so there should be none.
-func winKeyframe(t *testing.T) {
+// It returns the host's last statistics.
+func winKeyframe(t *testing.T) HostStats {
 	client, _ := peertest.Pair(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -441,4 +442,5 @@ func winKeyframe(t *testing.T) {
 	if bad > 1 {
 		t.Errorf("key frames on demand left gaps %v", gaps)
 	}
+	return st
 }

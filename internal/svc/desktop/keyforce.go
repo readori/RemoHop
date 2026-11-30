@@ -3,9 +3,7 @@ package desktop
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/readori/RemoHop/internal/config"
 	"github.com/readori/RemoHop/internal/nowindow"
 )
 
@@ -52,9 +51,22 @@ import (
 // period: a median 19 ms (p95 34 ms) at 30 fps, 11 ms (p95 19 ms) at 60.
 //
 // The command socket is a Unix socket in a private temporary directory,
-// one per encoder. An ffmpeg without the zmq filter (it needs a build with
-// libzmq) or whose libzmq cannot bind there (keyForceWorks), or forceKeyEnv
-// set to 0 on the host, keeps the restarts.
+// one per encoder, or a loopback TCP port where ffmpeg cannot be reached
+// on a Unix socket (kfMakers; the probe, keyForceWorks, finds which). An
+// ffmpeg without the zmq filter (it needs a build with libzmq), or
+// forceKeyEnv set to 0 on the host, keeps the restarts.
+//
+// ffmpeg's own way in without a socket, the interactive "c" command on its
+// standard input, was measured and left out. It reaches the same filters,
+// on Windows through a pipe too, but ffmpeg looks at its input only between
+// two progress reports and at most every 100 ms: a command took 170-410 ms
+// with ffmpeg 9.1 on Windows (17-130 ms with -stats_period 0.02), 16-130 ms
+// with 6.1 on Linux. It takes one command per look, so a region's four crop
+// options and its key frame reached the filters over 0.5 s (2.3 s without
+// -stats_period), as frames of sizes in between; the zmq filter takes the
+// batch before one frame. Its reply comes on the error output, among the
+// encoder's own lines. And the input is taken where the screen comes in on
+// it (a shared capture) or the Windows service starts the encoder.
 const forceKeyEnv = "REMOHOP_FORCE_KEYFRAMES"
 
 const (
@@ -112,10 +124,13 @@ func filterEscape(s string) string {
 
 // keyForcer asks one running encoder for key frames.
 type keyForcer struct {
-	// dir holds the socket ("" for an abstract one or TCP), sock is the
+	// dir holds the socket ("" for TCP) and is in base ("": the temporary
+	// directory), which goes with the last dir in it if dropBase; sock is the
 	// name this process dials (on network: "unix", or "tcp" for a
 	// loopback port) and addr the address the zmq filter binds.
 	dir, sock, addr string
+	base            string
+	dropBase        bool
 	network         string
 	want            chan struct{}
 	stop            chan struct{}
@@ -137,6 +152,10 @@ type keyForcer struct {
 	// (a probe's), and quiet keeps a probe's failures out of the log.
 	dialWait time.Duration
 	quiet    bool
+	// dialErr is why the forcer could not reach its encoder, once broken.
+	dialErr atomic.Pointer[string]
+	// remove, if set, replaces removeKFDir at close (tests).
+	remove func(dir string) error
 }
 
 // roiReq is a region asked of the encoder's crop filter; seq counts them.
@@ -181,6 +200,9 @@ func newKeyForcerIn(base string) (*keyForcer, error) {
 		}
 	}
 	sweepKFDirs(base)
+	if why, bad := kfBad.Load(base); bad {
+		return nil, errors.New(why.(string))
+	}
 	dir, err := os.MkdirTemp(base, "remohop-kf-")
 	if err != nil {
 		return nil, err
@@ -191,16 +213,50 @@ func newKeyForcerIn(base string) (*keyForcer, error) {
 		os.RemoveAll(dir)
 		return nil, fmt.Errorf("socket path %s is too long", sock)
 	}
-	return &keyForcer{dir: dir, sock: sock, addr: "ipc://" + sock, network: "unix", want: make(chan struct{}, 1), stop: make(chan struct{})}, nil
+	return &keyForcer{dir: dir, base: base, sock: sock, addr: "ipc://" + sock, network: "unix", want: make(chan struct{}, 1), stop: make(chan struct{})}, nil
+}
+
+// newHomeKeyForcer prepares a forcer whose socket is in a directory of its
+// own in the user's home directory, private to the user: the second place
+// on Windows, for a PC where Windows binds no Unix socket under
+// %AppData%, the temporary directory included. On the test PC 761
+// (Windows Home, whose AppData carries the "encrypted" attribute although
+// that edition encrypts nothing) ffmpeg's bind failed everywhere under
+// AppData with "Invalid argument" and worked in the profile's own
+// directory, Documents, %Public% and %ProgramData%. The directory is there
+// only while an encoder uses it.
+func newHomeKeyForcer() (*keyForcer, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	base := filepath.Join(home, ".remohop-kf")
+	var k *keyForcer
+	// Twice: another forcer's close may remove the empty directory between
+	// its making and the socket directory's.
+	for try := 0; try < 2; try++ {
+		if err = os.MkdirAll(base, 0o700); err != nil {
+			return nil, err
+		}
+		if err = config.MakePrivate(base); err != nil {
+			return nil, err
+		}
+		if k, err = newKeyForcerIn(base); err == nil {
+			k.dropBase = true
+			return k, nil
+		}
+	}
+	os.Remove(base) // if empty
+	return nil, err
 }
 
 // newTCPKeyForcer prepares a forcer whose zmq filter binds a free port on
-// the loopback address: the fallback where no Unix socket works (on a
-// Windows PC whose %LocalAppData% is encrypted, with %ProgramData%\RemoHop
-// made by the service and closed to the user, and an abstract name that
-// cannot be connected to: the test PC 761). Any local process could send
-// the filters a command through it (a key frame, the region); nothing
-// comes back out of it, and it is not reachable from the network.
+// the loopback address: the fallback where no Unix socket works. On
+// Windows that is common: an ffmpeg whose libzmq has no ipc transport
+// (Gyan's builds: "Protocol not supported") has no other way in. Any local
+// process could send the filters a command through
+// it (a key frame, the region); nothing comes back out of it, and it is
+// not reachable from the network.
 func newTCPKeyForcer() (*keyForcer, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -212,8 +268,11 @@ func newTCPKeyForcer() (*keyForcer, error) {
 }
 
 // sweepKFDirs removes, once per base and process, the socket directories
-// an earlier run left behind (Windows may refuse to delete a socket file
-// at close; see close) that are older than kfStale.
+// an earlier run left behind (one that ended before close had removed its
+// socket): those older than kfStale whose socket nobody listens on, so
+// not a running encoder's, of this or another process, however long it has
+// run. One that cannot be removed stops the use of the directory (kfStuck);
+// the probe then moves on to the next kind.
 func sweepKFDirs(base string) {
 	if _, done := kfSwept.LoadOrStore(base, true); done {
 		return
@@ -230,80 +289,122 @@ func sweepKFDirs(base string) {
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), "remohop-kf-") {
 			continue
 		}
-		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > kfStale {
-			removeKFDir(filepath.Join(root, e.Name()))
+		dir := filepath.Join(root, e.Name())
+		sock := filepath.Join(dir, "s")
+		if fi, err := e.Info(); err != nil || time.Since(fi.ModTime()) < kfStale {
+			continue
+		}
+		if c, err := net.DialTimeout("unix", sock, 200*time.Millisecond); err == nil {
+			c.Close()
+			continue
+		}
+		if err := removeKFDir(dir); err != nil {
+			kfStuck(base, dir, err)
 		}
 	}
 }
 
-// kfStale is how old a socket directory is before sweepKFDirs takes it:
-// older than any encoder still running from this or another session.
-const kfStale = 48 * time.Hour
+// kfStale is how old a socket directory is before sweepKFDirs looks at it:
+// older than an encoder that has yet to bind its socket (keyForceDial).
+const kfStale = 2 * time.Minute
 
-var kfSwept sync.Map
+var (
+	kfSwept sync.Map
+	// kfBad: the bases (as newKeyForcerIn takes them) where sockets'
+	// files cannot be removed, with why.
+	kfBad sync.Map
+)
 
-// removeKFDir removes a forcer's directory, its socket file first (by
-// name: RemoveAll left the socket's reparse point on Windows) and once
-// more a moment later if Windows still holds it.
+// removeKFDir removes a forcer's directory, its socket file first
+// (removeSocketFile: Windows 11 and Windows Server 2025 on the test runners
+// delete one like any file, while ffmpeg has it bound too; the test PC 761
+// keeps the one a failed bind left).
 func removeKFDir(dir string) error {
-	var err error
-	for i := 0; i < 3; i++ {
-		os.Remove(filepath.Join(dir, "s"))
-		if err = os.RemoveAll(dir); err == nil {
-			return nil
-		}
-		time.Sleep(50 * time.Millisecond)
+	serr := removeSocketFile(filepath.Join(dir, "s"))
+	err := os.RemoveAll(dir)
+	if err != nil && serr != nil {
+		return fmt.Errorf("%w (its socket's file: %v)", err, serr)
 	}
 	return err
 }
 
-// newAbstractKeyForcer prepares a forcer whose socket has an abstract
-// name, a random one, rather than a path: the last resort on Windows,
-// where libzmq cannot bind a Unix socket in some directories ("Invalid
-// argument" under an encrypted %LocalAppData%, the temporary directory
-// included). Windows lets libzmq bind an abstract name but, on the test
-// PC, refused to connect to it ("An invalid argument was supplied"),
-// which is why the probe connects (kfProbe).
-func newAbstractKeyForcer() (*keyForcer, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return nil, err
+// kfStuck is called for dir, a socket directory in base that could not be
+// removed. If it still holds its socket's file, Windows leaves such files
+// there for good, and no more sockets go into base in this process (kfBad),
+// so that they do not pile up: on 761 every bind that failed under AppData
+// left one, 15 by the last count, one more at every start of the app. The
+// directory itself is the record: while it is there, the next run finds it
+// (sweepKFDirs) before it binds anything.
+func kfStuck(base, dir string, err error) {
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		if e.Name() != "s" {
+			continue
+		}
+		if _, was := kfBad.LoadOrStore(base, fmt.Sprintf("the socket left in %s cannot be removed: no more sockets there", dir)); !was {
+			slog.Info("desktop: a key frame socket's file cannot be removed; no more sockets go into that directory", "dir", dir, "err", err)
+		}
 	}
-	name := "@remohop-kf-" + hex.EncodeToString(b[:])
-	return &keyForcer{sock: name, addr: "ipc://" + name, network: "unix", want: make(chan struct{}, 1), stop: make(chan struct{})}, nil
 }
 
 // kfMaker prepares a forcer with one kind of socket.
 type kfMaker func() (*keyForcer, error)
 
 // kfMakers are the kinds of socket a forcer may use, in the order the
-// probe tries them (kfProbeAny): the temporary directory; on Windows a
-// directory under %ProgramData% (not encrypted where %LocalAppData% is);
-// a loopback TCP port; on Windows last an abstract name. The indexes are
-// kfKindNames'.
+// probe tries them (kfProbeAny): a Unix socket in the temporary directory,
+// on Windows one in the home directory (newHomeKeyForcer), then a loopback
+// TCP port. The indexes are kfKindNames'.
+//
+// Windows had two more, which are gone:
+//   - a directory under %ProgramData%\RemoHop. That is the Windows
+//     service's state directory, for SYSTEM and the Administrators only:
+//     where the service is installed a user cannot make anything there
+//     ("Access is denied", the test PC 761), and where it is not yet, a
+//     directory a user makes there, or a socket left in it (a reparse
+//     point), makes `remohop service install` refuse the directory;
+//   - an abstract name, which Windows binds and then refuses to connect
+//     to ("An invalid argument was supplied": 761, Windows 11 26200 and
+//     Windows Server 2025 alike).
 func kfMakers() []kfMaker {
-	m := []kfMaker{newKeyForcer}
 	if runtime.GOOS == "windows" {
-		pd := os.Getenv("ProgramData")
-		if pd == "" {
-			pd = `C:\ProgramData`
-		}
-		base := filepath.Join(pd, "RemoHop", "kf")
-		m = append(m, func() (*keyForcer, error) { return newKeyForcerIn(base) })
+		return []kfMaker{newKeyForcer, newHomeKeyForcer, newTCPKeyForcer}
 	}
-	m = append(m, newTCPKeyForcer)
-	if runtime.GOOS == "windows" {
-		m = append(m, newAbstractKeyForcer)
-	}
-	return m
+	return []kfMaker{newKeyForcer, newTCPKeyForcer}
 }
 
 // kfKindNames names kfMakers' kinds, for the log and the tests.
 func kfKindNames() []string {
 	if runtime.GOOS == "windows" {
-		return []string{"temporary directory", "ProgramData", "loopback TCP", "abstract name"}
+		return []string{"temporary directory", "home directory", "loopback TCP"}
 	}
 	return []string{"temporary directory", "loopback TCP"}
+}
+
+// kfUnixCheck says, for the log of a probe whose Unix socket failed,
+// whether this process can itself bind a Unix socket in the temporary
+// directory and reach it. That tells an ffmpeg whose libzmq cannot from a
+// system that binds none there: on 761 this program's own control socket
+// failed to bind like ffmpeg's. libzmq's own reason does not tell: on
+// Windows it reports the C library's last error, which a socket call does
+// not set ("No such file or directory" for a bind that Windows refused
+// with "a dead network").
+func kfUnixCheck() string {
+	k, err := newKeyForcer()
+	if err != nil {
+		return "" // the probe's forcer failed the same way
+	}
+	defer k.close()
+	ln, err := net.Listen("unix", k.sock)
+	if err != nil {
+		return "this process cannot bind a Unix socket there either: " + err.Error()
+	}
+	defer ln.Close()
+	c, err := net.DialTimeout("unix", k.sock, time.Second)
+	if err != nil {
+		return "this process binds a Unix socket there but cannot connect to it: " + err.Error()
+	}
+	c.Close()
+	return "this process binds and reaches a Unix socket there"
 }
 
 // newKeyForcerFor prepares a forcer for ffmpeg, with the kind of socket its
@@ -361,13 +462,43 @@ func (k *keyForcer) applied(n int64) (time.Time, bool) {
 func (k *keyForcer) close() {
 	k.once.Do(func() {
 		close(k.stop)
-		if k.dir != "" {
-			if err := removeKFDir(k.dir); err != nil {
-				slog.Debug("desktop: cannot remove the key frame socket's directory", "dir", k.dir, "err", err)
+		remove := func(dir string) error {
+			f := k.remove
+			if f == nil {
+				f = removeKFDir
 			}
+			err := f(dir)
+			if err == nil && k.dropBase {
+				os.Remove(k.base) // once the last encoder's socket is gone
+			}
+			return err
 		}
+		if k.dir == "" || remove(k.dir) == nil {
+			return
+		}
+		// Not removed (something still holds the socket's file, or it is
+		// one that Windows keeps, as 761 does): again for a while, without
+		// keeping the session waiting.
+		go func() {
+			var err error
+			for i := 0; i < kfRemoveTries; i++ {
+				time.Sleep(kfRemoveWait)
+				if err = remove(k.dir); err == nil {
+					return
+				}
+			}
+			slog.Info("desktop: cannot remove the key frame socket's directory", "dir", k.dir, "err", err)
+			kfStuck(k.base, k.dir, err)
+		}()
 	})
 }
+
+// A forcer's directory that cannot be removed at close is tried again
+// kfRemoveTries times, kfRemoveWait apart; sweepKFDirs takes what is left.
+const (
+	kfRemoveTries = 20
+	kfRemoveWait  = 250 * time.Millisecond
+)
 
 // maxKFReconnects bounds how often a forcer reconnects to its encoder.
 const maxKFReconnects = 8
@@ -398,6 +529,8 @@ func (k *keyForcer) run() {
 				}
 				// A probe's too: it then fails at once rather than when
 				// ffmpeg ends.
+				why := err.Error()
+				k.dialErr.Store(&why)
 				k.broken.Store(true)
 			}
 			return
@@ -675,7 +808,11 @@ func keyForceWorks(ctx context.Context, ffmpeg string) bool {
 func kfProbeAny(ctx context.Context, ffmpeg string) (kind int, err error) {
 	names := kfKindNames()
 	var fails []string
+	noIPC := false
 	for i, m := range kfMakers() {
+		if noIPC && names[min(i, len(names)-1)] != "loopback TCP" {
+			continue // no other Unix socket will do
+		}
 		e := kfProbe(ctx, ffmpeg, m)
 		if e == nil {
 			if i > 0 {
@@ -683,11 +820,22 @@ func kfProbeAny(ctx context.Context, ffmpeg string) (kind int, err error) {
 			}
 			return i, nil
 		}
-		fails = append(fails, names[min(i, len(names)-1)]+": "+e.Error())
+		why := names[min(i, len(names)-1)] + ": " + e.Error()
 		// No zmq filter at all: no other socket will do.
 		if strings.Contains(e.Error(), "No such filter") || ctx.Err() != nil {
+			fails = append(fails, why)
 			break
 		}
+		// A libzmq without the ipc transport says so (Gyan's builds for
+		// Windows); anything else may be the system's doing.
+		if strings.Contains(e.Error(), "Protocol not supported") {
+			noIPC = true
+		} else if i == 0 {
+			if own := kfUnixCheck(); own != "" {
+				why += " (" + own + ")"
+			}
+		}
+		fails = append(fails, why)
 	}
 	return 0, errors.New(strings.Join(fails, "; "))
 }
@@ -721,24 +869,32 @@ var (
 
 // kfProbe runs ffmpeg with the filters for key frames on demand and a
 // forcer of one kind, and reports whether a command reached the zmq
-// filter: binding the socket is not enough (an abstract one on Windows).
+// filter: binding the socket is not enough (Windows binds a Unix socket
+// with an abstract name, and connects to none).
 func kfProbe(ctx context.Context, ffmpeg string, forcer kfMaker) error {
+	_, err := kfProbeRun(ctx, ffmpeg, forcer, "error")
+	return err
+}
+
+// kfProbeRun is kfProbe with ffmpeg logging at loglevel; it also returns
+// all that ffmpeg wrote (the tests show it where a kind fails).
+func kfProbeRun(ctx context.Context, ffmpeg string, forcer kfMaker, loglevel string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	k, err := forcer()
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer k.close()
 	k.dialWait, k.quiet = kfProbeDial, true
-	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-re",
+	args := []string{"-hide_banner", "-nostdin", "-nostats", "-loglevel", loglevel, "-re",
 		"-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10", "-t", "15",
 		"-vf", k.filters(), "-enc_time_base", "1:1000", "-force_key_frames", kfExpr, "-f", "null", "-"}
-	var stderr bytes.Buffer
+	var stderr kfOutput
 	cmd := nowindow.Set(exec.CommandContext(ctx, ffmpeg, args...))
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
-		return err
+		return "", err
 	}
 	var waitErr error
 	done := make(chan struct{})
@@ -748,26 +904,62 @@ func kfProbe(ctx context.Context, ffmpeg string, forcer kfMaker) error {
 	n := k.request()
 	for {
 		if _, ok := k.applied(n); ok {
-			return nil
+			return stderr.String(), nil
 		}
 		if k.broken.Load() {
-			return fmt.Errorf("cannot send ffmpeg's zmq filter a command through %s", k.addr)
+			why := "cannot send ffmpeg's zmq filter a command through " + k.addr
+			if e := k.dialErr.Load(); e != nil {
+				why += ": " + *e
+			}
+			return stderr.String(), errors.New(why)
 		}
 		select {
 		case <-done:
 			if waitErr != nil {
-				return errors.New(lastLines(stderr.String(), 3, waitErr.Error()))
+				return stderr.String(), errors.New(kfWhy(stderr.String(), waitErr.Error()))
 			}
-			return errors.New("ffmpeg ended before its zmq filter took a command")
+			return stderr.String(), errors.New("ffmpeg ended before its zmq filter took a command")
 		case <-ctx.Done():
-			return fmt.Errorf("ffmpeg's zmq filter took no command through %s: %w", k.addr, ctx.Err())
+			return stderr.String(), fmt.Errorf("ffmpeg's zmq filter took no command through %s: %w", k.addr, ctx.Err())
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
 }
 
-// lastLines is the last n lines of ffmpeg's errors, joined: the last one
-// alone ("Nothing was written into output file…") hid why (761).
+// kfOutput holds what the probe's ffmpeg writes while the probe reads it.
+type kfOutput struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *kfOutput) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *kfOutput) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// kfWhy says why ffmpeg failed a probe, from what it wrote: the zmq
+// filter's own line if there is one ("Could not bind ZMQ socket to address
+// …: Invalid argument"), else its last lines. ffmpeg follows that line with
+// three or four that say only that something failed ("Error initializing
+// filters", "Nothing was written into output file…": all that 761's log
+// had).
+func kfWhy(stderr, fallback string) string {
+	for _, l := range strings.Split(stderr, "\n") {
+		if l = strings.TrimSpace(l); strings.Contains(l, "ZMQ") || strings.Contains(l, "No such filter") {
+			return l
+		}
+	}
+	return lastLines(stderr, 3, fallback)
+}
+
+// lastLines is the last n lines of ffmpeg's errors, joined.
 func lastLines(s string, n int, fallback string) string {
 	var out []string
 	lines := strings.Split(strings.TrimSpace(s), "\n")
