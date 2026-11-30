@@ -149,6 +149,7 @@ var (
 type hostState struct {
 	h       *hostd.Host
 	screen  *desktop.Screen
+	reg     *peer.Registry
 	cancel  context.CancelFunc
 	done    chan struct{}
 	started time.Time
@@ -262,6 +263,93 @@ func SetScreenSource(s ScreenSource) {
 	hostMu.Lock()
 	nativeScreen = s
 	hostMu.Unlock()
+}
+
+// AudioSource is the native microphone capture and Opus encoder. The
+// encoded packets come back via PushAudioPacket.
+type AudioSource interface {
+	// StartAudio starts capturing and encoding: channels (1) at 48000 Hz,
+	// Opus frames of frameMS milliseconds. An error refuses the listener.
+	StartAudio(channels, frameMS int) error
+	// StopAudio stops capturing (nobody listens).
+	StopAudio()
+}
+
+// errMicrophoneOff is what listeners are told when the owner turned the
+// microphone off.
+var errMicrophoneOff = errors.New("the phone's owner turned the microphone off")
+
+var (
+	microphoneOn atomic.Bool
+	nativeAudio  AudioSource
+	hostAudio    = desktop.NewProvidedAudio(desktop.ProvidedAudioConfig{
+		Channels: 1,
+		Source:   "phone microphone",
+		Start: func(channels, frameMS int) error {
+			hostMu.Lock()
+			a := nativeAudio
+			hostMu.Unlock()
+			if a == nil {
+				return errors.New("this phone has no microphone capture")
+			}
+			return a.StartAudio(channels, frameMS)
+		},
+		Stop: func() {
+			hostMu.Lock()
+			a := nativeAudio
+			hostMu.Unlock()
+			if a != nil {
+				a.StopAudio()
+			}
+		},
+	})
+)
+
+// SetAudioSource sets (nil clears) the native microphone capture.
+func SetAudioSource(a AudioSource) {
+	hostMu.Lock()
+	nativeAudio = a
+	hostMu.Unlock()
+}
+
+// SetHostMicrophone tells the core whether the owner lets the microphone
+// be shared. Off ends live audio streams with an error and refuses new
+// ones; the audio service is offered only while it is on.
+func SetHostMicrophone(on bool) {
+	if microphoneOn.Swap(on) == on {
+		return
+	}
+	hostMu.Lock()
+	run := hostRun
+	hostMu.Unlock()
+	if on {
+		hostAudio.Reopen()
+	} else {
+		hostAudio.CloseAll(errMicrophoneOff)
+	}
+	if run != nil {
+		// Off keeps the handler: a request then gets the owner-turned-off
+		// error rather than "unknown service".
+		run.reg.Handle(desktop.AudioServiceName, hostAudio.Serve)
+	}
+	if run != nil {
+		run.poke()
+	}
+}
+
+// PushAudioPacket hands the core one Opus packet from the native encoder.
+// captureMicros is when it was captured, in Unix microseconds (0 if
+// unknown). The bytes are copied.
+func PushAudioPacket(data []byte, captureMicros int64) error {
+	if !microphoneOn.Load() {
+		return errMicrophoneOff
+	}
+	var t time.Time
+	if captureMicros > 0 {
+		t = time.UnixMicro(captureMicros)
+	}
+	hostAudio.Push(data, t)
+	return nil
 }
 
 // SetInputInjector sets (nil clears) the native input injector.
@@ -500,6 +588,9 @@ func phoneServices(screen *desktop.Screen) *peer.Registry {
 		return nil
 	})
 	reg.Handle(desktop.ServiceName, screen.Serve)
+	if microphoneOn.Load() {
+		reg.Handle(desktop.AudioServiceName, hostAudio.Serve)
+	}
 	// The platform probe finds no display on a phone (no X server, no
 	// console), and a client then opens its Terminal tab first, which the
 	// phone does not serve: its screen is what it shares.
@@ -524,7 +615,8 @@ func StartHost() error {
 	screenCodec = "h264"
 	screen := desktop.NewScreen(desktop.ScreenConfig{Source: screenProxy{}, Input: inputProxy{}, Encoder: screenEncoder, MaxFPS: screenMaxFPS, Codecs: slices.Clone(screenCodecs), Logger: log})
 	screen.SetScreenInfo(screenInfo[0], screenInfo[1], screenInfo[2])
-	run := &hostState{screen: screen, started: time.Now(), wake: make(chan struct{}, 1), firstSeen: map[int]bool{},
+	reg := phoneServices(screen)
+	run := &hostState{screen: screen, reg: reg, started: time.Now(), wake: make(chan struct{}, 1), firstSeen: map[int]bool{},
 		silent: map[int]bool{}, returning: map[int]bool{}, readmit: map[string]readmission{}}
 	hc := hostd.Config{
 		Dir:        d,
@@ -532,7 +624,7 @@ func StartHost() error {
 		NoPairing:  true,
 		Logger:     log,
 		OnApproval: run.onApproval,
-		Services:   phoneServices(screen),
+		Services:   reg,
 		Locals:     localAddrs,
 		Password:   ownHostPassword(d),
 		// Not on phones for now: iOS needs a multicast entitlement, and
@@ -911,6 +1003,7 @@ type hostDoc struct {
 	Waited       int      `json:"waited,omitempty"`
 	Device       string   `json:"device,omitempty"`
 	Viewers      int      `json:"viewers"`
+	Microphone   bool     `json:"microphone"`
 	Control      bool     `json:"control_available"`
 	NoControl    string   `json:"control_unavailable,omitempty"`
 	// Offered: the phone offers control at all (an input injector is set);
@@ -1005,6 +1098,7 @@ func HostStateJSON() (string, error) {
 	doc.Control, doc.NoControl, doc.Offered = why == "", why, controlOffered()
 	doc.ReadmitMinutes = HostReadmitMinutes()
 	doc.Codec = HostScreenCodec()
+	doc.Microphone = microphoneOn.Load()
 	if run != nil {
 		now := time.Now()
 		hs := run.h.Status()

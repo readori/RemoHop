@@ -160,6 +160,24 @@ func PushScreenFrame(data []byte, captureMicros int64) error {
 	return mobile.PushScreenFrame(data, captureMicros)
 }
 
+// AudioSource is the native microphone capture and Opus encoder.
+type AudioSource interface {
+	StartAudio(channels, frameMS int) error
+	StopAudio()
+}
+
+// SetAudioSource sets (nil clears) the native microphone capture.
+func SetAudioSource(a AudioSource) { mobile.SetAudioSource(a) }
+
+// SetHostMicrophone tells the core whether the owner lets the microphone be
+// shared.
+func SetHostMicrophone(on bool) { mobile.SetHostMicrophone(on) }
+
+// PushAudioPacket hands the core one Opus packet from the native encoder.
+func PushAudioPacket(data []byte, captureMicros int64) error {
+	return mobile.PushAudioPacket(data, captureMicros)
+}
+
 // SetScreenInfo reports the screen's size in pixels and rotation in degrees.
 func SetScreenInfo(width, height, rotation int) { mobile.SetScreenInfo(width, height, rotation) }
 
