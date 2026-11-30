@@ -155,8 +155,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       const lockedMsg = 'the host ended the session: the phone was locked';
       const locked = await page.evaluate(m => window.SD.errText({code: 'host_disconnected', message: m}), lockedMsg);
       check(!/the host ended the session/i.test(locked), where, 'locked: the gateway\'s words are not carried', locked);
-      if (lang === 'zh') check(locked.includes('对方的手机已锁定') && !english(locked), where, 'locked: said in Chinese', locked);
-      else check(locked.includes('phone\'s was locked') || locked.includes('The other side\'s phone was locked'), where, 'locked: said in English', locked);
+      if (lang === 'zh') check(locked.includes('对方手机已锁屏，共享已结束；需要对方重新开始共享。') && !english(locked), where, 'locked: said in Chinese', locked);
+      else check(locked.includes('The other phone was locked, so sharing ended. They need to start sharing again.'), where, 'locked: said in English', locked);
       await ctx.close();
     }
   } catch (e) {
