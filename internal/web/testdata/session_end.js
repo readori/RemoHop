@@ -151,6 +151,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       l = await look();
       check(gw.connects.length === 1 && gw.connects[0].target, where, 'the tap connects to the host again', gw.connects);
       check(!l.connect && l.banner === '' && !/ended/.test(l.badgeClass), where, 'connected again: no ended banner, badge back', l);
+      // The phone was locked: said in the page's words, with the host's reason.
+      const lockedMsg = 'the host ended the session: the phone was locked';
+      const locked = await page.evaluate(m => window.SD.errText({code: 'host_disconnected', message: m}), lockedMsg);
+      check(!/the host ended the session/i.test(locked), where, 'locked: the gateway\'s words are not carried', locked);
+      if (lang === 'zh') check(locked.includes('对方的手机已锁定') && !english(locked), where, 'locked: said in Chinese', locked);
+      else check(locked.includes('phone\'s was locked') || locked.includes('The other side\'s phone was locked'), where, 'locked: said in English', locked);
       await ctx.close();
     }
   } catch (e) {

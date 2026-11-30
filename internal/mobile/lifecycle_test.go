@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/readori/RemoHop/internal/hostd"
+	"github.com/readori/RemoHop/internal/peer"
 	"github.com/readori/RemoHop/internal/signal"
 )
 
@@ -363,5 +365,53 @@ func TestPairWithHostAsRendezvous(t *testing.T) {
 	}
 	if r := pairJSON(t, "707612667", "x", ""); r.OK || r.Code != "signal_is_host" {
 		t.Fatalf("pair by ID with a host as rendezvous server: %+v", r)
+	}
+}
+
+// stopReason logs a viewer in, stops host mode with stop, and returns the
+// reason the viewer's session was ended with.
+func stopReason(t *testing.T, stop func()) string {
+	t.Helper()
+	_, _, l, addr := startPhoneHost(t)
+	req, out := login(t, l, addr, hostDocNow(t).Password, t.TempDir())
+	if err := DecideHostRequest(req.N, true, false); err != nil {
+		t.Fatal(err)
+	}
+	r := <-out
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	defer r.conn.Close()
+	waitDoc(t, "the session", func(d hostDoc) bool { return len(d.Sessions) == 1 })
+	stop()
+	select {
+	case <-r.conn.Context().Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the session did not end")
+	}
+	reason, ok := peer.ClosedByPeer(r.conn)
+	if !ok {
+		t.Fatal("the session was not closed by the host")
+	}
+	return reason
+}
+
+func TestStopHostWithReasonLocked(t *testing.T) {
+	if got := stopReason(t, func() { StopHostWithReason("locked") }); got != hostd.ReasonPhoneLocked {
+		t.Fatalf("reason %q", got)
+	}
+}
+
+func TestStopHostWithReasonDefault(t *testing.T) {
+	for _, r := range []string{"", "other"} {
+		if got := stopReason(t, func() { StopHostWithReason(r) }); got != "disconnected on the phone" {
+			t.Fatalf("StopHostWithReason(%q): reason %q", r, got)
+		}
+	}
+}
+
+func TestStopHostReasonIsPhone(t *testing.T) {
+	if got := stopReason(t, StopHost); got != "disconnected on the phone" {
+		t.Fatalf("reason %q", got)
 	}
 }

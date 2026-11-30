@@ -558,14 +558,23 @@ func hostFailLocked(err error) error {
 // iOS's broadcast ending), so each session is told that a person ended it
 // (hostd.ReasonDisconnectedOnPhone), not the host's "host shutting down",
 // which a client takes for a restart and reconnects to.
-func StopHost() {
+func StopHost() { StopHostWithReason("") }
+
+// StopHostWithReason is StopHost with the owner's reason: "locked" (the
+// phone was locked) ends the sessions with hostd.ReasonPhoneLocked; anything
+// else, "" included, with hostd.ReasonDisconnectedOnPhone.
+func StopHostWithReason(reason string) {
+	end := hostd.ReasonDisconnectedOnPhone
+	if reason == "locked" {
+		end = hostd.ReasonPhoneLocked
+	}
 	hostMu.Lock()
 	run := hostRun
 	hostRun, hostPhase, hostErr = nil, hostOff, ""
 	hostMu.Unlock()
 	if run != nil {
 		for _, s := range run.h.Sessions() {
-			run.h.Disconnect(s.ID(), hostd.ReasonDisconnectedOnPhone)
+			run.h.Disconnect(s.ID(), end)
 		}
 		run.cancel()
 		<-run.done

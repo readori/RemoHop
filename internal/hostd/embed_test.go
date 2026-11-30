@@ -111,3 +111,12 @@ func TestOverrides(t *testing.T) {
 		t.Fatal("client still connected after Disconnect")
 	}
 }
+
+func TestOwnerEndedPhoneLocked(t *testing.T) {
+	if hostd.ReasonPhoneLocked != "the phone was locked" {
+		t.Fatalf("ReasonPhoneLocked = %q", hostd.ReasonPhoneLocked)
+	}
+	if !hostd.OwnerEnded(hostd.ReasonPhoneLocked) {
+		t.Fatal("OwnerEnded(ReasonPhoneLocked) is false")
+	}
+}

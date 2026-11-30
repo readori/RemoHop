@@ -71,6 +71,7 @@ const (
 	ReasonDisconnectedAtHost  = "disconnected at the host"         // the desktop app, quick assist
 	ReasonDisconnectedByOwner = "disconnected by the host's owner" // remohop host disconnect
 	ReasonDisconnectedOnPhone = "disconnected on the phone"        // a phone sharing its screen
+	ReasonPhoneLocked         = "the phone was locked"             // a phone sharing its screen was locked
 	ReasonPairingRevoked      = "pairing revoked"
 	reasonPanicPrefix         = "ended by the host's owner"
 )
@@ -80,7 +81,7 @@ const (
 // network failing), so the client must not reconnect.
 func OwnerEnded(reason string) bool {
 	switch reason {
-	case ReasonDisconnectedAtHost, ReasonDisconnectedByOwner, ReasonDisconnectedOnPhone, ReasonPairingRevoked:
+	case ReasonDisconnectedAtHost, ReasonDisconnectedByOwner, ReasonDisconnectedOnPhone, ReasonPhoneLocked, ReasonPairingRevoked:
 		return true
 	}
 	return strings.HasPrefix(reason, reasonPanicPrefix)
