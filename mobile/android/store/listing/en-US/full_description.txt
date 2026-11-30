@@ -1,31 +1,42 @@
-RemoHop lets you operate your own computers from an Android phone or tablet. It is the controller app for RemoHop, an open-source remote control project.
+RemoHop lets you operate your own computers from an Android phone or tablet. It is the mobile app of RemoHop, an open-source remote control project.
 
-On the computer you run the RemoHop host (the "remohop" program, for Linux, macOS and Windows). It shows a 9-digit ID and a temporary password. In the app you enter the ID, or the computer's address, and the password. After pairing once, you connect without a password.
+On the computer you run RemoHop (the desktop app for Windows and macOS, or the "remohop" program for Linux, macOS and Windows). It shows a 9-digit ID and a password. In the app you enter the ID, or the computer's address, and the password. After that, saved computers connect with one tap.
 
-WHAT YOU CAN DO
-• Remote desktop: see and control the computer's screen, with full screen, quality presets and a monitor switch.
-• Terminal: persistent shell sessions that keep running on the computer when you disconnect, with helper keys for Esc, Tab, Ctrl and arrows.
+REMOTE DESKTOP
+• See and control the computer's screen, in a window or full screen.
+• Smooth video up to the display's frame rate, with H.264 and HEVC hardware decoding.
+• The pointer is drawn on the phone, so it follows your finger without waiting for the video.
+• On-screen keys for Esc, Tab, Ctrl, Alt, Shift and Win, and your phone's keyboard for typing, including Chinese input.
+• A stats overlay shows frame rate, bitrate, latency and dropped frames.
+
+MORE THAN THE SCREEN
+• Terminal: shell sessions that keep running on the computer when you disconnect.
 • Files: browse, upload, download, rename and delete; send photos and documents from your phone.
 • Clipboard: send text between the phone and the computer.
-• System information and screenshots.
+• System information about the computer.
+
+LET SOMEONE SEE THIS PHONE (OPTIONAL)
+• Turn on "Allow remote connections" and the phone gets its own ID, so a device you trust can view it, for example to help you with a setting.
+• Every connection has to be allowed by you on the phone, with a clear warning about phone scams. Then Android asks you to confirm the screen capture.
+• By default the other side can only watch. It can tap and type only if you turned on RemoHop's accessibility service and ticked "control" for that connection.
+• An ongoing notification shows who is connected, with a button to stop. "Disconnect all" ends every session at once.
+• Use a random or your own password, and choose how long a device you allowed may come back without asking.
 
 HOW IT CONNECTS
-• Sessions are end-to-end encrypted (QUIC with TLS 1.3) and go directly between your phone and your computer whenever the network allows it.
+• Sessions are end-to-end encrypted (QUIC with TLS 1.3) and go directly between the two devices whenever the network allows it: on the same network, through hole punching, or over IPv6.
+• If no direct path works, the server can relay the connection. It stays end-to-end encrypted.
 • Login is a password-authenticated key exchange. The password is never sent over the network.
-• The computer's identity key is pinned on first login, and the app refuses a different key later.
-• No RemoHop account is needed, and the app has no sign-up.
+• The other device's identity key is pinned on the first connection, and the app refuses a different key later.
+• Dropped connections are noticed quickly and sessions come back by themselves.
 
 YOUR DATA
-• No analytics, ads or tracking.
-• Your identity key, pairings and settings stay in the app's private storage on your device.
-• RemoHop has no built-in server. To find a computer by its ID, you enter the address of a rendezvous server that you or your organisation run. On the same network you can connect by address with no server at all.
+• No account, no sign-up, no ads, no analytics, no third-party SDKs.
+• Keys, saved computers and settings stay in the app's private storage on your device.
+• To find a device by its ID, you enter a rendezvous server: the official server signal.remohop.com or one that you run yourself. On the same network you can connect by address with no server at all.
 
 WHAT YOU NEED
-• A computer running the RemoHop host. See remohop.com for how to get and run it.
-• For remote desktop, the computer needs ffmpeg with an H.264 or AV1 encoder.
+• A computer running RemoHop. Download it from remohop.com.
 
-GOOD TO KNOW
-• This app is a controller. It cannot make your phone controllable.
-• The app is available in English and Simplified Chinese; choose the language in Settings.
+The app is available in English and Simplified Chinese; choose the language in Settings.
 
-Support: support@remohop.com · Telegram: t.me/remohop
+Support: support@remohop.com · Privacy: remohop.com/privacy

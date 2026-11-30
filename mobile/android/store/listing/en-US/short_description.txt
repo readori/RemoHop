@@ -1,1 +1,1 @@
-Control your own computers from your phone: screen, terminal, files, clipboard.
+Control your own computers from your phone, or let a device you allow see it.
