@@ -382,6 +382,14 @@ type encProc struct {
 	stderr  *tailBuffer
 	bitrate int64
 	fps     int
+	// rate is the frame rate the encoder's filters pass now: fps for every
+	// frame, less while the session holds it down in place (rate.go);
+	// refused: they refused a frame rate, and the session has seen it.
+	rate    int
+	refused bool
+	// rateOK: its filter chain has the filter that drops frames on command
+	// (the chain is one where that is known to work, rateprobe.go).
+	rateOK bool
 	// flv: the encoder writes FLV (H.264, HEVC), not IVF (AV1).
 	flv bool
 
@@ -657,6 +665,34 @@ type hostSession struct {
 	// before the stream took it, and when; and since when the writer has
 	// been in the stream's Write (0: it is not). Unix microseconds.
 	writeLagUS, writeDoneUS, writeBusyUS atomic.Int64
+	// The frame rate in place (rate.go): rateOff if the host's owner turned
+	// it off; rateOnly: the pending restart (restartAt) is only for the
+	// adaptation's rates, so the running encoder may serve them in place
+	// after all; rateChanges counts the changes made in place and rateWhy
+	// is why the last one was made; argBitrate is the bitrate of the
+	// encoder whose arguments are being built.
+	rateOff, rateOnly bool
+	rateChanges       int
+	rateWhy           string
+	argBitrate        int64
+	// path follows the path with the bitrate where the encoder takes it in
+	// place (pathctl.go); sentTotal and ackedTotal are the bytes of video
+	// sent and acknowledged so far.
+	path                  pathControl
+	sentTotal, ackedTotal int64
+	// pathKeyUntil: a queue on the path up to then is that of the key
+	// frame sent last (pathKey). rateLogged is the bitrate of the last
+	// in-place change that was logged.
+	pathKeyUntil time.Time
+	rateLogged   int64
+	// rateProbeAt is when the session last looked into testing its
+	// encoder's chain for the frame rate in place (rateprobe.go).
+	rateProbeAt time.Time
+	// queues are the last waits of video on the host to go out, one per
+	// tick (recentQueue).
+	queues   [6]time.Duration
+	queuesAt [6]time.Time
+	queueI   int
 	// lastWhy is why the running encoder was started (HostStats), and
 	// restartCounts the restarts by cause.
 	lastWhy       string
@@ -715,6 +751,11 @@ func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff bo
 	}
 	h.inputOff.Store(hostOff)
 	h.roiOff = roiDisabled()
+	if h.rateOff = rateInPlaceOff(); h.rateOff {
+		rateOffLogged.Do(func() {
+			slog.Info("desktop: the frame rate in place is switched off on this host; changes of frame rate and bitrate restart the encoder", "env", rateInPlaceEnv+"=0")
+		})
+	}
 	h.cursorAt.Store(&image.Point{spec.x, spec.y})
 	req := h.request()
 	h.enc, err = selectEncoder(ctx, ffmpeg, req)
@@ -896,7 +937,28 @@ func (h *hostSession) windowFrames() int {
 	return max(minWindowFrames, int(float64(h.fps)*h.acks.window(time.Now()).Seconds()+0.5))
 }
 
-func (h *hostSession) framePeriod() time.Duration { return time.Second / time.Duration(max(h.fps, 1)) }
+// windowFull reports whether no more video may go out unacknowledged: a
+// window's worth of frames at the session's frame rate is, or the oldest
+// frame has been for the window's time. The two are the same while every
+// frame is coded; while the encoder is held to fewer (rate.go) the count
+// alone would allow several times the window in time, and a count that
+// follows the passed rate would shrink under frames sent at the rate
+// before and drop them.
+func (h *hostSession) windowFull(now time.Time) bool {
+	inflight := int(h.seq - h.acked)
+	if inflight >= h.windowFrames() {
+		return true
+	}
+	if inflight < minWindowFrames || h.curFPS() >= h.fps {
+		return false
+	}
+	at, ok := h.acks.sentAt(h.acked + 1)
+	return ok && now.Sub(at) >= h.acks.window(now)+h.framePeriod()
+}
+
+func (h *hostSession) framePeriod() time.Duration {
+	return time.Second / time.Duration(max(h.curFPS(), 1))
+}
 
 // gopFrames is the interval of the encoder's own key frames. They are only
 // a fallback: a viewer that needs one asks, and gets it from the running
@@ -1029,7 +1091,11 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 	if h.encStatsOK {
 		args = append(args, encStatsArgs()...)
 	}
-	args = append(args, h.enc.args(encParams{fps: h.fps, bitrate: h.bitrate, gop: h.gopFrames(h.kfArgs != nil), pixels: h.outputPixels(), fast: h.fast, tenBit: h.tenBitArgs})...)
+	bitrate := h.bitrate
+	if h.argBitrate > 0 {
+		bitrate = h.argBitrate
+	}
+	args = append(args, h.enc.args(encParams{fps: h.fps, bitrate: bitrate, gop: h.gopFrames(h.kfArgs != nil), pixels: h.outputPixels(), fast: h.fast, tenBit: h.tenBitArgs})...)
 	args = append(args, color.encArgs()...)
 	if h.kfArgs != nil {
 		args = append(args, "-force_key_frames", kfExpr)
@@ -1094,11 +1160,29 @@ func (h *hostSession) startEncoder() error {
 		kf, h.kfArgs = nil, nil
 		args, spec, err = h.ffmpegArgs()
 	}
-	h.kfArgs = nil
 	if err != nil {
+		h.kfArgs = nil
 		closeKF()
 		return err
 	}
+	// The encoder's own rates (rate.go). Where the filter that drops
+	// frames on command is known to work in this chain (rateprobe.go), the
+	// encoder gets it, and one started below the target bitrate passes
+	// part of the frames from the start. Everywhere else the command line
+	// is the one above: what it was before there was that filter.
+	bitrate, rate, rateOK := h.bitrate, h.fps, false
+	if kf != nil && !kf.inband && !h.rateOff {
+		if ok, _ := rateProbed(h.rateChainOf(captureName(spec), h.gpuChain)); ok {
+			rateOK, kf.withRate = true, true
+			if bitrate, rate = h.startRates(true); rate < h.fps {
+				kf.rate0 = float64(rate)
+			}
+			h.argBitrate = bitrate
+			args = h.argsFor(spec)
+			h.argBitrate = 0
+		}
+	}
+	h.kfArgs = nil
 	if spec.x != h.spec.x || spec.y != h.spec.y || spec.width != h.spec.width || spec.height != h.spec.height || spec.backend != h.spec.backend {
 		// The screen changed under the session (another resolution; on a
 		// Windows service, another user's session on the console), or it
@@ -1159,20 +1243,20 @@ func (h *hostSession) startEncoder() error {
 	if kf != nil {
 		kf.start()
 	}
-	p := &encProc{gen: gen, cmd: child, done: make(chan struct{}), stderr: tail, bitrate: h.bitrate, fps: h.fps, flv: h.enc.codec != codecAV1, release: release, fed: fed, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs, times: times}
+	p := &encProc{gen: gen, cmd: child, done: make(chan struct{}), stderr: tail, bitrate: bitrate, fps: h.fps, rate: rate, rateOK: rateOK, flv: h.enc.codec != codecAV1, release: release, fed: fed, shared: shared, gpu: h.gpuChain, kf: kf, noCursor: h.cursorArgs, times: times}
 	p.region = h.roiArgs
 	// The crop in a CPU chain takes commands through the key frame
 	// socket (roi.go).
 	p.roiCmd = !p.region.whole() && kf != nil && !kf.inband && !h.gpuChain && roiByCommand(h.enc)
 	p.cfg = encConfig{enc: h.enc, fps: h.fps, bitrate: h.bitrate, gpu: h.gpuChain, kf: kf != nil, noCursor: h.cursorArgs,
-		tenBit: h.tenBitArgs, altCapture: h.altCapture, backend: captureName(spec), roi: !p.region.whole()}
+		tenBit: h.tenBitArgs, altCapture: h.altCapture, backend: captureName(spec), roi: !p.region.whole(), rate: rateOK}
 	p.args, p.started, p.stallAfter = args, time.Now(), firstStall.get()
 	if h.delivered {
 		p.stallAfter = restartStall.get()
 	}
 	prevStart := h.lastRestart
 	h.lastRestart = time.Now()
-	h.restartAt, h.keyOnly = time.Time{}, false
+	h.restartAt, h.keyOnly, h.rateOnly = time.Time{}, false, false
 	if overlap {
 		h.next = p
 	} else {
@@ -1184,7 +1268,7 @@ func (h *hostSession) startEncoder() error {
 	now := time.Now()
 	netQ, _ := h.pathQueue(now)
 	slog.Info("desktop: encoder started", "gen", p.gen, "encoder", h.enc.name, "capture", p.cfg.backend, "pointer", pointerText(p.cfg.noCursor),
-		"fps", h.fps, "bitrate", h.bitrate, "ten_bit", h.tenBitArgs, "gpu_chain", p.gpu, "path", h.pathSpeed(), "overlap", overlap,
+		"fps", h.fps, "bitrate", h.bitrate, "encoder_bitrate", p.bitrate, "passes_fps", p.rate, "rate_in_place", p.rateOK, "ten_bit", h.tenBitArgs, "gpu_chain", p.gpu, "path", h.pathSpeed(), "overlap", overlap,
 		"key_frames_on_demand", kf != nil, "key_frames_by", kfWay(kf), "region", regionText(p.region), "reason", h.lastWhy,
 		"restarts_before", h.restarts, "since_last", sinceText(now, prevStart), "ack_ms", h.acks.srtt.Milliseconds(), "ack_floor_ms", h.acks.floor(now).Milliseconds(),
 		"path_queue_ms", netQ.Milliseconds(), "capture_ms", int(h.captureEW), "encode_ms", int(h.encodeEW),
@@ -1397,7 +1481,7 @@ func (h *hostSession) run() error {
 		h.fatal(err)
 		return err
 	}
-	tick := time.NewTicker(100 * time.Millisecond)
+	tick := time.NewTicker(adaptTick)
 	defer tick.Stop()
 	// A restart (a key frame for the viewer, a new rate or size) starts
 	// when it is due, not at the next tick: waiting for the tick added up
@@ -1475,6 +1559,8 @@ func (h *hostSession) run() error {
 			}
 		case now := <-tick.C:
 			h.checkForced(now)
+			h.checkRate(now)
+			h.rateProbeTick(now)
 			h.fitRate(now)
 			h.adapt(now)
 			// After adapt, so that a restart it asks for now goes now.
@@ -1510,6 +1596,9 @@ func (h *hostSession) checkBetter(now time.Time) {
 	}
 }
 
+// adaptTick is the period of the session's periodic work (adapt).
+const adaptTick = 100 * time.Millisecond
+
 // betterCheckEvery is how often a session asks its capture whether a
 // better one is available (captureSpec.better).
 const betterCheckEvery = time.Second
@@ -1520,6 +1609,16 @@ const betterCheckEvery = time.Second
 func (h *hostSession) restartIfDue(now time.Time) error {
 	if h.restartAt.IsZero() || now.Before(h.restartAt) || h.next != nil {
 		return nil
+	}
+	if h.rateOnly {
+		// The encoder that runs now (one that took over since) may serve
+		// the rates in place.
+		if rate, ok := h.inPlace(); ok {
+			why := h.takeWhy()
+			h.restartAt, h.rateOnly = time.Time{}, false
+			h.setRate(now, rate, why)
+			return nil
+		}
 	}
 	if err := h.startEncoder(); err != nil {
 		h.fatal(err)
@@ -1701,11 +1800,9 @@ func (h *hostSession) onFrame(f encFrame) {
 		h.waitKey = true // what the sender held is lost
 		h.requestKeyframe(time.Now())
 	}
-	inflight := int(h.seq - h.acked)
-	limit := h.windowFrames()
 	rtBusy := h.rtBusy(time.Now(), h.framePeriod())
 	switch {
-	case h.waitKey && !key, inflight >= limit, rtBusy:
+	case h.waitKey && !key, h.windowFull(time.Now()), rtBusy:
 		// A full window is congestion when acks have been coming back
 		// late (a queue building up); after a stall on a path that was
 		// keeping up it only costs the skip to the next key frame.
@@ -1730,7 +1827,7 @@ func (h *hostSession) onFrame(f encFrame) {
 	}
 	sentAt := time.Now()
 	hdr := frameHeader{key: key, seq: h.seq, pts: ts - h.start.UnixMicro(), capture: capture, sent: sentAt.UnixMicro()}
-	sent, ok := h.sendRealtime(hdr, h.wireGen(), f.data, h.acked, h.bitrate, h.fps)
+	sent, ok := h.sendRealtime(hdr, h.wireGen(), f.data, h.acked, h.bitrate, h.curFPS())
 	if !sent {
 		msg := make([]byte, 5+frameHeaderLen+len(f.data))
 		putFrameHead(msg, frameVideo, frameHeaderLen+len(f.data))
@@ -1745,6 +1842,11 @@ func (h *hostSession) onFrame(f encFrame) {
 		return
 	}
 	h.acks.onSend(h.seq, sentAt)
+	h.acks.sized(h.seq, len(f.data))
+	h.sentTotal += int64(len(f.data))
+	if key {
+		h.pathKey(sentAt, len(f.data))
+	}
 	if key && h.keyOnly {
 		// The encoder's own schedule beat the restart that was waiting
 		// for keyRestartGap to pass.
@@ -1818,7 +1920,7 @@ func (h *hostSession) sendHello() bool {
 	case codecHEVC:
 		// The level, as for H.264 below.
 		info := *h.hvc
-		if need := hevcLevelFor(info.Width, info.Height, h.fps); need > info.Level {
+		if need := hevcLevelFor(info.Width, info.Height, h.encoderFPS()); need > info.Level {
 			info.Level = need
 		}
 		hello.Width, hello.Height, hello.Codec, hello.CodecConfig = info.Width, info.Height, info.Codec(), h.hvcC
@@ -1830,7 +1932,7 @@ func (h *hostSession) sendHello() bool {
 		// codec string is what that check sees; decoding goes by the
 		// stream itself, so it is raised to what the size and rate need.
 		info := *h.avc
-		if need := h264LevelFor(info.Width, info.Height, h.fps); need > info.Level {
+		if need := h264LevelFor(info.Width, info.Height, h.encoderFPS()); need > info.Level {
 			info.Level = need
 		}
 		hello.Width, hello.Height, hello.Codec, hello.CodecConfig = info.Width, info.Height, info.Codec(), h.avcC
@@ -1862,6 +1964,12 @@ func (h *hostSession) sendHello() bool {
 // seen, for the reason of the restart.
 func (h *hostSession) onCongestion(now time.Time, link bool, cause string) {
 	h.lastDrop = now
+	if link && !h.path.lastDown.IsZero() && now.Sub(h.path.lastDown) < pathSettle {
+		// The bitrate came down a moment ago (pathctl.go), and what was
+		// sent before is still on its way: this is that queue, not
+		// another reason to lower it.
+		return
+	}
 	if now.Sub(h.start) < startupGrace {
 		// A viewer that is still setting up its decoder (and decoding
 		// its first, large key frame) is not a slow link: drop, but
@@ -1905,8 +2013,16 @@ func (h *hostSession) onCongestion(now time.Time, link bool, cause string) {
 		if h.opts.Bitrate == 0 {
 			h.bitrate = min(h.bitrate, h.targetBitrate())
 		}
-		h.restartFor(now, fmt.Sprintf("repeated congestion (%s): a lower frame rate, %d fps", cause, h.fps))
+		h.rateChanged(now, fmt.Sprintf("repeated congestion (%s): a lower frame rate, %d fps", cause, h.fps))
 		lowered = true
+	} else if lowered && h.next == nil && h.restartAt.IsZero() {
+		// A lower bitrate: the running encoder gives it from the next
+		// frame on where it can (rate.go). Where it cannot, the restart
+		// comes with the key frame the dropped frames call for, or from
+		// adapt.
+		if rate, ok := h.inPlace(); ok {
+			h.setRate(now, rate, cause+": a lower bitrate")
+		}
 	}
 	if lowered {
 		h.noteDrop(now)
@@ -1929,6 +2045,11 @@ func (h *hostSession) adapt(now time.Time) {
 	if h.waitKey && int(h.seq-h.acked) <= h.windowFrames()/2 && !h.rtBusy(now, h.framePeriod()) {
 		h.requestKeyframe(now)
 	}
+	h.noteQueue(now)
+	// Where the encoder takes a bitrate in place, it follows the path
+	// from here, and of what comes below only the frame rate's part
+	// applies: a full window still lowers both (onFrame).
+	h.pathStep(now)
 	// Acks coming back ever later: a queue is building. Lower the rate
 	// before the window fills and frames have to be dropped. Frames
 	// queueing in front of the datagrams say the same. But acks that come
@@ -1947,12 +2068,15 @@ func (h *hostSession) adapt(now time.Time) {
 		case h.rtQueueing(now, h.framePeriod()):
 			cause = "frames queue in front of the datagrams"
 		}
+		if link && h.pathControlled() {
+			cause = "" // the path's control answers a queue on the path
+		}
 		if cause != "" && now.Sub(h.lastDrop) > 2*time.Second {
 			h.acks.highFrom = time.Time{}
 			before, fps := h.bitrate, h.fps
 			h.onCongestion(now, link, cause)
-			if h.bitrate != before && h.fps == fps {
-				h.restartFor(now, cause+": a lower bitrate")
+			if h.bitrate != before && h.fps == fps && !h.served() {
+				h.rateChanged(now, cause+": a lower bitrate")
 			}
 		}
 	}
@@ -1982,14 +2106,14 @@ func (h *hostSession) adapt(now time.Time) {
 			h.limitWarn = ""
 		}
 	}
-	if target := h.targetBitrate(); h.opts.Bitrate == 0 && h.bitrate < target {
+	if target := h.targetBitrate(); h.opts.Bitrate == 0 && h.bitrate < target && !h.pathControlled() {
 		if next, ok := h.probeBitrate(now, target); ok && next > h.bitrate {
 			h.bitrate = next
 			changed = true
 		}
 	}
 	if changed {
-		h.restartFor(now, fmt.Sprintf("probing the frame rate or bitrate back up: %d fps, %.1f Mbit/s", h.fps, float64(h.bitrate)/1e6))
+		h.rateChanged(now, fmt.Sprintf("probing the frame rate or bitrate back up: %d fps, %.1f Mbit/s", h.fps, float64(h.bitrate)/1e6))
 	}
 }
 
@@ -2036,9 +2160,10 @@ func (h *hostSession) fitRate(now time.Time) {
 		late = h.encWinPipe / float64(h.encWinPipeN)
 	}
 	h.encWinStart, h.encWinFrames, h.encWinPipe, h.encWinPipeN = now, 0, 0, 0
-	period := 1000 / float64(h.fps)
+	asked := float64(h.curFPS())
+	period := 1000 / asked
 	behind := h.restartAt.IsZero() && now.Sub(h.lastRestart) >= fitAfter &&
-		rate < fitSlowRatio*float64(h.fps) && late > fitLate*period+fitLateMS
+		rate < fitSlowRatio*asked && late > fitLate*period+fitLateMS
 	if !behind {
 		h.slowSince = time.Time{}
 		return
@@ -2096,7 +2221,12 @@ func (h *hostSession) requestKeyframe(now time.Time) {
 		h.keyWhileReplacing(now)
 		return
 	}
-	sameRate := h.proc != nil && h.proc.bitrate == h.bitrate
+	if rate, ok := h.inPlace(); ok && h.next == nil && h.restartAt.IsZero() && rate != h.proc.rate {
+		// A rate the running encoder gives in place is no reason for a
+		// restart.
+		h.setRate(now, rate, "with the key frame")
+	}
+	sameRate := h.served()
 	if sameRate && h.canForce() {
 		soon := 2 * h.framePeriod()
 		sinceKey := now.Sub(h.lastKey)
@@ -2246,7 +2376,7 @@ func (h *hostSession) checkForced(now time.Time) {
 		slog.Info("desktop: a forced key frame is late with the encoder behind; restarting it for the key frame",
 			"applied", ok, "frames_since", h.encOut-h.forceAskOut)
 		h.forceAsked = time.Time{}
-		h.keyRestart(now, h.proc.bitrate == h.bitrate, keyRestartWhy+" (a forced one was late)")
+		h.keyRestart(now, h.served(), keyRestartWhy+" (a forced one was late)")
 		return
 	case now.Sub(h.forceAsked) > keyForceStall:
 		// Frames come out, but the command never reached the filter:
@@ -2280,7 +2410,7 @@ func (h *hostSession) scheduleRestartAt(now, at time.Time) {
 // minRestartGap (a change of region, roi.go, waits less).
 func (h *hostSession) scheduleRestartGap(now, at time.Time, gap time.Duration) {
 	at = later(later(at, now), h.lastRestart.Add(gap))
-	h.keyOnly = false
+	h.keyOnly, h.rateOnly = false, false
 	if h.restartAt.IsZero() || at.Before(h.restartAt) {
 		h.restartAt = at
 	}
@@ -2457,6 +2587,9 @@ func (h *hostSession) onControl(c Control) {
 			if c.Seq != h.acked {
 				h.rtAcked(now)
 			}
+			if !c.Dropped {
+				h.ackedTotal += h.acks.sizeOf(h.acked, c.Seq)
+			}
 			h.acked = c.Seq
 			if !c.Dropped {
 				h.acks.onAck(c.Seq, now)
@@ -2571,6 +2704,14 @@ func (h *hostSession) sendStats(now time.Time) {
 		// A copy: the stats are encoded on another goroutine.
 		RestartCounts: maps.Clone(h.restartCounts),
 		FramesTotal:   h.totalFrames,
+		RateChanges:   h.rateChanges,
+		RateWhy:       h.rateWhy,
+	}
+	if h.proc != nil {
+		st.RateInPlace = h.proc.rateOK
+		if h.proc.rate < h.proc.fps {
+			st.PassesFPS = h.proc.rate
+		}
 	}
 	if h.spec.stats != nil {
 		if c, ok := h.spec.stats(); ok {

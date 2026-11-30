@@ -148,6 +148,21 @@ type keyForcer struct {
 	roiDone atomic.Pointer[roiApplied]
 	roiN    atomic.Int64
 	roiSent int64
+	// The frame rate in place (rate.go): withRate says the filters include
+	// the one that drops frames (only in a chain where it is known to
+	// work, rateprobe.go), rate0 is the rate they
+	// start with (0: every frame), rateWant the newest one asked for,
+	// rateDone the number of the last one the filter took, rateBroken that
+	// it refused one. rateSent, owned by run, is the last one sent on
+	// this connection.
+	withRate   bool
+	rate0      float64
+	rateWant   atomic.Pointer[rateReq]
+	rateN      atomic.Int64
+	rateDone   atomic.Int64
+	rateBroken atomic.Bool
+	rateCh     chan struct{}
+	rateSent   int64
 	// dialWait, if set, replaces keyForceDial for the first connection
 	// (a probe's), and quiet keeps a probe's failures out of the log.
 	dialWait time.Duration
@@ -441,7 +456,11 @@ func (k *keyForcer) filters() string {
 		// The stream's own timestamps are milliseconds already.
 		return "settb=1/1000"
 	}
-	return "zmq=b=" + filterEscape(k.addr) + ",settb=1/1000," + kfFilterName + "=expr=" + kfPTS(false)
+	chain := "zmq=b=" + filterEscape(k.addr) + ",settb=1/1000," + kfFilterName + "=expr=" + kfPTS(false)
+	if k.withRate {
+		chain += "," + rateFilterName + "=step=" + rateStep + ":enable=" + filterEscape(rateExpr(k.rate0))
+	}
+	return chain
 }
 
 // start connects to the encoder in the background and then sends a command
@@ -450,6 +469,9 @@ func (k *keyForcer) start() {
 	if k.inband {
 		k.connected.Store(true)
 		return
+	}
+	if k.rateCh == nil {
+		k.rateCh = make(chan struct{}, 1) // wakes run for a frame rate (rate.go)
 	}
 	go k.run()
 }
@@ -566,6 +588,7 @@ func (k *keyForcer) run() {
 	// even timestamps. The forcer then connects again; the request in
 	// flight, if any, is sent again.
 	odd, pending := false, false
+	wanted := false // a key frame is asked for and not sent yet
 	var last time.Time
 	for tries := 0; ; tries++ {
 		if z != nil {
@@ -591,47 +614,84 @@ func (k *keyForcer) run() {
 			// included: send the region again, with a key frame.
 			k.roiSent, pending = 0, true
 		}
+		// So is the frame rate: the newest one asked for goes again.
+		k.rateSent = 0
 		k.connected.Store(true)
 		for err == nil {
-			if !pending {
+			// What there is to send: a key frame (asked for and due, or
+			// to be sent again), a new frame rate, or both. A key frame
+			// waits for keyForceGap; a frame rate does not wait for it.
+			now := time.Now()
+			keyDue := pending || wanted && !now.Before(last.Add(keyForceGap))
+			rate := k.rateWant.Load()
+			if rate != nil && (rate.seq <= k.rateSent || k.rateBroken.Load()) {
+				rate = nil
+			}
+			if !keyDue && rate == nil {
+				var gap <-chan time.Time
+				if wanted {
+					gap = time.After(time.Until(last.Add(keyForceGap)))
+				}
 				select {
 				case <-k.stop:
 					return
 				case <-k.want:
+					wanted = true
+				case <-k.rateCh:
+				case <-gap:
 				}
+				continue
 			}
-			if wait := time.Until(last.Add(keyForceGap)); wait > 0 && !pending {
-				select {
-				case <-k.stop:
-					return
-				case <-time.After(wait):
-				}
-			}
-			odd, pending, last = !odd, true, time.Now()
-			// Every request made so far is covered: those made later
-			// left a signal in want.
-			seq := k.asked.Load()
-			// A region to change to goes in the same batch, before the
-			// key frame's command.
 			var msgs []string
-			rr := k.roiWant.Load()
-			if rr != nil && rr.seq > k.roiSent {
-				msgs = roiCommands(rr.r)
-			} else {
-				rr = nil
+			if rate != nil {
+				msgs = append(msgs, rateFilterName+" enable "+rateExpr(rate.fps))
 			}
-			msgs = append(msgs, kfFilterName+" expr "+kfPTS(odd))
+			var seq int64
+			var rr *roiReq
+			if keyDue {
+				odd, pending, wanted, last = !odd, true, false, now
+				// Every request made so far is covered: those made later
+				// left a signal in want.
+				seq = k.asked.Load()
+				// A region to change to goes in the same batch, before
+				// the key frame's command.
+				if rr = k.roiWant.Load(); rr != nil && rr.seq > k.roiSent {
+					msgs = append(msgs, roiCommands(rr.r)...)
+				} else {
+					rr = nil
+				}
+				msgs = append(msgs, kfFilterName+" expr "+kfPTS(odd))
+			}
 			// The filter answers as it takes the next frame, which is
 			// then coded as a key frame.
 			var replies []string
 			replies, err = z.batch(msgs, 5*time.Second)
 			for i, reply := range replies {
-				if err == nil && !strings.HasPrefix(reply, "0 ") && reply != "0" {
-					err = fmt.Errorf("filter replied %q to %q", reply, msgs[i])
-					tries = maxKFReconnects // not a connection that went away
+				if err != nil || strings.HasPrefix(reply, "0 ") || reply == "0" {
+					continue
+				}
+				if rate != nil && i == 0 {
+					// The frame rate takes restarts from here on; key
+					// frames are not affected.
+					if !k.quiet {
+						slog.Info("desktop: the encoder's filters refused a frame rate; restarting it for frame rates instead", "reply", reply)
+					}
+					k.rateBroken.Store(true)
+					continue
+				}
+				err = fmt.Errorf("filter replied %q to %q", reply, msgs[i])
+				tries = maxKFReconnects // not a connection that went away
+			}
+			if err != nil {
+				break
+			}
+			if rate != nil {
+				k.rateSent = rate.seq
+				if !k.rateBroken.Load() {
+					k.rateDone.Store(rate.seq)
 				}
 			}
-			if err == nil {
+			if keyDue {
 				pending = false
 				if rr != nil {
 					k.roiSent = rr.seq

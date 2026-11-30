@@ -651,6 +651,16 @@ func (r *rtHost) rtControl(c Control, opts *Options) (handled bool, err error) {
 	return true, nil
 }
 
+// rtLossPct is the share of shards the client reports lost, smoothed, in
+// percent (0 on the stream).
+func (r *rtHost) rtLossPct() float64 {
+	if r.rt == nil {
+		return 0
+	}
+	loss, _ := r.rt.stats()
+	return loss
+}
+
 // rtStats fills in the real-time part of the host's stats.
 func (r *rtHost) rtStats(st *HostStats) {
 	st.Transport = r.transport()

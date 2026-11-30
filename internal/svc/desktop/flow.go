@@ -59,6 +59,8 @@ type ackClock struct {
 	sent [sentRing]struct {
 		seq uint32
 		at  time.Time
+		// size is the frame's size in bytes, for sizeOf.
+		size int32
 	}
 	srtt   time.Duration // smoothed, 0 until the first sample
 	last   time.Duration // latest sample
@@ -74,6 +76,33 @@ type ackClock struct {
 func (a *ackClock) onSend(seq uint32, at time.Time) {
 	e := &a.sent[seq%sentRing]
 	e.seq, e.at = seq, at
+}
+
+// sentAt is when frame seq was sent, if that is remembered.
+func (a *ackClock) sentAt(seq uint32) (time.Time, bool) {
+	e := a.sent[seq%sentRing]
+	return e.at, e.seq == seq && !e.at.IsZero()
+}
+
+// sized notes the size of frame seq, sent just now.
+func (a *ackClock) sized(seq uint32, n int) {
+	if e := &a.sent[seq%sentRing]; e.seq == seq {
+		e.size = int32(min(n, 1<<30))
+	}
+}
+
+// sizeOf is the size in bytes of the frames after from up to to, as far as
+// they are remembered.
+func (a *ackClock) sizeOf(from, to uint32) (n int64) {
+	if to-from > sentRing {
+		from = to - sentRing
+	}
+	for q := from + 1; q-from-1 < to-from; q++ {
+		if e := a.sent[q%sentRing]; e.seq == q {
+			n += int64(e.size)
+		}
+	}
+	return n
 }
 
 // onAck takes the ack of seq (which acknowledges everything before it too).

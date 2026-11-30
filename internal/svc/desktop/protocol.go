@@ -590,6 +590,16 @@ type HostStats struct {
 	Capture       string         `json:"capture,omitempty"`
 	FramesTotal   uint64         `json:"frames_total,omitempty"`
 	RestartCounts map[string]int `json:"restart_counts,omitempty"`
+	// The frame rate in place (rate.go): RateInPlace says the running
+	// encoder takes frame rates by command (its filter chain is one where
+	// that is known to work), PassesFPS is the frame rate it is held to
+	// below the one it was started for (0: it codes every frame),
+	// RateChanges how often the frame rate was changed without a restart
+	// so far, and RateWhy why it last was. Older hosts leave them out.
+	RateInPlace bool   `json:"rate_in_place,omitempty"`
+	PassesFPS   int    `json:"passes_fps,omitempty"`
+	RateChanges int    `json:"rate_changes,omitempty"`
+	RateWhy     string `json:"rate_why,omitempty"`
 	// From a capture that times itself (the unattended service's
 	// console-session helper), over its last second or so: captures a
 	// second (CapFPS) and how many of them changed (CapChangedFPS), the

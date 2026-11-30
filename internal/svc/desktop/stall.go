@@ -100,6 +100,8 @@ type encConfig struct {
 	backend    string
 	// roi: the encoder showed a region of the screen (roi.go).
 	roi bool
+	// rate: with the filter for frame rates in place (rate.go).
+	rate bool
 }
 
 func (c encConfig) same(d encConfig) bool {
@@ -373,6 +375,15 @@ func (h *hostSession) recoverNothing(now time.Time, e encExit) bool {
 		h.altCapture, h.captureSuspect, h.primaryFailed = true, true, h.spec.primaryFailed
 		return try(fmt.Sprintf("%s capture instead of %s", captureName(alt), captureName(h.spec)), false)
 	}
+	rate := func() bool {
+		if !c.rate {
+			return false
+		}
+		// The chain passed its test (rateprobe.go) but not this start:
+		// off the list, and the same encoder without the filter.
+		rateProbeSet(h.rateChainOf(c.backend, c.gpu), errors.New("an encoder with the filter delivered no video"), "")
+		return try("the encoder without the frame rate in place", false)
+	}
 	kf := func() bool {
 		if !e.kf || h.kfOff {
 			return false
@@ -415,14 +426,16 @@ func (h *hostSession) recoverNothing(now time.Time, e encExit) bool {
 		h.roiFailed(e.err)
 		return try("the whole screen instead of a region of it", true)
 	}
-	steps := []func() bool{roi, restore, gpu, kf, encoder, capture, cursor}
+	// The filter for frame rates in place is the newest part of a command
+	// line and the first to go: before key frames on demand.
+	steps := []func() bool{rate, roi, restore, gpu, kf, encoder, capture, cursor}
 	switch {
 	case e.stalled && e.fed > 0:
 		// Frames went in and nothing came out: the encoder.
-		steps = []func() bool{roi, restore, gpu, encoder, kf, cursor}
+		steps = []func() bool{rate, roi, restore, gpu, encoder, kf, cursor}
 	case e.stalled:
 		// Nothing came out and nothing was said: most likely the capture.
-		steps = []func() bool{roi, restore, gpu, capture, kf, cursor, encoder}
+		steps = []func() bool{rate, roi, restore, gpu, capture, kf, cursor, encoder}
 	}
 	for _, step := range steps {
 		if step() {
