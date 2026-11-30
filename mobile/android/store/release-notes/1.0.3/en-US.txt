@@ -1,0 +1,6 @@
+What's new in RemoHop 1.0.3:
+• Let a device you allow view this phone. It can also tap and type if you turn on RemoHop's accessibility service and tick "control".
+• HEVC video, a frame-rate menu and a stats overlay; the pointer is drawn on the phone.
+• Steadier connections: faster direct paths, IPv6, and dropped connections are noticed sooner.
+• Saved computers: show, copy or delete saved passwords.
+• Clearer error messages.
