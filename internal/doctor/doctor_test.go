@@ -62,8 +62,24 @@ func TestAdvice(t *testing.T) {
 	if a := joined(advise(r)); !strings.Contains(a, "answers over UDP, but its websocket bridge") || !strings.Contains(a, "407") {
 		t.Errorf("UDP fine, configured bridge down: %s", a)
 	}
+	if a := joined(advise(r)); !strings.Contains(a, "remohop config set proxy") || !strings.Contains(a, "DOMAIN%5CUSER") {
+		t.Errorf("a proxy that asks for authentication: %s", a)
+	}
+	r.Signal.BridgeError = "proxy p:3128 refused to connect to b:443: 407 Proxy Authentication Required (it wants a Kerberos ticket)"
+	if a := joined(advise(r)); !strings.Contains(a, "Kerberos tickets only") || strings.Contains(a, "config set proxy") {
+		t.Errorf("a Kerberos-only proxy: %s", a)
+	}
+	r.Signal.BridgeError = "TLS with b.example.net:443: tls: failed to verify certificate: x509: certificate signed by unknown authority"
+	if a := joined(advise(r)); !strings.Contains(a, "inspects TLS") || !strings.Contains(a, "sign in") || !strings.Contains(a, "not relaxed") {
+		t.Errorf("an untrusted certificate: %s", a)
+	}
+	r.Signal.BridgeError = "websocket endpoint answered HTTP/1.1 403 Forbidden"
+	if a := joined(advise(r)); !strings.Contains(a, "does not let WebSocket through") {
+		t.Errorf("WebSocket refused: %s", a)
+	}
+	r.Signal.BridgeError = "407"
 	r.Signal.BridgeFound = signal.BridgeGuessed
-	if a := joined(advise(r)); strings.Contains(a, "websocket") {
+	if a := joined(advise(r)); strings.Contains(a, "answers over UDP, but") {
 		t.Errorf("UDP fine, no bridge at the usual place is nothing to report: %s", a)
 	}
 

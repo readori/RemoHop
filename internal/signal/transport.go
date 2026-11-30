@@ -13,6 +13,7 @@ import (
 
 	"github.com/readori/RemoHop/internal/config"
 	"github.com/readori/RemoHop/internal/nat"
+	"github.com/readori/RemoHop/internal/sysproxy"
 	"github.com/readori/RemoHop/internal/wsdgram"
 )
 
@@ -200,9 +201,10 @@ func (o Options) UDPWait(full time.Duration) time.Duration {
 }
 
 // NewBridge prepares the client end of the websocket bridge (it connects
-// on first use).
+// on first use), through the proxy the environment, the proxy setting or
+// the system's settings name for it (internal/sysproxy).
 func (o Options) NewBridge(log *slog.Logger) (*wsdgram.Conn, error) {
-	return wsdgram.New(wsdgram.Options{URL: o.WS, Header: o.WSHeader, Logger: log})
+	return wsdgram.New(wsdgram.Options{URL: o.WS, Header: o.WSHeader, Logger: log, Proxy: sysproxy.ForURL})
 }
 
 // Display names the server for messages: addr, or the bridge when there

@@ -52,9 +52,9 @@ In all of these the client's network lets no UDP out (DNS aside), so the session
 | the host's network without UDP (server set by name only), client on UDP | a host inside an office network | relayed, 5/5 | 35 ms |
 | HTTP proxy (`HTTPS_PROXY`), no authentication | an office network where only the proxy reaches the Internet | relayed over the bridge, 5/5 | 1035 ms |
 | HTTP proxy, Basic authentication | | relayed over the bridge, 5/5 | 1035 ms |
-| HTTP proxy, NTLM authentication | a Windows-centred office network | **none**, 0/5 | fails after 4030 ms |
-| HTTP proxy, Negotiate authentication (NTLM inside) | | **none**, 0/5 | fails after 4030 ms |
-| HTTP proxy, Negotiate authentication (Kerberos only) | | **none**, 0/5 | fails after 4030 ms |
+| HTTP proxy, NTLM authentication | a Windows-centred office network; user and password given in the proxy URL | relayed over the bridge, 5/5 | 1035 ms |
+| HTTP proxy, Negotiate authentication (NTLM inside) | the same; the proxy offers Negotiate and takes NTLM in it, as for a machine without a Kerberos ticket | relayed over the bridge, 5/5 | 1035 ms |
+| HTTP proxy, Negotiate authentication (Kerberos only) | a proxy that accepts only Kerberos tickets | **none**, 0/5 (RemoHop has no Kerberos; the error and `remohop doctor` say so) | fails after 4030 ms |
 | TLS-inspecting proxy, its CA trusted by the machine | a managed machine in a network that decrypts HTTPS | relayed over the bridge, 5/5 | 1040 ms |
 | TLS-inspecting proxy, its CA not trusted | an unmanaged machine in such a network | **none**, 0/5 (by design: the bridge's TLS is not to be trusted to a stranger; the session inside would still be end-to-end encrypted, but RemoHop does not weaken the check) | fails after 4040 ms |
 | TLS inspection that refuses WebSocket | an inspection that lets only plain HTTP requests through | **none**, 0/5 | fails after 4050 ms |
@@ -86,7 +86,7 @@ Tailscale is the yardstick for reaching machines in hard networks. The mechanism
 |---|---|---|
 | Fallback when no direct path exists | DERP relays over HTTPS on port 443, always available, run by Tailscale | the rendezvous server's relay, only where its operator enabled it, with a per-session cap and a monthly budget |
 | Without UDP | DERP is TCP | websocket bridge to the same relay, where the operator enabled it; found at the server's name or announced by the server, no configuration on the machines |
-| HTTP proxy | environment and system settings, PAC on some systems; Basic, and on Windows the logged-on user's NTLM/Negotiate | `HTTPS_PROXY`/`NO_PROXY` from the environment; Basic |
+| HTTP proxy | environment and system settings, PAC on some systems; Basic, and on Windows the logged-on user's NTLM/Negotiate | environment, the `proxy` setting, and the system's settings on Windows and macOS (a PAC script is reported, not evaluated); Basic, NTLMv2 and Negotiate-with-NTLM with a user name and password. No single sign-on as the logged-on user, no Kerberos |
 | Time to the first byte when UDP is blocked | DERP is connected from the start | about 1 s on the first dial in a network, then remembered |
 | Hard NAT ↔ easy NAT | probing many ports at once (the "birthday paradox" of its NAT traversal write-up), else DERP | port prediction for sequential allocators, else the relay |
 | Router port mapping | UPnP, NAT-PMP, PCP | UPnP, NAT-PMP, PCP |

@@ -1,11 +1,9 @@
 package wsdgram
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -696,83 +694,3 @@ func statusError(line string) error {
 	}
 	return e
 }
-
-// dialProxy opens a tunnel to target through an HTTP(S) proxy with
-// CONNECT. Credentials in the proxy URL are sent as Basic authorization
-// and appear in no error message.
-func dialProxy(ctx context.Context, dial func(context.Context, string, string) (net.Conn, error), p *url.URL, target string) (net.Conn, error) {
-	var port string
-	switch p.Scheme {
-	case "http", "":
-		port = "80"
-	case "https":
-		port = "443"
-	default:
-		return nil, fmt.Errorf("proxy %s: only http:// and https:// proxies are supported", p.Scheme+"://"+p.Host)
-	}
-	addr := p.Host
-	if p.Port() == "" {
-		addr = net.JoinHostPort(p.Hostname(), port)
-	}
-	nc, err := dial(ctx, "tcp", addr)
-	if err != nil {
-		return nil, fmt.Errorf("proxy %s: %w", addr, err)
-	}
-	ok := false
-	defer func() {
-		if !ok {
-			nc.Close()
-		}
-	}()
-	if d, has := ctx.Deadline(); has {
-		nc.SetDeadline(d)
-	}
-	stop := context.AfterFunc(ctx, func() { nc.SetDeadline(time.Unix(1, 0)) })
-	defer stop()
-	if p.Scheme == "https" {
-		tc := tls.Client(nc, &tls.Config{ServerName: p.Hostname(), MinVersion: tls.VersionTLS12})
-		if err := tc.HandshakeContext(ctx); err != nil {
-			return nil, fmt.Errorf("proxy %s: TLS: %w", addr, err)
-		}
-		nc = tc
-	}
-	var req strings.Builder
-	fmt.Fprintf(&req, "CONNECT %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: remohop-wsdgram/1\r\n", target, target)
-	if p.User != nil {
-		pass, _ := p.User.Password()
-		cred := base64.StdEncoding.EncodeToString([]byte(p.User.Username() + ":" + pass))
-		fmt.Fprintf(&req, "Proxy-Authorization: Basic %s\r\n", cred)
-	}
-	req.WriteString("\r\n")
-	if _, err := io.WriteString(nc, req.String()); err != nil {
-		return nil, fmt.Errorf("proxy %s: %w", addr, err)
-	}
-	br := bufio.NewReader(nc)
-	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
-	if err != nil {
-		return nil, fmt.Errorf("proxy %s: %w", addr, err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		hint := ""
-		if resp.StatusCode == http.StatusProxyAuthRequired {
-			hint = " (put the proxy's user and password in HTTPS_PROXY: http://USER:PASSWORD@proxy:port)"
-		}
-		return nil, fmt.Errorf("proxy %s refused to connect to %s: %s%s", addr, target, resp.Status, hint)
-	}
-	stop()
-	nc.SetDeadline(time.Time{})
-	ok = true
-	if br.Buffered() > 0 {
-		head, _ := br.Peek(br.Buffered())
-		return &prefixConn{Conn: nc, r: io.MultiReader(bytes.NewReader(bytes.Clone(head)), nc)}, nil
-	}
-	return nc, nil
-}
-
-type prefixConn struct {
-	net.Conn
-	r io.Reader
-}
-
-func (p *prefixConn) Read(b []byte) (int, error) { return p.r.Read(b) }
