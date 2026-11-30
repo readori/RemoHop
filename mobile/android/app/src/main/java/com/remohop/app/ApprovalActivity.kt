@@ -4,9 +4,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -365,11 +363,8 @@ class ApprovalActivity : AppCompatActivity() {
         HostMode.hold(n)
         val mpm = getSystemService(MediaProjectionManager::class.java)
         if (mpm == null) { decide(false, false); return }
-        // The whole screen (Android 14 otherwise offers a single app).
-        val i = if (Build.VERSION.SDK_INT >= 34) mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-        else mpm.createScreenCaptureIntent()
         consentShowing = true
-        consent.launch(i)
+        consent.launch(screenCaptureIntent(mpm))
     }
 
     private fun decide(allow: Boolean, withControl: Boolean) {

@@ -176,8 +176,14 @@ type hostState struct {
 // time after (SetHostReadmit: ReadmitWindow unless chosen otherwise, or for
 // as long as host mode runs), and ends when the owner disconnects it. The
 // device must still prove the same key and know the password.
+//
+// It lives in memory only, for one run of host mode: it is not kept across
+// a restart of the app (host mode is off then anyway, and the screen
+// sharing it needs on Android cannot outlive the process either), and
+// turning host mode off ends it.
 type readmission struct {
 	control bool
+	label   string    // the device's name as last seen, for the owner (HostStateJSON "allowed")
 	away    time.Time // when its last session ended; zero while connected
 }
 
@@ -228,6 +234,11 @@ var screenSharing atomic.Int32
 // "returning" says why), and allowing it starts the sharing again. An app
 // that never calls this (iOS, whose host runs only while the screen is
 // broadcast) keeps silent readmission as it was.
+//
+// With unattended readmission (ReadmitAlways) the Android app keeps the
+// sharing running, paused, while nobody is connected, so it stays on and
+// an allowed device comes back without anyone at the phone; when the
+// system ends the sharing anyway, the app calls HostSharingEnded.
 func SetHostScreenSharing(on bool) {
 	v := screenOff
 	if on {
@@ -660,13 +671,44 @@ func (r *hostState) readmitted(identity string, now time.Time) (control, ok bool
 	return a.control, true
 }
 
-func (r *hostState) setReadmit(identity string, control bool) {
+// setReadmit lets identity come back without asking, with control or not;
+// label is its name for the owner ("" keeps the one it had).
+func (r *hostState) setReadmit(identity, label string, control bool) {
 	if identity == "" {
 		return
 	}
 	r.mu.Lock()
-	r.readmit[identity] = readmission{control: control}
+	if label == "" {
+		label = r.readmit[identity].label
+	}
+	r.readmit[identity] = readmission{control: control, label: label}
 	r.mu.Unlock()
+}
+
+// allowed lists the devices that may log in again without asking at now,
+// by name; connected says which have a session right now.
+func (r *hostState) allowed(now time.Time, connected map[string]bool) []hostAllowed {
+	window := readmitWindow()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []hostAllowed{}
+	for id, a := range r.readmit {
+		if a.expired(now, window) {
+			continue
+		}
+		label := a.label
+		if label == "" {
+			label = id
+		}
+		out = append(out, hostAllowed{Identity: id, Label: label, Control: a.control, Connected: connected[id]})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Label != out[j].Label {
+			return out[i].Label < out[j].Label
+		}
+		return out[i].Identity < out[j].Identity
+	})
+	return out
 }
 
 func (r *hostState) forget(identity string) {
@@ -775,6 +817,16 @@ type hostRequest struct {
 	Control   bool `json:"control,omitempty"`
 }
 
+// hostAllowed is a device that may log in again without asking
+// (readmission), so the owner sees who that is: the ongoing notification
+// and the "This device" page list them while unattended.
+type hostAllowed struct {
+	Identity  string `json:"identity"`
+	Label     string `json:"label"`
+	Control   bool   `json:"control"`
+	Connected bool   `json:"connected"`
+}
+
 // hostSession is a connected device.
 type hostSession struct {
 	ID       int    `json:"id"`
@@ -818,6 +870,12 @@ type hostDoc struct {
 	Timeout        int           `json:"ask_timeout"`
 	Requests       []hostRequest `json:"requests"`
 	Sessions       []hostSession `json:"sessions"`
+	// Allowed: the devices that may log in again without asking now.
+	Allowed []hostAllowed `json:"allowed"`
+	// Unattended: host mode runs with ReadmitAlways and some device is
+	// allowed, so it may come back with nobody at the phone (Android keeps
+	// the screen sharing running, paused, for it).
+	Unattended bool `json:"unattended"`
 }
 
 func (r *hostState) requestOf(p hostd.Approval, now time.Time) hostRequest {
@@ -869,14 +927,18 @@ func addrOnly(ap netip.AddrPort) string {
 //	injector is set: offer control at all), readmit_minutes
 //	(SetHostReadmit, also while host mode is off), ask_timeout (seconds),
 //	requests [{n, name, device, identity, from, auth, left, deadline
-//	(Unix ms), first_seen, access, session, returning, control}] and
+//	(Unix ms), first_seen, access, session, returning, control}],
 //	sessions [{id, label, device, identity, from, path, seconds, since
-//	(Unix ms), control}].
+//	(Unix ms), control}], allowed [{identity, label, control,
+//	connected}] (the devices that may come back without asking) and
+//	unattended (readmit_minutes is ReadmitAlways and allowed is not
+//	empty).
 func HostStateJSON() (string, error) {
 	hostMu.Lock()
 	run, phase, herr := hostRun, hostPhase, hostErr
 	hostMu.Unlock()
-	doc := hostDoc{Phase: phase, Error: herr, Timeout: int(HostAskTimeout / time.Second), Requests: []hostRequest{}, Sessions: []hostSession{}, PasswordMode: "temporary"}
+	doc := hostDoc{Phase: phase, Error: herr, Timeout: int(HostAskTimeout / time.Second), Requests: []hostRequest{}, Sessions: []hostSession{},
+		Allowed: []hostAllowed{}, PasswordMode: "temporary"}
 	own := ""
 	if d, err := configDir(); err == nil {
 		own = ownHostPassword(d)
@@ -917,13 +979,12 @@ func HostStateJSON() (string, error) {
 			}
 			doc.Requests = append(doc.Requests, run.requestOf(p, now))
 		}
+		connected := map[string]bool{}
 		for _, s := range run.h.Sessions() {
 			all, fs := s.Features()
-			label := cleanLabel(s.Auth.ClientName)
-			if label == "" {
-				label = cleanLabel(s.Auth.TokenName)
-			}
 			id := auth.Fingerprint(s.Auth.ClientKey)
+			connected[id] = true
+			label := sessionLabel(s)
 			if label == "" {
 				label = id
 			}
@@ -932,9 +993,29 @@ func HostStateJSON() (string, error) {
 				Control: all || slices.Contains(fs, perm.Input)})
 		}
 		sort.Slice(doc.Sessions, func(i, j int) bool { return doc.Sessions[i].ID < doc.Sessions[j].ID })
+		doc.Allowed = run.allowed(now, connected)
+		doc.Unattended = doc.ReadmitMinutes == ReadmitAlways && len(doc.Allowed) > 0
 	}
 	b, err := json.Marshal(doc)
 	return string(b), err
+}
+
+// sessionLabel is a session's device name, or its pairing name ("" when it
+// has neither).
+func sessionLabel(s *hostd.Session) string {
+	if l := cleanLabel(s.Auth.ClientName); l != "" {
+		return l
+	}
+	return cleanLabel(s.Auth.TokenName)
+}
+
+// approvalLabel is the name of the device a request comes from ("" when it
+// gives none), as the request shows it.
+func approvalLabel(p *hostd.Approval) string {
+	if l := cleanLabel(p.Device); l != "" {
+		return l
+	}
+	return cleanLabel(p.Name)
 }
 
 // hostFeatures is what an allowed login gets: the screen and system
@@ -970,12 +1051,12 @@ func DecideHostRequest(n int, allow, control bool) error {
 	if len(p.Access) > 0 || p.Action != "" {
 		err = run.h.Decide(n, allow)
 		if err == nil && allow && slices.Contains(p.Access, perm.Input) && controlOffered() {
-			run.setReadmit(p.Identity, true)
+			run.setReadmit(p.Identity, approvalLabel(p), true)
 		}
 	} else {
 		err = run.h.DecideWith(n, allow, hostFeatures(control && controlOffered()))
 		if err == nil && allow {
-			run.setReadmit(p.Identity, control && controlOffered())
+			run.setReadmit(p.Identity, approvalLabel(p), control && controlOffered())
 		}
 	}
 	quietLogger().Info("host request answered", "n", n, "allow", allow, "control", control)
@@ -1030,8 +1111,8 @@ func SetHostSessionControl(id int, control bool) error {
 	}
 	err = run.h.SetSessionFeatures(id, false, hostFeatures(control))
 	if err == nil {
-		if identity := run.sessionIdentity(id); identity != "" {
-			run.setReadmit(identity, control)
+		if identity, label := run.sessionDevice(id); identity != "" {
+			run.setReadmit(identity, label, control)
 		}
 	}
 	run.poke()
@@ -1040,12 +1121,19 @@ func SetHostSessionControl(id int, control bool) error {
 
 // sessionIdentity is the key fingerprint of connected session id ("" when gone).
 func (r *hostState) sessionIdentity(id int) string {
+	identity, _ := r.sessionDevice(id)
+	return identity
+}
+
+// sessionDevice is the key fingerprint and the name of connected session
+// id ("" when gone).
+func (r *hostState) sessionDevice(id int) (identity, label string) {
 	for _, s := range r.h.Sessions() {
 		if s.ID() == id {
-			return auth.Fingerprint(s.Auth.ClientKey)
+			return auth.Fingerprint(s.Auth.ClientKey), sessionLabel(s)
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // DisconnectHostSession ends connected session id; 0 ends them all.
@@ -1068,6 +1156,38 @@ func DisconnectHostSession(id int) error {
 	}
 	run.forget(run.sessionIdentity(id))
 	return run.h.Disconnect(id, hostd.ReasonDisconnectedOnPhone)
+}
+
+// HostSharingEnded tells the core that the system ended the screen sharing
+// by itself, not through the owner's Stop (Android: the MediaProjection
+// stopped from the status bar's screen sharing chip, because the phone
+// locked, or because another app started sharing the screen). Every
+// session ends: its picture is gone. The screen counts as not shared from
+// now on (SetHostScreenSharing(false)).
+//
+// With unattended readmission (ReadmitAlways) the devices the owner
+// allowed stay remembered: while the screen is not shared their next login
+// asks the owner (marked returning, with Allow on the notification), and
+// once the owner allows the sharing again they come back without asking,
+// as before. With a time limit they are forgotten, as by
+// DisconnectHostSession(0). Either way nobody gets a session until someone
+// at the phone allows the screen to be shared again.
+func HostSharingEnded() error {
+	SetHostScreenSharing(false)
+	run, err := runningHost()
+	if err != nil {
+		return err
+	}
+	defer run.poke()
+	keep := HostReadmitMinutes() == ReadmitAlways
+	if !keep {
+		run.forgetAll()
+	}
+	quietLogger().Info("host mode: the system ended the screen sharing", "kept_allowed", keep)
+	for _, s := range run.h.Sessions() {
+		run.h.Disconnect(s.ID(), hostd.ReasonDisconnectedOnPhone)
+	}
+	return nil
 }
 
 // hostPasswordFile holds the owner's own fixed password for host mode
@@ -1189,7 +1309,8 @@ const hostReadmitFile = "host-readmit"
 // across starts and applies at once, also to devices that are away now.
 // Either way it ends for a device when the owner disconnects it and for
 // all when host mode stops; a new device is always asked, and every device
-// still needs the key it was allowed with and the password.
+// still needs the key it was allowed with and the password. The devices it
+// lets in are listed in HostStateJSON's "allowed".
 func SetHostReadmit(minutes int) error {
 	if minutes != ReadmitAlways && (minutes < 0 || minutes > maxReadmitMinutes) {
 		return fmt.Errorf("mobile: readmission time %d minutes is out of range", minutes)

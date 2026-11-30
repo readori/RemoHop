@@ -118,9 +118,10 @@ class HostPage(
         // The password settings: with the password while host mode is on,
         // under the status while it is off (the setting is kept either way).
         modeRow = ui.row(c, str(R.string.hm_pw_settings), value = modeText(s), icon = R.drawable.ic_s_privacy, chevron = true) { passwordDialog() }
-        // Its note says what it cannot do: once the screen sharing ended, a
-        // device that comes back is asked again (Android needs the owner's
-        // consent to share the screen again; internal/mobile onApproval).
+        // Its note says when a device is asked anyway: with a time limit once
+        // the screen sharing ended (Android needs the owner's consent to share
+        // the screen again; internal/mobile onApproval), and unattended once
+        // the system ended the sharing (HostService).
         readmitRow = ui.row(c, str(R.string.hm_readmit), value = readmitText(s.readmitMinutes), summary = str(R.string.hm_readmit_note),
             icon = R.drawable.ic_refresh, chevron = true) { readmitDialog() }
         c = ui.section(col, str(R.string.hm_control), SettingsUi.Tone.SECONDARY)
@@ -145,6 +146,14 @@ class HostPage(
             clock.postDelayed(second, 1000)
             ui.row(c, str(R.string.hm_disconnect_all), icon = R.drawable.ic_delete, danger = true) { HostService.stopSharing(a) }
         }
+        if (s.on && s.unattended) {
+            // Unattended: who may come back with nobody at the phone, and the way to end it.
+            c = ui.section(col, str(R.string.hm_allowed), SettingsUi.Tone.TERTIARY)
+            for (x in s.allowed) {
+                ui.row(c, x.label, summary = allowedText(x), leading = ui.avatar(x.label, SettingsUi.Tone.TERTIARY))
+            }
+            ui.row(c, str(R.string.hm_unattended_stop), icon = R.drawable.ic_delete, danger = true) { HostService.stopSharing(a) }
+        }
         HostMode.listen(listener)
         // The password mode is known while host mode is off too: ask for it.
         HostMode.refresh()
@@ -160,7 +169,14 @@ class HostPage(
     fun mask() { if (revealed) reveal(false) }
 
     /** What the page lists: when this changes the page is built again. */
-    private fun shapeOf(s: HostState) = listOf(s.on, s.id.isNotEmpty() || s.addresses.isEmpty(), s.fixedPassword, s.sessions.map { it.id }).toString()
+    private fun shapeOf(s: HostState) = listOf(s.on, s.id.isNotEmpty() || s.addresses.isEmpty(), s.fixedPassword, s.sessions.map { it.id },
+        s.unattended, s.allowed.map { listOf(it.identity, it.label, it.connected, it.control) }).toString()
+
+    /** An allowed device's line: connected now, or away and free to come back; with control or not. */
+    private fun allowedText(x: HostAllowed): String {
+        val where = str(if (x.connected) R.string.hm_allowed_here else R.string.hm_allowed_away)
+        return if (x.control) str(R.string.hm_allowed_control, where) else where
+    }
 
     private fun update(s: HostState) {
         current = s
@@ -199,7 +215,27 @@ class HostPage(
             .setTitle(R.string.hm_readmit)
             .setSingleChoiceItems(labels, HostReadmit.index(current.readmitMinutes)) { d, i ->
                 d.dismiss()
-                HostMode.setReadmit(HostReadmit.CHOICES[i])
+                val minutes = HostReadmit.CHOICES[i]
+                if (HostReadmit.needsConfirmation(current.readmitMinutes, minutes)) confirmUnattended { HostMode.setReadmit(minutes) }
+                else HostMode.setReadmit(minutes)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * Always (unattended) is screen sharing with nobody at the phone: the
+     * owner confirms it knowing what it means and with the scam warning,
+     * like the accessibility disclosure. Cancel leaves the setting as it was.
+     */
+    private fun confirmUnattended(then: () -> Unit) {
+        Diag.log("host mode: unattended confirmation shown")
+        MaterialAlertDialogBuilder(a)
+            .setTitle(R.string.hm_unattended_title)
+            .setMessage(R.string.hm_unattended_body)
+            .setPositiveButton(R.string.hm_unattended_on) { _, _ ->
+                Diag.log("host mode: unattended access confirmed")
+                then()
             }
             .setNegativeButton(R.string.cancel, null)
             .show()

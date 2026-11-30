@@ -247,5 +247,62 @@ class HostModeLogicTest {
         assertEquals(1, HostReadmit.index(45)) // set elsewhere: the nearest shorter choice
         assertEquals(0, HostReadmit.index(5))
         assertEquals(5, HostReadmit.index(500000))
+        // Only turning always (unattended) on asks for confirmation.
+        assertTrue(HostReadmit.needsConfirmation(10, HostReadmit.ALWAYS))
+        assertTrue(HostReadmit.needsConfirmation(30 * 24 * 60, HostReadmit.ALWAYS))
+        assertFalse(HostReadmit.needsConfirmation(HostReadmit.ALWAYS, HostReadmit.ALWAYS))
+        assertFalse(HostReadmit.needsConfirmation(HostReadmit.ALWAYS, 10))
+        assertFalse(HostReadmit.needsConfirmation(10, 60))
+    }
+
+    @Test fun allowedDevices() {
+        val s = HostState.parse("""{"on":true,"phase":"ready","readmit_minutes":-1,"unattended":true,
+            "allowed":[{"identity":"SHA256:aa","label":"Laptop","control":true,"connected":false},
+                       {"identity":"SHA256:bb","label":"","control":false,"connected":true}]}""")
+        assertTrue(s.unattended)
+        assertEquals(2, s.allowed.size)
+        assertEquals(HostAllowed("SHA256:aa", "Laptop", control = true, connected = false), s.allowed[0])
+        // No name: its key, as the core does.
+        assertEquals("SHA256:bb", s.allowed[1].label)
+        assertTrue(s.allowed[1].connected)
+        // An older core: nobody listed, not unattended.
+        val old = HostState.parse("""{"on":true,"phase":"ready","readmit_minutes":-1}""")
+        assertFalse(old.unattended)
+        assertTrue(old.allowed.isEmpty())
+        assertFalse(HostState.OFF.unattended)
+    }
+
+    @Test fun sharingHeld() {
+        val idle = HostState.parse("""{"on":true,"phase":"ready","readmit_minutes":10}""")
+        val viewer = """{"id":1,"label":"Laptop","identity":"SHA256:aa","seconds":5,"control":false}"""
+        val connected = HostState.parse("""{"on":true,"phase":"ready","sessions":[$viewer]}""")
+        val waiting = HostState.parse("""{"on":true,"phase":"ready","requests":[{"n":1,"identity":"SHA256:x","left":60}]}""")
+        val unattended = HostState.parse("""{"on":true,"phase":"ready","readmit_minutes":-1,"unattended":true,
+            "allowed":[{"identity":"SHA256:aa","label":"Laptop"}]}""")
+        val unattendedConnected = HostState.parse("""{"on":true,"phase":"ready","readmit_minutes":-1,"unattended":true,
+            "allowed":[{"identity":"SHA256:aa","label":"Laptop","connected":true}],"sessions":[$viewer]}""")
+        // Idle with a time limit: the grace period alone holds the sharing.
+        assertFalse(HostSharing.holds(idle))
+        assertTrue(HostSharing.holds(connected))
+        assertTrue(HostSharing.holds(waiting))
+        // Unattended: held with nobody connected.
+        assertTrue(HostSharing.holds(unattended))
+        // Host mode off (the core reports nobody, not unattended): released.
+        assertFalse(HostSharing.holds(HostState.parse("""{"on":false,"phase":"off","readmit_minutes":-1}""")))
+
+        assertEquals(HostSharing.Notice.WAITING, HostSharing.notice(idle, projecting = false))
+        assertEquals(HostSharing.Notice.WAITING, HostSharing.notice(idle, projecting = true)) // within the grace period
+        assertEquals(HostSharing.Notice.CONNECTED, HostSharing.notice(connected, projecting = true))
+        assertEquals(HostSharing.Notice.CONNECTED, HostSharing.notice(unattendedConnected, projecting = true))
+        assertEquals(HostSharing.Notice.UNATTENDED, HostSharing.notice(unattended, projecting = true))
+        // The system ended the sharing: the owner's consent is needed again.
+        assertEquals(HostSharing.Notice.CONSENT_NEEDED, HostSharing.notice(unattended, projecting = false))
+    }
+
+    @Test fun names() {
+        assertEquals("", HostSharing.names(emptyList()))
+        assertEquals("Laptop", HostSharing.names(listOf("Laptop")))
+        assertEquals("A, B, C", HostSharing.names(listOf("A", "B", "C")))
+        assertEquals("A, B, C +2", HostSharing.names(listOf("A", "B", "C", "D", "E")))
     }
 }

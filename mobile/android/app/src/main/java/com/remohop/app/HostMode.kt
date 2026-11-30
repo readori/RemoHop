@@ -31,7 +31,8 @@ import java.util.concurrent.Executors
  * whenever the app comes to the front while one waits) and as a
  * high-priority notification otherwise, and runs [HostService] while host
  * mode is on (it keeps the process reachable in the background and holds
- * the screen capture while someone watches).
+ * the screen capture while someone watches, and with unattended access
+ * while nobody does: [HostSharing]).
  *
  * A request reaches the app twice: at once as itself (the core's
  * HostRequest), and in the next state, a moment later. The dialog opens
@@ -165,6 +166,19 @@ object HostMode : HostListener {
     fun disconnect(id: Int) = bg.execute {
         runCatching { Remohopcore.disconnectHostSession(id.toLong()) }
         Diag.log("host mode: disconnected ${if (id == 0) "every session" else "a session"} on the phone")
+        refresh()
+    }
+
+    /**
+     * The system ended the screen sharing by itself (the status bar's stop,
+     * the phone locking, another app sharing its screen): every session
+     * ends. Unattended, the allowed devices stay allowed and are asked until
+     * the owner shares the screen again; otherwise they are forgotten, as
+     * with [disconnect] of 0 (the core decides: HostSharingEnded).
+     */
+    fun sharingEnded() = bg.execute {
+        runCatching { Remohopcore.hostSharingEnded() }
+        Diag.log("host mode: the system ended the screen sharing; every session ends")
         refresh()
     }
 

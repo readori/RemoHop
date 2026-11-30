@@ -38,6 +38,14 @@ data class HostState(
      * host mode runs; known while host mode is off too.
      */
     val readmitMinutes: Int = HostReadmit.DEFAULT,
+    /** The devices that may come back without asking right now (the core's "allowed"). */
+    val allowed: List<HostAllowed> = emptyList(),
+    /**
+     * Unattended access is on: "Reconnect without asking" is always and some
+     * device is allowed, so the screen sharing is held, paused, while
+     * nobody is connected ([HostSharing]).
+     */
+    val unattended: Boolean = false,
 ) {
     /** What the status line says, as one of a few kinds (the screen picks the words). */
     enum class Status { OFF, STARTING, READY, OFFLINE, NO_SERVER, ERROR }
@@ -104,6 +112,8 @@ data class HostState(
                     // Anything unknown is the temporary password, as before the setting existed.
                     passwordMode = if (o.optString("password_mode") == PASSWORD_FIXED) PASSWORD_FIXED else PASSWORD_TEMPORARY,
                     readmitMinutes = o.optInt("readmit_minutes", HostReadmit.DEFAULT),
+                    allowed = objects(o.optJSONArray("allowed")).map { HostAllowed.of(it) },
+                    unattended = o.optBoolean("unattended"),
                 )
             } catch (e: Exception) {
                 OFF
@@ -218,6 +228,70 @@ data class HostSession(
     }
 }
 
+/** A device that may come back without asking (readmission), with its name for the owner. */
+data class HostAllowed(
+    val identity: String,
+    val label: String,
+    val control: Boolean,
+    /** It has a session right now; otherwise it is away and may come back. */
+    val connected: Boolean,
+) {
+    companion object {
+        fun of(o: JSONObject) = HostAllowed(
+            identity = o.optString("identity"),
+            label = o.optString("label").ifEmpty { o.optString("identity") },
+            control = o.optBoolean("control"),
+            connected = o.optBoolean("connected"),
+        )
+    }
+}
+
+/**
+ * When host mode holds the screen sharing (the MediaProjection,
+ * [HostService]) and what its ongoing notification says. Pure Kotlin:
+ * unit-tested.
+ *
+ * The sharing is held while someone is connected or a request waits, and
+ * for [GRACE_MS] after (the device being admitted just after the consent).
+ * With unattended access ([HostState.unattended]) it is held with nobody
+ * connected too, paused ([ScreenCapture] stops the encoder and leaves the
+ * virtual display without a surface), because Android 14 and later need
+ * the owner's consent again for a new projection, and nobody is at the
+ * phone to give it.
+ */
+object HostSharing {
+    const val GRACE_MS = 8_000L
+
+    /** What the ongoing notification shows. */
+    enum class Notice {
+        /** Host mode waits for requests; nothing is shared. */
+        WAITING,
+        /** Someone views or controls the phone. */
+        CONNECTED,
+        /** Unattended: the sharing is held, paused, for the allowed devices. */
+        UNATTENDED,
+        /** Unattended, but the sharing ended (the system stopped it): the owner's consent is needed again. */
+        CONSENT_NEEDED,
+    }
+
+    /** Whether the sharing must be held now, grace period or not. */
+    fun holds(s: HostState): Boolean = s.connected || s.requests.isNotEmpty() || s.unattended
+
+    /** What the notification says; [projecting]: the app holds a MediaProjection. */
+    fun notice(s: HostState, projecting: Boolean): Notice = when {
+        s.connected -> Notice.CONNECTED
+        s.unattended && projecting -> Notice.UNATTENDED
+        s.unattended -> Notice.CONSENT_NEEDED
+        else -> Notice.WAITING
+    }
+
+    /** Names on one line: the first [max], then "+n" for the rest. */
+    fun names(labels: List<String>, max: Int = 3): String {
+        val shown = labels.take(max).joinToString(", ")
+        return if (labels.size > max) "$shown +${labels.size - max}" else shown
+    }
+}
+
 /**
  * The choices of "Reconnect without asking" (Remohopcore.setHostReadmit):
  * minutes, and [ALWAYS] for as long as host mode runs (unattended). Pure
@@ -233,4 +307,7 @@ object HostReadmit {
         minutes == ALWAYS -> CHOICES.size - 1
         else -> CHOICES.indices.lastOrNull { CHOICES[it] != ALWAYS && CHOICES[it] <= minutes } ?: 0
     }
+
+    /** Going from [from] to [to] turns unattended access on: the owner confirms it first. */
+    fun needsConfirmation(from: Int, to: Int): Boolean = to == ALWAYS && from != ALWAYS
 }

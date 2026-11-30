@@ -230,6 +230,14 @@ func HostReadmitMinutes() int { return mobile.HostReadmitMinutes() }
 // to a session without a picture.
 func SetHostScreenSharing(on bool) { mobile.SetHostScreenSharing(on) }
 
+// HostSharingEnded tells the core that the system ended the screen sharing
+// by itself (Android: the MediaProjection's onStop, from the status bar
+// chip's stop or the phone locking), not the owner's Stop: every session
+// ends and the screen counts as not shared. With ReadmitAlways
+// (unattended) the allowed devices stay allowed and are asked until the
+// sharing runs again; otherwise they are forgotten.
+func HostSharingEnded() error { return mobile.HostSharingEnded() }
+
 // HostRequestLeftMillis is how long request n still waits for the owner,
 // in milliseconds; 0 when it no longer waits.
 func HostRequestLeftMillis(n int) int64 { return mobile.HostRequestLeftMillis(n) }

@@ -27,7 +27,15 @@
     <string name="hm_readmit_7d">7 天</string>
     <string name="hm_readmit_30d">30 天</string>
     <string name="hm_readmit_always">一直（静默值守）</string>
-    <string name="hm_readmit_note">仅在屏幕仍在共享时有效。最后一台设备断开几秒后共享就会结束；之后 Android 需要你再次同意，回来的设备仍会被询问。</string>
+    <string name="hm_readmit_note">选有时限的选项时，仅在屏幕仍在共享时有效：最后一台设备断开几秒后共享就会结束，之后回来的设备会被询问。选“一直”时，共享会一直保持（无人连接时暂停），直到你停止。如果 Android 结束了共享（较新的版本在手机锁屏时会这样做），在你从通知里重新共享之前，设备都会被询问。</string>
+    <string name="hm_unattended_title">开启静默值守？</string>
+    <string name="hm_unattended_body">开启后，你允许过的设备随时都能直接重新连接，手机旁不需要有人，直到你停止为止。为此你的屏幕会一直处于共享状态（无人连接时暂停），通知和 Android 的屏幕共享指示器也会一直显示。\n\n只为你自己的设备开启。是不是有人打电话自称客服、银行或警察，让你开启这个？请不要开启，这是诈骗。\n\n新设备仍会询问你。点通知里的“停止”、点“全部断开”或关闭“允许远程连接”都会结束静默值守，应用重新启动也会结束。\n\n较新的 Android 版本在手机锁屏时会结束屏幕共享；之后在你从通知里重新共享之前，设备都会被询问。</string>
+    <string name="hm_unattended_on">开启</string>
+    <string name="hm_allowed">可免确认连接的设备</string>
+    <string name="hm_allowed_here">当前已连接</string>
+    <string name="hm_allowed_away">未连接：随时可直接回来</string>
+    <string name="hm_allowed_control">%1$s · 可控制</string>
+    <string name="hm_unattended_stop">停止静默值守</string>
 
     <string name="hm_pwm_title">连接密码</string>
     <string name="hm_pwm_temp">随机密码</string>
@@ -58,7 +66,7 @@
     <string name="hm_unknown_device">未命名设备</string>
 
     <string name="hm_info_what_t">这是做什么的</string>
-    <string name="hm_info_what">开启后，其他 RemoHop 设备可以用本机的 ID（或本网络内的地址）和密码请求连接这台手机。每个请求都会先问你，你不允许就谁也进不来。你允许过的设备如果中途断开（比如它的 App 切到了后台），重新连接时不会再问你：默认 10 分钟内，也可以在“重新连接免确认”里改成更长，直到“一直（静默值守）”。但这只在屏幕仍在共享时有效：最后一台设备断开几秒后共享就会结束，之后 Android 需要你再次同意共享屏幕，所以此后回来的设备仍会被询问（标注“本次共享中已允许过”）。你断开它、点“停止”或关闭此功能（应用重新启动时也会关闭）后，就需要重新批准；新设备每次都会询问。</string>
+    <string name="hm_info_what">开启后，其他 RemoHop 设备可以用本机的 ID（或本网络内的地址）和密码请求连接这台手机。每个请求都会先问你，你不允许就谁也进不来。你允许过的设备如果中途断开（比如它的 App 切到了后台），重新连接时不会再问你：默认 10 分钟内，也可以在“重新连接免确认”里改成更长。选有时限的选项时，这只在屏幕仍在共享时有效：最后一台设备断开几秒后共享就会结束，之后 Android 需要你再次同意共享屏幕，所以此后回来的设备会被询问（标注“本次共享中已允许过”）。选“一直（静默值守）”时，屏幕会一直保持共享，无人连接时暂停，所以你允许过的设备随时都能回来，手机旁不需要有人；通知会说明这一点并列出这些设备，Android 也会显示屏幕共享指示器。如果 Android 结束了共享（较新的版本在手机锁屏时会这样做，指示器里也可以停止），在你点通知里的“重新共享”之前，这些设备都会被询问。你断开某台设备、点“停止”、点“全部断开”或关闭此功能（应用重新启动时也会关闭）后，就需要重新批准；新设备每次都会询问。</string>
     <string name="hm_info_access_t">观看与控制</string>
     <string name="hm_info_access">你允许的设备可以看到你的屏幕。只有你在请求里勾选了“控制”，并且 RemoHop 的无障碍服务已开启，它才能点按、滑动和输入。你随时可以收回控制或断开它。</string>
     <string name="hm_info_start_t">开启与关闭</string>
@@ -66,7 +74,7 @@
     <string name="hm_info_password_t">密码</string>
     <string name="hm_info_password">临时密码在每次打开“允许远程连接”时重新生成，“换一个密码”可随时替换它。在“密码设置”里也可以改用你自己的固定密码：它一直不变，直到你修改；平时显示为圆点，点一下才显示。无论哪种，每次有人连接都会先问你。</string>
     <string name="hm_info_end_t">共享如何结束</string>
-    <string name="hm_info_end">共享屏幕之前 Android 会先征得你的同意。最后一台设备断开、你点通知里的“停止”或这里的“断开”，或者在 Android 的屏幕共享指示器里结束时，共享就会结束。</string>
+    <string name="hm_info_end">共享屏幕之前 Android 会先征得你的同意。最后一台设备断开（选“一直（静默值守）”时共享会保持并暂停，直到你停止）、你点通知里的“停止”或这里的“断开”，或者在 Android 的屏幕共享指示器里结束时，共享就会结束。较新的 Android 版本在手机锁屏时也会结束共享。</string>
     <string name="hm_info_control_t">无障碍服务</string>
     <string name="hm_info_control">为了能被控制，RemoHop 使用一项 Android 无障碍服务，需要你在系统设置里开启。它只在你勾选“控制”允许的设备连接期间，替该设备执行点按、滑动、按键和文字输入，自己不读取屏幕上的任何内容。你随时可以在 设置 → 无障碍 → RemoHop 中关闭它。</string>
 
@@ -108,6 +116,12 @@
     <string name="hm_notif_viewed">%1$s 正在观看</string>
     <string name="hm_notif_controlled">%1$s 正在控制</string>
     <string name="hm_notif_stop_hint">点“停止”结束共享。</string>
+    <string name="hm_notif_stop_hint_unattended">点“停止”结束共享和静默值守。</string>
+    <string name="hm_notif_unattended">静默值守已开启</string>
+    <string name="hm_notif_unattended_text">可免确认连接：%1$s。屏幕保持共享，无人连接时暂停。点“停止”即可结束。</string>
+    <string name="hm_notif_consent">静默值守已暂停</string>
+    <string name="hm_notif_consent_text">Android 结束了屏幕共享。点按即可重新共享；在此之前每次连接都会先问你。</string>
+    <string name="hm_share_again">重新共享</string>
     <string name="hm_stop">停止</string>
     <string name="hm_turn_off">关闭</string>
 </resources>
