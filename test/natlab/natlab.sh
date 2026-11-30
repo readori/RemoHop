@@ -84,7 +84,9 @@ FAILED=0
 
 say()  { printf '\n== %s\n' "$*"; }
 ok()   { printf '   ok    %s\n' "$*"; }
-fail() { printf '   FAIL  %s\n' "$*"; FAILED=1; }
+# NATLAB_STOP=1 ends the run at the first failure (with NATLAB_KEEP=1 the
+# logs are then those of the failing step).
+fail() { printf '   FAIL  %s\n' "$*"; FAILED=1; [ -z "${NATLAB_STOP:-}" ] || exit 1; }
 
 # Deleting a namespace does not end the processes inside it, so stop them
 # first: the daemons, the test web server, anything a failed check left.
@@ -1133,7 +1135,7 @@ session_through() {
 	local class=$1 want=$2; shift 2
 	rm -f "$LAB/cfg-cli/relay-hints.json" "$LAB/cfg-cli/ws-hints.json"
 	(
-		cli env REMOHOP_PASSWORD=$PASSWORD timeout 90 "$REMOHOP" "$ID" shell -c 'for i in $(seq 120); do echo $i; sleep 0.1; done' 2>"$LAB/sess.err" |
+		cli env REMOHOP_PASSWORD=$PASSWORD timeout 90 "$REMOHOP" ${NATLAB_VERBOSE:+-v} "$ID" shell -c 'for i in $(seq 120); do echo $i; sleep 0.1; done' 2>"$LAB/sess.err" |
 			while read -r l; do echo "$(date +%s%N) $l"; done >"$LAB/sess.out"
 	) &
 	local sh=$! got gap
@@ -1160,6 +1162,12 @@ new_address() {
 	ip -n "$1" addr del "$old" dev wan
 	ip -n "$1" addr add "$2" dev wan
 	ip -n "$1" route replace default via "${2%.*}.1"
+}
+
+# cut_direct: the client's router drops UDP between the two networks.
+cut_direct() {
+	ip netns exec sd-natB iptables -I FORWARD -p udp -d 100.65.1.0/24 -j DROP
+	ip netns exec sd-natB iptables -I FORWARD -p udp -s 100.65.1.0/24 -j DROP
 }
 
 test_hard() {
@@ -1287,14 +1295,38 @@ test_hard() {
 		measure "captive portal" gap $bridge $trust
 	fi
 
-	if hard_section rebind; then
-		say "hard networks: a NAT takes a new public address under a running session"
+	# One scenario alone: NATLAB_HARD=rebind-client, rebind-host, rebind-relay,
+	# rebind-cut or rebind-relayhost.
+	rebind_case() { hard_section rebind || hard_section "rebind-$1"; }
+	if rebind_case client || rebind_case host || rebind_case relay || rebind_case cut || rebind_case relayhost; then
+		say "hard networks: the path changes under a running session"
+	fi
+	if rebind_case client; then
 		hard_up cone; start_services
-		session_through "the client's NAT is rebound, punched session" gap new_address sd-natB 100.65.2.3/24
+		session_through "the client's NAT is rebound, punched session" 8000 new_address sd-natB 100.65.2.3/24
+	fi
+	if rebind_case host; then
+		# The host's own connection to the server has to notice the new
+		# address first (its next keep-alive), then it registers again.
 		hard_up cone; start_services
-		session_through "the host's NAT is rebound, punched session" gap new_address sd-natA 100.65.1.3/24
+		session_through "the host's NAT is rebound, punched session" 16000 new_address sd-natA 100.65.1.3/24
+	fi
+	if rebind_case relay; then
 		hard_up symmetric; RELAY=1 start_services
-		session_through "the client's NAT is rebound, relayed session" gap new_address sd-natB 100.65.2.3/24
+		session_through "the client's NAT is rebound, relayed session" 8000 new_address sd-natB 100.65.2.3/24
+	fi
+	if rebind_case cut; then
+		# The client's network starts to drop UDP to and from the host's
+		# network and nothing else: no direct path any more, the relay
+		# is left.
+		hard_up cone; RELAY=1 start_services
+		session_through "the direct path is cut for good, relay" 12000 cut_direct
+	fi
+	if rebind_case relayhost; then
+		hard_up symmetric; RELAY=1 start_services
+		# The host cannot bind again to a relay session it knows nothing
+		# more of; the client's repair gets both a new one.
+		session_through "the host's NAT is rebound, relayed session" 16000 new_address sd-natA 100.65.1.3/24
 	fi
 
 	say "the matrix ($RUNS dials per class; median time from the command's start to its end)"

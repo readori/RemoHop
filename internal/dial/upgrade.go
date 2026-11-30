@@ -98,7 +98,8 @@ type upgrader struct {
 	sock    *nat.Socket
 	q       *quic.Conn
 	conn    *peer.Conn
-	release func() // releases the relay session (once)
+	lp      *livePath // nil in tests that make an upgrader by hand
+	release func()    // releases the relay session (once)
 	start   time.Time
 	timing  upgradeTiming
 
@@ -168,6 +169,15 @@ func (u *upgrader) run() {
 // attempt gets a fresh introduction, punches, and moves the session to the
 // first path that answers and validates. done reports success.
 func (u *upgrader) attempt(ctx context.Context) (done bool, err error) {
+	if u.lp != nil {
+		// One at a time with the keeper (keeper.go), which may have moved
+		// the session off the relay already.
+		u.lp.repair.Lock()
+		defer u.lp.repair.Unlock()
+		if _, _, relayed := u.lp.current(); !relayed {
+			return true, nil
+		}
+	}
 	u.attempts++
 	if u.timing.onAttempt != nil {
 		u.timing.onAttempt(u.attempts)
@@ -292,6 +302,9 @@ func (u *upgrader) moved(intro *signal.Introduction, addr netip.AddrPort) {
 		info := *old
 		info.Path, info.Remote = path, addr
 		u.conn.SetValue(infoKey{}, &info)
+	}
+	if u.lp != nil {
+		u.lp.onPathConn(u.pc) // where the keeper finds the session now
 	}
 	after := time.Since(u.start).Round(time.Second)
 	d.log.Info("relayed session moved to a direct path after "+after.String(), "target", t.canonical, "path", path, "remote", addr, "attempt", u.attempts)

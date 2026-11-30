@@ -75,7 +75,9 @@ func (c *PathConn) WriteTo(p []byte, _ net.Addr) (int, error) {
 	if closed || to == nil {
 		return len(p), nil
 	}
-	return c.s.tr.WriteTo(p, to)
+	// Past any redirect of the socket (redirect.go): this path names its
+	// own destination.
+	return c.s.sendDirect(p, to)
 }
 
 // ReadFrom blocks until the PathConn is closed or its read deadline passes;
