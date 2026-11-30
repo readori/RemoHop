@@ -14,7 +14,9 @@ import UserNotifications
 /// deny; tapping the notification opens Settings → Share this screen, which
 /// lists the request with the same two buttons.
 enum BroadcastApprovals {
-    /// Posted (on the main thread) when the user tapped a request notification.
+    /// Posted (on the main thread) when the user tapped a request
+    /// notification, or used the quick action or the Siri shortcut
+    /// (ShareShortcut).
     static let openSharePage = Notification.Name("remohop.openSharePage")
 
     /// Handles a notification response; false when it is not about screen sharing.
@@ -47,21 +49,22 @@ enum BroadcastApprovals {
     }
 }
 
-/// The app delegate: only for notification responses, which must have a
-/// delegate before launch ends.
+/// The app delegate: for notification responses, which must have a
+/// delegate before launch ends, and the Home Screen quick action.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
-        BroadcastApprovals.languageChanged(L10n.choice.rawValue)
-        Self.refreshShortcutItems()
+        BroadcastApprovals.languageChanged(L10n.choice.rawValue) // also sets the quick action
         return true
     }
 
-    /// The dynamic Home Screen quick action (titled in the app's language).
+    /// The dynamic Home Screen quick action (titled in the app's language,
+    /// with the sharing row's symbol in Settings). iOS shows it from the
+    /// first launch on.
     static func refreshShortcutItems() {
         UIApplication.shared.shortcutItems = [
             UIApplicationShortcutItem(type: ShareShortcut.type, localizedTitle: L("Share this screen"), localizedSubtitle: nil,
-                                      icon: UIApplicationShortcutIcon(systemImageName: "rectangle.on.rectangle"), userInfo: nil),
+                                      icon: UIApplicationShortcutIcon(systemImageName: "record.circle"), userInfo: nil),
         ]
     }
 

@@ -22,6 +22,8 @@
 		5D0E5D0E000000000000001B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5D0E5D0E0000000000000009 /* Assets.xcassets */; };
 		5D0E5D0E000000000000001C /* remohop-mobile.js in Resources */ = {isa = PBXBuildFile; fileRef = 5D0E5D0E000000000000000D /* remohop-mobile.js */; };
 		5D0E5D0E000000000000003C /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5D0E5D0E000000000000003D /* InfoPlist.strings */; };
+		5D0E5D0E0000000000000210 /* AppShortcuts.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5D0E5D0E0000000000000211 /* AppShortcuts.strings */; };
+		5D0E5D0E0000000000000213 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5D0E5D0E0000000000000214 /* Localizable.strings */; };
 		5D0E5D0E000000000000001D /* Remohopcore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5D0E5D0E000000000000000E /* Remohopcore.xcframework */; };
 		5D0E5D0E0000000000000041 /* SettingsScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0E5D0E0000000000000040 /* SettingsScreens.swift */; };
 		5D0E5D0E0000000000000043 /* Diagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0E5D0E0000000000000042 /* Diagnostics.swift */; };
@@ -98,6 +100,8 @@
 		5D0E5D0E000000000000003B /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
 		5D0E5D0E000000000000003E /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		5D0E5D0E000000000000003F /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		5D0E5D0E0000000000000212 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/AppShortcuts.strings"; sourceTree = "<group>"; };
+		5D0E5D0E0000000000000215 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		5D0E5D0E0000000000000009 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5D0E5D0E000000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5D0E5D0E000000000000000B /* GatewayURLsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GatewayURLsTests.swift; sourceTree = "<group>"; };
@@ -183,6 +187,8 @@
 				5D0E5D0E000000000000000A /* Info.plist */,
 				5D0E5D0E0000000000000102 /* RemoHop.entitlements */,
 				5D0E5D0E000000000000003D /* InfoPlist.strings */,
+				5D0E5D0E0000000000000211 /* AppShortcuts.strings */,
+				5D0E5D0E0000000000000214 /* Localizable.strings */,
 			);
 			path = RemoHop;
 			sourceTree = "<group>";
@@ -375,6 +381,8 @@
 				5D0E5D0E000000000000001B /* Assets.xcassets in Resources */,
 				5D0E5D0E000000000000001C /* remohop-mobile.js in Resources */,
 				5D0E5D0E000000000000003C /* InfoPlist.strings in Resources */,
+				5D0E5D0E0000000000000210 /* AppShortcuts.strings in Resources */,
+				5D0E5D0E0000000000000213 /* Localizable.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -479,6 +487,22 @@
 				5D0E5D0E000000000000003F /* zh-Hans */,
 			);
 			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		5D0E5D0E0000000000000211 /* AppShortcuts.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				5D0E5D0E0000000000000212 /* zh-Hans */,
+			);
+			name = AppShortcuts.strings;
+			sourceTree = "<group>";
+		};
+		5D0E5D0E0000000000000214 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				5D0E5D0E0000000000000215 /* zh-Hans */,
+			);
+			name = Localizable.strings;
 			sourceTree = "<group>";
 		};
 /* End PBXVariantGroup section */

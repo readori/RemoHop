@@ -390,19 +390,23 @@ final class BroadcastLogicTests: XCTestCase {
     }
 
     @MainActor
-    func testOpenShareScreenNotificationOpensThePage() async {
+    func testOpenShareScreenOpensThePage() {
         let model = AppModel()
         model.openShareScreen()
         XCTAssertEqual(model.settingsPage, .shareScreen)
         XCTAssertTrue(model.showSettings)
-        // Already open: closed, then opened again on the next turn.
+        // Already open (on another page): closed, then opened again on the
+        // sharing page by the sheet's onDismiss.
         model.settingsPage = nil
         model.openShareScreen()
         XCTAssertFalse(model.showSettings)
-        await Task { @MainActor in }.value
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        model.settingsClosed()
         XCTAssertTrue(model.showSettings)
         XCTAssertEqual(model.settingsPage, .shareScreen)
+        // An ordinary close after that does not reopen it.
+        model.showSettings = false
+        model.settingsClosed()
+        XCTAssertFalse(model.showSettings)
     }
 
     @MainActor
