@@ -80,6 +80,10 @@ code { font-family: var(--mono); font-size: .9em; background: var(--panel2); pad
 .badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .badge:empty { display: none; }
 .badge.relayed { color: var(--warn); background: var(--warn-bg); }
+/* The session's state wins over its path: amber while it is re-established,
+   red once it is over ("Not connected"). */
+.badge.pending { color: var(--warn); background: var(--warn-bg); }
+.badge.ended { color: var(--err); background: var(--err-bg); }
 
 main { flex: 1; padding: 20px; min-width: 0; }
 main:focus { outline: none; }
@@ -480,6 +484,11 @@ html.app #sdm-title-name { overflow: hidden; text-overflow: ellipsis; white-spac
 html.app .apptitle .badge { align-self: flex-start; margin-top: 1px; padding: 0; background: none; font-size: 12px; font-weight: 500; gap: 5px; color: var(--md-on-surface-variant); }
 html.app .apptitle .badge::before { width: 7px; height: 7px; background: var(--md-success); }
 html.app .apptitle .badge.relayed::before { background: var(--md-on-secondary-container); border-radius: 1px; }
+/* The dot follows the session's state (it stayed green next to "Not connected"). */
+html.app .apptitle .badge.pending::before { background: var(--md-outline); border-radius: 50%; }
+html.app .apptitle .badge.ended::before { background: var(--md-error); border-radius: 50%; }
+html.app .peer.ended .peericon { background: var(--md-surface-container-highest); }
+html.app .peer.ended .peericon::after { background: var(--md-on-surface-variant); }
 html.app:not(.insession) .apptitle .badge { display: none; }
 /* iOS: the title is centred between the bar's buttons. */
 html.app.platform-ios .top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }

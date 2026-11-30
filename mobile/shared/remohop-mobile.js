@@ -188,6 +188,10 @@
       'm.saved': 'Saved hosts',
       'm.active': 'Connected now',
       'm.live': 'Connected · tap to return',
+      // An open session the host ended (or that could not come back): a tap
+      // connects again; one being re-established is still there to return to.
+      'm.ended': 'Disconnected · tap to connect again',
+      'm.reconnecting': 'Reconnecting · tap to return',
       'm.more': 'Actions for {name}',
       'm.cancel': 'Cancel',
       'm.ok': 'OK',
@@ -262,6 +266,8 @@
       'm.saved': '已保存的被控端',
       'm.active': '当前连接',
       'm.live': '已连接 · 轻点返回',
+      'm.ended': '已断开 · 轻点重新连接',
+      'm.reconnecting': '正在重新连接 · 轻点返回',
       'm.more': '{name} 的操作',
       'm.cancel': '取消',
       'm.ok': '确定',
@@ -1071,13 +1077,19 @@
     trackViewport();
   }
 
-  // The host sessions this page holds, as a list on the connect screen.
+  // The host sessions this page holds, as a list on the connect screen,
+  // each with its state (app.js puts it on the host switcher's options as
+  // data-state; an older page has none: connected). One the host ended
+  // said "Connected · tap to return" next to the page's "the other side
+  // ended the connection" (phone test): it says it is over, and a tap
+  // connects again (SD.connectAgain) rather than opening the dead session.
   let lastActive = '';
+  const connState = o => (o.dataset && o.dataset.state) || 'connected';
   function renderActive() {
     const conn = $('connect'), hostsel = $('hostsel'), hb = $('hostbar');
     if (!conn || !hostsel) return;
     const opts = hb && !hb.hidden ? [...hostsel.options] : [];
-    const key = opts.map(o => o.value + '\u0000' + o.textContent).join('\u0001');
+    const key = opts.map(o => o.value + '\u0000' + o.textContent + '\u0000' + connState(o)).join('\u0001');
     if (key === lastActive && (opts.length === 0) === !$('sdm-active')) return;
     lastActive = key;
     let box = $('sdm-active');
@@ -1094,9 +1106,12 @@
     const ul = document.createElement('ul');
     ul.className = 'peerlist';
     for (const o of opts) {
+      const state = connState(o);
+      const ended = state === 'failed', pending = state === 'reconnecting' || state === 'waiting_approval';
       const li = document.createElement('li');
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'peer live';
+      b.type = 'button'; b.className = ended ? 'peer ended' : 'peer live';
+      b.dataset.state = state;
       const icon = document.createElement('span');
       icon.className = 'peericon'; icon.setAttribute('aria-hidden', 'true');
       const text = document.createElement('span');
@@ -1104,10 +1119,13 @@
       const name = document.createElement('strong');
       name.textContent = o.textContent;
       const sub = document.createElement('small');
-      i18n().say(sub, 'm.live');
+      i18n().say(sub, ended ? 'm.ended' : pending ? 'm.reconnecting' : 'm.live');
       text.append(name, sub);
       b.append(icon, text);
-      b.addEventListener('click', () => { hostsel.value = o.value; hostsel.dispatchEvent(new Event('change')); });
+      b.addEventListener('click', () => {
+        if (ended && window.SD && window.SD.connectAgain) { window.SD.connectAgain(o.value); return; }
+        hostsel.value = o.value; hostsel.dispatchEvent(new Event('change'));
+      });
       li.appendChild(b);
       ul.appendChild(li);
     }

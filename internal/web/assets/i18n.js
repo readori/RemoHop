@@ -62,6 +62,13 @@
       'connect.pwsaved': 'Connected. This computer does not pair, so its password is saved on this device and used next time (until it changes).',
       'err.saved_password_rejected': 'The saved password no longer works (the computer may have a new one). Enter its password.',
       'err.host_disconnected': 'The other side ended the connection.',
+      // Why the host ended a session, from the reason it gave (known below).
+      'ended.host': 'The other side ended the session.',
+      'ended.phone': 'The other side disconnected it on the phone.',
+      'ended.athost': 'Someone at the host disconnected it.',
+      'ended.owner': 'The host\'s owner disconnected it.',
+      'ended.revoked': 'The host revoked the pairing.',
+      'ended.other': 'The other side ended the session ({s}).',
       'peer.opt.saved': '{label} (password saved)', 'peer.showpw': 'Show saved password', 'peer.forgetpw': 'Delete saved password',
       'peer.pw.title': 'Saved password of {label}', 'peer.pw.copy': 'Copy', 'peer.forgetpw.done': 'Saved password deleted.',
       'pw.show': 'Show password', 'pw.hide': 'Hide password',
@@ -460,6 +467,12 @@
       'connect.pwsaved': '已连接。这台电脑不支持配对，已把密码保存在本机，下次自动使用（对方换密码前一直有效）。',
       'err.saved_password_rejected': '保存的密码已失效（对方可能换了新密码），请重新输入。',
       'err.host_disconnected': '对方已断开连接。',
+      'ended.host': '对方结束了会话。',
+      'ended.phone': '对方在手机上断开了连接。',
+      'ended.athost': '对方在被控端上断开了连接。',
+      'ended.owner': '被控端的主人断开了连接。',
+      'ended.revoked': '被控端撤销了配对。',
+      'ended.other': '对方结束了会话（{s}）。',
       'peer.opt.saved': '{label}（已保存密码）', 'peer.showpw': '查看保存的密码', 'peer.forgetpw': '删除保存的密码',
       'peer.pw.title': '{label} 的保存密码', 'peer.pw.copy': '复制', 'peer.forgetpw.done': '已删除保存的密码。',
       'pw.show': '显示密码', 'pw.hide': '隐藏密码',
@@ -845,10 +858,44 @@
   let lang = fromQuery() || saved() || browser();
 
   const has = (key, l) => Object.prototype.hasOwnProperty.call(D[l || lang] || {}, key);
+
+  // The gateway's own words for a session that is over reach some messages
+  // as plain text (the Desktop tab's end message, an error's message): "This
+  // session has ended: the host ended the session: disconnected on the
+  // phone" came out half English in Chinese (phone test). known gives the
+  // page's words for them, as a variable ({k, v, fb}): by the reason the
+  // host gave (hostd's Reason* strings, kept for older hosts), its own
+  // words in brackets for a reason the page does not know; null for any
+  // other text.
+  const ENDED_BY = {
+    'disconnected on the phone': 'ended.phone',
+    'disconnected at the host': 'ended.athost',
+    'disconnected by the host\'s owner': 'ended.owner',
+    'pairing revoked': 'ended.revoked',
+  };
+  const GATEWAY_WORDS = {
+    'not connected to that host (the session ended or was closed for being idle); connect again': 'err.disconnected',
+    'the connection to the host dropped; reconnecting': 'err.reconnecting',
+  };
+  function known(s) {
+    s = String(s).trim();
+    if (Object.prototype.hasOwnProperty.call(GATEWAY_WORDS, s)) return {k: GATEWAY_WORDS[s], fb: s};
+    const m = /^the host ended the session(?::\s*(.*))?$/i.exec(s);
+    if (!m) return null;
+    const r = (m[1] || '').trim();
+    if (!r) return {k: 'ended.host'};
+    if (Object.prototype.hasOwnProperty.call(ENDED_BY, r)) return {k: ENDED_BY[r]};
+    if (r.startsWith('ended by the host\'s owner')) return {k: 'ended.owner'}; // remohop host panic
+    return {k: 'ended.other', v: {s: r}};
+  }
+
   // A variable is a string or number, or {k, v, fb}: another key (with its
-  // own variables), shown as fb where the current language lacks it.
+  // own variables), shown as fb where the current language lacks it. A
+  // string the gateway words that known recognises is said in the page's
+  // words.
   function val(x) {
     if (x === null || x === undefined) return '';
+    if (typeof x === 'string') { const k = known(x); return k ? val(k) : x; }
     if (typeof x !== 'object') return String(x);
     if (x.fb !== undefined && !has(x.k)) return String(x.fb);
     return t(x.k, x.v);
@@ -940,7 +987,7 @@
   function add(more) { for (const l of Object.keys(more)) D[l] = Object.assign(D[l] || {}, more[l]); }
 
   window.SDI18n = {
-    t, has, say, plain, sayAttr, apply, set, add,
+    t, has, say, plain, sayAttr, apply, set, add, known,
     lang: () => lang,
     // For toLocale*String: the browser's own format unless it disagrees with the page.
     locale: () => lang === 'zh' ? 'zh-CN' : browser() === 'en' ? undefined : 'en',

@@ -143,12 +143,28 @@
     u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
     return u.toString();
   };
-  // errVar is an error as an i18n variable: the translation of its code
+  // errVar is an error as an i18n variable: the gateway's words for a
+  // session that is over in the page's words (with the host's reason, which
+  // err.host_disconnected leaves out), else the translation of its code
   // where there is one (English keeps the gateway's own message).
   SD.errVar = e => {
     const msg = (e && e.message) ? e.message : String(e);
+    const k = I.known(msg);
+    if (k) return k;
     return e && e.code && I.has('err.' + e.code, 'zh') ? {k: 'err.' + e.code, fb: msg} : msg;
   };
+  // endVar is why a session could not go on, as an i18n variable: as
+  // errVar, or the connection failure's own words (reason.*, the same as
+  // the connect form says) for a session that could not be re-established.
+  function endVar(e) {
+    if (!e) return '';
+    const msg = e.message || '';
+    if (!I.known(msg) && !(e.code && I.has('err.' + e.code, 'zh'))) {
+      const key = reasonKey(e.code, msg);
+      if (key) return {k: key, fb: msg};
+    }
+    return SD.errVar(e);
+  }
   SD.errText = e => { const v = SD.errVar(e); return typeof v === 'string' ? v : I.t('raw', {s: v}); };
   SD.sayErr = (el, e) => I.say(el, 'raw', {s: SD.errVar(e)});
 
@@ -247,6 +263,12 @@
       bannerTimer = setTimeout(() => { if (b.getAttribute('data-i18n') === key) banner(null); }, SD.bannerPassMs);
     }
   }
+  // clearPassing takes a passing notice away now (the session it was about
+  // is no longer on screen); errors and anything else stay.
+  function clearPassing() {
+    if (passingNotices.has($('banner').getAttribute('data-i18n'))) banner(null);
+  }
+  const firstKeyShown = new Set(); // sessions whose first-connection notice was shown
 
   // ---- session ----
   function store(k, v) { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* private mode */ } }
@@ -546,7 +568,11 @@
     if (!st.csrf) return;
     try { refreshConns((await SD.json('GET', 'connections')).conns); } catch (e) { /* sessionLost handles auth */ }
   }
-  SD.heartbeat = heartbeat; // a tab whose socket closed asks whether the session is still there
+  // A tab whose socket closed asks whether the session is still there; once
+  // more a moment later, in case the gateway had not yet noted that the
+  // host ended it (the page then went on saying "connected" until the next
+  // heartbeat, 15 s on).
+  SD.heartbeat = () => { heartbeat(); setTimeout(heartbeat, 2000); };
 
   function refreshConns(list) {
     const old = st.cur;
@@ -556,6 +582,9 @@
     for (const c of st.conns) {
       const o = document.createElement('option');
       o.value = c.key; o.textContent = c.target;
+      // The phone apps' list of open sessions (remohop-mobile.js) says
+      // which are over: a host that ended its session is not "connected".
+      o.dataset.state = c.state || 'connected';
       sel.appendChild(o);
     }
     if (old && !st.conns.some(c => c.key === old)) {
@@ -594,12 +623,15 @@
       else if (state === 'waiting_approval') { callTabs('hide'); banner('sess.reapproval', {target: c.target}, false); }
       else if (state === 'failed') {
         // The open tab says the session is over, in its own place (the
-        // Desktop tab: with Reconnect, never "connecting").
+        // Desktop tab: with Reconnect, never "connecting"), and why in the
+        // page's words: the tab shows the message as an i18n variable, so
+        // it is translated and follows a language switch.
         const t = active;
         callTabs('hide');
-        if (t && SD.tabs[t] && SD.tabs[t].ended) SD.tabs[t].ended(c.key, c.error);
+        const why = c.error ? endVar(c.error) : '';
+        if (t && SD.tabs[t] && SD.tabs[t].ended) SD.tabs[t].ended(c.key, c.error && {code: c.error.code, message: why || c.error.message});
         if (c.error && c.error.code === 'host_disconnected') banner('sess.hostended', {target: c.target}, true);
-        else banner('sess.lost', {target: c.target, msg: c.error ? SD.errVar(c.error) : ''}, true);
+        else banner('sess.lost', {target: c.target, msg: why}, true);
       }
       else { banner(null); if (!$('workspace').hidden) showTab(load('sd.tab') || 'desktop'); }
     }
@@ -652,6 +684,10 @@
   }
   SD.showConnErr = showConnErr;
   function showConnect() {
+    // A session's passing notice (its host's key, pinned on the first
+    // connection) is not about the host list: it stayed there after the
+    // session, showing the last host's key (phone test).
+    clearPassing();
     $('connect').hidden = false; $('workspace').hidden = true; $('hostbar').hidden = !st.conns.length;
     $('hostbar').querySelector('#newconn').hidden = true;
     fillView();
@@ -779,6 +815,10 @@
   // one works.
   function showPath(c) {
     const pb = $('pathbadge');
+    // Its dot follows the session's state: it stayed green next to "Not
+    // connected" (phone test).
+    pb.classList.toggle('ended', c.state === 'failed');
+    pb.classList.toggle('pending', c.state === 'reconnecting' || c.state === 'waiting_approval');
     // A session that ended (the host disconnected, or it could not come
     // back) no longer travels any way: "LAN direct" stayed on after the
     // host ended it (round-2 phone test, A8).
@@ -805,7 +845,10 @@
     const saved = (st.peers || []).find(p => p.target === c.target && p.alias);
     if (saved) I.say($('sessname'), 'sess.alias', {alias: saved.alias, target: c.target}); else I.plain($('sessname'), c.target);
     showPath(c);
-    if (c.new_host) banner('sess.firstkey', {fp: c.host_fingerprint || ''}, false);
+    // The first-connection notice is news once, when the session opens: not
+    // again each time the user comes back to it from the host list.
+    if (c.new_host && !firstKeyShown.has(key)) { firstKeyShown.add(key); banner('sess.firstkey', {fp: c.host_fingerprint || ''}, false); }
+    else clearPassing();
     // Its state as of now, for followState: a drop that is over before the
     // next look (a phone lets the device straight back in) is still a
     // change, and the tab re-opens.
