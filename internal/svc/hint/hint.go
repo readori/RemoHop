@@ -42,6 +42,7 @@ var (
 	ErrTooFast = errors.New("hint: too fast, wait a few seconds")
 	ErrOff     = errors.New("hint: the host has hints turned off")
 	ErrTooLong = errors.New("hint: text is too long")
+	ErrEmpty   = errors.New("hint: text is empty")
 )
 
 func init() { perm.Register(ServiceName, perm.Screen) }
@@ -64,13 +65,22 @@ var (
 	last  = map[*peer.Conn]time.Time{}
 )
 
-// allow records a hint from c and reports whether it is not too soon.
+// allow records a hint from c and reports whether it is not too soon. The
+// record goes when c ends, so that the map does not keep ended connections.
 func allow(c *peer.Conn) bool {
 	t := now()
 	limMu.Lock()
 	defer limMu.Unlock()
-	if p, ok := last[c]; ok && t.Sub(p) < MinInterval {
+	p, ok := last[c]
+	if ok && t.Sub(p) < MinInterval {
 		return false
+	}
+	if !ok && c != nil {
+		context.AfterFunc(c.Context(), func() {
+			limMu.Lock()
+			delete(last, c)
+			limMu.Unlock()
+		})
 	}
 	if len(last) >= maxTracked {
 		for k, v := range last {
@@ -146,8 +156,10 @@ func Send(ctx context.Context, c *peer.Conn, text string) error {
 		return ErrTooFast
 	case rep.Error == "hints_off":
 		return ErrOff
-	case rep.Error == "too_long" || rep.Error == "empty":
+	case rep.Error == "too_long":
 		return ErrTooLong
+	case rep.Error == "empty":
+		return ErrEmpty
 	}
 	return fmt.Errorf("hint: host: %s", cli.Sanitize(rep.Error))
 }
