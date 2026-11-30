@@ -7,14 +7,15 @@ import (
 )
 
 // TestWinKeyForceSockets: on Windows the probe tries each kind of socket
-// (kfMakers: the temporary directory, %ProgramData%, an abstract name) and
+// (kfMakers: the temporary directory, %ProgramData%, a loopback TCP port,
+// an abstract name) and
 // counts one only when a command reaches ffmpeg's zmq filter through it;
 // the kind it settles on works for a forcer made by newKeyForcerFor.
 func TestWinKeyForceSockets(t *testing.T) {
 	ffmpeg := winDesktopE2E(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	names := []string{"temporary directory", "ProgramData", "abstract name"}
+	names := kfKindNames()
 	for i, m := range kfMakers() {
 		err := kfProbe(ctx, ffmpeg, m)
 		t.Logf("RESULT key frames on demand through the %s: %v", names[min(i, len(names)-1)], err)
