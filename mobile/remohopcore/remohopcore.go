@@ -181,6 +181,20 @@ func PushAudioPacket(data []byte, captureMicros int64) error {
 // SetScreenInfo reports the screen's size in pixels and rotation in degrees.
 func SetScreenInfo(width, height, rotation int) { mobile.SetScreenInfo(width, height, rotation) }
 
+// HintListener receives hints viewers send to the phone's owner.
+type HintListener interface {
+	HostHint(from, text string)
+}
+
+// SetHintListener sets (nil clears) the receiver of viewers' hints.
+func SetHintListener(l HintListener) { mobile.SetHintListener(l) }
+
+// SetHostHints turns accepting viewers' hints on or off (default on).
+func SetHostHints(on bool) error { return mobile.SetHostHints(on) }
+
+// HostHintsOn reports whether viewers' hints are accepted.
+func HostHintsOn() bool { return mobile.HostHintsOn() }
+
 // StartHost starts host mode (every login asks; temporary password only).
 func StartHost() error { return mobile.StartHost() }
 
