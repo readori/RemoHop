@@ -60,7 +60,7 @@ func ownedHost(t *testing.T, cfg hostd.Config) (*hostd.Host, string) {
 	// The control socket comes up asynchronously.
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "host.sock")); err == nil || time.Now().After(deadline) {
+		if _, err := hostd.ControlSessions(dir); err == nil || time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
