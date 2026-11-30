@@ -70,6 +70,9 @@ func TestShareCarryFresh(t *testing.T) {
 	if !c.fresh(now, -1) {
 		t.Fatal("negative window not always fresh")
 	}
+	if f := (shareCarry{Password: "abcdefgh", Stopped: now.Add(time.Hour)}); f.fresh(now, 10*time.Minute) {
+		t.Fatal("a stop in the future fresh")
+	}
 	e := shareCarry{Stopped: now}
 	if e.fresh(now, time.Hour) || e.fresh(now, -1) {
 		t.Fatal("empty password fresh")

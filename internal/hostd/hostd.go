@@ -514,7 +514,9 @@ func (h *Host) RotatePassword() error {
 
 // SetTempPassword replaces the temporary password with pw, given in the
 // internal form or the displayed form ("abcd-efgh"). An empty or malformed
-// pw is an error and leaves the current password in place.
+// pw is an error and leaves the current password in place. Setting the
+// password it already has changes nothing, so a login proving it meanwhile
+// still succeeds.
 func (h *Host) SetTempPassword(pw string) error {
 	pw = auth.NormalizePassword(pw)
 	if pw == "" {
@@ -524,6 +526,10 @@ func (h *Host) SetTempPassword(pw string) error {
 		return err
 	}
 	h.mu.Lock()
+	if h.temp == pw {
+		h.mu.Unlock()
+		return nil
+	}
 	h.temp = pw
 	h.tempGen++
 	h.mu.Unlock()

@@ -79,6 +79,8 @@ func deleteShareCarry() error {
 
 // fresh reports whether the carry may still be used: never without a
 // password, always for a negative window, else if it stopped within window.
+// A stop time after now (the clock was set back) is not within any window:
+// it would keep the password until the clock caught up.
 func (c shareCarry) fresh(now time.Time, window time.Duration) bool {
 	if c.Password == "" {
 		return false
@@ -86,7 +88,8 @@ func (c shareCarry) fresh(now time.Time, window time.Duration) bool {
 	if window < 0 {
 		return true
 	}
-	return now.Sub(c.Stopped) <= window
+	age := now.Sub(c.Stopped)
+	return age >= 0 && age <= window
 }
 
 func keepAcrossShares() bool {
