@@ -2094,7 +2094,22 @@ func (h *hostSession) requestKeyframe(now time.Time) {
 	if sameRate && !h.lastKey.IsZero() && now.Sub(h.lastKey) > gop-keyframeSlack {
 		return
 	}
-	h.keyRestart(now, sameRate, keyRestartWhy)
+	h.keyRestart(now, sameRate, keyRestartWhy+h.noForceWhy(sameRate))
+}
+
+// noForceWhy says, for a restart's reason, why a key frame takes a restart
+// although the encoder runs with key frames on demand ("" when it does not).
+func (h *hostSession) noForceWhy(sameRate bool) string {
+	switch {
+	case h.proc == nil || h.proc.kf == nil:
+		return ""
+	case !sameRate:
+		return " (with a new bitrate)"
+	case h.proc.kf.broken.Load():
+		return " (the encoder's key frame socket failed)"
+	default:
+		return " (the encoder's key frame socket is not connected yet)"
+	}
 }
 
 // keyRestart restarts the encoder for a key frame, keyRestartGap after
@@ -2193,7 +2208,7 @@ func (h *hostSession) checkForced(now time.Time) {
 	case ok && now.Sub(applied) > keyForceTimeout && h.encOut-h.forceOut >= kfIgnoredFrames(h.fps):
 		// Frames that went through the filter after the command came out
 		// without the key frame.
-		slog.Debug("desktop: the encoder ignored a forced key frame; restarting it for key frames instead", "encoder", h.enc.name)
+		slog.Info("desktop: the encoder ignored a forced key frame; restarting it for key frames instead", "encoder", h.enc.name)
 		kfRefused.Store(kfRefusedKey(h.ffmpeg, h.enc.name), true)
 		h.kfOff = true
 		kf.broken.Store(true)
@@ -2202,7 +2217,7 @@ func (h *hostSession) checkForced(now time.Time) {
 		// coded nothing since (it is stalled, or has nothing new): a
 		// restart gets the key frame, but forcing is not to blame, and
 		// the next encoder is asked again.
-		slog.Debug("desktop: a forced key frame is late with the encoder behind; restarting it for the key frame",
+		slog.Info("desktop: a forced key frame is late with the encoder behind; restarting it for the key frame",
 			"applied", ok, "frames_since", h.encOut-h.forceAskOut)
 		h.forceAsked = time.Time{}
 		h.keyRestart(now, h.proc.bitrate == h.bitrate, keyRestartWhy+" (a forced one was late)")
@@ -2210,7 +2225,7 @@ func (h *hostSession) checkForced(now time.Time) {
 	case now.Sub(h.forceAsked) > keyForceStall:
 		// Frames come out, but the command never reached the filter:
 		// the socket is gone.
-		slog.Debug("desktop: a forced key frame is late; restarting the encoder for key frames instead")
+		slog.Info("desktop: a forced key frame is late; restarting the encoder for key frames instead")
 		h.kfOff = true
 		kf.broken.Store(true)
 	default:

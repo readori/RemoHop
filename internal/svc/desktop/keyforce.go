@@ -275,7 +275,7 @@ func (k *keyForcer) run() {
 		var err error
 		if z, err = k.connect(tries == 0); err != nil {
 			if !k.stopped() {
-				slog.Debug("desktop: cannot reach the encoder for key frames; restarting it for them instead", "err", err)
+				slog.Info("desktop: cannot reach the encoder for key frames; restarting it for them instead", "err", err)
 				k.broken.Store(true)
 			}
 			return
@@ -341,11 +341,11 @@ func (k *keyForcer) run() {
 			return
 		}
 		if tries >= maxKFReconnects {
-			slog.Debug("desktop: lost the encoder's key frame socket; restarting it for key frames instead", "err", err)
+			slog.Info("desktop: lost the encoder's key frame socket; restarting it for key frames instead", "err", err)
 			k.broken.Store(true)
 			return
 		}
-		slog.Debug("desktop: the encoder's key frame socket closed; connecting again", "err", err)
+		slog.Info("desktop: the encoder's key frame socket closed; connecting again", "err", err)
 	}
 }
 
