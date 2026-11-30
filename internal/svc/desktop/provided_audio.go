@@ -31,6 +31,9 @@ type ProvidedAudioConfig struct {
 	Channels int
 	// Source is what the hello says is captured (default "phone microphone").
 	Source string
+	// Ready, if set, says whether the source could start now; a probe is
+	// answered with its error.
+	Ready func() error
 	// Start is called when the first listener arrives, with the frame
 	// length the listener asked for; an error is sent to that listener and
 	// refuses it. Stop is called when the last one leaves. Calls are
@@ -207,6 +210,9 @@ func (p *ProvidedAudio) Serve(ctx context.Context, c *peer.Conn, s peer.Stream, 
 		p.mu.Lock()
 		err := p.refused
 		p.mu.Unlock()
+		if err == nil && p.cfg.Ready != nil {
+			err = p.cfg.Ready()
+		}
 		if err != nil {
 			writeFatal(s, err)
 			return err

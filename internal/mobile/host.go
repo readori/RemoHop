@@ -279,18 +279,34 @@ type AudioSource interface {
 // microphone off.
 var errMicrophoneOff = errors.New("the phone's owner turned the microphone off")
 
+// errNoMicrophone is what listeners are told on a phone whose app set no
+// AudioSource.
+var errNoMicrophone = errors.New("this phone has no microphone capture")
+
 var (
+	// microphoneOn: the owner lets the microphone be shared. It is on by
+	// default; the app turns it off when the owner says so. micMu
+	// serialises SetHostMicrophone.
 	microphoneOn atomic.Bool
+	micMu        sync.Mutex
 	nativeAudio  AudioSource
 	hostAudio    = desktop.NewProvidedAudio(desktop.ProvidedAudioConfig{
 		Channels: 1,
 		Source:   "phone microphone",
+		Ready: func() error {
+			hostMu.Lock()
+			defer hostMu.Unlock()
+			if nativeAudio == nil {
+				return errNoMicrophone
+			}
+			return nil
+		},
 		Start: func(channels, frameMS int) error {
 			hostMu.Lock()
 			a := nativeAudio
 			hostMu.Unlock()
 			if a == nil {
-				return errors.New("this phone has no microphone capture")
+				return errNoMicrophone
 			}
 			return a.StartAudio(channels, frameMS)
 		},
@@ -305,6 +321,8 @@ var (
 	})
 )
 
+func init() { microphoneOn.Store(true) }
+
 // SetAudioSource sets (nil clears) the native microphone capture.
 func SetAudioSource(a AudioSource) {
 	hostMu.Lock()
@@ -313,9 +331,11 @@ func SetAudioSource(a AudioSource) {
 }
 
 // SetHostMicrophone tells the core whether the owner lets the microphone
-// be shared. Off ends live audio streams with an error and refuses new
-// ones; the audio service is offered only while it is on.
+// be shared (default: on). Off ends live audio streams with an error and
+// refuses new ones; the audio service is offered only while it is on.
 func SetHostMicrophone(on bool) {
+	micMu.Lock()
+	defer micMu.Unlock()
 	if microphoneOn.Swap(on) == on {
 		return
 	}
@@ -346,7 +366,11 @@ func PushAudioPacket(data []byte, captureMicros int64) error {
 	}
 	var t time.Time
 	if captureMicros > 0 {
-		t = time.UnixMicro(captureMicros)
+		// Not on this clock (as PushFrame): a time far off would make
+		// every packet too old, or none.
+		if d := time.Now().UnixMicro() - captureMicros; d >= -50_000 && d <= 10e6 {
+			t = time.UnixMicro(captureMicros)
+		}
 	}
 	hostAudio.Push(data, t)
 	return nil
