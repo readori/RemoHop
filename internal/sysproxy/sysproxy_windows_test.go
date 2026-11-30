@@ -22,8 +22,8 @@ func TestWindowsE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer k.Close()
-	// What is there now, to put back.
+	// What is there now, to put back (and only then close the key: a
+	// deferred Close would run before the clean-up).
 	oldEnable, _, enableErr := k.GetIntegerValue("ProxyEnable")
 	oldServer, _, serverErr := k.GetStringValue("ProxyServer")
 	oldOverride, _, overrideErr := k.GetStringValue("ProxyOverride")
@@ -40,6 +40,7 @@ func TestWindowsE2E(t *testing.T) {
 		restore("ProxyServer", serverErr, func() error { return k.SetStringValue("ProxyServer", oldServer) })
 		restore("ProxyOverride", overrideErr, func() error { return k.SetStringValue("ProxyOverride", oldOverride) })
 		restore("AutoConfigURL", pacErr, func() error { return k.SetStringValue("AutoConfigURL", oldPAC) })
+		k.Close()
 	})
 
 	set := func(enable uint32, server, override string) {
