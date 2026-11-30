@@ -25,10 +25,34 @@ const (
 	TransportWS   = "ws"
 )
 
-// FallbackAfter is how long a UDP attempt may take before auto falls back
-// to the websocket bridge. A rendezvous handshake normally completes in
-// one or two round trips.
+// FallbackAfter is how long a UDP attempt may take at most before auto
+// falls back to the websocket bridge. A rendezvous handshake normally
+// completes in one or two round trips.
 var FallbackAfter = 4 * time.Second
+
+// A network without UDP used to cost every first dial the whole of
+// FallbackAfter: the bridge was tried only once UDP had been given up. Now
+// the two overlap (DialOrBridge). UDP runs alone for BridgeHeadStart, long
+// enough that a network where it works never opens a websocket; then the
+// bridge is connected alongside. A bridge that is up while UDP is still
+// silent shows that the server is there and UDP is what does not get
+// through, and UDP then has until udpGrace is over: at least
+// MinUDPGrace from the start, and longer on a slow network, which shows in
+// how long the bridge itself took (a websocket through TCP and TLS needs
+// three round trips or more, the UDP handshake one). The bridge is only
+// second best, since a session through it is relayed for its whole life,
+// so UDP keeps the benefit of the doubt for that long and no longer.
+// Variables for tests.
+var (
+	BridgeHeadStart = 300 * time.Millisecond
+	MinUDPGrace     = time.Second
+)
+
+// udpGrace is how long after the start of a dial UDP may still answer once
+// the bridge has connected, which took took.
+func udpGrace(took time.Duration) time.Duration {
+	return min(max(MinUDPGrace, BridgeHeadStart+2*took+400*time.Millisecond), FallbackAfter)
+}
 
 // Config keys for the websocket bridge.
 const (
@@ -92,7 +116,7 @@ func parseTransport(v string) (string, error) {
 // bridgeSettings fills the websocket fields of opts from the environment
 // and settings. useConfigWS says whether the configured signal-ws belongs
 // to the server being used (it does not when --signal names another one).
-func bridgeSettings(opts *Options, settings map[string]string, useConfigWS bool, defaultWS string) error {
+func bridgeSettings(opts *Options, settings map[string]string, useConfigWS bool, defaultWS, addr string) error {
 	mode := os.Getenv("REMOHOP_TRANSPORT")
 	if mode == "" {
 		mode = settings[SettingTransport]
@@ -110,6 +134,12 @@ func bridgeSettings(opts *Options, settings map[string]string, useConfigWS bool,
 		opts.WS = defaultWS
 	}
 	if opts.WS == "" {
+		// None configured for this server: the one it announced, or
+		// the conventional place (bridge.go).
+		dir, _ := config.Dir()
+		findBridge(opts, dir, addr)
+	}
+	if opts.WS == "" {
 		if opts.Transport == TransportWS {
 			return errors.New("transport ws needs the server's websocket bridge: `remohop config set signal-ws wss://HOST/remohop/v1/udp` (or REMOHOP_SIGNAL_WS)")
 		}
@@ -118,6 +148,11 @@ func bridgeSettings(opts *Options, settings map[string]string, useConfigWS bool,
 	u, err := wsdgram.ParseURL(opts.WS)
 	if err != nil {
 		return err
+	}
+	if opts.WSFound != "" {
+		// The access token belongs to the bridge that was configured
+		// with it, and goes nowhere else.
+		return nil
 	}
 	id := os.Getenv("REMOHOP_SIGNAL_WS_ACCESS_ID")
 	if id == "" {
@@ -190,14 +225,158 @@ func DialBridge(ctx context.Context, sock *nat.Socket, wc *wsdgram.Conn, opts Op
 	return Dial(ctx, sock, wc.ServerAddr().String(), opts)
 }
 
+// DialOrBridge dials the rendezvous server over UDP from sock, as Dial
+// does, for at most full, and where a bridge may be used (opts.UseWS)
+// finds out alongside whether to go through it instead (see
+// BridgeHeadStart). It returns exactly one of:
+//
+//   - a client, over UDP;
+//   - a bridge that is connected, with the reason UDP was given up: the
+//     caller dials through it (DialBridge on a socket made on it) and owns
+//     it. It is bridge if one was passed in, else one made here;
+//   - an error: UDP failed and there is no bridge to go to. For a bridge
+//     that was only guessed (Options.WSFound) the error is UDP's own.
+//
+// bridge, if not nil, is the caller's own bridge to use (a host keeps one
+// for its life); it is connected but never closed here.
+func DialOrBridge(ctx context.Context, sock *nat.Socket, addr string, opts Options, full time.Duration, bridge *wsdgram.Conn, log *slog.Logger) (*Client, *wsdgram.Conn, error) {
+	debug := func(msg string, args ...any) {
+		if log != nil {
+			log.Debug(msg, args...)
+		}
+	}
+	uctx, ucancel := context.WithTimeout(ctx, opts.UDPWait(full))
+	defer ucancel()
+	if !opts.UseWS() {
+		c, err := Dial(uctx, sock, addr, opts)
+		return c, nil, err
+	}
+	type dialed struct {
+		c   *Client
+		err error
+	}
+	start := time.Now()
+	udpCh := make(chan dialed, 1)
+	go func() {
+		c, err := Dial(uctx, sock, addr, opts)
+		udpCh <- dialed{c, err}
+	}()
+
+	// The bridge: connected alongside once UDP has been silent for
+	// BridgeHeadStart, or at once when UDP has already failed.
+	wc, own := bridge, false
+	bctx, bcancel := context.WithCancel(ctx)
+	defer bcancel()
+	var bridgeCh chan error
+	var bridgeErr error
+	var bridgeStart time.Time
+	startBridge := func() {
+		bridgeCh, bridgeStart = make(chan error, 1), time.Now()
+		if wc == nil {
+			var err error
+			if wc, err = opts.NewBridge(log); err != nil {
+				wc = nil
+				bridgeCh <- err
+				return
+			}
+			own = true
+		}
+		go func(wc *wsdgram.Conn) { bridgeCh <- wc.Connect(bctx) }(wc)
+	}
+	// drop gives the bridge up: UDP made it, or nothing did.
+	drop := func() {
+		bcancel()
+		switch {
+		case wc == nil || bridgeStart.IsZero():
+		case own:
+			wc.Close()
+		default:
+			wc.Disconnect() // the caller's: not left open for nothing
+		}
+	}
+	bridgeUp := false
+	head := time.NewTimer(BridgeHeadStart)
+	defer head.Stop()
+	var grace <-chan time.Time
+	var udpErr error
+	udpDone := false
+	for {
+		select {
+		case <-head.C:
+			if bridgeCh == nil && !udpDone {
+				startBridge()
+			}
+		case err := <-bridgeCh:
+			bridgeCh = nil
+			if err != nil {
+				bridgeErr = err
+				debug("the rendezvous server's websocket bridge did not connect", "url", opts.WS, "found", opts.WSFound, "err", err)
+				if udpDone {
+					drop()
+					return nil, nil, bridgeFailure(opts, udpErr, err)
+				}
+				continue // UDP has the rest of its time
+			}
+			bridgeUp = true
+			if udpDone {
+				return nil, wc, udpErr
+			}
+			wait := udpGrace(time.Since(bridgeStart)) - time.Since(start)
+			t := time.NewTimer(max(wait, 0))
+			defer t.Stop()
+			grace = t.C
+		case <-grace:
+			// The bridge answers and UDP does not: stop waiting for it.
+			grace = nil
+			ucancel()
+		case r := <-udpCh:
+			if r.err == nil {
+				drop()
+				return r.c, nil, nil
+			}
+			udpDone, udpErr = true, r.err
+			if ctx.Err() != nil || IsWrongServer(r.err) {
+				drop()
+				return nil, nil, r.err
+			}
+			if bridgeUp {
+				debug("rendezvous server not reachable over UDP while its websocket bridge is; using the bridge",
+					"after", time.Since(start).Round(time.Millisecond).String(), "err", r.err)
+				return nil, wc, r.err
+			}
+			if bridgeErr != nil {
+				drop()
+				return nil, nil, bridgeFailure(opts, r.err, bridgeErr)
+			}
+			if bridgeCh == nil {
+				startBridge()
+			}
+		case <-ctx.Done():
+			drop()
+			return nil, nil, ctx.Err()
+		}
+	}
+}
+
+// bridgeFailure is the error of a dial that got through neither way. A
+// bridge that was only guessed need not exist, so its failure is a detail
+// of UDP's; a configured or announced one that fails is the news.
+func bridgeFailure(opts Options, udpErr, bridgeErr error) error {
+	if opts.WSFound == BridgeGuessed {
+		return fmt.Errorf("%w (nor was a websocket bridge found at %s: %v)", udpErr, opts.WS, bridgeErr)
+	}
+	return fmt.Errorf("rendezvous server's websocket bridge %s unreachable: %w (over UDP: %v)", Display("", opts), bridgeErr, udpErr)
+}
+
 // Connect dials the rendezvous server as opts say: over UDP from a socket
-// that newUDP opens and, when that is not possible or gets no answer
-// within FallbackAfter and a bridge is configured, through the bridge. It
+// that newUDP opens and, when that is not possible or gets no answer and
+// a bridge is configured or found, through the bridge (DialOrBridge). It
 // returns the client and the socket it runs on; the caller closes both,
 // the client first.
 func Connect(ctx context.Context, addr string, opts Options, newUDP func() (*nat.Socket, error), log *slog.Logger) (*Client, *nat.Socket, error) {
 	var udpErr error
 	var locals []netip.Addr // of the UDP socket, for the UDP-blocked hint
+	var wc *wsdgram.Conn
 	if opts.UseUDP() && addr != "" {
 		sock, err := newUDP()
 		if err != nil {
@@ -211,28 +390,26 @@ func Connect(ctx context.Context, addr string, opts Options, newUDP func() (*nat
 				log.Debug("rendezvous server was not reachable over UDP from this network moments ago; going to its websocket bridge")
 			}
 		} else {
-			dctx, cancel := context.WithTimeout(ctx, opts.UDPWait(time.Hour))
-			c, err := Dial(dctx, sock, addr, opts)
-			cancel()
-			if err == nil {
+			var c *Client
+			c, wc, err = DialOrBridge(ctx, sock, addr, opts, time.Hour, nil, log)
+			if c != nil {
 				return c, sock, nil
 			}
 			sock.Close()
-			if !opts.UseWS() || ctx.Err() != nil || IsWrongServer(err) {
+			if wc == nil {
 				return nil, nil, err
 			}
 			udpErr = err
-			if log != nil {
-				log.Debug("rendezvous server not reachable over UDP; trying its websocket bridge", "err", err)
-			}
 		}
 	}
 	if !opts.UseWS() {
 		return nil, nil, ErrNotConfigured
 	}
-	wc, err := opts.NewBridge(log)
-	if err != nil {
-		return nil, nil, err
+	if wc == nil {
+		var err error
+		if wc, err = opts.NewBridge(log); err != nil {
+			return nil, nil, err
+		}
 	}
 	sock, err := nat.NewSocket(wc)
 	if err != nil {

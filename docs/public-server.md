@@ -10,7 +10,8 @@ For an Oracle Cloud Always Free micro VM (1/8 OCPU, 1 GB RAM, 10 TB of outbound 
 sudo remohop service install --role signal --relay --relay-ports 40000-40099 -- \
     --relay-kbps 2000 --relay-per-source 2 --relay-monthly-gb 8000 \
     --relay-deny /etc/remohop/relay-deny \
-    --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP
+    --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP \
+    --ws-url wss://relay.example.com/remohop/v1/udp
 ```
 
 | Flag | What it does |
@@ -20,6 +21,7 @@ sudo remohop service install --role signal --relay --relay-ports 40000-40099 -- 
 | `--relay-monthly-gb 8000` | Monthly relay budget (UTC calendar month). At 80 % anonymous sessions get half their rate. At 100 % new anonymous sessions are refused. At 110 % all new sessions are refused. It is counted in `--data` and survives restarts. |
 | `--relay-deny FILE` | No relay for the addresses, networks and identity keys listed. Listed keys also cannot register as hosts. |
 | `--ws-listen` / `--ws-real-ip-header` | The websocket bridge for networks without UDP. See [Self-hosting](en/self-hosting.md#networks-that-allow-only-https-websocket-bridge). |
+| `--ws-url` | Where the bridge is, announced to every machine that reaches the server over UDP, so that people do not have to configure it. Your users set only the server's address (the desktop app and Quick Support do), and a network without UDP is exactly where they cannot look anything up. Without it machines try `wss://SERVER-NAME/remohop/v1/udp` on port 443; if your bridge is not there (behind a Cloudflare Tunnel it has a hostname of its own), announce it. |
 
 If you also run accounts (`--accounts`, with SMTP), sessions where either peer is a verified member of an account on your server can get a better tier:
 

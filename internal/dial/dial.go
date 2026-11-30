@@ -292,6 +292,9 @@ type dialer struct {
 	// on the socket made from wc.
 	onWS bool
 	wc   *wsdgram.Conn
+	// warm is a bridge that is already connected (errUseWS), for the next
+	// socket made on the bridge.
+	warm *wsdgram.Conn
 	// signalAddr and sopts are the rendezvous server, resolved once.
 	signalAddr string
 	sopts      signal.Options
@@ -306,8 +309,12 @@ type dialer struct {
 }
 
 // errUseWS is what establish returns when the rendezvous server did not
-// answer over UDP and its websocket bridge is to be tried.
-type errUseWS struct{ err error }
+// answer over UDP and its websocket bridge did: wc is that bridge,
+// connected, for the dial to go on through.
+type errUseWS struct {
+	err error
+	wc  *wsdgram.Conn
+}
 
 func (e *errUseWS) Error() string { return e.err.Error() }
 func (e *errUseWS) Unwrap() error { return e.err }
@@ -344,7 +351,10 @@ func (d *dialer) newSocket() (*nat.Socket, error) {
 	var err error
 	switch {
 	case d.onWS:
-		if d.wc, err = d.sopts.NewBridge(d.log); err == nil {
+		if d.wc, d.warm = d.warm, nil; d.wc == nil {
+			d.wc, err = d.sopts.NewBridge(d.log)
+		}
+		if err == nil {
 			if sock, err = nat.NewSocket(d.wc); err != nil {
 				d.wc.Close()
 			}
@@ -594,12 +604,12 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 
 	q, rt, err := d.establish(ctx, sock, t)
 	if useWS, isWS := errors.AsType[*errUseWS](err); isWS {
-		// UDP to the rendezvous server is blocked (or the server is
-		// down): go through its websocket bridge instead, which can only
+		// UDP to the rendezvous server is blocked and its websocket
+		// bridge answers: go through the bridge instead, which can only
 		// end in a relayed session.
-		d.log.Debug("rendezvous server not reachable over UDP; trying its websocket bridge", "err", useWS.err)
+		d.log.Debug("rendezvous server not reachable over UDP; going through its websocket bridge", "bridge", useWS.wc.URL(), "err", useWS.err)
 		d.closeSocket(sock)
-		d.onWS = true
+		d.onWS, d.warm = true, useWS.wc
 		if sock, err = d.newSocket(); err != nil {
 			return nil, err
 		}
@@ -836,11 +846,11 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		sc, err = signal.DialBridge(sctx, sock, d.wc, sopts)
 		addr = signal.Display(addr, sopts)
 	} else {
-		uctx, ucancel := context.WithTimeout(sctx, sopts.UDPWait(signalTimeout))
-		sc, err = signal.Dial(uctx, sock, addr, sopts)
-		ucancel()
-		if err != nil && ctx.Err() == nil && sopts.UseWS() && !signal.IsWrongServer(err) {
-			return nil, route{}, &errUseWS{err}
+		// Over UDP, unless UDP stays silent while the server's websocket
+		// bridge answers (signal.DialOrBridge).
+		var wc *wsdgram.Conn
+		if sc, wc, err = signal.DialOrBridge(sctx, sock, addr, sopts, signalTimeout, nil, d.log); wc != nil {
+			return nil, route{}, &errUseWS{err, wc}
 		}
 	}
 	if err != nil {

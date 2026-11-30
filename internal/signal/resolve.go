@@ -92,25 +92,30 @@ func Resolve(override string) (addr string, opts Options, err error) {
 	switch {
 	case override != "":
 		addr = override
-		err = bridgeSettings(&opts, settings, false, "")
+		err = bridgeSettings(&opts, settings, false, "", addr)
 	case settings[SettingAddr] != "":
 		addr, opts.Pin = settings[SettingAddr], settings[SettingPin]
-		err = bridgeSettings(&opts, settings, true, "")
+		err = bridgeSettings(&opts, settings, true, "", addr)
 	case settings[SettingWS] != "":
 		opts.Pin = settings[SettingPin]
-		err = bridgeSettings(&opts, settings, true, "")
+		err = bridgeSettings(&opts, settings, true, "", "")
 		opts.Transport = TransportWS
 	case DefaultAddr != "":
 		addr, opts.Pin = DefaultAddr, DefaultPin
-		err = bridgeSettings(&opts, settings, true, DefaultWS)
+		err = bridgeSettings(&opts, settings, true, DefaultWS, addr)
 	case os.Getenv("REMOHOP_SIGNAL_WS") != "":
-		err = bridgeSettings(&opts, settings, false, "")
+		err = bridgeSettings(&opts, settings, false, "", "")
 		opts.Transport = TransportWS
 	default:
 		return "", Options{}, ErrNotConfigured
 	}
 	if err != nil {
 		return "", Options{}, err
+	}
+	// Where the UDP-blocked hint and the bridge a server announces are
+	// remembered; callers with a directory of their own set it after.
+	if dir, err := config.Dir(); err == nil {
+		opts.HintDir = dir
 	}
 	return addr, opts, nil
 }

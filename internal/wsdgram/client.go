@@ -74,6 +74,42 @@ func ParseURL(s string) (*url.URL, error) {
 	return u, nil
 }
 
+// Advertised checks a bridge URL that a rendezvous server announces to its
+// peers (or that its operator asks it to announce) and returns it in
+// canonical form. A peer will connect to such a URL on the server's word,
+// from inside whatever network it is in, so the word is given little room:
+// TLS only, no query, and nothing but DefaultPath, so that the request it
+// leads to is the same harmless one whichever host it names. A bridge on
+// another path has to be configured on the peers by hand.
+func Advertised(s string) (string, error) {
+	u, err := ParseURL(s)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case u.Scheme != "wss":
+		return "", fmt.Errorf("websocket URL %q: only a wss:// URL can be announced to peers", s)
+	case u.RawQuery != "" || u.Path != DefaultPath:
+		return "", fmt.Errorf("websocket URL %q: only the path %s can be announced to peers", s, DefaultPath)
+	}
+	u.Host = strings.ToLower(u.Host)
+	return u.String(), nil
+}
+
+// ForHost is where the bridge of the rendezvous server named host is by
+// convention: on that same host, TLS on port 443, at DefaultPath. It is ""
+// for an IP address, which has no certificate to speak of.
+func ForHost(host string) string {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" || strings.ContainsAny(host, "/:@?# ") {
+		return ""
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return ""
+	}
+	return "wss://" + host + DefaultPath
+}
+
 // Addr is the local address of a Conn: the endpoint, not a UDP address,
 // so code that lists a socket's own UDP addresses finds none.
 type Addr struct{ url string }
@@ -106,7 +142,8 @@ type Conn struct {
 	closed   bool
 	sess     *session
 	dialing  bool
-	attempts int // dial attempts finished
+	discard  bool // Disconnect: the attempt under way is not to be kept
+	attempts int  // dial attempts finished
 	lastErr  error
 	backoff  time.Duration
 	notAfter time.Time // no automatic dial before this
@@ -183,6 +220,7 @@ func redact(u *url.URL) string {
 // cannot.
 func (c *Conn) Connect(ctx context.Context) error {
 	c.mu.Lock()
+	c.discard = false
 	for {
 		if c.closed {
 			c.mu.Unlock()
@@ -271,6 +309,11 @@ func (c *Conn) runDial() {
 		err = net.ErrClosed
 		ws.Close()
 	}
+	if err == nil && c.discard {
+		err = errDisconnected
+		ws.Close()
+	}
+	c.discard = false
 	if err != nil {
 		c.lastErr = err
 		c.notAfter = time.Now().Add(c.backoff)
@@ -416,11 +459,31 @@ func (c *Conn) WriteTo(b []byte, addr net.Addr) (int, error) {
 		c.queue = c.queue[1:]
 	}
 	c.queue = append(c.queue, m)
+	c.discard = false // wanted after all
 	if !c.dialing && !time.Now().Before(c.notAfter) {
 		c.startDial()
 	}
 	c.mu.Unlock()
 	return len(b), nil
+}
+
+var errDisconnected = errors.New("websocket bridge: disconnected")
+
+// Disconnect closes the WebSocket if it is open, and makes a connection
+// attempt under way come to nothing. The Conn stays usable: the next
+// Connect, or the next datagram written, opens it again. It is for a
+// caller that connected the bridge in case it would be needed and then
+// did not need it.
+func (c *Conn) Disconnect() {
+	c.mu.Lock()
+	s := c.sess
+	c.sess, c.queue = nil, nil
+	c.discard = c.dialing
+	c.broadcast()
+	c.mu.Unlock()
+	if s != nil {
+		s.ws.Close()
+	}
 }
 
 // Close closes the WebSocket and ends pending reads.

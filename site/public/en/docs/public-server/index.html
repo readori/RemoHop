@@ -55,7 +55,8 @@
 <pre tabindex="0"><code class="language-bash">sudo remohop service install --role signal --relay --relay-ports 40000-40099 -- \
     --relay-kbps 2000 --relay-per-source 2 --relay-monthly-gb 8000 \
     --relay-deny /etc/remohop/relay-deny \
-    --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP</code></pre>
+    --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP \
+    --ws-url wss://relay.example.com/remohop/v1/udp</code></pre>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Flag / What it does">
 <table>
 <thead><tr><th scope="col">Flag</th><th scope="col">What it does</th></tr></thead>
@@ -65,6 +66,7 @@
 <tr><td><code>--relay-monthly-gb 8000</code></td><td>Monthly relay budget (UTC calendar month). At 80&nbsp;% anonymous sessions get half their rate. At 100&nbsp;% new anonymous sessions are refused. At 110&nbsp;% all new sessions are refused. It is counted in <code>--data</code> and survives restarts.</td></tr>
 <tr><td><code>--relay-deny FILE</code></td><td>No relay for the addresses, networks and identity keys listed. Listed keys also cannot register as hosts.</td></tr>
 <tr><td><code>--ws-listen</code> / <code>--ws-real-ip-header</code></td><td>The websocket bridge for networks without UDP. See <a href="/en/docs/self-hosting/#networks-that-allow-only-https-websocket-bridge">Self-hosting</a>.</td></tr>
+<tr><td><code>--ws-url</code></td><td>Where the bridge is, announced to every machine that reaches the server over UDP, so that people do not have to configure it. Your users set only the server's address (the desktop app and Quick Support do), and a network without UDP is exactly where they cannot look anything up. Without it machines try <code>wss://SERVER-NAME/remohop/v1/udp</code> on port 443; if your bridge is not there (behind a Cloudflare Tunnel it has a hostname of its own), announce it.</td></tr>
 </tbody>
 </table>
 </div>

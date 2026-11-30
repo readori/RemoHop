@@ -46,19 +46,21 @@ In all of these the client's network lets no UDP out (DNS aside), so the session
 
 | Class | In the real world | First dial | Time |
 |---|---|---|---|
-| UDP blocked, TCP 443 out, bridge configured (`signal-ws`) | a guest or office network that allows web traffic only | relayed over the bridge, 5/5 | 4050 ms |
-| UDP blocked, TCP 443 out, server set by name only | the same network, a machine set up as the desktop app does it: `signal` is set, `signal-ws` is not | **none**, 0/5 | fails after 5060 ms |
-| HTTP proxy (`HTTPS_PROXY`), no authentication | an office network where only the proxy reaches the Internet | relayed over the bridge, 5/5 | 4060 ms |
-| HTTP proxy, Basic authentication | | relayed over the bridge, 5/5 | 4060 ms |
+| UDP blocked, TCP 443 out, bridge configured (`signal-ws`) | a guest or office network that allows web traffic only | relayed over the bridge, 5/5 | 1040 ms |
+| UDP blocked, TCP 443 out, server set by name only | the same network, a machine set up as the desktop app does it: `signal` is set, `signal-ws` is not. The bridge is found at the server's name, port 443 | relayed over the bridge, 5/5 | 1040 ms |
+| UDP blocked later, server set by address, bridge announced (`--ws-url`) | a laptop that was online elsewhere before and learned from the server where its bridge is | relayed over the bridge, 5/5 | 1040 ms |
+| the host's network without UDP (server set by name only), client on UDP | a host inside an office network | relayed, 5/5 | 35 ms |
+| HTTP proxy (`HTTPS_PROXY`), no authentication | an office network where only the proxy reaches the Internet | relayed over the bridge, 5/5 | 1035 ms |
+| HTTP proxy, Basic authentication | | relayed over the bridge, 5/5 | 1035 ms |
 | HTTP proxy, NTLM authentication | a Windows-centred office network | **none**, 0/5 | fails after 4030 ms |
 | HTTP proxy, Negotiate authentication (NTLM inside) | | **none**, 0/5 | fails after 4030 ms |
 | HTTP proxy, Negotiate authentication (Kerberos only) | | **none**, 0/5 | fails after 4030 ms |
-| TLS-inspecting proxy, its CA trusted by the machine | a managed machine in a network that decrypts HTTPS | relayed over the bridge, 5/5 | 4060 ms |
+| TLS-inspecting proxy, its CA trusted by the machine | a managed machine in a network that decrypts HTTPS | relayed over the bridge, 5/5 | 1040 ms |
 | TLS-inspecting proxy, its CA not trusted | an unmanaged machine in such a network | **none**, 0/5 (by design: the bridge's TLS is not to be trusted to a stranger; the session inside would still be end-to-end encrypted, but RemoHop does not weaken the check) | fails after 4040 ms |
 | TLS inspection that refuses WebSocket | an inspection that lets only plain HTTP requests through | **none**, 0/5 | fails after 4050 ms |
 | captive portal | hotel or airport Wi-Fi before signing in | **none**, 0/5 (nothing can connect until you sign in) | fails after 4040 ms |
 
-About four of the seconds in every row that connects are the wait for UDP to answer before the bridge is tried. The dials after the first remember that UDP is blocked (for five minutes per network) and take well under a second.
+The second in every row that connects is how long UDP is given once the bridge has shown that the server is there: the bridge is connected alongside after 0.3 s of silence, and UDP has until one second after the start (more on a slow network). The dials after the first remember that UDP is blocked (for five minutes per network) and take a fraction of that. The rows that fail still take four seconds, the whole time UDP is given when no bridge answers.
 
 ### A NAT that changes under a running session
 
@@ -83,9 +85,9 @@ Tailscale is the yardstick for reaching machines in hard networks. The mechanism
 | | Tailscale | RemoHop |
 |---|---|---|
 | Fallback when no direct path exists | DERP relays over HTTPS on port 443, always available, run by Tailscale | the rendezvous server's relay, only where its operator enabled it, with a per-session cap and a monthly budget |
-| Without UDP | DERP is TCP | websocket bridge to the same relay, where the operator enabled it and the client knows its URL |
+| Without UDP | DERP is TCP | websocket bridge to the same relay, where the operator enabled it; found at the server's name or announced by the server, no configuration on the machines |
 | HTTP proxy | environment and system settings, PAC on some systems; Basic, and on Windows the logged-on user's NTLM/Negotiate | `HTTPS_PROXY`/`NO_PROXY` from the environment; Basic |
-| Time to the first byte when UDP is blocked | DERP is connected from the start | waits 4 s for UDP on the first dial |
+| Time to the first byte when UDP is blocked | DERP is connected from the start | about 1 s on the first dial in a network, then remembered |
 | Hard NAT ↔ easy NAT | probing many ports at once (the "birthday paradox" of its NAT traversal write-up), else DERP | port prediction for sequential allocators, else the relay |
 | Router port mapping | UPnP, NAT-PMP, PCP | UPnP, NAT-PMP, PCP |
 | IPv6 | yes | one global address per peer; NAT64 on IPv6-only networks |
@@ -99,3 +101,4 @@ Everything in the second table needs two things switched on at the server, both 
 
 - `--relay` (with `--relay-ports`): the relay. Without it, the classes marked "relay" above do not connect, and neither does anything through the bridge.
 - `--ws-listen` (behind a TLS-terminating tunnel, or with `--ws-tls-cert`/`--ws-tls-key`): the websocket bridge, on TCP 443. Without it, a network without UDP cannot reach the server at all.
+- The bridge has to be where machines look for it, since most are set up with the server's address only: at `wss://SERVER-NAME/remohop/v1/udp` on port 443, or announced with `--ws-url URL`. Behind a Cloudflare Tunnel the bridge has a hostname of its own, so it needs `--ws-url`; and a machine that has never reached the server over UDP only finds a bridge that is at the server's own name.

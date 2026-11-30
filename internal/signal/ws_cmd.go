@@ -13,10 +13,13 @@ import (
 	"net/netip"
 	"strings"
 	"time"
+
+	"github.com/readori/RemoHop/internal/wsdgram"
 )
 
 type wsOptions struct {
 	listen, path, cert, key, realIP string
+	url                             string // announced to peers (--ws-url)
 	maxConns                        int
 	udpListen                       net.Addr // the rendezvous socket's address
 }
@@ -44,6 +47,25 @@ func checkWSFlags(listen, path, cert, key, realIP string, maxConns int) error {
 		return errors.New("--ws-max-conns must be positive")
 	}
 	return nil
+}
+
+// checkWSURL checks --ws-url, the bridge address the server announces to
+// its peers, and returns it in canonical form.
+func checkWSURL(url, listen, path string) (string, error) {
+	if url == "" {
+		return "", nil
+	}
+	if listen == "" {
+		return "", errors.New("--ws-url needs --ws-listen")
+	}
+	if path != "" && path != wsdgram.DefaultPath {
+		return "", fmt.Errorf("--ws-url cannot be used with --ws-path %s: only a bridge at %s can be announced to peers", path, wsdgram.DefaultPath)
+	}
+	u, err := wsdgram.Advertised(url)
+	if err != nil {
+		return "", fmt.Errorf("--ws-url: %v", err)
+	}
+	return u, nil
 }
 
 // bridgeTarget is where bridge sockets reach the server's UDP ports: the
@@ -102,6 +124,9 @@ func startWS(ctx context.Context, srv *Server, o wsOptions, out io.Writer, logge
 		}
 	}
 	fmt.Fprintf(out, "websocket bridge: %s://%s%s (clients: remohop config set signal-ws wss://HOST%s)\n", scheme, ln.Addr(), path, path)
+	if o.url != "" {
+		fmt.Fprintf(out, "websocket bridge announced to peers as %s\n", o.url)
+	}
 	if o.realIP == "" && loopbackListen(o.listen) {
 		logger.Warn("websocket bridge on a loopback address without --ws-real-ip-header: behind a proxy every client " +
 			"shares the proxy's address for the per-address limits; behind a Cloudflare Tunnel add --ws-real-ip-header CF-Connecting-IP")

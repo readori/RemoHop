@@ -45,7 +45,8 @@ CI runners, cloud containers and corporate networks often block UDP and let only
 
 ```bash
 remohop signal --relay --relay-ports 40000-40099 \
-    --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP
+    --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP \
+    --ws-url wss://relay.example.com/remohop/v1/udp
 ```
 
 Serve it through a Cloudflare Tunnel (the UDP ports stay open as before; only the bridge goes through the tunnel). In `cloudflared`'s `config.yml`:
@@ -66,7 +67,11 @@ remohop config set signal relay.example.com:21116        # as before, for UDP
 remohop config set signal-ws wss://relay.example.com/remohop/v1/udp
 ```
 
-- When the UDP rendezvous does not answer within 4 seconds and `signal-ws` is set, `remohop` and `remohop host` go through the bridge. `REMOHOP_TRANSPORT=ws` (or `remohop config set signal-transport ws`) skips the UDP attempt; `REMOHOP_TRANSPORT=udp` never uses the bridge. `REMOHOP_SIGNAL_WS` overrides the URL. A machine with only `signal-ws` configured uses the bridge alone.
+- When the UDP rendezvous does not answer, `remohop` and `remohop host` go through the bridge. They do not wait UDP out first: after 0.3 seconds without an answer the bridge is connected alongside, and once it is up UDP gets until about a second after the start (longer on a slow network, 4 seconds at most), so a first connection from a network without UDP takes about a second. Where UDP works the bridge is never touched. `REMOHOP_TRANSPORT=ws` (or `remohop config set signal-transport ws`) skips the UDP attempt; `REMOHOP_TRANSPORT=udp` never uses the bridge. `REMOHOP_SIGNAL_WS` overrides the URL. A machine with only `signal-ws` configured uses the bridge alone.
+- **Machines find the bridge by themselves.** `signal-ws` is not needed where one of these holds, and the desktop app and Quick Support, which set only the server's address, rely on them:
+  - the bridge is at `wss://NAME/remohop/v1/udp`, port 443, where `NAME` is the name the machines know the server by (`signal`). A machine with no bridge configured looks there. For a server known by an IP address there is no such place.
+  - the server says where its bridge is: add `--ws-url wss://relay.example.com/remohop/v1/udp` to `remohop signal`. Every machine that reaches the server over UDP remembers the address (per server, in `bridges.json` in its configuration directory) and uses it when UDP is blocked later. A machine that has never reached the server over UDP cannot know it; that is what the first way, or `signal-ws`, is for. Only a `wss://` URL with the default path can be announced; a bridge on another path (`--ws-path`) is configured on the machines.
+- With a Cloudflare Tunnel the bridge has a hostname of its own (the UDP ports cannot go through the tunnel, so the server's name for UDP is another one): use `--ws-url`. A Cloudflare Access token (`signal-ws-access-id`) is sent only to a bridge that was configured with `signal-ws`, never to one found this way.
 - The bridge honours `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (CONNECT; `http://USER:PASSWORD@proxy:port` for proxy authentication).
 - Behind the bridge no hole punching is possible, so such sessions always go through the server's relay, which must be on (`--relay`). `remohop <ID> ping` shows `relayed path (websocket)`, `remohop host status` shows `over its websocket bridge`. Encryption, the password exchange and the server pin are exactly as over UDP: the bridge and Cloudflare see only QUIC ciphertext.
 - `--ws-real-ip-header CF-Connecting-IP` makes the per-address limits use the client's address that Cloudflare passes on; without it every client counts as the tunnel's own address. `--ws-tls-cert`/`--ws-tls-key` serve `wss://` directly without a tunnel. `--ws-max-conns` (default 512, 32 per address) bounds open bridges.

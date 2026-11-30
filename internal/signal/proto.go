@@ -28,11 +28,11 @@
 //	  → {t:"register", v:1, key}
 //	  ← {ok, challenge}
 //	  → {sig}                   Ed25519 over label ‖ challenge ‖ TLS exporter
-//	  ← {ok, id, you, alt_port}
+//	  ← {ok, id, you, alt_port, ws?}
 //
 //	connect (client → server)
 //	  → {t:"connect", v:1, id, candidates, nat}
-//	  ← {ok, nonce, peer:{reflexive, local, nat, via}, you, alt_port}
+//	  ← {ok, nonce, peer:{reflexive, local, nat, via}, you, alt_port, ws?}
 //
 //	offer (server → host, on a stream the server opens)
 //	  → {t:"offer", nonce, peer:{reflexive, local, nat, via}}
@@ -84,6 +84,10 @@
 //	prediction: two addresses on its observed address (nat.Prediction.Hint),
 //	which the receiving peer reads back (nat.ReadHint). To the server they
 //	are candidates like any other; it needs to know nothing about them.
+//
+// ws is the URL of the server's websocket bridge, if its operator announces
+// one (`remohop signal --ws-url`): a peer that has none configured
+// remembers it for the day UDP to the server is blocked (bridge.go).
 //
 // Failures are {ok:false, code, error, retry_after_ms}. "you" is the
 // requester's own reflexive address; alt_port is the UDP port of the
@@ -259,12 +263,15 @@ type response struct {
 	Error        string `json:"error,omitempty"`
 	RetryAfterMS int64  `json:"retry_after_ms,omitempty"`
 
-	Challenge []byte    `json:"challenge,omitempty"`
-	ID        string    `json:"id,omitempty"`
-	You       string    `json:"you,omitempty"`
-	AltPort   int       `json:"alt_port,omitempty"`
-	Nonce     []byte    `json:"nonce,omitempty"`
-	Peer      *peerInfo `json:"peer,omitempty"`
+	Challenge []byte `json:"challenge,omitempty"`
+	ID        string `json:"id,omitempty"`
+	You       string `json:"you,omitempty"`
+	AltPort   int    `json:"alt_port,omitempty"`
+	// WS is the public URL of the server's websocket bridge, in answers
+	// to register and connect, if its operator announces one (bridge.go).
+	WS    string    `json:"ws,omitempty"`
+	Nonce []byte    `json:"nonce,omitempty"`
+	Peer  *peerInfo `json:"peer,omitempty"`
 	// Relay says the server would relay this introduction on request;
 	// RelayPort is the answer to such a request.
 	Relay     bool `json:"relay,omitempty"`

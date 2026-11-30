@@ -76,7 +76,8 @@ remohop config set signal-pin KEY</code></pre>
 <h2 id="只允许-https-出网的网络websocket-桥">只允许 HTTPS 出网的网络（websocket 桥）</h2>
 <p>CI 运行器、云容器和企业网络经常封锁 UDP，只放行 HTTPS，有时还必须经过 HTTP 代理。为此汇合服务器还可以提供一个 websocket 桥，客户端和被控机都会自动回退到它：</p>
 <pre tabindex="0"><code class="language-bash">remohop signal --relay --relay-ports 40000-40099 \
-    --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP</code></pre>
+    --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP \
+    --ws-url wss://relay.example.com/remohop/v1/udp</code></pre>
 <p>通过 Cloudflare Tunnel 对外提供（UDP 端口照旧开放，只有这个桥走隧道）。<code>cloudflared</code> 的 <code>config.yml</code>：</p>
 <pre tabindex="0"><code class="language-yaml">tunnel: &lt;tunnel-id&gt;
 credentials-file: /etc/cloudflared/&lt;tunnel-id&gt;.json
@@ -88,7 +89,13 @@ ingress:
 <pre tabindex="0"><code class="language-bash">remohop config set signal relay.example.com:21116        # 和以前一样，用于 UDP
 remohop config set signal-ws wss://relay.example.com/remohop/v1/udp</code></pre>
 <ul>
-<li>设置了 <code>signal-ws</code> 时，如果 4&nbsp;秒内 UDP 汇合没有应答，<code>remohop</code> 和 <code>remohop host</code> 会改走这个桥。<code>REMOHOP_TRANSPORT=ws</code>（或 <code>remohop config set signal-transport ws</code>）直接跳过 UDP 尝试；<code>REMOHOP_TRANSPORT=udp</code> 从不使用桥。<code>REMOHOP_SIGNAL_WS</code> 覆盖 URL。只配置了 <code>signal-ws</code> 的机器只用桥。</li>
+<li>UDP 汇合没有应答时，<code>remohop</code> 和 <code>remohop host</code> 会改走这个桥，而且不必先把 UDP 等到超时：0.3&nbsp;秒没有应答就同时去连桥，桥连上之后 UDP 最多再等到开始后约 1&nbsp;秒（网络慢时更久，最长 4&nbsp;秒），所以在没有 UDP 的网络里第一次连接大约只要 1&nbsp;秒。UDP 可用的网络里根本不会碰桥。<code>REMOHOP_TRANSPORT=ws</code>（或 <code>remohop config set signal-transport ws</code>）直接跳过 UDP 尝试；<code>REMOHOP_TRANSPORT=udp</code> 从不使用桥。<code>REMOHOP_SIGNAL_WS</code> 覆盖 URL。只配置了 <code>signal-ws</code> 的机器只用桥。</li>
+<li><strong>机器会自己找到桥。</strong> 满足下面任意一条就不需要设置 <code>signal-ws</code>；桌面应用和快速协助只设置服务器地址，靠的就是这两条：
+<ul>
+<li>桥位于 <code>wss://NAME/remohop/v1/udp</code>（443 端口），<code>NAME</code> 是机器所知道的服务器名字（<code>signal</code>）。没有配置桥的机器会到这里找。用 IP 地址配置的服务器没有这样的位置。</li>
+<li>服务器自己说明桥在哪里：给 <code>remohop signal</code> 加上 <code>--ws-url wss://relay.example.com/remohop/v1/udp</code>。每台通过 UDP 连上过服务器的机器都会记住这个地址（按服务器分别记在配置目录的 <code>bridges.json</code> 里），以后 UDP 被封时就用它。从未通过 UDP 连上过服务器的机器无从得知，这种情况靠第一条或 <code>signal-ws</code>。只能公布默认路径的 <code>wss://</code> 地址；使用其他路径（<code>--ws-path</code>）的桥要在机器上手动配置。</li>
+</ul></li>
+<li>使用 Cloudflare Tunnel 时，桥有自己的主机名（UDP 端口不能走隧道，所以服务器用于 UDP 的名字是另一个）：请使用 <code>--ws-url</code>。Cloudflare Access 令牌（<code>signal-ws-access-id</code>）只会发给用 <code>signal-ws</code> 配置的桥，绝不会发给这样找到的桥。</li>
 <li>桥遵循 <code>HTTPS_PROXY</code>、<code>HTTP_PROXY</code> 和 <code>NO_PROXY</code>（CONNECT 方式；代理认证写成 <code>http://USER:PASSWORD@proxy:port</code>）。</li>
 <li>经过桥无法打洞，所以这类会话总是走服务器的中继，中继必须开启（<code>--relay</code>）。<code>remohop &lt;ID&gt; ping</code> 显示 <code>relayed path (websocket)</code>，<code>remohop host status</code> 显示 <code>over its websocket bridge</code>。加密、密码交换和服务器公钥固定都和 UDP 完全一样：桥和 Cloudflare 只能看到 QUIC 密文。</li>
 <li><code>--ws-real-ip-header CF-Connecting-IP</code> 让按地址的限额使用 Cloudflare 传来的客户端地址；不加的话所有客户端都算作隧道自己的地址。<code>--ws-tls-cert</code>/<code>--ws-tls-key</code> 可以不经隧道直接提供 <code>wss://</code>。<code>--ws-max-conns</code>（默认 512，每个地址 32）限制同时打开的桥连接数。</li>
