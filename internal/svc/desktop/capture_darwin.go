@@ -19,6 +19,25 @@ import (
 // without it macOS still delivers frames, but they show only the desktop
 // background and the menu bar, no windows. desktop_darwin_test.go runs the
 // pipeline on a real desktop (opt-in).
+func darwinCaptureInputArgs(queueOpt bool, fps int, capCursor string, idx int) []string {
+	args := []string{"-f", "avfoundation"}
+	if queueOpt {
+		// A short demuxer queue bounds how stale a captured frame can
+		// get when the encoder momentarily falls behind. It is
+		// conditional because ffmpeg 9.1+ rejects it as an input option.
+		args = append(args, "-thread_queue_size", "2")
+	}
+	return append(args,
+		// The screen's native format. ffmpeg's default (yuv420p) is not
+		// offered by screen devices: it would log an error on every
+		// start and fall back to a format of its own choosing.
+		"-pixel_format", "bgr0",
+		"-capture_cursor", capCursor,
+		"-framerate", strconv.Itoa(fps),
+		"-i", fmt.Sprintf("Capture screen %d:none", idx),
+	)
+}
+
 func discoverCapture(display, fps int) (captureSpec, error) {
 	if display == DisplayAll {
 		return captureSpec{}, errors.New(allMonitorsMac)
@@ -37,22 +56,13 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 	// cursor is AVFoundation's capture_cursor: whether the picture shows
 	// the mouse pointer. Without it the client draws the pointer from
 	// what cursor_darwin.go reads.
+	queueOpt := captureQueueOption()
 	device := func(fps int, cursor bool) []string {
 		capCursor := "0"
 		if cursor {
 			capCursor = "1"
 		}
-		return []string{
-			"-f", "avfoundation",
-			"-thread_queue_size", "2",
-			// The screen's native format. ffmpeg's default (yuv420p) is not
-			// offered by screen devices: it would log an error on every
-			// start and fall back to a format of its own choosing.
-			"-pixel_format", "bgr0",
-			"-capture_cursor", capCursor,
-			"-framerate", strconv.Itoa(fps),
-			"-i", fmt.Sprintf("Capture screen %d:none", idx),
-		}
+		return darwinCaptureInputArgs(queueOpt, fps, capCursor, idx)
 	}
 	spec := captureSpec{
 		screen:   idx,

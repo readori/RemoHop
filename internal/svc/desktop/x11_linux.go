@@ -95,21 +95,29 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 	if os.Getenv("WAYLAND_DISPLAY") != "" {
 		spec.warning = "the host runs Wayland; only X11 (XWayland) windows are captured and input may be ignored"
 	}
-	grab := func(mouse string) []string {
-		return []string{
-			"-f", "x11grab",
-			// A short demuxer queue bounds how stale a captured frame can
-			// get when the encoder momentarily falls behind.
-			"-thread_queue_size", "2",
-			"-framerate", strconv.Itoa(fps),
-			"-draw_mouse", mouse,
-			"-video_size", fmt.Sprintf("%dx%d", spec.width, spec.height),
-			"-grab_x", strconv.Itoa(spec.x), "-grab_y", strconv.Itoa(spec.y),
-			"-i", d.Name,
-		}
-	}
-	spec.input, spec.noCursor = grab("1"), grab("0")
+	queueOpt := captureQueueOption()
+	spec.input = x11CaptureInputArgs(queueOpt, fps, "1", spec.width, spec.height, spec.x, spec.y, d.Name)
+	spec.noCursor = x11CaptureInputArgs(queueOpt, fps, "0", spec.width, spec.height, spec.x, spec.y, d.Name)
 	return spec, nil
+}
+
+// x11CaptureInputArgs builds the x11grab input arguments; mouse is "1" to
+// draw the pointer, "0" not to.
+func x11CaptureInputArgs(queueOpt bool, fps int, mouse string, width, height, x, y int, name string) []string {
+	args := []string{"-f", "x11grab"}
+	if queueOpt {
+		// A short demuxer queue bounds how stale a captured frame can
+		// get when the encoder momentarily falls behind. It is
+		// conditional because ffmpeg 9.1+ rejects it as an input option.
+		args = append(args, "-thread_queue_size", "2")
+	}
+	return append(args,
+		"-framerate", strconv.Itoa(fps),
+		"-draw_mouse", mouse,
+		"-video_size", fmt.Sprintf("%dx%d", width, height),
+		"-grab_x", strconv.Itoa(x), "-grab_y", strconv.Itoa(y),
+		"-i", name,
+	)
 }
 
 // x11Monitors lists monitors left to right, top to bottom, using RandR 1.5.
