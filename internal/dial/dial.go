@@ -245,7 +245,31 @@ func Dial(ctx context.Context, target string, opts Options) (*peer.Conn, error) 
 			return c, nil
 		}
 	}
-	return d.dial(ctx, t)
+	conn, err := d.dial(ctx, t)
+	d.hints.Wait() // what the dial learned is on disk before a short command exits
+	return conn, err
+}
+
+// beforeHintWrite, when set (by tests), runs before each hint file is
+// written.
+var beforeHintWrite func()
+
+// remember runs fn, which writes down something the dial has learned (that
+// UDP is blocked here, that punching to this host fails: the hint files),
+// beside the dial instead of in its way. A hint is written to disk with a
+// sync, which on a busy disk can take seconds, and the places a dial
+// learns these things are between the moment the connection to the host is
+// up and the login's first message, which the host waits two seconds for
+// and no longer: a slow disk there ended the login with "the host closed
+// the connection". Dial waits for the writes before it returns.
+func (d *dialer) remember(fn func()) {
+	hook := beforeHintWrite
+	d.hints.Go(func() {
+		if hook != nil {
+			hook()
+		}
+		fn()
+	})
 }
 
 // explained is an error whose text is written for the user, wrapping the
@@ -304,8 +328,11 @@ type dialer struct {
 	// still on their way.
 	connectStart time.Time
 	send         func(context.Context, *signal.Client, signal.Outcome) error
-	reportsMu    sync.Mutex
-	reports      []chan struct{}
+
+	// hints are the hint files being written (remember).
+	hints     sync.WaitGroup
+	reportsMu sync.Mutex
+	reports   []chan struct{}
 }
 
 // errUseWS is what establish returns when the rendezvous server did not
@@ -619,11 +646,11 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 		}
 		if err == nil || signal.CodeOf(err) != "" {
 			// The bridge reached the server: remember that UDP did not.
-			signal.SetUDPBlocked(d.dir, d.signalAddr, locals, true)
+			d.remember(func() { signal.SetUDPBlocked(d.dir, d.signalAddr, locals, true) })
 		}
 	} else if hintedWS && err != nil && ctx.Err() == nil && signal.CodeOf(err) == "" {
 		// The bridge did not help this time; next time UDP is tried again.
-		signal.SetUDPBlocked(d.dir, d.signalAddr, locals, false)
+		d.remember(func() { signal.SetUDPBlocked(d.dir, d.signalAddr, locals, false) })
 	}
 	if retry, isRetry := errors.AsType[*errRetryPunch](err); isRetry {
 		// The punch lost a race it can win on a second try. The second
@@ -1027,7 +1054,7 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 			} else {
 				d.notify("no direct path to " + t.display + ": connected through the rendezvous server's relay (still end-to-end encrypted, but slower)")
 			}
-			setRelayHint(d.dir, t.canonical, intro.Reflexive, intro.Peer.Reflexive, true)
+			d.remember(func() { setRelayHint(d.dir, t.canonical, intro.Reflexive, intro.Peer.Reflexive, true) })
 			return q, rt, nil
 		}
 		win = rt.win
@@ -1062,10 +1089,10 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 			return nil, route{}, fmt.Errorf("%w; the relay could not be used either: %v", noPath, rerr)
 		}
 		d.notify("no direct path to " + t.display + ": connected through the rendezvous server's relay (still end-to-end encrypted, but slower)")
-		setRelayHint(d.dir, t.canonical, intro.Reflexive, intro.Peer.Reflexive, true)
+		d.remember(func() { setRelayHint(d.dir, t.canonical, intro.Reflexive, intro.Peer.Reflexive, true) })
 		return q, relayed(relay, intro.Nonce), nil
 	}
-	setRelayHint(d.dir, t.canonical, intro.Reflexive, intro.Peer.Reflexive, false)
+	d.remember(func() { setRelayHint(d.dir, t.canonical, intro.Reflexive, intro.Peer.Reflexive, false) })
 	remote := win.Remote
 	path := classify(remote, intro.Peer)
 	if prefer != nil && prefer(remote) {
