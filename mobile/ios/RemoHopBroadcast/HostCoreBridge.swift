@@ -12,6 +12,8 @@ protocol HostCoreEvents: AnyObject {
     func coreWantsBitrate(_ bps: Int64)
     /// Requests, viewers, ID or password changed (the new state document).
     func coreStateChanged(_ json: String)
+    /// A viewer sent a short text hint.
+    func coreHint(from: String, text: String)
 }
 
 /// The Go core's host mode (internal/mobile/host.go: an in-process hostd
@@ -76,9 +78,11 @@ final class GoHostCore: HostCore {
         RemohopcoreSetScreenOptions("videotoolbox", 30)
         RemohopcoreSetScreenSource(a)
         RemohopcoreSetHostListener(a)
+        RemohopcoreSetHintListener(a)
         var err: NSError?
         if !RemohopcoreStartHost(&err) {
             RemohopcoreSetHostListener(nil)
+            RemohopcoreSetHintListener(nil)
             RemohopcoreSetScreenSource(nil)
             adapter = nil
             throw HostCoreError.failed(err?.localizedDescription ?? "host mode did not start")
@@ -88,6 +92,7 @@ final class GoHostCore: HostCore {
     func stop() {
         RemohopcoreStopHost()
         RemohopcoreSetHostListener(nil)
+        RemohopcoreSetHintListener(nil)
         RemohopcoreSetScreenSource(nil)
         adapter = nil
     }
@@ -135,7 +140,7 @@ final class GoHostCore: HostCore {
     }
 
     /// The core's ScreenSource and HostListener, forwarding to the events.
-    private final class Adapter: NSObject, RemohopcoreScreenSourceProtocol, RemohopcoreHostListenerProtocol {
+    private final class Adapter: NSObject, RemohopcoreScreenSourceProtocol, RemohopcoreHostListenerProtocol, RemohopcoreHintListenerProtocol {
         weak var events: HostCoreEvents?
 
         init(_ events: HostCoreEvents) { self.events = events }
@@ -149,5 +154,6 @@ final class GoHostCore: HostCore {
         func setBitrate(_ bitrate: Int64) { events?.coreWantsBitrate(bitrate) }
         func hostChanged(_ state: String?) { events?.coreStateChanged(state ?? "") }
         func hostRequest(_ request: String?) {} // the next HostChanged lists it too
+        func hostHint(_ from: String?, text: String?) { events?.coreHint(from: from ?? "", text: text ?? "") }
     }
 }

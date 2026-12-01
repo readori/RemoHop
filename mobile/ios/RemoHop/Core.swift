@@ -152,6 +152,14 @@ enum Core {
     /// the broadcast extension, whose host follows it within a second.
     static var shareReadmitMinutes: Int { RemohopcoreHostReadmitMinutes() }
 
+    /// Whether viewers may send short text hints (shown as a notification).
+    static var shareHints: Bool { RemohopcoreHostHintsOn() }
+
+    static func setShareHints(_ on: Bool) throws {
+        var err: NSError?
+        if !RemohopcoreSetHostHints(on, &err) { throw err ?? Failure(message: "could not save the setting") }
+    }
+
     static func setShareReadmit(_ minutes: Int) throws {
         var err: NSError?
         if !RemohopcoreSetHostReadmit(minutes, &err) { throw err ?? Failure(message: "could not save the setting") }

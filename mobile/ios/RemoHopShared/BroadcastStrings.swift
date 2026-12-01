@@ -12,6 +12,8 @@ enum BroadcastStrings {
     static let denyAction = "remohop.broadcast.deny"
     /// userInfo key of the request's key.
     static let requestKey = "remohop.request"
+    /// The category of a viewer's hint notification.
+    static let hintCategory = "com.remohop.app.hint"
 
     static func text(_ english: String, lang: String) -> String {
         lang == "zh" ? (zh[english] ?? english) : english
@@ -21,6 +23,11 @@ enum BroadcastStrings {
     static func requestTitle(device: String, lang: String) -> String {
         let name = device.isEmpty ? text("A device", lang: lang) : device
         return String(format: text("%@ wants to view your screen", lang: lang), name)
+    }
+
+    /// "Hint from Pixel 8".
+    static func hintTitle(from: String, lang: String) -> String {
+        String(format: text("Hint from %@", lang: lang), from)
     }
 
     /// New-device flag, the short scam reminder and the timeout.
@@ -35,6 +42,7 @@ enum BroadcastStrings {
     static let zh: [String: String] = [
         "A device": "一台设备",
         "%@ wants to view your screen": "%@ 请求查看你的屏幕",
+        "Hint from %@": "%@ 发来提示",
         "New device": "新设备",
         "Connected before": "以前连接过",
         "Did someone call and ask you to share your screen? Deny: that is a scam.": "是不是有人打电话让你共享屏幕？请拒绝，这是诈骗。",

@@ -302,6 +302,20 @@ final class BroadcastHost: HostCoreEvents, H264EncoderOutput, @unchecked Sendabl
         }
     }
 
+    private func postHintNotification(from: String, text: String) {
+        let content = UNMutableNotificationContent()
+        content.title = BroadcastStrings.hintTitle(from: from, lang: lang)
+        content.body = text
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        content.categoryIdentifier = BroadcastStrings.hintCategory
+        content.threadIdentifier = "hint"
+        let id = "remohop.hint.\(UUID().uuidString)"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { err in
+            if let err { ExtLog.log("hint notification not shown: \(err.localizedDescription)") }
+        }
+    }
+
     private func removeRequestNotifications() {
         let c = UNUserNotificationCenter.current()
         c.getDeliveredNotifications { list in
@@ -324,6 +338,11 @@ final class BroadcastHost: HostCoreEvents, H264EncoderOutput, @unchecked Sendabl
     func coreWantsKeyframe() { encoder?.requestKeyframe() }
     func coreWantsBitrate(_ bps: Int64) { encoder?.requestBitrate(bps) }
     func coreStateChanged(_ json: String) { queue.async { self.refresh(json.isEmpty ? nil : json) } }
+
+    func coreHint(from: String, text: String) {
+        ExtLog.log("hint from \(text.count) chars")
+        postHintNotification(from: from, text: text)
+    }
 
     // MARK: H264EncoderOutput
 
