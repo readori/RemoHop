@@ -80,6 +80,9 @@ func rateProbeSession(t *testing.T, opts Options, keepChanging func()) rateProbe
 	res.hello = sess.Hello()
 	var st HostStats
 	frames, keys := 0, 0
+	// statsN counts the host's statistics, and helloStats is statsN when
+	// the newest Hello came: statistics after it describe its encoder.
+	statsN, helloStats := 0, 0
 	// pump reads the session until done says so or d has passed.
 	pump := func(what string, d time.Duration, done func() bool) bool {
 		t.Helper()
@@ -91,8 +94,10 @@ func rateProbeSession(t *testing.T, opts Options, keepChanging func()) rateProbe
 			switch {
 			case ev.Stats != nil:
 				st = *ev.Stats
+				statsN++
 			case ev.Hello != nil:
 				res.hello = *ev.Hello
+				helloStats = statsN
 			case ev.Frame != nil:
 				frames++
 				if ev.Frame.Key {
@@ -145,16 +150,22 @@ func rateProbeSession(t *testing.T, opts Options, keepChanging func()) rateProbe
 	}
 	res.first = st
 	t.Logf("RESULT frame rate in place, %s: works %v (%v)", res.chain, res.ok, res.why)
-	// An encoder restart: with the filter where the test passed.
-	restarts := st.Restarts
+	// An encoder restart: with the filter where the test passed. The host
+	// counts a restart when the new encoder starts, beside the old one
+	// that goes on serving until the new one delivers and its Hello goes
+	// out; the statistics describe the new encoder only from then on.
+	restarts, gen := st.Restarts, res.hello.Generation
 	if err := sess.Configure(Config{FPS: opts.FPS}); err != nil {
 		t.Fatal(err)
 	}
 	if !pump("the restart", 30*time.Second, func() bool { return st.Restarts > restarts }) {
 		t.Fatalf("no encoder restart within 30 s of new settings (host %+v)", st)
 	}
+	if !pump("the new encoder's Hello", 30*time.Second, func() bool { return res.hello.Generation != gen && statsN > helloStats }) {
+		t.Fatalf("the new encoder did not take over within 30 s of its start (generation %d, host %+v)", res.hello.Generation, st)
+	}
 	had := frames
-	if !pump("after the restart", 20*time.Second, func() bool { return frames >= had+30 && st.Restarts > restarts }) {
+	if !pump("after the restart", 20*time.Second, func() bool { return frames >= had+30 && statsN > helloStats }) {
 		t.Fatalf("only %d frames in 20 s after the restart (host %+v)", frames-had, st)
 	}
 	if st.RateInPlace != res.ok {
