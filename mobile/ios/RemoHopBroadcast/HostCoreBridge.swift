@@ -23,7 +23,8 @@ protocol HostCoreEvents: AnyObject {
 /// core functions.
 protocol HostCore: AnyObject {
     func start(events: HostCoreEvents) throws
-    func stop()
+    /// `locked`: the broadcast ended because the phone was locked.
+    func stop(locked: Bool)
     func status() -> HostStatus
     /// Answers request `n`: allowed logins only view.
     func decide(n: Int, allow: Bool)
@@ -85,8 +86,8 @@ final class GoHostCore: HostCore {
         }
     }
 
-    func stop() {
-        RemohopcoreStopHost()
+    func stop(locked: Bool) {
+        RemohopcoreStopHostWithReason(locked ? "locked" : "")
         RemohopcoreSetHostListener(nil)
         RemohopcoreSetScreenSource(nil)
         adapter = nil

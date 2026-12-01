@@ -434,4 +434,30 @@ final class BroadcastLogicTests: XCTestCase {
         XCTAssertEqual(L10n.text("Share this screen", lang: "zh"), "共享此屏幕")
         XCTAssertTrue(L10n.shareStrings.contains("Share this screen"))
     }
+
+    // MARK: lock signal
+
+    func testLockSignalNilIsFalse() {
+        XCTAssertFalse(LockSignal.endedByLock(lockedAt: nil, finishedAt: Date()))
+    }
+
+    func testLockSignalOneSecondBeforeFinish() {
+        let f = Date()
+        XCTAssertTrue(LockSignal.endedByLock(lockedAt: f.addingTimeInterval(-1), finishedAt: f))
+    }
+
+    func testLockSignalTenSecondsBeforeFinish() {
+        let f = Date()
+        XCTAssertFalse(LockSignal.endedByLock(lockedAt: f.addingTimeInterval(-10), finishedAt: f))
+    }
+
+    func testLockSignalHalfSecondAfterFinish() {
+        let f = Date()
+        XCTAssertTrue(LockSignal.endedByLock(lockedAt: f.addingTimeInterval(0.5), finishedAt: f))
+    }
+
+    func testLockSignalTwoSecondsAfterFinish() {
+        let f = Date()
+        XCTAssertFalse(LockSignal.endedByLock(lockedAt: f.addingTimeInterval(2), finishedAt: f))
+    }
 }

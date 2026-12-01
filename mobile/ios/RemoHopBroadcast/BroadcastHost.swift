@@ -37,6 +37,10 @@ final class BroadcastHost: HostCoreEvents, H264EncoderOutput, @unchecked Sendabl
     private var running = false
     private var paused = false
     private let lang = AppGroup.language()
+    /// When the phone was last seen locking (on `queue`).
+    private var lockedAt: Date?
+    private var lockObserver: NSObjectProtocol?
+    private var probeURL: URL?
 
     /// Ends the broadcast with a message for the user (set by SampleHandler).
     var onFinish: ((String) -> Void)?
@@ -101,10 +105,40 @@ final class BroadcastHost: HostCoreEvents, H264EncoderOutput, @unchecked Sendabl
         p.resume()
         pressure = p
         queue.async { self.refresh() }
+        startLockWatch()
     }
 
+    // MARK: lock signal
+
+    /// Watches for the phone locking: the protected-data notification, and a
+    /// probe file that becomes unreadable once the phone is locked.
+    private func startLockWatch() {
+        lockObserver = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async { self.lockedAt = Date() }
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("lock-probe")
+        do {
+            try Data("probe".utf8).write(to: url, options: [.completeFileProtection])
+            queue.sync { probeURL = url }
+        } catch {
+            ExtLog.log("lock probe unavailable: \(error.localizedDescription)")
+        }
+    }
+
+    /// Reads the probe; when that fails the phone is locked, so remember it.
+    func checkLockProbe() {
+        queue.sync {
+            guard let url = probeURL, lockedAt == nil else { return }
+            if (try? Data(contentsOf: url)) == nil { lockedAt = Date() }
+        }
+    }
+
+    /// When the phone was last seen locking, if it was.
+    var lockTime: Date? { queue.sync { lockedAt } }
+
     /// Stops everything; safe to call more than once.
-    func stop(reason: String) {
+    func stop(reason: String, locked: Bool = false) {
         let wasRunning: Bool = queue.sync {
             guard running else { return false }
             running = false
@@ -113,16 +147,21 @@ final class BroadcastHost: HostCoreEvents, H264EncoderOutput, @unchecked Sendabl
             timer = nil
             pressure = nil
             commandNote = nil
+            if let o = lockObserver { NotificationCenter.default.removeObserver(o) }
+            lockObserver = nil
+            if let u = probeURL { try? FileManager.default.removeItem(at: u) }
+            probeURL = nil
             perform(book.finish())
             let s = encoder.snapshot()
             ExtLog.log("broadcast finished (\(reason)) after \(Int(Date().timeIntervalSince(started))) s: \(s.stats.encoded) frames encoded, \(s.stats.dropped) dropped, \(s.stats.keyframes) keyframes, \(s.stats.errors) errors")
             ExtLog.memory("at finish")
+            if locked { ExtLog.log("ended by lock") }
             return true
         }
         // A start that failed left its failed state for the app to show.
         guard wasRunning else { return }
         encoder?.stop()
-        core.stop()
+        core.stop(locked: locked)
         // Without the password and requests; an error stays for the app to show.
         state = BroadcastState(phase: state.phase == .failed ? .failed : .stopped, error: state.error, updated: Date())
         BroadcastStore.writeState(state)
