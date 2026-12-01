@@ -261,7 +261,11 @@ func TestHostModeUnattendedRevoke(t *testing.T) {
 	}
 	asked("Stop")
 
-	// Host mode off and on again: a new run remembers nobody.
+	// Host mode off and on again, with keeping across shares off: a new run
+	// remembers nobody.
+	if err := SetKeepAcrossShares(false); err != nil {
+		t.Fatal(err)
+	}
 	_, r = u.allow(u.device, false)
 	u.gone(r)
 	StopHost()

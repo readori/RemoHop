@@ -289,3 +289,10 @@ func HostRequestLeftMillis(n int) int64 { return mobile.HostRequestLeftMillis(n)
 // recording prompt follows Allow); it waits at least 30 s more, and the
 // request's deadline in the state moves.
 func HoldHostRequest(n int) error { return mobile.HoldHostRequest(n) }
+
+// SetKeepAcrossShares chooses whether the temporary password and allowed
+// devices carry over to the next sharing (default on).
+func SetKeepAcrossShares(on bool) error { return mobile.SetKeepAcrossShares(on) }
+
+// KeepAcrossShares reports whether they are kept (default on).
+func KeepAcrossShares() bool { return mobile.KeepAcrossShares() }

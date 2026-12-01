@@ -81,8 +81,8 @@ func TestShareCarryFresh(t *testing.T) {
 
 func TestKeepAcrossShares(t *testing.T) {
 	d := codesInit(t)
-	if keepAcrossShares() {
-		t.Fatal("keep on by default")
+	if !keepAcrossShares() {
+		t.Fatal("keep not on by default")
 	}
 	if err := setKeepAcrossShares(true); err != nil {
 		t.Fatal(err)

@@ -767,6 +767,11 @@ func StartHost() error {
 	if err != nil {
 		return hostFailLocked(err)
 	}
+	if keepAcrossShares() {
+		run.restoreCarry(h, time.Now())
+	}
+	// The carry serves one start only, fresh or stale.
+	deleteShareCarry()
 	ctx, cancel := context.WithCancel(context.Background())
 	run.h, run.cancel, run.done, run.server = h, cancel, make(chan struct{}), hc.Signal
 	h.OnChange(run.poke)
@@ -822,7 +827,11 @@ func StopHostWithReason(reason string) {
 	hostRun, hostPhase, hostErr = nil, hostOff, ""
 	hostMu.Unlock()
 	if run != nil {
-		for _, s := range run.h.Sessions() {
+		sessions := run.h.Sessions()
+		if keepAcrossShares() {
+			run.saveCarry(sessions, time.Now())
+		}
+		for _, s := range sessions {
 			run.h.Disconnect(s.ID(), end)
 		}
 		run.cancel()
@@ -830,6 +839,70 @@ func StopHostWithReason(reason string) {
 		quietLogger().Info("host mode off")
 	}
 	notifyHost(nil)
+}
+
+// saveCarry stores the temporary password (never the owner's own) and the
+// devices still readmitted at now, for the next sharing. The carry holds the
+// password: nothing here logs it.
+func (r *hostState) saveCarry(sessions []*hostd.Session, now time.Time) {
+	pw, _ := r.h.TempPassword()
+	if pw == "" {
+		deleteShareCarry()
+		return
+	}
+	connected := map[string]bool{}
+	for _, s := range sessions {
+		connected[auth.Fingerprint(s.Auth.ClientKey)] = true
+	}
+	window := readmitWindow()
+	c := shareCarry{Password: pw, Stopped: now}
+	r.mu.Lock()
+	for id, a := range r.readmit {
+		seen := a.away
+		if connected[id] || seen.IsZero() {
+			seen = now
+		} else if a.expired(now, window) {
+			continue
+		}
+		c.Devices = append(c.Devices, carriedDevice{Fingerprint: id, Name: a.label, Control: a.control, LastSeen: seen})
+	}
+	r.mu.Unlock()
+	sort.Slice(c.Devices, func(i, j int) bool { return c.Devices[i].Fingerprint < c.Devices[j].Fingerprint })
+	if err := saveShareCarry(c); err != nil {
+		quietLogger().Warn("host mode: could not keep the share state", "err", err)
+	}
+}
+
+// restoreCarry applies a fresh carry to the new host h and to r.readmit.
+// ReadmitAlways (window 0) counts as always fresh.
+func (r *hostState) restoreCarry(h *hostd.Host, now time.Time) {
+	c, ok := loadShareCarry()
+	if !ok || c.Password == "" {
+		return
+	}
+	window := readmitWindow()
+	if window != 0 && !c.fresh(now, window) {
+		return
+	}
+	if err := h.SetTempPassword(c.Password); err != nil {
+		quietLogger().Warn("host mode: carried password not usable")
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, d := range c.Devices {
+		if d.Fingerprint == "" {
+			continue
+		}
+		a := readmission{control: d.Control, label: d.Name, away: d.LastSeen}
+		if a.away.IsZero() || a.away.After(now) {
+			a.away = now
+		}
+		if a.expired(now, window) {
+			continue
+		}
+		r.readmit[d.Fingerprint] = a
+	}
 }
 
 // HostRunning reports whether host mode runs.
@@ -1139,6 +1212,8 @@ type hostDoc struct {
 	Codec string `json:"codec"`
 	// Hints: viewers may send text hints (SetHostHints).
 	Hints bool `json:"hints"`
+	// KeepAcrossShares: the temporary password and allowed devices carry to the next sharing.
+	KeepAcrossShares bool `json:"keep_across_shares"`
 }
 
 func (r *hostState) requestOf(p hostd.Approval, now time.Time) hostRequest {
@@ -1216,6 +1291,7 @@ func HostStateJSON() (string, error) {
 	doc.Codec = HostScreenCodec()
 	doc.Microphone = microphoneOn.Load()
 	doc.Hints = HostHintsOn()
+	doc.KeepAcrossShares = keepAcrossShares()
 	if run != nil {
 		now := time.Now()
 		hs := run.h.Status()
@@ -1559,7 +1635,10 @@ func RegenerateHostPassword() error {
 	if err != nil {
 		return err
 	}
-	return run.h.RotatePassword()
+	if err := run.h.RotatePassword(); err != nil {
+		return err
+	}
+	return deleteShareCarry()
 }
 
 // hostReadmitFile holds the owner's readmission time in minutes
