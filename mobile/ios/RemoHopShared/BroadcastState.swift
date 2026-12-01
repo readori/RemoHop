@@ -183,3 +183,14 @@ enum BroadcastStore {
         try? FileManager.default.removeItem(at: dir)
     }
 }
+
+/// Tells whether a broadcast ended because the phone was locked: the lock
+/// was seen up to `window` seconds before the end (or 1 s after, for a
+/// late notification).
+enum LockSignal {
+    static func endedByLock(lockedAt: Date?, finishedAt: Date, window: TimeInterval = 3) -> Bool {
+        guard let lockedAt else { return false }
+        let d = finishedAt.timeIntervalSince(lockedAt)
+        return d >= -1 && d <= window
+    }
+}

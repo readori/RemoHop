@@ -39,7 +39,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
     override func broadcastResumed() { current()?.setPaused(false) }
 
     override func broadcastFinished() {
-        take()?.stop(reason: "stopped by the user")
+        guard let host = take() else { return }
+        host.checkLockProbe()
+        let locked = LockSignal.endedByLock(lockedAt: host.lockTime, finishedAt: Date())
+        host.stop(reason: "stopped by the user", locked: locked)
     }
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
@@ -52,7 +55,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
     /// Ends the broadcast from this side (the app's Stop, an error) with a message the system shows.
     private func finish(_ message: String) {
-        take()?.stop(reason: message)
+        take()?.stop(reason: message, locked: false)
         finishBroadcastWithError(Self.error(message))
     }
 
