@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -81,6 +82,50 @@ func (b *blockedUDP) SetReadDeadline(t time.Time) error {
 		}
 	}
 	return nil
+}
+
+// What a dial learns on the way (that UDP is blocked here, that punching to
+// this host fails) is written to disk with a sync, and a sync can take
+// seconds on a busy disk. The dial learns these things between the moment
+// the connection to the host is up and the login's first message, which
+// the host waits two seconds for. A slow write there must not cost the
+// login: it used to end it with "the host closed the connection", once in
+// a few dozen dials on a loaded CI runner.
+func TestSlowHintWriteDoesNotFailTheLogin(t *testing.T) {
+	old := signal.FallbackAfter
+	signal.FallbackAfter = 300 * time.Millisecond
+	t.Cleanup(func() { signal.FallbackAfter = old })
+	const slow = 3 * time.Second // longer than the host's hello timeout
+	var writes atomic.Int32
+	beforeHintWrite = func() {
+		writes.Add(1)
+		time.Sleep(slow)
+	}
+	t.Cleanup(func() { beforeHintWrite = nil })
+
+	sig, url := wsSignal(t)
+	h := startHost(t, hostd.Config{Signal: sig, SignalOptions: signal.Options{WS: url}, Password: "ws-test-password"})
+	dir := t.TempDir()
+	opts := Options{Signal: sig, SignalWS: url, Password: "ws-test-password", Dir: dir, Locals: noLocals,
+		Listen: func() (net.PacketConn, error) { return newBlockedUDP(), nil }}
+	start := time.Now()
+	conn, err := Dial(testCtx(t), h.ID(), opts)
+	if err != nil {
+		t.Fatalf("a slow hint write failed the dial: %v", err)
+	}
+	defer conn.Close()
+	echo(t, conn)
+	if writes.Load() == 0 {
+		t.Fatal("the dial wrote no hint (the test no longer covers the write)")
+	}
+	// The dial waited for the write: a short command that exits right
+	// after must leave the hint behind.
+	if took := time.Since(start); took < slow {
+		t.Errorf("Dial returned after %v, before the hint was written", took)
+	}
+	if !signal.UDPBlocked(dir, sig, nil) {
+		t.Error("the UDP-blocked hint is not on disk after Dial returned")
+	}
 }
 
 // TestEndToEndWebSocket connects through the websocket bridge in every
