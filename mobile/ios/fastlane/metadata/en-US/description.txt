@@ -1,32 +1,42 @@
-RemoHop lets you operate your own computers from an iPhone or iPad. It is the controller app for RemoHop, an open-source remote control project.
+RemoHop lets you operate your own computers from an iPhone or iPad. It is the mobile app of RemoHop, an open-source remote control project.
 
-On the computer you run the RemoHop host (the "remohop" command-line program, for Linux, macOS and Windows). It shows a 9-digit ID and a temporary password. In the app you enter the ID, or the computer's address, and the password. After pairing once, you connect without a password.
+On the computer you run RemoHop (the desktop app for Windows and macOS, or the "remohop" program for Linux, macOS and Windows). It shows a 9-digit ID and a password. In the app you enter the ID, or the computer's address, and the password. After that, saved computers connect with one tap.
 
-WHAT YOU CAN DO
-• Remote desktop: see and control the computer's screen, with full screen, quality presets and a monitor switch.
-• Terminal: persistent shell sessions that keep running on the computer when you disconnect, with helper keys for Esc, Tab, Ctrl and arrows.
+REMOTE DESKTOP
+• See and control the computer's screen, in a window or full screen, with pinch to zoom and pan.
+• Smooth video with hardware decoding.
+• The pointer is drawn on the phone, so it follows your finger without waiting for the video.
+• On-screen keys for Esc, Tab, Ctrl, Alt, Shift and Win, Ctrl+Alt+Del, and your keyboard for typing, including Chinese input.
+• A stats overlay shows frame rate, bitrate, latency and dropped frames.
+
+MORE THAN THE SCREEN
+• Terminal: shell sessions that keep running on the computer when you disconnect.
 • Files: browse, upload, download, rename and delete; upload photos from your library or camera.
 • Clipboard: send text between the phone and the computer.
-• System information and screenshots.
+• System information about the computer.
+
+SHARE THIS IPHONE'S SCREEN (VIEW ONLY, OPTIONAL)
+• A device you trust can view your screen, for example to talk you through a setting. It can only watch: iOS does not let any app control an iPhone.
+• You start sharing yourself, from the app or Control Center, and every connection has to be allowed by you, with a reminder about phone scams.
+• A new temporary password for each share, or your own.
+• Before you start, the app reminds you that notifications, callers and keyboard suggestions are visible to the viewer, and suggests a Focus.
+• Sharing ends when you stop it or lock the phone.
 
 HOW IT CONNECTS
-• Sessions are end-to-end encrypted (QUIC with TLS 1.3) and go directly between your phone and your computer whenever the network allows it.
+• Sessions are end-to-end encrypted (QUIC with TLS 1.3) and go directly between the two devices whenever the network allows it: on the same network, through hole punching, or over IPv6.
+• If no direct path works, the server can relay the connection. It stays end-to-end encrypted.
 • Login is a password-authenticated key exchange. The password is never sent over the network.
-• The computer's identity key is pinned on first login, and the app refuses a different key later.
-• No RemoHop account is needed, and the app has no sign-up.
+• The other device's identity key is pinned on the first connection, and the app refuses a different key later.
+• Dropped connections are noticed quickly, and sessions come back by themselves, also after iOS closed the app in the background.
 
 YOUR DATA
-• The app contains no analytics, ads or tracking.
-• Your identity key, pairings and settings stay in the app's private storage on your device.
-• RemoHop has no built-in server. To find a computer by its ID, you enter the address of a rendezvous server that you or your organisation run. On the same network you can connect by address with no server at all.
+• No account, no sign-up, no ads, no analytics, no third-party SDKs.
+• Keys, saved computers and settings stay in the app's private storage on your device.
+• To find a device by its ID, you enter a rendezvous server: the official server signal.remohop.com or one that you run yourself. On the same network you can connect by address with no server at all.
 
 WHAT YOU NEED
-• A computer running the RemoHop host. See the website for how to get and run it.
-• For remote desktop, the computer needs ffmpeg with an H.264 or AV1 encoder.
+• A computer running RemoHop. Download it from remohop.com.
 
-GOOD TO KNOW
-• This app is a controller. It cannot make your iPhone or iPad controllable.
-• The app must stay in the foreground during a session.
-• The app is available in English and Simplified Chinese; choose the language in Settings.
+The app is available in English and Simplified Chinese; choose the language in Settings.
 
-Support: support@remohop.com · Telegram: t.me/remohop
+Support: support@remohop.com · Privacy: remohop.com/privacy
