@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/readori/RemoHop/internal/config"
@@ -29,6 +30,7 @@ type shareCarry struct {
 type carriedDevice struct {
 	Fingerprint string    `json:"fingerprint"`
 	Name        string    `json:"name,omitempty"`
+	Control     bool      `json:"control,omitempty"`
 	LastSeen    time.Time `json:"last_seen"`
 }
 
@@ -92,13 +94,18 @@ func (c shareCarry) fresh(now time.Time, window time.Duration) bool {
 	return age >= 0 && age <= window
 }
 
+// keepAcrossShares reports whether the carry is kept: on unless the owner
+// turned it off (the flag file then says "0").
 func keepAcrossShares() bool {
 	d, err := configDir()
 	if err != nil {
 		return false
 	}
-	_, err = os.Stat(filepath.Join(d, hostKeepSharesFile))
-	return err == nil
+	b, err := os.ReadFile(filepath.Join(d, hostKeepSharesFile))
+	if err != nil {
+		return true
+	}
+	return !strings.HasPrefix(strings.TrimSpace(string(b)), "0")
 }
 
 // setKeepAcrossShares turns keeping on or off; off also deletes the carry.
@@ -111,8 +118,16 @@ func setKeepAcrossShares(on bool) error {
 	if on {
 		return config.WriteFileAtomic(path, []byte("1\n"), 0o600)
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := config.WriteFileAtomic(path, []byte("0\n"), 0o600); err != nil {
 		return err
 	}
 	return deleteShareCarry()
 }
+
+// SetKeepAcrossShares chooses whether the temporary password and the
+// devices the owner allowed carry over to the next sharing (default on).
+// Off deletes what was carried.
+func SetKeepAcrossShares(on bool) error { return setKeepAcrossShares(on) }
+
+// KeepAcrossShares reports whether the carry is kept (default on).
+func KeepAcrossShares() bool { return keepAcrossShares() }
