@@ -247,10 +247,14 @@ func winKeyForceSockets(t *testing.T, ffmpeg string) {
 	kfSweepAgain(t)
 	forgetKeyForce(t, ffmpeg)
 	names := kfKindNames()
+	var tempErr error
 	for i, m := range kfMakers() {
 		start := time.Now()
 		_, err := kfProbeRun(ctx, ffmpeg, m, "info")
 		t.Logf("RESULT key frames on demand through the %s: %v (%v)", names[i], err, time.Since(start).Round(time.Millisecond))
+		if i == 0 {
+			tempErr = err
+		}
 	}
 	if !keyForceWorks(ctx, ffmpeg) {
 		kfProbeMu.Lock()
@@ -268,7 +272,17 @@ func winKeyForceSockets(t *testing.T, ffmpeg string) {
 	if err := kfProbe(ctx, ffmpeg, func() (*keyForcer, error) { return newKeyForcerFor(ffmpeg) }); err != nil {
 		t.Errorf("an encoder's forcer of the kind the probe chose (%s) failed: %v", names[kind], err)
 	}
-	kfNoneLeft(t, temp)
+	if tempErr != nil {
+		// The temporary directory takes no socket here (761): each try
+		// there left a socket file Windows will not delete ("The file
+		// cannot be accessed by the system"), which the sweep then finds
+		// and stops using the directory for (see the session's own run:
+		// no new ones). Those are the test's own tries, not leftovers of
+		// an encoder that ran.
+		t.Logf("RESULT the temporary directory takes no socket here, so its tries' files may stay: %d in %s", len(kfDirsIn(temp)), temp)
+	} else {
+		kfNoneLeft(t, temp)
+	}
 	kfHomeGone(t)
 }
 
