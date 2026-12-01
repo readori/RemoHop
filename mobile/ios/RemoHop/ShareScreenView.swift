@@ -21,7 +21,30 @@ struct ShareScreenView: View {
     @State private var passwordSettings = false
     @State private var revealed = false
     @State private var reminderDismissed = !PrivacyReminder.shouldShow()
+    @State private var hintsOn = true
     @Environment(\.scenePhase) private var scenePhase
+
+    private func loadHints() {
+        let device = AppInfo.modelIdentifier()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        Task.detached {
+            try? Core.initialize(deviceName: device, appVersion: version)
+            let on = Core.shareHints
+            await MainActor.run { hintsOn = on }
+        }
+    }
+
+    private func setHints(_ on: Bool) {
+        hintsOn = on
+        let device = AppInfo.modelIdentifier()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        Task.detached {
+            try? Core.initialize(deviceName: device, appVersion: version)
+            try? Core.setShareHints(on)
+            let now = Core.shareHints
+            await MainActor.run { hintsOn = now }
+        }
+    }
 
     var body: some View {
         let s = b.state
@@ -65,6 +88,9 @@ struct ShareScreenView: View {
                         Text(L("Reconnect without asking"))
                     }
                     .pickerStyle(.navigationLink)
+                    Toggle(L("Viewers can send hints"), isOn: Binding(get: { hintsOn }, set: { setHints($0) }))
+                } footer: {
+                    Text(L("A short text from a viewer shows here as a notification."))
                 }
             }
             if !b.notificationsAllowed {
@@ -118,7 +144,7 @@ struct ShareScreenView: View {
                 }
             }
         }
-        .onAppear { b.appear() }
+        .onAppear { b.appear(); loadHints() }
         .onDisappear { b.disappear(); revealed = false }
         .onChange(of: scenePhase) { p in if p != .active { revealed = false } }
     }

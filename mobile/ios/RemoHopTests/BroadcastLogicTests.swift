@@ -297,6 +297,14 @@ final class BroadcastLogicTests: XCTestCase {
         XCTAssertEqual(AppGroup.language(preferred: ["zh-Hans-CN"]), AppGroup.defaults?.string(forKey: AppGroup.languageKey) == "en" ? "en" : "zh")
     }
 
+    func testHintTitleAndCategory() {
+        XCTAssertEqual(BroadcastStrings.hintTitle(from: "Pixel 8", lang: "en"), "Hint from Pixel 8")
+        XCTAssertEqual(BroadcastStrings.hintTitle(from: "Pixel 8", lang: "zh"), "Pixel 8 发来提示")
+        XCTAssertTrue(BroadcastStrings.hintTitle(from: "Pixel 8", lang: "en").contains("Pixel 8"))
+        XCTAssertTrue(BroadcastStrings.hintTitle(from: "Pixel 8", lang: "zh").contains("Pixel 8"))
+        XCTAssertNotEqual(BroadcastStrings.hintCategory, BroadcastStrings.category)
+    }
+
     func testApprovalResponsesBecomeCommands() {
         // Not about screen sharing: left alone.
         XCTAssertFalse(BroadcastApprovals.handle(action: BroadcastStrings.allowAction, category: "other", userInfo: [BroadcastStrings.requestKey: "k"]))

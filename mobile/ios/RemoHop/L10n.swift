@@ -378,6 +378,8 @@ enum L10n {
         // Share this screen: Password settings
         "Password settings": "密码设置",
         "Reconnect without asking": "重新连接免确认",
+        "Viewers can send hints": "允许对方发送文字提示",
+        "A short text from a viewer shows here as a notification.": "对方发来的简短文字会以通知显示在这台手机上。",
         "Always (unattended)": "一直（静默值守）",
         "1 hour": "1 小时",
         "1 day": "1 天",
@@ -433,6 +435,8 @@ enum L10n {
         "Someone with the ID and the password shown here. You are asked every time, in a notification and on this page; a request you do not answer is refused after a minute. The password is new each time sharing starts, unless you set your own in Password settings.",
         "Coming back",
         "Reconnect without asking",
+        "Viewers can send hints",
+        "A short text from a viewer shows here as a notification.",
         "Always (unattended)",
         "1 hour",
         "1 day",
