@@ -415,7 +415,10 @@ func (h *hostSession) startVT(overlap bool) error {
 		kf = newVTKeyForcer()
 	}
 	bitrate, rate, rateOK := h.bitrate, h.fps, false
-	if kf != nil && !h.rateOff {
+	// The feeder drops the frames itself, so no test is needed; a chain
+	// that an encoder failed with (stall.go) stays off all the same.
+	ok, known := rateProbed(h.rateChainOf(captureName(spec), false))
+	if kf != nil && !h.rateOff && (ok || !known) {
 		rateOK, kf.withRate = true, true
 		if bitrate, rate = h.startRates(true); rate < h.fps {
 			kf.rate0 = float64(rate)

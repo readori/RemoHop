@@ -430,6 +430,10 @@ func (h *hostSession) recoverNothing(now time.Time, e encExit) bool {
 	// line and the first to go: before key frames on demand.
 	steps := []func() bool{rate, roi, restore, gpu, kf, encoder, capture, cursor}
 	switch {
+	case e.own:
+		// The encoder failed by itself before it took a frame: another
+		// encoder before anything else is changed.
+		steps = []func() bool{encoder, rate, roi, restore, gpu, kf, capture, cursor}
 	case e.stalled && e.fed > 0:
 		// Frames went in and nothing came out: the encoder.
 		steps = []func() bool{rate, roi, restore, gpu, encoder, kf, cursor}

@@ -351,6 +351,9 @@ type encExit struct {
 	// known, the encoder captured itself). A stalled encoder that was
 	// fed failed on its own; one that got nothing waited for the capture.
 	fed int64
+	// own: the encoder said it failed by itself (VideoToolbox in the
+	// host could not make its session): the next encoder comes first.
+	own bool
 }
 
 // encChild is an encoder's process: started here (cmdChild), or by the
@@ -1481,7 +1484,8 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 	// So did one under a VideoToolbox encoder that failed by itself.
 	shared := p.shared && fedN <= 0 && !(p.vt != nil && p.vt.ownFailure())
 	select {
-	case h.exits <- encExit{gen: p.gen, err: err, frames: n, shared: shared, gpu: p.gpu, kf: p.kf != nil, stalled: stalled.Load(), after: p.stallAfter, cfg: p.cfg, fed: fedN}:
+	case h.exits <- encExit{gen: p.gen, err: err, frames: n, shared: shared, gpu: p.gpu, kf: p.kf != nil, stalled: stalled.Load(), after: p.stallAfter, cfg: p.cfg, fed: fedN,
+		own: p.vt != nil && p.vt.ownFailure()}:
 	case <-h.ctx.Done():
 	}
 }
