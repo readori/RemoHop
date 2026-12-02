@@ -1478,7 +1478,8 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 			"encoder", p.cfg.enc.name, "capture", p.cfg.backend, "fed", fedN, "err", err, "args", strings.Join(p.args, " "))
 	}
 	// A shared capture that fed frames worked: what failed is the encoder.
-	shared := p.shared && fedN <= 0
+	// So did one under a VideoToolbox encoder that failed by itself.
+	shared := p.shared && fedN <= 0 && !(p.vt != nil && p.vt.ownFailure())
 	select {
 	case h.exits <- encExit{gen: p.gen, err: err, frames: n, shared: shared, gpu: p.gpu, kf: p.kf != nil, stalled: stalled.Load(), after: p.stallAfter, cfg: p.cfg, fed: fedN}:
 	case <-h.ctx.Done():

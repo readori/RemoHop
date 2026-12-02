@@ -24,7 +24,7 @@ type vtCollect struct {
 
 func newVTCollect() *vtCollect { return &vtCollect{got: make(chan struct{}, 1024)} }
 
-func (c *vtCollect) put(o vtOut) {
+func (c *vtCollect) put(o vtOut) bool {
 	c.mu.Lock()
 	c.out = append(c.out, o)
 	c.mu.Unlock()
@@ -32,6 +32,7 @@ func (c *vtCollect) put(o vtOut) {
 	case c.got <- struct{}{}:
 	default:
 	}
+	return true
 }
 
 func (c *vtCollect) frames() (cfg [][]byte, fr []vtOut) {

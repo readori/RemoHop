@@ -68,8 +68,10 @@ type vtOut struct {
 	key    bool
 	// encAt is when the frame went into VT.
 	encAt time.Time
-	// dropped: VT dropped the frame (rate control); data is nil.
+	// dropped: VT dropped the frame (rate control); data is nil. force:
+	// it was to be a forced key frame.
 	dropped bool
+	force   bool
 }
 
 // vtConfig is what a VT session is made with.
@@ -96,7 +98,8 @@ type vtRect struct{ x, y, w, h int }
 
 func (r vtRect) whole() bool { return r.w == 0 || r.h == 0 }
 
-// vtFailForTest makes every new VT session fail (tests of the fallback).
+// vtFailForTest makes every session's VT encoder fail to start, at its
+// real size, after the probe passed (tests of the fallback).
 var vtFailForTest atomic.Bool
 
 var (
@@ -343,13 +346,18 @@ type vtEncoder struct {
 	src  uintptr
 	xfer uintptr
 	crop vtRect
+	// aperture is crop's clean aperture, made when the crop is set (0:
+	// none).
+	aperture uintptr
 	// lowLatency: the session was made with low-latency rate control.
 	lowLatency bool
 
-	out func(vtOut)
+	// out takes the encoder's output; false: it could not, and a
+	// configuration record is then sent again with the next frame.
+	out func(vtOut) bool
 
 	mu       sync.Mutex
-	ring     [64]vtPending
+	ring     [256]vtPending
 	lastFD   uintptr // the last format description, retained
 	err      error   // the first error from the callback
 	closed   bool
@@ -360,16 +368,14 @@ type vtPending struct {
 	seq   int64
 	ptsUS int64
 	at    time.Time
+	force bool
 }
 
 // newVTEncoder makes a VT session for cfg; out receives its output on a
 // VideoToolbox thread and must not block.
-func newVTEncoder(cfg vtConfig, out func(vtOut)) (*vtEncoder, error) {
+func newVTEncoder(cfg vtConfig, out func(vtOut) bool) (*vtEncoder, error) {
 	if err := vtLoad(); err != nil {
 		return nil, err
-	}
-	if vtFailForTest.Load() {
-		return nil, errors.New("VideoToolbox: no session (a test said so)")
 	}
 	if cfg.w <= 0 || cfg.h <= 0 || cfg.srcW <= 0 || cfg.srcH <= 0 {
 		return nil, errors.New("VideoToolbox: no frame size")
@@ -437,12 +443,10 @@ func (e *vtEncoder) create() error {
 		return fmt.Errorf("VideoToolbox: no hardware %s encoder session (OSStatus %d)", vtCodecName(e.cfg.hevc), st)
 	}
 	set := func(name string, v uintptr, release bool) {
-		k := vtK[name]
-		if k == 0 {
-			return
-		}
-		if st := vtSessionSetProperty(e.sess, k, v); st != 0 {
-			slog.Debug("desktop: VideoToolbox property not taken", "key", name, "status", st)
+		if k := vtK[name]; k != 0 {
+			if st := vtSessionSetProperty(e.sess, k, v); st != 0 {
+				slog.Debug("desktop: VideoToolbox property not taken", "key", name, "status", st)
+			}
 		}
 		if release {
 			vtCFRelease(v)
@@ -563,7 +567,28 @@ func (e *vtEncoder) setFPS(fps int) {
 // setCrop makes the next frames show r of the source (zero: all of it),
 // scaled to the stream's size.
 func (e *vtEncoder) setCrop(r vtRect) error {
+	if r == e.crop {
+		return nil
+	}
 	e.crop = r
+	if e.aperture != 0 {
+		vtCFRelease(e.aperture)
+		e.aperture = 0
+	}
+	if !r.whole() {
+		w, h := e.cfg.srcW, e.cfg.srcH
+		nums := []uintptr{cfInt(int64(r.w)), cfInt(int64(r.h)),
+			cfFloat(float64(r.x) + float64(r.w)/2 - float64(w)/2), cfFloat(float64(r.y) + float64(r.h)/2 - float64(h)/2)}
+		e.aperture = cfDict(map[uintptr]uintptr{
+			vtK["kCVImageBufferCleanApertureWidthKey"]:            nums[0],
+			vtK["kCVImageBufferCleanApertureHeightKey"]:           nums[1],
+			vtK["kCVImageBufferCleanApertureHorizontalOffsetKey"]: nums[2],
+			vtK["kCVImageBufferCleanApertureVerticalOffsetKey"]:   nums[3],
+		})
+		for _, n := range nums {
+			vtCFRelease(n) // the dictionary holds them
+		}
+	}
 	if e.needXfer() {
 		return e.makeXfer()
 	}
@@ -627,17 +652,9 @@ func (e *vtEncoder) encode(nv12 []byte, seq, ptsUS int64, force bool) error {
 	cvBufferRemoveAttachment(pb, vtK["kCVImageBufferCleanApertureKey"])
 	in := pb
 	if e.needXfer() {
-		if !e.crop.whole() {
-			c := e.crop
-			ap := cfDict(map[uintptr]uintptr{
-				vtK["kCVImageBufferCleanApertureWidthKey"]:            cfInt(int64(c.w)),
-				vtK["kCVImageBufferCleanApertureHeightKey"]:           cfInt(int64(c.h)),
-				vtK["kCVImageBufferCleanApertureHorizontalOffsetKey"]: cfFloat(float64(c.x) + float64(c.w)/2 - float64(w)/2),
-				vtK["kCVImageBufferCleanApertureVerticalOffsetKey"]:   cfFloat(float64(c.y) + float64(c.h)/2 - float64(h)/2),
-			})
+		if e.aperture != 0 {
 			// Read by the transfer only, not handed on to the encoder.
-			cvBufferSetAttachment(pb, vtK["kCVImageBufferCleanApertureKey"], ap, cvAttachShouldNotPropagate)
-			vtCFRelease(ap) // the numbers are released with it
+			cvBufferSetAttachment(pb, vtK["kCVImageBufferCleanApertureKey"], e.aperture, cvAttachShouldNotPropagate)
 		}
 		pool := vtCompressionSessionGetPool(e.sess)
 		if pool == 0 {
@@ -656,7 +673,7 @@ func (e *vtEncoder) encode(nv12 []byte, seq, ptsUS int64, force bool) error {
 
 	now := time.Now()
 	e.mu.Lock()
-	e.ring[seq%int64(len(e.ring))] = vtPending{seq: seq, ptsUS: ptsUS, at: now}
+	e.ring[seq%int64(len(e.ring))] = vtPending{seq: seq, ptsUS: ptsUS, at: now, force: force}
 	e.inFlight++
 	e.mu.Unlock()
 	props := uintptr(0)
@@ -718,6 +735,10 @@ func (e *vtEncoder) close() {
 		cvPixelBufferPoolRelease(e.src)
 		e.src = 0
 	}
+	if e.aperture != 0 {
+		vtCFRelease(e.aperture)
+		e.aperture = 0
+	}
 	if fd != 0 {
 		vtCFRelease(fd)
 	}
@@ -761,11 +782,15 @@ func (e *vtEncoder) output(seq int64, status int32, flags uint32, sbuf uintptr) 
 	}
 	e.mu.Unlock()
 	if sbuf == 0 || flags&kVTEncodeInfoFrameDropped != 0 {
-		e.out(vtOut{seq: seq, ptsUS: p.ptsUS, encAt: p.at, dropped: true})
+		e.out(vtOut{seq: seq, ptsUS: p.ptsUS, encAt: p.at, dropped: true, force: p.force})
 		return
 	}
 	if fd := cmSampleBufferGetFormatDescription(sbuf); fd != 0 {
 		e.mu.Lock()
+		if e.closed {
+			e.mu.Unlock()
+			return
+		}
 		changed := e.lastFD == 0 || !cfEqual(e.lastFD, fd)
 		if changed {
 			if e.lastFD != 0 {
@@ -784,7 +809,15 @@ func (e *vtEncoder) output(seq int64, status int32, flags uint32, sbuf uintptr) 
 				e.mu.Unlock()
 				return
 			}
-			e.out(vtOut{config: true, data: cfg, seq: seq, ptsUS: p.ptsUS})
+			if !e.out(vtOut{config: true, data: cfg, seq: seq, ptsUS: p.ptsUS}) {
+				// Lost: the next frame's description counts as new.
+				e.mu.Lock()
+				if e.lastFD != 0 {
+					vtCFRelease(e.lastFD)
+					e.lastFD = 0
+				}
+				e.mu.Unlock()
+			}
 		}
 	}
 	bb := cmSampleBufferGetDataBuffer(sbuf)

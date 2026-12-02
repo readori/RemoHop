@@ -62,10 +62,12 @@ func vtTestEncode(hevc, tenBit bool) error {
 	const w, h = 640, 360
 	got := make(chan vtOut, 16)
 	e, err := newVTEncoder(vtConfig{hevc: hevc, tenBit: tenBit, srcW: w, srcH: h, w: w, h: h, fps: 30,
-		bitrate: 1_000_000, burstBytes: 1_000_000 / 8, burstSecs: 1, gop: 60}, func(o vtOut) {
+		bitrate: 1_000_000, burstBytes: 1_000_000 / 8, burstSecs: 1, gop: 60}, func(o vtOut) bool {
 		select {
 		case got <- o:
+			return true
 		default:
+			return false
 		}
 	})
 	if err != nil {
@@ -139,6 +141,8 @@ type vtRun struct {
 
 	errMu   sync.Mutex
 	failure error
+	// capEnded: the failure is the capture's.
+	capEnded bool
 
 	// Owned by the feeder.
 	srcW, srcH int
@@ -161,9 +165,21 @@ func (r *vtRun) Wait() error {
 }
 func (r *vtRun) Pid() int { return 0 }
 
-// halt ends the run: the feeder stops, the VT session is completed and
-// closed, out is closed. Safe to call more than once and from anywhere.
-func (r *vtRun) halt() { r.once.Do(func() { close(r.stop) }) }
+// halt ends the run at once: out and done are closed and the capture is
+// let go, whatever VT is doing; the feeder stops and closes the VT session
+// on its own (a hung hardware encoder keeps only that goroutine). Safe to
+// call more than once and from anywhere.
+func (r *vtRun) halt() {
+	r.once.Do(func() {
+		close(r.stop)
+		r.release()
+		r.outMu.Lock()
+		r.outEnd = true
+		close(r.out)
+		r.outMu.Unlock()
+		close(r.done)
+	})
+}
 
 func (r *vtRun) fail(err error) {
 	r.errMu.Lock()
@@ -183,21 +199,37 @@ func (r *vtRun) err() error {
 // fedFrames is captureSpec's fed for this run: frames given to VT.
 func (r *vtRun) fedFrames() (int64, error) { return r.fed.Load(), nil }
 
-// put hands a coded frame on, on VT's thread; it never blocks.
-func (r *vtRun) put(o vtOut) {
+// ownFailure says the run ended because VT failed, not the capture: the
+// session then moves to the next encoder even before a frame went in.
+func (r *vtRun) ownFailure() bool {
+	r.errMu.Lock()
+	defer r.errMu.Unlock()
+	return r.failure != nil && !r.capEnded
+}
+
+// put hands a coded frame on, on VT's thread; it never blocks. A frame
+// that finds out full is lost, and the next one is a key frame.
+func (r *vtRun) put(o vtOut) bool {
 	if o.dropped {
-		return // VT never coded it; the stream stays decodable
+		// VT never coded it, so the stream stays decodable; but a key
+		// frame asked for (with a region, perhaps) must still come.
+		if o.force {
+			r.overflow.Store(true)
+		}
+		return true
 	}
 	f := encFrame{gen: r.gen, config: o.config, data: o.data, ptsUS: o.ptsUS, encAt: o.encAt}
 	r.outMu.Lock()
 	defer r.outMu.Unlock()
 	if r.outEnd {
-		return
+		return true
 	}
 	select {
 	case r.out <- f:
+		return true
 	default:
 		r.overflow.Store(true)
+		return false
 	}
 }
 
@@ -208,7 +240,13 @@ func (r *vtRun) put(o vtOut) {
 func startVTRun(cfg vtConfig, sub *hubSub, release func(), kf *keyForcer, gen int, region Region, rate0 float64) *vtRun {
 	r := &vtRun{sub: sub, release: release, kf: kf, gen: gen, fps: cfg.fps, srcW: cfg.srcW, srcH: cfg.srcH, rate: rate0,
 		out: make(chan encFrame, vtOutDepth), stop: make(chan struct{}), done: make(chan struct{})}
-	enc, err := newVTEncoder(cfg, r.put)
+	var enc *vtEncoder
+	err := error(nil)
+	if vtFailForTest.Load() {
+		err = errors.New("VideoToolbox: no session (a test said so)")
+	} else {
+		enc, err = newVTEncoder(cfg, r.put)
+	}
 	if err == nil && !region.whole() {
 		err = enc.setCrop(vtRect{x: region.X, y: region.Y, w: region.W, h: region.H})
 	}
@@ -217,7 +255,7 @@ func startVTRun(cfg vtConfig, sub *hubSub, release func(), kf *keyForcer, gen in
 			enc.close()
 		}
 		r.failure = err
-		r.finish()
+		r.halt()
 		return r
 	}
 	r.enc = enc
@@ -228,17 +266,11 @@ func startVTRun(cfg vtConfig, sub *hubSub, release func(), kf *keyForcer, gen in
 	return r
 }
 
-// finish releases everything once the feeder is done.
+// finish ends the run once the feeder is done, and closes the VT session
+// (its frames in flight are completed; out may be closed by then).
 func (r *vtRun) finish() {
-	if r.enc != nil {
-		r.enc.close() // completes the frames in flight first
-	}
-	r.release()
-	r.outMu.Lock()
-	r.outEnd = true
-	close(r.out)
-	r.outMu.Unlock()
-	close(r.done)
+	r.halt()
+	r.enc.close()
 }
 
 func (r *vtRun) feed() {
@@ -249,6 +281,9 @@ func (r *vtRun) feed() {
 		case <-r.stop:
 			return
 		case <-r.sub.done:
+			r.errMu.Lock()
+			r.capEnded = r.failure == nil
+			r.errMu.Unlock()
 			r.fail(errors.New("the screen capture ended"))
 			return
 		case it = <-r.sub.latest:

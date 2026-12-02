@@ -18,3 +18,5 @@ func (h *hostSession) startVT(overlap bool) error { return errNoVT }
 type vtRun struct{ out chan encFrame }
 
 func (r *vtRun) err() error { return errNoVT }
+
+func (r *vtRun) ownFailure() bool { return true }
