@@ -1072,11 +1072,15 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 	if spec.gpu != nil && !h.noGPU && !h.tenBitArgs && (sw > 0 || h.scaleFactor() >= 1) {
 		if c, ok := spec.gpu(h.enc, sw, sh, h.roiArgs); ok {
 			h.gpuChain, chain, color = true, nil, gpuColor(h.enc, c)
-			if h.kfArgs != nil {
+			kfAfter := h.kfArgs != nil && gpuRetimes(c)
+			if h.kfArgs != nil && !kfAfter {
 				chain = append(chain, h.kfArgs.filters())
 			}
 			if c != "" {
 				chain = append(chain, c)
+			}
+			if kfAfter {
+				chain = append(chain, h.kfArgs.filters())
 			}
 		}
 	}
@@ -2402,6 +2406,16 @@ func (h *hostSession) checkForced(now time.Time) {
 	h.forceAsked = time.Time{}
 	h.requestKeyframe(now)
 }
+
+// gpuRetimes reports whether a GPU chain gives the frames timestamps of
+// its own, so that the filters for key frames on demand (keyforce.go) go
+// after it rather than ahead of it. Quick Sync's video processor
+// (vpp_qsv) puts its output in a time base of one frame at the capture's
+// rate, 1/60 s at 60 fps: the timestamps' parity in milliseconds, which
+// forced key frames go by, came out at random, and the encoder made a key
+// frame of half the frames or so (43-55% measured on a PC with Quick
+// Sync, 200 of 300 frames with libx264 behind settb=1/60).
+func gpuRetimes(chain string) bool { return strings.Contains(chain, "vpp_qsv") }
 
 func later(a, b time.Time) time.Time {
 	if b.After(a) {
