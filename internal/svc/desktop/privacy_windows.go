@@ -57,6 +57,8 @@ var (
 	pvGetUserDefaultUILanguage = kernel32.NewProc("GetUserDefaultUILanguage")
 	pvWTSRegister              = wtsapi32.NewProc("WTSRegisterSessionNotification")
 	pvWTSUnRegister            = wtsapi32.NewProc("WTSUnRegisterSessionNotification")
+	pvWTSQuery                 = wtsapi32.NewProc("WTSQuerySessionInformationW")
+	pvWTSFree                  = wtsapi32.NewProc("WTSFreeMemory")
 )
 
 const (
@@ -220,10 +222,6 @@ var (
 // called when the cover ends privacy mode on its own (the session locked, a
 // secure screen came up), after the hooks are already gone.
 func startPrivacyCover(ended func(code string)) (func(), error) {
-	if why := secureDesktop(); why != "" {
-		return nil, fmt.Errorf("the host's screen is locked or shows a secure screen (sign-in, Ctrl+Alt+Del, UAC); " +
-			"privacy mode can be switched on once its desktop is back")
-	}
 	type started struct {
 		tid uint32
 		err error
@@ -457,8 +455,11 @@ func pvWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 		return 0
 	case pvWmTimer, pvWmDisplayChange:
 		if msg == pvWmTimer && wp == pvDeskTimerID {
-			if secureDesktop() != "" {
-				pvEnd(PrivacyEndedSecure)
+			// The lock event can be missed, and on Windows 10
+			// and 11 the lock screen (LockApp) can stay on the
+			// Default desktop: ask for the lock state too.
+			if code, _ := privacyBlocked(); code != "" {
+				pvEnd(code)
 			}
 			return 0
 		}
@@ -547,4 +548,31 @@ func pvMouseRelease(wp uintptr) bool {
 		return true
 	}
 	return false
+}
+
+// platformPrivacyBlocked: the session is locked (WTSSessionInfoEx; the lock
+// screen can stay on the Default desktop, so the desktop alone does not
+// tell), or the input desktop is not the user's (the lock or sign-in
+// screen, Ctrl+Alt+Del, a UAC prompt).
+func platformPrivacyBlocked() (code, why string) {
+	if locked, known := pvSessionLocked(); known && locked {
+		return PrivacyEndedLocked, privacyBlockedWhy(PrivacyEndedLocked)
+	}
+	if secureDesktop() != "" {
+		return PrivacyEndedSecure, privacyBlockedWhy(PrivacyEndedSecure)
+	}
+	return "", ""
+}
+
+// pvSessionLocked asks Windows whether this process's session is locked.
+func pvSessionLocked() (locked, known bool) {
+	var buf *byte
+	var n uint32
+	r, _, _ := pvWTSQuery.Call(0 /* WTS_CURRENT_SERVER_HANDLE */, 0xFFFFFFFF, /* WTS_CURRENT_SESSION */
+		25 /* WTSSessionInfoEx */, uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&n)))
+	if r == 0 || buf == nil {
+		return false, false
+	}
+	defer pvWTSFree.Call(uintptr(unsafe.Pointer(buf)))
+	return wtsLockState(unsafe.Slice(buf, n))
 }

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/binary"
 	"errors"
 	"log/slog"
 	"sync"
@@ -37,6 +38,15 @@ const (
 	PrivacyEndedQuiet = "quiet"
 )
 
+// privacyBlocked says whether privacy mode must not be on right now even
+// though the platform has it: the host's session is locked or shows a
+// secure screen, where local input must never be blocked. It returns the
+// code (PrivacyEndedLocked or PrivacyEndedSecure) and why, or "" and "".
+// The hub refuses to put the cover up while it says so, and the Windows
+// cover polls it to end privacy mode. A variable so that tests can replace
+// it.
+var privacyBlocked = platformPrivacyBlocked
+
 // privacyUnsupported is why privacy mode is not available on this host now,
 // "" when it is.
 func privacyUnsupported() string {
@@ -71,6 +81,11 @@ func (p *privacyHub) set(holder any, on bool, ended func(code string)) error {
 	if _, ok := p.holders[holder]; ok {
 		p.holders[holder] = ended
 		return nil
+	}
+	// Never on a locked host or a secure screen, whether the cover is
+	// to go up or is up already (the platform is ending it then).
+	if _, why := privacyBlocked(); why != "" {
+		return errors.New(why)
 	}
 	if p.stop == nil {
 		start, why := privacyPlatform()
@@ -248,4 +263,33 @@ func privacySessionEnd(event uintptr) bool {
 		return true
 	}
 	return false
+}
+
+// privacyBlockedWhy is what a refusal says for a blocked code.
+func privacyBlockedWhy(code string) string {
+	if code == PrivacyEndedLocked {
+		return "the host's screen is locked; privacy mode can be switched on once it is unlocked"
+	}
+	return "the host shows a secure screen (sign-in, Ctrl+Alt+Del, UAC); privacy mode can be switched on once its desktop is back"
+}
+
+// wtsLockState reads the lock state from a WTSINFOEXW buffer (Level 1):
+// Level (4 bytes), then WTSINFOEX_LEVEL1_W's SessionId, SessionState and
+// SessionFlags (4 bytes each). SessionFlags is WTS_SESSIONSTATE_LOCK (0),
+// WTS_SESSIONSTATE_UNLOCK (1) or WTS_SESSIONSTATE_UNKNOWN (-1) on Windows
+// 8 and later (Windows 7 swaps lock and unlock; privacy mode needs Windows
+// 10 anyway). known is false for a buffer it cannot read or an unknown
+// state. Here rather than in the Windows file so that it is tested
+// everywhere.
+func wtsLockState(b []byte) (locked, known bool) {
+	if len(b) < 16 || binary.LittleEndian.Uint32(b) != 1 {
+		return false, false
+	}
+	switch int32(binary.LittleEndian.Uint32(b[12:])) {
+	case 0:
+		return true, true
+	case 1:
+		return false, true
+	}
+	return false, false
 }

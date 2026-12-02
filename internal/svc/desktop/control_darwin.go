@@ -40,3 +40,5 @@ func lockScreen(ctx context.Context, _ captureSpec) error {
 func platformPrivacy() (privacyStart, string) {
 	return nil, "not available on macOS hosts yet"
 }
+
+func platformPrivacyBlocked() (code, why string) { return "", "" }

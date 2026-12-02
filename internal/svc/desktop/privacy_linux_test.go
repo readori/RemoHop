@@ -147,3 +147,25 @@ func TestPrivacyEndedHelloXvfb(t *testing.T) {
 		}
 	}
 }
+
+// Through a real session: a locked host refuses privacy mode with the
+// reason, and the client's switch stays off.
+func TestPrivacyRefusedWhileLockedXvfb(t *testing.T) {
+	startXvfb(t, 320, 240)
+	f := useFakeCover(t)
+	fakeBlocked(t)(PrivacyEndedLocked)
+	client, _ := peertest.Pair(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	sess, err := Open(ctx, client, Options{FPS: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	if err := sess.Privacy(ctx, true); err == nil || !strings.Contains(err.Error(), "locked") {
+		t.Fatalf("privacy on while locked: %v", err)
+	}
+	if f.isUp() {
+		t.Fatal("the cover went up on a locked host")
+	}
+}

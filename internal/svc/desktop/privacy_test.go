@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -413,6 +414,88 @@ func TestPrivacySessionEnd(t *testing.T) {
 	} {
 		if got := privacySessionEnd(ev); got != want {
 			t.Errorf("event %#x: %v, want %v", ev, got, want)
+		}
+	}
+}
+
+// fakeBlocked makes privacyBlocked report code (with its reason) for the
+// rest of the test; "" for not blocked.
+func fakeBlocked(t *testing.T) func(code string) {
+	t.Helper()
+	old := privacyBlocked
+	var mu sync.Mutex
+	cur := ""
+	privacyBlocked = func() (string, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if cur == "" {
+			return "", ""
+		}
+		return cur, privacyBlockedWhy(cur)
+	}
+	t.Cleanup(func() { privacyBlocked = old })
+	return func(code string) { mu.Lock(); cur = code; mu.Unlock() }
+}
+
+// Switching privacy on while the host is already locked, or on a secure
+// screen, is refused with the reason, and nothing goes up; once the host is
+// back on its desktop it works.
+func TestPrivacyRefusedWhileLocked(t *testing.T) {
+	f := useFakeCover(t)
+	block := fakeBlocked(t)
+	h, _, _ := inputSession(t)
+	for code, want := range map[string]string{PrivacyEndedLocked: "locked", PrivacyEndedSecure: "secure screen"} {
+		block(code)
+		err := h.hostControl(Control{Type: ctlPrivacy, On: true})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s: privacy on: %v", code, err)
+		}
+		if ups, _ := f.counts(); ups != 0 || privacy.holds(h) {
+			t.Fatalf("%s: the cover went up", code)
+		}
+	}
+	block("")
+	if err := h.hostControl(Control{Type: ctlPrivacy, On: true}); err != nil {
+		t.Fatalf("after unlocking: %v", err)
+	}
+	if !f.isUp() {
+		t.Fatal("the cover did not go up after unlocking")
+	}
+	// A second session joining the cover that is already up is refused
+	// too while the host is locked (the platform is ending the cover).
+	block(PrivacyEndedLocked)
+	other := new(int)
+	if err := privacy.set(other, true, nil); err == nil || privacy.holds(other) {
+		t.Fatalf("joining while locked: %v", err)
+	}
+	block("")
+	privacy.release(h)
+}
+
+// The lock state as WTSQuerySessionInformation(WTSSessionInfoEx) gives it.
+func TestWTSLockState(t *testing.T) {
+	info := func(level uint32, flags int32) []byte {
+		b := make([]byte, 16)
+		binary.LittleEndian.PutUint32(b, level)
+		binary.LittleEndian.PutUint32(b[4:], 1) // SessionId
+		binary.LittleEndian.PutUint32(b[8:], 0) // SessionState: WTSActive
+		binary.LittleEndian.PutUint32(b[12:], uint32(flags))
+		return b
+	}
+	for _, c := range []struct {
+		name          string
+		b             []byte
+		locked, known bool
+	}{
+		{"locked", info(1, 0), true, true},
+		{"unlocked", info(1, 1), false, true},
+		{"unknown", info(1, -1), false, false},
+		{"other level", info(2, 0), false, false},
+		{"short", info(1, 0)[:12], false, false},
+		{"empty", nil, false, false},
+	} {
+		if l, k := wtsLockState(c.b); l != c.locked || k != c.known {
+			t.Errorf("%s: locked %v known %v", c.name, l, k)
 		}
 	}
 }

@@ -97,3 +97,5 @@ func platformPrivacy() (privacyStart, string) {
 	return nil, "not supported on Linux hosts: whatever covers the physical screen is also what gets captured, " +
 		"and blocking the local keyboard and mouse would also block the viewer's own input"
 }
+
+func platformPrivacyBlocked() (code, why string) { return "", "" }

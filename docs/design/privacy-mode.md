@@ -110,8 +110,13 @@ host's session locks, privacy mode ends, for every session that holds it:
 
 The same goes for any secure screen: Ctrl+Alt+Del and UAC prompts switch
 the input desktop away from the user's (Default) to Winlogon, where local
-input must never be blocked. Switching privacy mode on while the host is on
-a secure screen is refused with that reason. An `ended` from a cover that
+input must never be blocked. Switching privacy mode on while the host is
+locked or on a secure screen is refused with that reason (`privacyBlocked`,
+asked for every "on", also by a session joining a cover that is up). The
+second hardware test found that this needs the lock state itself, not just
+the desktop: on Windows 10 and 11 the lock screen (LockApp) can stay on the
+Default desktop, and the lock event had fired before privacy mode was
+switched on, so neither saw the lock. An `ended` from a cover that
 is already gone (the hub counts covers) is ignored.
 
 The platform part is one function that puts the cover up and returns the
@@ -143,10 +148,13 @@ display.
   hook and stays available to the person at the computer.
 - The session's lock, log-off and console disconnects arrive as
   `WM_WTSSESSION_CHANGE` (`WTSRegisterSessionNotification` on the cover
-  window) and end privacy mode (`locked`). A timer checks the input desktop
-  every 250 ms as a second line: anything but Default (the lock screen,
-  Ctrl+Alt+Del, UAC) ends it too (`secure`), and so does whichever of the
-  two comes first.
+  window) and end privacy mode (`locked`). A timer every 250 ms is the
+  second line, and the same check refuses switching on: the session's lock
+  state (`WTSQuerySessionInformation` with `WTSSessionInfoEx`,
+  `WTS_SESSIONSTATE_LOCK`; the meaning of the flag is swapped on Windows 7,
+  which privacy mode does not support) ends it as `locked`, and an input
+  desktop other than Default (the sign-in screen, Ctrl+Alt+Del, UAC) as
+  `secure`. Whichever comes first ends it.
 
 The cover is not built on the desktop app's "connected" banner
 (`internal/desktop/assets/overlay.html`, a web view window the app opens
