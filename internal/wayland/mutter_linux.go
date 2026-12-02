@@ -8,6 +8,7 @@ import (
 	"math"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -127,6 +128,7 @@ type MutterSession struct {
 	endOnce sync.Once
 	mu      sync.Mutex
 	err     error
+	matches [][]dbus.MatchOption
 }
 
 // ErrEnded is the error of a session the desktop ended: the user stopped
@@ -136,25 +138,27 @@ var ErrEnded = errors.New("the screen sharing was stopped on the host")
 // StartMutter starts a remote desktop session that records what cap
 // asks for, and waits until its PipeWire stream is there. GNOME shows its
 // screen sharing indicator while the session runs.
+//
+// Give each session a connection of its own and close it after the
+// session: Mutter refuses to stop a session that never started, so what a
+// failed start left behind in the compositor ends only with the connection.
 func StartMutter(ctx context.Context, c *dbus.Conn, cap Capture) (s *MutterSession, err error) {
 	s = &MutterSession{c: c, sig: make(chan *dbus.Signal, 16), done: make(chan struct{})}
 	c.Signal(s.sig)
 	defer func() {
 		if err != nil {
-			c.RemoveSignal(s.sig)
+			s.unwatch()
 		}
 	}()
-	for _, m := range []dbus.MatchOption{
-		dbus.WithMatchInterface(mutterSC + ".Stream"),
-		dbus.WithMatchInterface(mutterRD + ".Session"),
+	for _, m := range [][]dbus.MatchOption{
+		{dbus.WithMatchInterface(mutterSC + ".Stream")},
+		{dbus.WithMatchInterface(mutterRD + ".Session")},
+		{dbus.WithMatchInterface("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, mutterRD)},
 	} {
-		if err := c.AddMatchSignalContext(ctx, m); err != nil {
+		if err := c.AddMatchSignalContext(ctx, m...); err != nil {
 			return nil, fmt.Errorf("watch the compositor: %w", err)
 		}
-	}
-	if err := c.AddMatchSignalContext(ctx, dbus.WithMatchInterface("org.freedesktop.DBus"),
-		dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, mutterRD)); err != nil {
-		return nil, fmt.Errorf("watch the compositor: %w", err)
+		s.matches = append(s.matches, m)
 	}
 
 	var rdPath dbus.ObjectPath
@@ -203,7 +207,10 @@ func StartMutter(ctx context.Context, c *dbus.Conn, cap Capture) (s *MutterSessi
 		select {
 		case <-ctx.Done():
 			return nil, fmt.Errorf("the compositor did not offer the screen's stream: %w", ctx.Err())
-		case sg := <-s.sig:
+		case sg, ok := <-s.sig:
+			if !ok {
+				return nil, errors.New("the session bus connection closed")
+			}
 			if end := s.ending(sg); end != nil {
 				return nil, end
 			}
@@ -219,9 +226,15 @@ func StartMutter(ctx context.Context, c *dbus.Conn, cap Capture) (s *MutterSessi
 	params, _ := p.Value().(map[string]dbus.Variant)
 	s.info.X, s.info.Y = pair(params["position"])
 	s.info.Width, s.info.Height = pair(params["size"])
-	if s.info.Width == 0 && !cap.Area.Empty() {
-		s.info.Width, s.info.Height = cap.Area.Dx(), cap.Area.Dy()
-		s.info.X, s.info.Y = cap.Area.Min.X, cap.Area.Min.Y
+	if !cap.Area.Empty() {
+		// Mutter publishes no position for an area stream (only some
+		// versions do), and may leave out the size.
+		if _, has := params["position"]; !has {
+			s.info.X, s.info.Y = cap.Area.Min.X, cap.Area.Min.Y
+		}
+		if s.info.Width == 0 {
+			s.info.Width, s.info.Height = cap.Area.Dx(), cap.Area.Dy()
+		}
 	}
 	go s.watch()
 	return s, nil
@@ -279,9 +292,18 @@ func (s *MutterSession) end(err error) {
 		s.mu.Lock()
 		s.err = err
 		s.mu.Unlock()
-		s.c.RemoveSignal(s.sig)
+		s.unwatch()
 		close(s.done)
 	})
+}
+
+// unwatch removes the session's signal channel and match rules from the
+// connection.
+func (s *MutterSession) unwatch() {
+	s.c.RemoveSignal(s.sig)
+	for _, m := range s.matches {
+		s.c.RemoveMatchSignal(m...)
+	}
 }
 
 // Stream is the recorded stream.
@@ -309,8 +331,14 @@ func (s *MutterSession) Close() error {
 	// End first: Stop makes Mutter send Closed, which must not read as the
 	// desktop ending the session.
 	s.end(nil)
-	return s.rd.Call(mutterRD+".Session.Stop", 0).Err
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	defer cancel()
+	return s.rd.CallWithContext(ctx, mutterRD+".Session.Stop", 0).Err
 }
+
+// callTimeout bounds each call to the compositor after the start, so that
+// a compositor that hangs cannot block input or Close for ever.
+const callTimeout = 5 * time.Second
 
 func (s *MutterSession) notify(method string, args ...any) error {
 	select {
@@ -321,7 +349,9 @@ func (s *MutterSession) notify(method string, args ...any) error {
 		return errors.New("the remote desktop session is closed")
 	default:
 	}
-	if err := s.rd.Call(mutterRD+".Session."+method, 0, args...).Err; err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	defer cancel()
+	if err := s.rd.CallWithContext(ctx, mutterRD+".Session."+method, 0, args...).Err; err != nil {
 		return fmt.Errorf("%s: %w", method, err)
 	}
 	return nil
@@ -344,6 +374,9 @@ func (s *MutterSession) Button(code int32, down bool) error {
 // Wheel turns the wheel by steps notches on axis (AxisVert, AxisHoriz);
 // positive steps scroll down or right.
 func (s *MutterSession) Wheel(axis uint32, steps int32) error {
+	if steps == 0 {
+		return nil // Mutter refuses 0 ("Invalid axis steps value")
+	}
 	return s.notify("NotifyPointerAxisDiscrete", axis, steps)
 }
 
