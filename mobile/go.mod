@@ -12,6 +12,7 @@ require (
 	filippo.io/cpace v0.0.0-20210101143347-24d601e2e469 // indirect
 	github.com/creack/pty v1.1.24 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
+	github.com/godbus/dbus/v5 v5.1.0 // indirect
 	github.com/gtank/ristretto255 v0.1.2 // indirect
 	github.com/hanwen/go-fuse/v2 v2.12.1 // indirect
 	github.com/jezek/xgb v1.3.1 // indirect
