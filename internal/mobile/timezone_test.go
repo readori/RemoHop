@@ -1,6 +1,9 @@
 package mobile
 
 import (
+	"fmt"
+	"os"
+	"os/exec"
 	"testing"
 	"time"
 )
@@ -36,11 +39,22 @@ func TestZoneFor(t *testing.T) {
 	}
 }
 
+// TestSetTimeZone runs SetTimeZone in a child process of the test binary:
+// it sets time.Local, which the apps do before anything runs, but in this
+// process goroutines left by other tests read the time meanwhile (a data
+// race under -race).
 func TestSetTimeZone(t *testing.T) {
-	old := time.Local
-	t.Cleanup(func() { time.Local = old })
-	SetTimeZone("", 9*3600)
-	if _, off := time.Now().Zone(); off != 9*3600 {
-		t.Fatalf("local offset %d after SetTimeZone", off)
+	if os.Getenv("REMOHOP_TZ_CHILD") == "1" {
+		SetTimeZone("", 9*3600)
+		if _, off := time.Now().Zone(); off != 9*3600 {
+			fmt.Printf("local offset %d after SetTimeZone\n", off)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSetTimeZone$")
+	cmd.Env = append(os.Environ(), "REMOHOP_TZ_CHILD=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
 }
