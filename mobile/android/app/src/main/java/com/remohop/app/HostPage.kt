@@ -255,7 +255,11 @@ class HostPage(
     private fun statusText(s: HostState) = when (s.status) {
         HostState.Status.OFF -> str(R.string.hm_status_off)
         HostState.Status.STARTING -> str(R.string.hm_status_starting)
-        HostState.Status.READY -> str(R.string.hm_status_ready)
+        HostState.Status.READY -> str(when (s.admission) {
+            HostState.Admission.ASKS -> R.string.hm_status_ready
+            HostState.Admission.READMITS -> R.string.hm_status_ready_readmit
+            HostState.Admission.SHARING_ENDED -> R.string.hm_status_ready_ended
+        })
         HostState.Status.OFFLINE -> str(R.string.hm_status_offline)
         HostState.Status.NO_SERVER -> str(R.string.hm_status_no_server)
         HostState.Status.ERROR -> str(R.string.hm_status_error, s.error.take(200))
