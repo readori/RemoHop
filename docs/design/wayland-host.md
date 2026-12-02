@@ -128,10 +128,9 @@ input arguments. On Wayland the producer is the GStreamer pipeline above,
 which writes the same raw NV12 to stdout:
 
 ```
-gst-launch-1.0 -q pipewiresrc [fd=3] path=<node> keepalive-time=<period ms>
-  always-copy=true ! videoconvert ! videorate !
-  video/x-raw,format=NV12,colorimetry=<hubColor's>,framerate=<fps>/1 !
-  fdsink fd=1
+gst-launch-1.0 -q pipewiresrc [fd=3] path=<node> keepalive-time=<ms>
+  always-copy=true ! videoconvert !
+  video/x-raw,format=NV12,colorimetry=<hubColor's> ! fdsink fd=1
 ```
 
 - `captureHub.start` takes the producer's command line instead of building
@@ -139,8 +138,13 @@ gst-launch-1.0 -q pipewiresrc [fd=3] path=<node> keepalive-time=<period ms>
   Matroska timestamps stay as they are. Item 2 (ScreenCaptureKit, #237)
   changes the same spot, so the two share one small refactor: a producer is
   "something that writes NV12 frames of a known size at a known rate".
-- `keepalive-time` and `videorate` give the steady rate the session
-  encoders expect. The hub needs no repeat logic for Wayland.
+- **Pacing.** Mutter, like ScreenCaptureKit, sends a frame only when the
+  screen changes. The hub repeats the last frame at each session's period,
+  which #237 needs too; the shared refactor PR adds it. So the pacing is in
+  one place, and frames keep the hub's read-time stamps. The pipeline has no
+  `videorate`. `keepalive-time` (a few periods) stays as a safety net, so a
+  still screen never looks like a stalled capture. The prototype showed
+  that `keepalive-time` with `videorate` alone also gives a steady 30 fps.
 - The colorimetry is fixed to the hub's (`hubColor`, limited range), so the
   sessions label the frames as on macOS.
 - The pointer is drawn in (`cursor-mode` 1). `captureSpec.noCursor` stays
@@ -153,6 +157,10 @@ gst-launch-1.0 -q pipewiresrc [fd=3] path=<node> keepalive-time=<period ms>
   `audio_linux.go` names pipewire-pulse.
 - `Done` ends the hub's run with "the screen sharing was stopped on the
   host", so the session shows why.
+- **Monitor changes.** When the user changes the scale, the resolution or
+  the layout during a session, `DisplayConfig` sends `MonitorsChanged`. The
+  host then ends the Mutter session and starts a new one with the new size,
+  as `screenChanged` restarts the capture on macOS.
 
 ### Input
 
@@ -175,13 +183,36 @@ A Wayland `hostInjector` behind the existing `injector` interface
   (`RemoteDesktop.Session.EnableClipboard`, `SetSelection`,
   `SelectionWrite`; the portal has the same in
   `org.freedesktop.portal.Clipboard`) is set to the text, then Ctrl+V is
-  sent, and the old clipboard is put back. This is the one behaviour that
-  differs from X11, and it is said in the text box's hint on a Wayland host.
+  sent.
+  - The old clipboard is put back only after the target has read the pasted
+    text (the `SelectionTransfer` for it was served), or after a timeout of
+    a second. Putting it back right after Ctrl+V would race the paste.
+  - Terminals paste with Ctrl+Shift+V, not Ctrl+V. The text box's hint on a
+    Wayland host says that characters outside the keyboard layout are
+    pasted, and may not arrive in a terminal.
+  - A clipboard manager keeps what was pasted. Text the layout can type
+    never goes through the clipboard, so a password made of the layout's
+    characters is typed key by key, as on X11.
+  This is the one behaviour that differs from X11.
 - `ReleaseAll` and `close` release held keys and buttons, then end the
   session.
 
 The same Mutter clipboard calls can later give the clip service a Wayland
 backend without `wl-clipboard`. That is outside this design.
+
+### Sound
+
+Sound does not depend on the display server. `audio_linux.go` records the
+PulseAudio or pipewire-pulse monitor of the default output, which works the
+same on a Wayland session. It is unchanged.
+
+### Out of scope
+
+- The login screen (GDM): no user session runs there.
+- Unattended hosts before anyone logs in, and hosts run as a system
+  service: Mutter's API and the portal are on the logged-in user's session
+  bus. A host started in the user's session (autostart, or a systemd user
+  unit) works, including on the lock screen if risk 3 holds.
 
 ### Choosing the backend
 
@@ -204,10 +235,11 @@ backend without `wl-clipboard`. That is outside this design.
    GNOME version restricts it, that version uses the portal.
 2. **Scaling.** With 200 % or fractional scaling, check what size the
    stream has and which coordinates `NotifyPointerMotionAbsolute` takes
-   (stream pixels or logical pixels).
+   (stream pixels or logical pixels). Also change the scale and the layout
+   while a session runs, and check that the restart on `MonitorsChanged`
+   gives the new size.
 3. **Lock screen.** Whether the stream shows the lock screen and input can
-   unlock it (gnome-remote-desktop users do this). The login screen (GDM)
-   is out of scope: no user session runs there.
+   unlock it (gnome-remote-desktop users do this).
 4. **CPU.** BGRx to NV12 in `videoconvert` at 1080p60 and 4K30, against
    x11grab on the same machine (`remohop desktop --bench`). If it costs too
    much, ask the stream for NV12 or DMA-BUF later.
