@@ -255,9 +255,12 @@
   SD.bannerPassMs = 8000;
   SD.banner = (key, vars, bad) => banner(key, vars, bad);
   let bannerTimer = 0;
-  function banner(key, vars, bad) {
+  // about is the key of the session the banner speaks of, if it speaks of
+  // one: another session coming on screen takes it away (selectConn).
+  function banner(key, vars, bad, about) {
     const b = $('banner');
     I.say(b, key, vars); b.hidden = !key; b.classList.toggle('bad', !!bad);
+    b.dataset.about = (key && about) || '';
     clearTimeout(bannerTimer);
     if (key && !bad && passingNotices.has(key)) {
       bannerTimer = setTimeout(() => { if (b.getAttribute('data-i18n') === key) banner(null); }, SD.bannerPassMs);
@@ -416,7 +419,7 @@
           if (p) pickPeer(p); else { $('target').value = embedTarget; $('hostpass').focus(); }
         }
       }
-    } else if (st.conns.length) selectConn(st.conns[0].key); else showConnect();
+    } else showNext();
     bgCheck();
     // One heartbeat, however often the user logs in again or retries.
     if (!heartbeatTimer) heartbeatTimer = setInterval(heartbeat, 15000);
@@ -592,7 +595,7 @@
       callTabs('hide');
       banner('sess.ended', {target: old}, true);
       if (embed) { embedFollow(); showConnect(); return; }
-      if (st.conns.length) selectConn(st.conns[0].key); else showConnect();
+      showNext();
       return;
     }
     if (st.cur) {
@@ -619,8 +622,8 @@
     const prev = c ? (connStates[c.key] || 'connected/' + (c.reconnects || 0)) : '';
     if (c) connStates[c.key] = now;
     if (c && now !== prev) {
-      if (state === 'reconnecting') { callTabs('hide'); banner('sess.reconnecting', {target: c.target}, false); }
-      else if (state === 'waiting_approval') { callTabs('hide'); banner('sess.reapproval', {target: c.target}, false); }
+      if (state === 'reconnecting') { callTabs('hide'); banner('sess.reconnecting', {target: c.target}, false, c.key); }
+      else if (state === 'waiting_approval') { callTabs('hide'); banner('sess.reapproval', {target: c.target}, false, c.key); }
       else if (state === 'failed') {
         // The open tab says the session is over, in its own place (the
         // Desktop tab: with Reconnect, never "connecting"), and why in the
@@ -630,13 +633,22 @@
         callTabs('hide');
         const why = c.error ? endVar(c.error) : '';
         if (t && SD.tabs[t] && SD.tabs[t].ended) SD.tabs[t].ended(c.key, c.error && {code: c.error.code, message: why || c.error.message});
-        if (c.error && c.error.code === 'host_disconnected') banner('sess.hostended', {target: c.target}, true);
-        else banner('sess.lost', {target: c.target, msg: why}, true);
+        endBanner(c, why);
       }
       else { banner(null); if (!$('workspace').hidden) showTab(load('sd.tab') || 'desktop'); }
     }
     if (state !== 'connected' && state !== 'failed' && !fastPoll) fastPoll = setTimeout(() => { fastPoll = null; heartbeat(); }, 2000);
   }
+
+  // endBanner says that session c is over, and why.
+  function endBanner(c, why) {
+    if (c.error && c.error.code === 'host_disconnected') banner('sess.hostended', {target: c.target}, true, c.key);
+    else banner('sess.lost', {target: c.target, msg: why === undefined ? (c.error ? endVar(c.error) : '') : why}, true, c.key);
+  }
+  // Banners that say a session ended: a new connection attempt is newer
+  // news, and how it ends shows under the form (a refusal was hidden
+  // behind "the other side disconnected"; phone test).
+  const endNotices = new Set(['sess.bgended', 'sess.ended', 'sess.hostended', 'sess.lost']);
 
   // ---- connecting ----
   let attemptId = null, polling = false;
@@ -715,7 +727,7 @@
     const fixed = normTarget($('target').value);
     if (fixed !== $('target').value) $('target').value = fixed;
     I.plain($('connerr'), ''); I.say($('connstatus'), 'connect.connecting');
-    if ($('banner').getAttribute('data-i18n') === 'sess.bgended') banner(null);
+    if (endNotices.has($('banner').getAttribute('data-i18n'))) banner(null);
     $('connectbtn').disabled = true; $('cancelconn').hidden = false;
     // Pairing needs a password login; with none (a paired host) there is nothing to remember.
     const body = {target: $('target').value, password: $('hostpass').value, pair: $('pair').checked && $('hostpass').value !== ''};
@@ -834,6 +846,14 @@
     if (c.relayed) I.sayAttr(pb, 'title', 'path.relayed.title'); else I.sayAttr(pb, 'title', 'path.via', {path});
   }
 
+  // showNext shows a session that is still there, else the host list: not
+  // one that is over (after leaving a phone's session the page went back to
+  // an older host's ended session and showed its end; phone test). An
+  // ended session stays on the host list, where a tap connects again.
+  function showNext() {
+    const next = st.conns.find(x => x.state !== 'failed');
+    if (next) selectConn(next.key); else showConnect();
+  }
   function selectConn(key) {
     const c = st.conns.find(x => x.key === key);
     if (!c) return;
@@ -847,7 +867,11 @@
     showPath(c);
     // The first-connection notice is news once, when the session opens: not
     // again each time the user comes back to it from the host list.
-    if (c.new_host && !firstKeyShown.has(key)) { firstKeyShown.add(key); banner('sess.firstkey', {fp: c.host_fingerprint || ''}, false); }
+    // What the banner said of another session is not about this one.
+    const about = $('banner').dataset.about;
+    if (about && about !== key) banner(null);
+    if (c.new_host && !firstKeyShown.has(key)) { firstKeyShown.add(key); banner('sess.firstkey', {fp: c.host_fingerprint || ''}, false, key); }
+    else if (c.state === 'failed') endBanner(c);
     else clearPassing();
     // Its state as of now, for followState: a drop that is over before the
     // next look (a phone lets the device straight back in) is still a
@@ -877,7 +901,7 @@
     callTabs('hide'); st.cur = null;
     try { await SD.api('POST', 'disconnect', {c: k}); } catch (e) { /* ignore */ }
     refreshConns((await SD.json('GET', 'connections')).conns);
-    if (st.conns.length) selectConn(st.conns[0].key); else showConnect();
+    showNext();
   });
 
   function teardownAll() { callTabs('hide'); st.cur = null; st.conns = []; }
