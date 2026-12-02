@@ -377,8 +377,14 @@ func TestPersistentRestoresOpenSessions(t *testing.T) {
 	if code := c2.jsonCall("POST", "api/v1/disconnect", map[string]string{"c": host}, nil); code != 200 {
 		t.Fatalf("disconnect: %d", code)
 	}
-	time.Sleep(50 * time.Millisecond)
-	if b, _ := os.ReadFile(filepath.Join(dir, openSessionsFile)); strings.Contains(string(b), "host.test") {
-		t.Fatalf("after disconnecting: %s", b)
+	// As above, the session's goroutine rewrites the list as it ends.
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(dir, openSessionsFile))
+		if !strings.Contains(string(b), "host.test") {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("after disconnecting: %s", b)
+		}
 	}
 }
