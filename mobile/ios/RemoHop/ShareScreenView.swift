@@ -66,6 +66,12 @@ struct ShareScreenView: View {
                         Label(L("Stop sharing"), systemImage: "stop.circle")
                     }
                 }
+            } footer: {
+                // The system's card stays in front after the start, and on
+                // recent iOS the app cannot close it (BroadcastPicker.closeSheet).
+                if !live && b.available {
+                    Text(L("Once sharing starts, tap outside the system's Screen Sharing card to come back here."))
+                }
             }
             if live || b.available {
                 Section {
@@ -166,9 +172,9 @@ struct ShareScreenView: View {
         .onAppear { b.appear(); loadHints() }
         .onDisappear { b.disappear(); revealed = false }
         .onChange(of: scenePhase) { p in if p != .active { revealed = false } }
-        // Once sharing has started, close the system's broadcast sheet, so
-        // the page shows the ID, the password and the requests instead of
-        // the sheet staying in front until it is swiped away.
+        // Once sharing has started, close the system's broadcast sheet where
+        // the app can (it presented it), so the page shows the ID, the
+        // password and the requests instead of the sheet staying in front.
         .onChange(of: live) { now in if now { BroadcastPicker.closeSheet() } }
     }
 
@@ -550,10 +556,16 @@ enum BroadcastPicker {
 }
 
 extension BroadcastPicker {
-    /// Closes the system's broadcast sheet if it is in front. The picker
-    /// presents it from the app's window; it stays open after Start
-    /// Broadcast (showing Stop Broadcast) until the user swipes it away.
-    /// Only that sheet is closed: nothing of the app's own.
+    /// Closes the system's broadcast sheet if the app presented it. On older
+    /// iOS the picker presents it from the app's window, and it stays open
+    /// after Start Broadcast (showing Stop Broadcast) until the user swipes
+    /// it away. Only that sheet is closed: nothing of the app's own.
+    ///
+    /// On iOS 27 (TestFlight 1.0.4 on two iPhones) the card is SpringBoard's
+    /// ("Screen Sharing", with a timer and Stop Sharing): it is not among
+    /// the app's view controllers, no public API closes it, and it goes when
+    /// the user taps outside it. The page says so before the start, and the
+    /// diagnostics say which case this was.
     @MainActor
     static func closeSheet() {
         let roots = UIApplication.shared.connectedScenes
@@ -571,6 +583,7 @@ extension BroadcastPicker {
                 vc = next
             }
         }
+        Diag.log("screen sharing: the broadcast card is not the app's (the system shows it); it stays until tapped outside")
     }
 
     /// Whether vc is ReplayKit's picker sheet (its class is private, named
