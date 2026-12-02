@@ -10,6 +10,9 @@ var errNoVT = errors.New("VideoToolbox is a macOS encoder")
 
 func vtListed() bool { return false }
 
+// noFFmpegScreen: only macOS shares the screen without ffmpeg.
+func noFFmpegScreen() bool { return false }
+
 func vtTestEncode(hevc, tenBit bool) error { return errNoVT }
 
 func (h *hostSession) startVT(overlap bool) error { return errNoVT }

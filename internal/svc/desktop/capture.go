@@ -62,6 +62,10 @@ type captureSpec struct {
 	// vt_session_darwin.go): it takes NV12 frames of the capture's size
 	// from the subscription until it calls release.
 	frames func(fps int, cursor bool) (sub *hubSub, release func(), err error)
+	// framesFrom names what frames captures ("avfoundation",
+	// "screencapturekit") for logs: input then describes the pipe the hub
+	// hands an ffmpeg encoder, which in-process encoders never see.
+	framesFrom string
 	// launch, when set, starts the encoder instead of this process: the
 	// Windows service starts it in the console session, where the screen
 	// can be duplicated (capture_session_windows.go). It returns the
