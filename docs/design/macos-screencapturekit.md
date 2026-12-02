@@ -1,6 +1,7 @@
 # macOS host: ScreenCaptureKit for the picture and the system sound
 
-Status: proposal. No code yet. Item 2 of the list of gaps against other
+Status: proposal; the spike passed risks 1 and 2 (see
+[What the spike measured](#what-the-spike-measured-2026-12-01)). Item 2 of the list of gaps against other
 remote desktop apps. Item 3 (VideoToolbox encoding without ffmpeg) builds on
 it and gets its own design; see [Later: item 3](#later-item-3).
 
@@ -163,7 +164,7 @@ source. macOS reuses all of it:
 - **Phase 2, default `sck`** on macOS 12.3+ (sound on 13+), once the tests
   below pass. `avfoundation` stays as the fallback flag, with the same role
   `REMOHOP_MAC_DIRECT_CAPTURE` has for the hub.
-- `remohop desktop --check` and the session's Stats say which capture and
+- `remohop doctor` and the session's Stats say which capture and
   which sound source run.
 - When SCK fails to start (old macOS, an error from `getShareableContent`),
   the host logs why and uses AVFoundation for that session.
@@ -202,6 +203,41 @@ source. macOS reuses all of it:
 5. **CPU and latency** versus avfoundation through `remohop desktop --bench`
    on the same Mac: capture time and end-to-end delay from the Stats.
 
+### What the spike measured (2026-12-01)
+
+A 300-line Go program, `CGO_ENABLED=0`, purego v0.11.3, on the owner's Mac
+mini (macOS 27.2, one 1920×1080 display), while the owner's host had no
+session:
+
+- **It works through purego.** `SCShareableContent` answered and the stream
+  started in about 100–200 ms. `RemoHopSCKOutput` received both outputs
+  although the runtime had no `SCStreamOutput` or `SCStreamDelegate` protocol
+  objects to declare (`objc.GetProtocol` returned nil). SCK does not require
+  the declared conformance; the class needs only the two methods.
+- **Picture:** 54 frames a second with pixels at 60 fps requested while the
+  screen changed, plus frames without a pixel buffer while it did not (19 in
+  10 s; 120 in 9 s on a mostly still screen). `420v`, two planes, `bytesPerRow`
+  1920 for both at this width. Copying a 1080p NV12 frame out of the buffer:
+  0.3–0.44 ms on average, 1.2 ms at most.
+- **Sound:** 48 kHz, 2 channels, 32-bit float, non-interleaved (flags
+  `0x29`), about 960 frames per buffer. 10 s of capture gave 480,960 frames:
+  SCK keeps delivering (silent) buffers while nothing plays, so there were
+  no gaps. `loopbackTimeline` stays for robustness.
+- **Start and stop:** 50 cycles of a 2×2, 1 fps stream with sound, reusing
+  the one class and the two completion blocks: 50/50 started and stopped, Go
+  heap flat at 4 MB. In purego v0.11.3, `NewBlock` keeps one callback layout
+  per Go function type (`theBlocksCache.getLayout`), so a new block of a known
+  type does not take a new slot; but each block must be released, and
+  `RegisterClass` and `NewIMP` take slots every time, so the rule above stands.
+- **Next to AVFoundation (risk 2): they coexist.** With an ffmpeg avfoundation
+  capture of the same display running in another process, started first or
+  second, ffmpeg kept 30 fps and the SCK stream kept getting frames. So an
+  orphaned AVFoundation capture cannot block an SCK host (the 2026-12-01
+  incident).
+- **Not measured yet:** the periodic re-confirmation (risk 3, needs days),
+  the lock screen (risk 4), CPU and latency against avfoundation (risk 5).
+  No permission prompt appeared during these runs.
+
 ## Tests
 
 - Unit tests on every OS (no Mac needed): the plane copy with padded
@@ -219,7 +255,12 @@ source. macOS reuses all of it:
 
 ## Steps
 
-1. The spike (risk 1 and 2). Its numbers go back into this document.
+1. The spike (risk 1 and 2): done, see above.
+   Before step 3, one small refactor shared with item 4 (the Wayland host,
+   #238), which changes the same place: the hub's producer becomes an
+   interface (something that writes NV12 frames of a fixed size at a rate),
+   with the avfoundation ffmpeg as its first implementation. Whichever
+   session gets there first writes it, and the other reviews.
 2. Sound first: `sckAudioFeed` with its own small stream. It is the biggest
    gain for users (a Mac host has no sound today) and touches no video code.
 3. The picture through the hub, behind `REMOHOP_MAC_CAPTURE=sck`.
