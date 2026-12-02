@@ -14,7 +14,8 @@
       'tab.connect': 'Connect', 'tab.computer': 'This computer', 'tab.settings': 'Settings',
       'tab.home': 'Home', 'tab.sessions': 'Sessions', 'nav.main': 'Main menu', 'nav.open': 'Open computers',
       'nav.collapse': 'Collapse the sidebar', 'nav.expand': 'Expand the sidebar',
-      'me.title': 'This computer', 'me.off': 'Not reachable', 'me.on': 'Reachable', 'wiz.eyebrow': 'First start',
+      'me.title': 'This computer', 'me.off': 'Not reachable', 'me.on': 'Reachable', 'me.viewer': 'Connects to others', 'me.viewer.noserver': 'Connects by address',
+      'set.more': 'More settings', 'set.more.note': 'Server key, this device\'s name, diagnostic logs', 'wiz.eyebrow': 'First start',
       'in.offnote': "Switch on to show this computer's ID and a password to give to whoever helps you.",
       'qc.title': 'Quick connect', 'qc.recent': 'Recently seen', 'qc.all': 'All saved computers', 'qc.none': 'Computers you connect to appear here.',
       'kpi.live': 'Connected now', 'kpi.live.s0': 'Nobody is connected', 'kpi.live.s': 'Control {c} · Files {f}',
@@ -129,7 +130,8 @@
       'tab.connect': '连接', 'tab.computer': '这台电脑', 'tab.settings': '设置',
       'tab.home': '首页', 'tab.sessions': '会话', 'nav.main': '主菜单', 'nav.open': '已打开的电脑',
       'nav.collapse': '收起侧栏', 'nav.expand': '展开侧栏',
-      'me.title': '这台电脑', 'me.off': '不可连接', 'me.on': '可连接', 'wiz.eyebrow': '首次启动',
+      'me.title': '这台电脑', 'me.off': '不可连接', 'me.on': '可连接', 'me.viewer': '可连接其他电脑', 'me.viewer.noserver': '按地址连接其他电脑',
+      'set.more': '更多设置', 'set.more.note': '服务器密钥、本机名称、诊断日志', 'wiz.eyebrow': '首次启动',
       'in.offnote': '打开后会显示这台电脑的 ID 和密码，把它们告诉帮你的人。',
       'qc.title': '快速连接', 'qc.recent': '最近在线', 'qc.all': '全部已保存的电脑', 'qc.none': '连接过的电脑会出现在这里。',
       'kpi.live': '当前连接', 'kpi.live.s0': '没有人连接', 'kpi.live.s': '控制 {c} · 文件 {f}',
@@ -519,6 +521,7 @@
     const want = !s.setup && wizLang !== null ? wizLang : s.lang;
     if ((want || sysLang()) !== lang || first) applyLang(want);
     $('bar').hidden = !s.setup;
+    document.body.classList.toggle('viewer', !!s.viewer);
     if (!s.setup) { for (const el of document.querySelectorAll('#main > .view')) el.hidden = el.id !== 'v-wizard'; renderWizard(); return; }
     // The app opens on Home, which has this computer's ID and password for
     // someone who is here to be helped and quick connect for everyone
@@ -527,12 +530,23 @@
     // Each part on its own: a part that fails must not keep the others,
     // above all a connection request's dialog, from showing. The error is
     // reported like any other script error.
-    for (const part of [renderComputer, renderSettings, renderRequests, renderQueue, () => { sampleActivity(); renderActivity(); }]) {
+    // A viewer (the iOS app on a Mac) is never connected to: nothing about
+    // incoming connections is there to show.
+    const parts = s.viewer ? [renderViewer, renderSettings] : [renderComputer, renderSettings, renderRequests, renderQueue, () => { sampleActivity(); renderActivity(); }];
+    for (const part of parts) {
       try { part(s); } catch (e) { reportLater(e); }
     }
     if (s.smoke && s.smoke !== lastSmoke) { lastSmoke = s.smoke; smokeView(s.smoke); }
   }
   let lastSmoke = '';
+  // The sidebar's foot of a viewer: this device, which reaches others by
+  // ID through the rendezvous server, or by address without one.
+  function renderViewer(s) {
+    const srv = s.server.mode !== 'none';
+    $('me-pres').className = 'pres' + (srv ? ' online' : '');
+    $('me-s').textContent = t(srv ? 'me.viewer' : 'me.viewer.noserver');
+    $('me').title = t('me.title') + ' · ' + $('me-s').textContent;
+  }
   function smokeView(v) {
     if (v.startsWith('open:')) openHost(v.slice(5)); else show(v);
   }
@@ -742,9 +756,11 @@
   }
   async function peerMenu(p) {
     const items = [{id: 'rename', label: t('p.rename')}];
-    if (p.wake) items.push({id: 'wake', label: t('p.wake')});
+    const viewer = S && S.viewer; // no Wake-on-LAN from the iOS app
+    if (p.wake && !viewer) items.push({id: 'wake', label: t('p.wake')});
     if (p.login === 'saved_password') items.push({id: 'showpw', label: t('p.showpw')}, {id: 'forgetpw', label: t('p.forgetpw')});
-    items.push({id: 'mac', label: t('p.mac')}, {id: 'forget', label: t('p.forget')});
+    if (!viewer) items.push({id: 'mac', label: t('p.mac')});
+    items.push({id: 'forget', label: t('p.forget')});
     const a = await sheet(peerTitle(p), items);
     try {
       if (a === 'rename') { const v = await ask(t('p.rename.t', {t: p.target}), t('p.name'), p.alias); if (v !== null) await api('peer/alias', {target: p.target, alias: v}); }
@@ -763,7 +779,7 @@
   // itself is only a hint, its key is checked when connecting.
   let lanHosts = null, lanErr = '', lanBusy = false;
   async function loadLAN() {
-    if (lanBusy || !S || !S.setup || view !== 'connect' || document.hidden) return;
+    if (lanBusy || !S || !S.setup || S.viewer || view !== 'connect' || document.hidden) return;
     lanBusy = true;
     try { const j = await api('lan', {}); lanHosts = j.hosts || []; lanErr = j.error || ''; renderLAN(); }
     catch (e) { /* keep the old list */ } finally { lanBusy = false; }
@@ -819,6 +835,12 @@
     openHost(p ? p.target : v, p ? peerTitle(p) : v);
   }
   $('connect-form').addEventListener('submit', ev => { ev.preventDefault(); connectTo($('target')); });
+  // The iOS app on a Mac (a viewer): its own Settings can open a saved
+  // computer here, or change the saved ones.
+  window.remohopDesk = {
+    connect: target => { const p = peers.find(x => x.target === String(target)); openHost(String(target), p ? peerTitle(p) : String(target)); },
+    peersChanged: () => loadPeers(true),
+  };
   $('qc-form').addEventListener('submit', ev => { ev.preventDefault(); connectTo($('qc-target')); });
 
   // ---- host tabs ----
@@ -1523,6 +1545,7 @@
   });
   $('set-lang').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) api('lang', {lang: b.dataset.lang}).catch(e => snack(errText(e))); });
   $('set-theme').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) api('theme', {theme: b.dataset.theme}).catch(e => snack(errText(e))); });
+  $('native-settings').addEventListener('click', () => api('native/settings').catch(e => snack(errText(e))));
   $('autostart').addEventListener('change', ev => api('autostart', {on: ev.target.checked}).catch(e => snack(errText(e))));
 
   // ---- show password ----

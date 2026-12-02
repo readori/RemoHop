@@ -1,5 +1,6 @@
 import AppIntents
 import Network
+import Remohopcore
 import SwiftUI
 import UIKit
 
@@ -84,8 +85,14 @@ struct RemoHopApp: App {
 /// App state shared by the web view and the native screens.
 @MainActor
 final class AppModel: ObservableObject {
-    /// The gateway URL with its token: handed to the web view only.
+    /// The page's URL with its token, handed to the web view only: the
+    /// gateway's page, or on a Mac the desktop app's (Core.desk).
     @Published private(set) var gatewayURL: URL?
+    /// On a Mac, the gateway's URL, which the desktop app's page shows in
+    /// its tabs (frames); the same as gatewayURL elsewhere.
+    private(set) var frameURL: URL?
+    /// Hears the desktop app's page on a Mac.
+    private let deskEvents = DeskEvents()
     /// Changes when the page must be loaded again (a new gateway).
     @Published private(set) var loadID = UUID()
     @Published var error: String?
@@ -117,11 +124,13 @@ final class AppModel: ObservableObject {
             showSettings = true
             return
         }
+        // The phone page's remohopMobile, or the desktop app's remohopDesk.
+        let page = "(window.remohopMobile || window.remohopDesk)"
         if let t = pendingConnect, let data = try? JSONEncoder().encode(t), let q = String(data: data, encoding: .utf8) {
             pendingConnect = nil
-            runOnPage?("window.remohopMobile && remohopMobile.connect && remohopMobile.connect(\(q))")
+            runOnPage?("\(page) && \(page).connect && \(page).connect(\(q))")
         } else {
-            runOnPage?("window.remohopMobile && remohopMobile.peersChanged && remohopMobile.peersChanged()")
+            runOnPage?("\(page) && \(page).peersChanged && \(page).peersChanged()")
         }
     }
 
@@ -136,6 +145,11 @@ final class AppModel: ObservableObject {
     private var lastPath: String?
 
     init() {
+        if Core.desk {
+            deskEvents.model = self
+            Core.setDeskListener(deskEvents)
+            Core.setDeskLanguage(DeskEvents.code(UserDefaults.standard.string(forKey: L10n.key)))
+        }
         ensureGateway()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let desc = path.status == .satisfied ? path.availableInterfaces.map(\.name).joined(separator: ",") : "none"
@@ -226,15 +240,23 @@ final class AppModel: ObservableObject {
         let device = AppInfo.modelIdentifier()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         gatewayQueue.async {
-            let result = Result { () throws -> URL in
+            let result = Result { () throws -> (URL, URL) in
                 try Core.initialize(deviceName: device, appVersion: version)
-                return try Core.gatewayURL()
+                // On a Mac the desktop app's page first: the gateway then
+                // starts allowing it to frame the gateway's page.
+                var page: URL?
+                if Core.desk { page = try Core.deskURL() }
+                let gateway = try Core.gatewayURL()
+                return (page ?? gateway, gateway)
             }
             Task { @MainActor in
                 switch result {
-                case .success(let url):
-                    if url != self.gatewayURL {
+                case .success(let (url, gateway)):
+                    // A new gateway (port or token) on a Mac: its tabs
+                    // frame the old one, so the page is loaded again too.
+                    if url != self.gatewayURL || gateway != self.frameURL {
                         self.gatewayURL = url
+                        self.frameURL = gateway
                         self.loadID = UUID()
                     }
                     self.error = nil
@@ -250,5 +272,42 @@ final class AppModel: ObservableObject {
     /// The app is going to the background: close the gateway's listener.
     func pauseGateway() {
         gatewayQueue.async { Core.pauseGateway() }
+    }
+}
+
+/// What the desktop app's page asks of the app on a Mac (internal/mobile,
+/// desk.go). The core calls on its own threads.
+final class DeskEvents: NSObject, RemohopcoreDeskListenerProtocol, @unchecked Sendable {
+    @MainActor weak var model: AppModel?
+
+    /// The core's language code for a stored AppLanguage: "" for the system's.
+    static func code(_ stored: String?) -> String {
+        switch AppLanguage(rawValue: stored ?? "") {
+        case .zh: return "zh"
+        case .en: return "en"
+        default: return ""
+        }
+    }
+
+    /// Chosen on the page: kept as the app's language (ContentView passes
+    /// it back to the core).
+    func deskLanguage(_ lang: String?) {
+        let value: AppLanguage = lang == "zh" ? .zh : lang == "en" ? .en : .system
+        Task { @MainActor in UserDefaults.standard.set(value.rawValue, forKey: L10n.key) }
+    }
+
+    /// RemoHop's own pages (the core only asks for those), in the browser.
+    func deskOpenURL(_ url: String?) {
+        guard let s = url, let u = URL(string: s), u.scheme == "https" else { return }
+        Task { @MainActor in UIApplication.shared.open(u) }
+    }
+
+    /// The app's own settings, over the page.
+    func deskOpenSettings() {
+        Task { @MainActor [weak self] in
+            guard let model = self?.model else { return }
+            model.settingsPage = nil
+            model.showSettings = true
+        }
     }
 }

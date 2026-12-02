@@ -15,6 +15,11 @@ import WebKit
 /// with ?lang=, and a change of the setting is passed to the running page
 /// (remohopMobile.setLang) without reloading it, so the sessions stay.
 ///
+/// On a Mac (Core.desk) the page is the desktop app's window instead,
+/// served by the core, and each computer open in it is a frame of the
+/// gateway's page; navigation is allowed to that page's origin and, in
+/// frames, to the gateway's.
+///
 /// The page is never left blank (see PageRecovery): a native cover (the
 /// logo, or "Try again") hides the web view until the page has loaded, and
 /// the page is loaded again when its content process died, a load failed or
@@ -64,12 +69,11 @@ struct GatewayWebView: UIViewRepresentable {
             config.dataDetectorTypes = []
             config.allowsInlineMediaPlayback = true
             let ucc = config.userContentController
-            if ProcessInfo.processInfo.isiOSAppOnMac {
-                // A Mac window with a mouse and a keyboard: the page keeps
-                // its desktop layout (remohop-mobile.js, deskLayout).
-                ucc.addUserScript(WKUserScript(source: "window.remohopLayout = 'desktop';", injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
-            }
-            if let file = Bundle.main.url(forResource: "remohop-mobile", withExtension: "js"),
+            // The phone's layout and gestures, on the gateway's page. On a
+            // Mac the page is the desktop app's (Core.desk), which needs
+            // none of it, and the computers' frames get the gateway's own
+            // desktop layout.
+            if !Core.desk, let file = Bundle.main.url(forResource: "remohop-mobile", withExtension: "js"),
                let js = try? String(contentsOf: file, encoding: .utf8) {
                 ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
             }
@@ -278,6 +282,18 @@ struct GatewayWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
             let u = action.request.url?.absoluteString ?? ""
+            // On a Mac a computer's tab is a frame of the gateway's page.
+            if Core.desk, let frame = action.targetFrame, !frame.isMainFrame,
+               let g = model.frameURL.flatMap({ GatewayURLs.origin($0.absoluteString) }), GatewayURLs.sameOrigin(u, g) {
+                if GatewayURLs.isDownload(u, g), let url = action.request.url {
+                    decisionHandler(.cancel)
+                    let name = URLComponents(string: u)?.queryItems?.first(where: { $0.name == "path" })?.value
+                    download(url: url, name: GatewayURLs.safeFileName(name))
+                    return
+                }
+                decisionHandler(.allow)
+                return
+            }
             guard let o = origin, GatewayURLs.sameOrigin(u, o) else {
                 decisionHandler(u == "about:blank" ? .allow : .cancel)
                 return

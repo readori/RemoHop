@@ -16,9 +16,8 @@ struct ContentView: View {
                     // follows the visual viewport) and draws under the status
                     // bar and home indicator, padding with the safe-area
                     // insets (viewport-fit=cover in app mode). On a Mac the
-                    // page keeps its desktop layout, which pads for no
-                    // insets: it stays inside the safe area, under the
-                    // window's title bar.
+                    // desktop app's page pads for no insets: it stays inside
+                    // the safe area, under the window's title bar.
                     .ignoresSafeArea(edges: ProcessInfo.processInfo.isiOSAppOnMac ? [] : .all)
                 if model.pageCover != .hidden {
                     // Never a blank web view: the logo until the page has
@@ -38,6 +37,8 @@ struct ContentView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.pageCover)
+        // On a Mac the desktop app's page shows the app's language too.
+        .onChange(of: language) { v in if Core.desk { Core.setDeskLanguage(DeskEvents.code(v)) } }
         .environment(\.locale, L10n.locale(lang))
         .statusBarHidden(model.fullscreen)
         .persistentSystemOverlays(model.fullscreen ? .hidden : .automatic)

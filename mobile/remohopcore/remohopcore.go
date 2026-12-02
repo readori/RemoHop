@@ -56,6 +56,28 @@ func EnsureGateway() (string, error) { return mobile.EnsureGateway() }
 // (iOS: call it when the app goes to the background).
 func PauseGateway() { mobile.PauseGateway() }
 
+// --- the desktop app's window, for the iOS app on a Mac (internal/mobile/desk.go) ---
+
+// DeskListener receives what the desk page asks of the app: a language
+// chosen on it ("", "en" or "zh"), a RemoHop page to open in the browser,
+// and the app's own settings.
+type DeskListener interface {
+	DeskLanguage(lang string)
+	DeskOpenURL(url string)
+	DeskOpenSettings()
+}
+
+// DeskURL starts the desk page's server if needed and returns its URL,
+// which contains an access token: load it in the web view, never log it.
+func DeskURL() (string, error) { return mobile.DeskURL() }
+
+// SetDeskListener sets (nil clears) the receiver of the desk page's
+// requests.
+func SetDeskListener(l DeskListener) { mobile.SetDeskListener(l) }
+
+// SetDeskLanguage tells the desk page the app's language ("", "en", "zh").
+func SetDeskLanguage(lang string) { mobile.SetDeskLanguage(lang) }
+
 // BreakGatewayListenerForTest breaks the listener as iOS does to a
 // suspended app (tests of EnsureGateway only).
 func BreakGatewayListenerForTest(stall bool) { mobile.BreakGatewayListenerForTest(stall) }

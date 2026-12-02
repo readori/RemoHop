@@ -91,6 +91,32 @@ enum Core {
         return u
     }
 
+    /// The app runs on a Mac (an iPhone and iPad app on Apple silicon): it
+    /// shows the desktop app's window, served by the core (DeskURL in
+    /// internal/mobile/desk.go), with each computer in a tab that frames the
+    /// gateway's page. On an iPhone or iPad the window is the gateway's page.
+    static var desk: Bool { ProcessInfo.processInfo.isiOSAppOnMac }
+
+    /// The URL (with its token: never log it) of the desktop app's page.
+    /// Call it before `gatewayURL()`, so that the gateway starts allowing
+    /// this page to frame it. Off the main thread.
+    static func deskURL() throws -> URL {
+        lock.lock()
+        defer { lock.unlock() }
+        var err: NSError?
+        let s = RemohopcoreDeskURL(&err)
+        if let err { throw err }
+        guard let u = URL(string: s), GatewayURLs.origin(s) != nil else { throw Failure(message: "unexpected page address") }
+        return u
+    }
+
+    /// Who hears the desk page's requests (a language chosen on it, a page
+    /// to open, the app's settings).
+    static func setDeskListener(_ l: RemohopcoreDeskListenerProtocol?) { RemohopcoreSetDeskListener(l) }
+
+    /// The app's language for the desk page: "" (the system's), "en" or "zh".
+    static func setDeskLanguage(_ lang: String) { RemohopcoreSetDeskLanguage(lang) }
+
     /// Closes the gateway's listening socket before the app is suspended
     /// (Apple's TN2277: a suspended app's listening sockets are taken away);
     /// the host sessions stay, and `gatewayURL()` reopens it on return.

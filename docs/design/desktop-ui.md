@@ -486,6 +486,31 @@ own), unattended ID and password, the service's connections, small prompts
 (rename, MAC address), the computer menu (a list of text buttons), a saved
 password shown with Copy.
 
+## Viewer mode: the iOS app on a Mac
+
+The iPhone and iPad app also runs on Macs with Apple silicon. There it shows
+this window, not the phone's screens: the iOS app's core serves these
+assets itself (`internal/mobile/desk.go`, the same `internal/localui`
+server) and answers the page's API with the desktop app's paths and JSON.
+The state says `viewer: true`, because that device only connects to others:
+
+- `body.viewer` hides every element marked `host-only`: on Home the
+  incoming-connections card, the live and approval counters, unattended
+  access and activity; on Connect the list of computers on this network
+  (discovery needs a multicast entitlement the app does not have); on
+  Sessions the approval queue, who is connected and remembered devices; in
+  Settings unattended access, updates (the App Store does those) and the
+  diagnostic export. "Open in a window" and Wake-on-LAN are not offered.
+- `viewer-only` elements show only there: Settings › General › More
+  settings opens the app's own settings (server key, the device's name,
+  diagnostics).
+- The sidebar's foot says how this device reaches others: by ID through the
+  rendezvous server, or by address without one.
+- Home keeps Quick connect and the saved computers; Sessions keeps the
+  computers open here.
+
+Each tab frames the core's gateway page exactly as in the desktop app.
+
 ## Screens: team edition
 
 The team edition (phase 2 of the [roadmap](../ROADMAP.md), commercial license) uses this design system and adds no colours of its own. Its screens are designed and built with the team edition, not in this repository.

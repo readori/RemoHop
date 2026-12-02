@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/readori/RemoHop/internal/desktop/assets"
 )
 
 // The guide is one Markdown file per language (assets/guide.*.md). Both
@@ -14,7 +16,7 @@ import (
 // must lead to one of them.
 func TestGuide(t *testing.T) {
 	read := func(name string) string {
-		b, err := fs.ReadFile(assetFS, "assets/"+name)
+		b, err := fs.ReadFile(assets.FS, name)
 		if err != nil {
 			t.Fatal(err)
 		}

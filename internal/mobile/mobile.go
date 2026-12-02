@@ -219,7 +219,11 @@ func StartGateway() (string, error) {
 	gwLife.Lock()
 	defer gwLife.Unlock()
 	if srv := current(); srv != nil {
-		if srv.Listening() || srv.Rebind() == nil {
+		if srv.Listening() {
+			return srv.URL(), nil
+		}
+		if srv.Rebind() == nil {
+			tellDesk(srv.URL())
 			return srv.URL(), nil
 		}
 		stopLocked()
@@ -258,6 +262,8 @@ func EnsureGateway() (string, error) {
 		}
 		if err := srv.Rebind(); err == nil && healthy(srv) == nil {
 			go srv.CheckSessions()
+			// It may listen on another port now.
+			tellDesk(srv.URL())
 			return srv.URL(), nil
 		}
 		stopLocked()
@@ -379,6 +385,8 @@ func startLocked() (string, error) {
 		Redial:     redialGateway(d),
 		Restore:    restoreGateway(d),
 		Logger:     quietLogger(),
+		// The desk page (desk.go), if it runs, shows the page in its tabs.
+		FrameAncestor: deskOrigin,
 	})
 	if err != nil {
 		return "", err
@@ -389,7 +397,21 @@ func startLocked() (string, error) {
 		close(done)
 	}()
 	gw, gwDone = srv, done
+	if deskFrame != nil {
+		deskFrame(originOf(srv.URL()))
+	}
 	return srv.URL(), nil
+}
+
+// tellDesk tells the desk page (desk.go), if it runs, the gateway's
+// origin: the one it may frame.
+func tellDesk(u string) {
+	mu.Lock()
+	f := deskFrame
+	mu.Unlock()
+	if f != nil {
+		f(originOf(u))
+	}
 }
 
 // dialGateway is the gateway's default dial plus this device's local
