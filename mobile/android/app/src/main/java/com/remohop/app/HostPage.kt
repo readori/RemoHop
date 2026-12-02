@@ -121,9 +121,13 @@ class HostPage(
         // Its note says when a device is asked anyway: with a time limit once
         // the screen sharing ended (Android needs the owner's consent to share
         // the screen again; internal/mobile onApproval), and unattended once
-        // the system ended the sharing (HostService).
-        readmitRow = ui.row(c, str(R.string.hm_readmit), value = readmitText(s.readmitMinutes), summary = str(R.string.hm_readmit_note),
-            icon = R.drawable.ic_refresh, chevron = true) { readmitDialog() }
+        // the system ended the sharing (HostService). It is behind ⓘ, as the
+        // control row's: under the row it pushed the rest of the page down by
+        // a screen (owner's request).
+        readmitRow = ui.row(c, str(R.string.hm_readmit), value = readmitText(s.readmitMinutes), icon = R.drawable.ic_refresh, chevron = true,
+            trailing = iconButton(R.drawable.ic_info, str(R.string.info_about_screen)) {
+                showInfo(str(R.string.hm_readmit), listOf("" to str(R.string.hm_readmit_note)))
+            }) { readmitDialog() }
         c = ui.section(col, str(R.string.hm_control), SettingsUi.Tone.SECONDARY)
         controlRow = ui.row(c, str(R.string.hm_control), summary = controlText(s), icon = R.drawable.ic_eye,
             trailing = iconButton(R.drawable.ic_info, str(R.string.info_about_screen)) {
