@@ -2,11 +2,15 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
+
+	"github.com/ebitengine/purego/objc"
 )
 
 // The system sound of a Mac through ScreenCaptureKit (macOS 13 or later):
@@ -66,7 +70,9 @@ func (d *sckAudioDevice) sample(sbuf uintptr, typ int) {
 	if st := sckCMSampleBufferGetAudioBufferList(sbuf, nil, &abl, unsafe.Sizeof(abl), 0, 0, sckAssure16ByteAlignment, &block); st != 0 {
 		return
 	}
-	defer sckCFRelease(block)
+	if block != 0 {
+		defer sckCFRelease(block)
+	}
 	interleaved := asbd.FormatFlags&kAudioFormatFlagIsNonInterleav == 0
 	var planes [][]float32
 	for i := 0; i < int(abl.N) && i < len(abl.Buf); i++ {
@@ -75,6 +81,10 @@ func (d *sckAudioDevice) sample(sbuf uintptr, typ int) {
 			continue
 		}
 		planes = append(planes, unsafe.Slice(b.Data, b.Size/4))
+	}
+	if !interleaved && len(planes) != int(asbd.ChannelsPerFrame) {
+		// A plane missing: a stereo buffer would pass for mono.
+		return
 	}
 	if interleaved && asbd.ChannelsPerFrame == 1 && len(planes) == 1 {
 		// Interleaved mono is the same as one plane.
@@ -90,13 +100,21 @@ func (d *sckAudioDevice) unexpected(a *sckASBD) {
 		return
 	}
 	d.warned = true
-	if a == nil {
-		d.q.fail(fmt.Errorf("ScreenCaptureKit sent sound without a format"))
-		return
+	err := errors.New("ScreenCaptureKit sent sound without a format")
+	if a != nil {
+		err = fmt.Errorf("ScreenCaptureKit sent sound in an unexpected format: %.0f Hz, %d channels, %d bits, flags %#x",
+			a.SampleRate, a.ChannelsPerFrame, a.BitsPerChannel, a.FormatFlags)
 	}
-	d.q.fail(fmt.Errorf("ScreenCaptureKit sent sound in an unexpected format: %.0f Hz, %d channels, %d bits, flags %#x",
-		a.SampleRate, a.ChannelsPerFrame, a.BitsPerChannel, a.FormatFlags))
+	// Reopening would get the same again, round and round: this host
+	// takes its sound from the loopback devices from now on, and this
+	// session's sound ends with the reason.
+	sckAudioUnusable.Store(&err)
+	d.q.fail(unusableDeviceError{err})
 }
+
+// sckAudioUnusable is why the ScreenCaptureKit sound cannot be used on
+// this host, once that is known.
+var sckAudioUnusable atomic.Pointer[error]
 
 var sckClockStart = time.Now()
 
@@ -104,6 +122,9 @@ var sckClockStart = time.Now()
 func sckClock() time.Duration { return time.Since(sckClockStart) }
 
 func openSCKAudio() (loopbackDevice, error) {
+	if err := sckAudioUnusable.Load(); err != nil {
+		return nil, unusableDeviceError{*err}
+	}
 	d := &sckAudioDevice{now: sckClock}
 	s, err := sckStart(sckStreamConfig{width: 2, height: 2, fps: 1, audio: true}, d)
 	if err != nil {
@@ -121,5 +142,16 @@ func sckAudioFeed(ctx context.Context, out io.Writer) error {
 // sckAudioAvailable says whether this Mac can capture its sound with
 // ScreenCaptureKit, or why not.
 func sckAudioAvailable() error {
-	return sckLoad()
+	if err := sckLoad(); err != nil {
+		return err
+	}
+	if err := sckAudioUnusable.Load(); err != nil {
+		return *err
+	}
+	// The sound came with macOS 13; SCK itself with 12.3.
+	conf := objc.ID(objc.GetClass("SCStreamConfiguration"))
+	if !objc.Send[bool](conf, objc.RegisterName("instancesRespondToSelector:"), objc.RegisterName("setCapturesAudio:")) {
+		return errors.New("this macOS cannot capture the system sound with ScreenCaptureKit (macOS 13 or later)")
+	}
+	return nil
 }

@@ -17,13 +17,13 @@ import (
 // The host is built with CGO_ENABLED=0, so SCK is driven through purego's
 // objc package, in the host process. Two rules come from purego:
 //
-//   - Every method of a registered class and every new block takes one of
-//     purego's callback slots, which are limited and never freed. So the
-//     output class (RemoHopSCKOutput, both SCStreamOutput and
-//     SCStreamDelegate) is registered once per process, and the completion
-//     blocks are made once and reused. Calls that take a completion block
-//     are serialised by sckCallMu, so the one result channel per block is
-//     unambiguous.
+//   - Every method of a registered class takes one of purego's callback
+//     slots, which are limited and never freed, so the output class
+//     (RemoHopSCKOutput, both SCStreamOutput and SCStreamDelegate) is
+//     registered once per process. Blocks take a slot per function type
+//     only (purego's block cache), so each call that takes a completion
+//     block makes one of its own, with its own result channel: an answer
+//     that comes after its call gave up goes nowhere.
 //   - The output callbacks run on dispatch threads. They find their stream
 //     in sckStreams by the SCStream pointer, copy what they need out of the
 //     sample buffer and return; nothing is kept after they return.
@@ -95,13 +95,6 @@ var (
 	sckOnce sync.Once
 	sckErr  error
 
-	// sckCallMu serialises the calls that answer through a completion
-	// block, so each answer belongs to the call waiting for it.
-	sckCallMu      sync.Mutex
-	sckContentCh   = make(chan sckContent, 1)
-	sckDoneCh      = make(chan error, 1)
-	sckContentBlk  objc.Block
-	sckDoneBlk     objc.Block
 	sckOutputClass objc.Class
 	// The dispatch queues the outputs run on, made once: serial, one for
 	// the pictures and one for the sound of every stream.
@@ -109,6 +102,9 @@ var (
 
 	sckMu      sync.Mutex
 	sckStreams = map[objc.ID]sckHandler{}
+	// sckEnded holds the streams SCK stopped by itself (didStopWithError):
+	// stopping them again would wait for an answer that never comes.
+	sckEnded = map[objc.ID]bool{}
 
 	sckCMSampleBufferGetNumSamples      func(uintptr) int64
 	sckCMSampleBufferGetFormatDesc      func(uintptr) uintptr
@@ -195,6 +191,9 @@ func sckLoadOnce() error {
 		{Cmd: objc.RegisterName("stream:didStopWithError:"), Fn: func(self objc.ID, cmd objc.SEL, stream objc.ID, e objc.ID) {
 			sckMu.Lock()
 			hd := sckStreams[stream]
+			if hd != nil {
+				sckEnded[stream] = true
+			}
 			sckMu.Unlock()
 			if hd != nil {
 				msg := sckErrText(e)
@@ -211,33 +210,6 @@ func sckLoadOnce() error {
 	sckOutputClass = cls
 	sckScreenDispatch = sckDispatchQueueCreate("com.remohop.sck.screen", 0)
 	sckAudioDispatch = sckDispatchQueueCreate("com.remohop.sck.audio", 0)
-	sckContentBlk = objc.NewBlock(func(b objc.Block, content objc.ID, e objc.ID) {
-		if content != 0 {
-			content.Send(objc.RegisterName("retain"))
-		}
-		var err error
-		if content == 0 {
-			err = errors.New(sckErrText(e))
-		}
-		select {
-		case sckContentCh <- sckContent{content, err}:
-		default:
-			// Nobody waits any more (the call timed out).
-			if content != 0 {
-				content.Send(objc.RegisterName("release"))
-			}
-		}
-	})
-	sckDoneBlk = objc.NewBlock(func(b objc.Block, e objc.ID) {
-		var err error
-		if e != 0 {
-			err = errors.New(sckErrText(e))
-		}
-		select {
-		case sckDoneCh <- err:
-		default:
-		}
-	})
 	return nil
 }
 
@@ -264,49 +236,80 @@ func sckGoString(s objc.ID) string {
 	return string(unsafe.Slice(p, n))
 }
 
-// drain empties a result channel of an answer that came after its call
-// gave up.
-func drain[T any](ch chan T) {
-	select {
-	case v := <-ch:
-		if c, ok := any(v).(sckContent); ok && c.content != 0 {
-			c.content.Send(objc.RegisterName("release"))
-		}
-	default:
-	}
-}
-
 // sckShareableContent returns the shareable content (retained: release
 // it), or why SCK refused (no Screen Recording permission, ...).
 func sckShareableContent() (objc.ID, error) {
-	sckCallMu.Lock()
-	defer sckCallMu.Unlock()
-	drain(sckContentCh)
-	objc.ID(objc.GetClass("SCShareableContent")).Send(objc.RegisterName("getShareableContentWithCompletionHandler:"), sckContentBlk)
+	// A block per call (purego makes the callback once per function
+	// type, not per block), so an answer that comes after its call gave up
+	// can never be taken for the answer to a later one.
+	var mu sync.Mutex
+	gaveUp := false
+	ch := make(chan sckContent, 1)
+	blk := objc.NewBlock(func(_ objc.Block, content objc.ID, e objc.ID) {
+		var err error
+		if content == 0 {
+			err = errors.New(sckErrText(e))
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if gaveUp {
+			return
+		}
+		if content != 0 {
+			content.Send(objc.RegisterName("retain"))
+		}
+		ch <- sckContent{content, err}
+	})
+	defer blk.Release()
+	objc.ID(objc.GetClass("SCShareableContent")).Send(objc.RegisterName("getShareableContentWithCompletionHandler:"), blk)
 	select {
-	case r := <-sckContentCh:
+	case r := <-ch:
 		if r.err != nil {
 			return 0, fmt.Errorf("ScreenCaptureKit: %w", r.err)
 		}
 		return r.content, nil
 	case <-time.After(sckAnswer):
+		mu.Lock()
+		gaveUp = true
+		mu.Unlock()
+		// An answer that came in between is released here.
+		select {
+		case r := <-ch:
+			if r.content != 0 {
+				r.content.Send(objc.RegisterName("release"))
+			}
+		default:
+		}
 		return 0, errors.New("ScreenCaptureKit: no list of displays within 10 s")
 	}
 }
 
+// errSCKNoAnswer is a completion handler that did not answer in time.
+var errSCKNoAnswer = errors.New("ScreenCaptureKit did not answer within 10 s")
+
 // sckCall sends a selector that takes only a completion handler
 // (startCaptureWithCompletionHandler:, stopCaptureWithCompletionHandler:)
-// and waits for its answer.
+// and waits for its answer, with a block of its own (see
+// sckShareableContent).
 func sckCall(stream objc.ID, sel string) error {
-	sckCallMu.Lock()
-	defer sckCallMu.Unlock()
-	drain(sckDoneCh)
-	stream.Send(objc.RegisterName(sel), sckDoneBlk)
+	ch := make(chan error, 1)
+	blk := objc.NewBlock(func(_ objc.Block, e objc.ID) {
+		var err error
+		if e != 0 {
+			err = errors.New(sckErrText(e))
+		}
+		select {
+		case ch <- err:
+		default:
+		}
+	})
+	defer blk.Release()
+	stream.Send(objc.RegisterName(sel), blk)
 	select {
-	case err := <-sckDoneCh:
+	case err := <-ch:
 		return err
 	case <-time.After(sckAnswer):
-		return fmt.Errorf("ScreenCaptureKit: no answer to %s within 10 s", sel)
+		return fmt.Errorf("%s: %w", sel, errSCKNoAnswer)
 	}
 }
 
@@ -416,6 +419,12 @@ func sckStart(c sckStreamConfig, hd sckHandler) (*sckStream, error) {
 		}
 	}
 	if err := sckCall(stream, "startCaptureWithCompletionHandler:"); err != nil {
+		if errors.Is(err, errSCKNoAnswer) {
+			// It may still start: stop it, or nobody could, and the
+			// recording indicator would stay on until the host exits.
+			// stopCapture answers once the start is over either way.
+			_ = sckCall(stream, "stopCaptureWithCompletionHandler:")
+		}
 		return fail(fmt.Errorf("ScreenCaptureKit: start: %w", err))
 	}
 	return s, nil
@@ -426,9 +435,12 @@ func (s *sckStream) stop() {
 	if s.stream == 0 {
 		return
 	}
-	if err := sckCall(s.stream, "stopCaptureWithCompletionHandler:"); err != nil {
-		// Already stopped by SCK (didStopWithError) or gone: nothing to do.
-		_ = err
+	sckMu.Lock()
+	ended := sckEnded[s.stream]
+	sckMu.Unlock()
+	if !ended {
+		// An error means it was stopped or gone already: nothing to do.
+		_ = sckCall(s.stream, "stopCaptureWithCompletionHandler:")
 	}
 	s.release()
 }
@@ -439,6 +451,7 @@ func (s *sckStream) release() {
 	}
 	sckMu.Lock()
 	delete(sckStreams, s.stream)
+	delete(sckEnded, s.stream)
 	sckMu.Unlock()
 	s.stream.Send(objc.RegisterName("release"))
 	s.stream = 0

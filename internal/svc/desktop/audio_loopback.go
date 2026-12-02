@@ -528,6 +528,13 @@ type transientError struct{ error }
 
 func (e transientError) Unwrap() error { return e.error }
 
+// unusableDeviceError marks a device that cannot be used and that opening
+// again would not change (it delivers a format nothing here reads, say):
+// the feed ends with it rather than reopening the device in a loop.
+type unusableDeviceError struct{ error }
+
+func (e unusableDeviceError) Unwrap() error { return e.error }
+
 // runLoopback writes the machine's output to w as loopbackOut until ctx
 // ends or writing fails. The first open must succeed or fail with a
 // transientError, else it returns that error at once (so that another
@@ -579,6 +586,8 @@ func runLoopback(ctx context.Context, env loopbackEnv, w io.Writer) error {
 				tl.hasNext = false
 				lastCheck = now
 				slog.Info("desktop: audio loopback open", "device", d.name(), "format", d.format().String())
+			} else if errors.As(err, new(unusableDeviceError)) {
+				return err
 			} else {
 				if err.Error() != lastErr {
 					lastErr = err.Error()
@@ -599,6 +608,8 @@ func runLoopback(ctx context.Context, env loopbackEnv, w io.Writer) error {
 				out = tl.add(out, p, samples)
 			}
 			switch {
+			case errors.As(err, new(unusableDeviceError)):
+				return err
 			case err != nil:
 				drop(err)
 			case now-lastCheck >= loopbackCheckEvery:
