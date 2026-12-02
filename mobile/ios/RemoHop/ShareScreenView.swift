@@ -166,6 +166,10 @@ struct ShareScreenView: View {
         .onAppear { b.appear(); loadHints() }
         .onDisappear { b.disappear(); revealed = false }
         .onChange(of: scenePhase) { p in if p != .active { revealed = false } }
+        // Once sharing has started, close the system's broadcast sheet, so
+        // the page shows the ID, the password and the requests instead of
+        // the sheet staying in front until it is swiped away.
+        .onChange(of: live) { now in if now { BroadcastPicker.closeSheet() } }
     }
 
     /// The ⓘ: what sharing is, how it starts and ends, what viewers see, and the scam warning.
@@ -542,6 +546,38 @@ enum BroadcastPicker {
             button.sendActions(for: .touchUpInside)
             return
         }
+    }
+}
+
+extension BroadcastPicker {
+    /// Closes the system's broadcast sheet if it is in front. The picker
+    /// presents it from the app's window; it stays open after Start
+    /// Broadcast (showing Stop Broadcast) until the user swipes it away.
+    /// Only that sheet is closed: nothing of the app's own.
+    @MainActor
+    static func closeSheet() {
+        let roots = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .compactMap { $0.rootViewController }
+        for root in roots {
+            var vc = root
+            while let next = vc.presentedViewController {
+                if isBroadcastSheet(next) {
+                    Diag.log("screen sharing: broadcast sheet closed after the start")
+                    next.dismiss(animated: true)
+                    return
+                }
+                vc = next
+            }
+        }
+    }
+
+    /// Whether vc is ReplayKit's picker sheet (its class is private, named
+    /// like RPBroadcastPickerStandaloneViewController).
+    static func isBroadcastSheet(_ vc: UIViewController) -> Bool {
+        let name = String(describing: type(of: vc))
+        return name.hasPrefix("RP") && name.contains("Broadcast")
     }
 }
 

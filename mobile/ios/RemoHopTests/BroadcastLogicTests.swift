@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreMedia
+import UIKit
 import XCTest
 @testable import RemoHop
 
@@ -477,7 +478,20 @@ final class BroadcastLogicTests: XCTestCase {
         let f = Date()
         XCTAssertFalse(LockSignal.endedByLock(lockedAt: f.addingTimeInterval(2), finishedAt: f))
     }
+
+    // MARK: the broadcast sheet
+
+    @MainActor
+    func testBroadcastSheetIsOnlyReplayKits() {
+        XCTAssertTrue(BroadcastPicker.isBroadcastSheet(RPBroadcastPickerStandaloneViewController()))
+        XCTAssertFalse(BroadcastPicker.isBroadcastSheet(UIViewController()))
+        XCTAssertFalse(BroadcastPicker.isBroadcastSheet(UIHostingControllerStandIn()))
+    }
 }
+
+/// Stand-ins named like ReplayKit's private sheet and like one of the app's own.
+private final class RPBroadcastPickerStandaloneViewController: UIViewController {}
+private final class UIHostingControllerStandIn: UIViewController {}
 
 /// The broadcast's sound: ReplayKit-style buffers in, Opus packets out.
 final class OpusEncoderTests: XCTestCase {

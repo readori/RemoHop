@@ -17,6 +17,43 @@ import (
 // environment.
 type macBoard struct{ h helper }
 
+// newMacBoard runs the tools with a UTF-8 locale (utf8Env).
+func newMacBoard() *macBoard { return &macBoard{h: helper{env: utf8Env(os.Environ())}} }
+
+// utf8Env is env with a UTF-8 character type. pbcopy and pbpaste take the
+// text's encoding from the locale; without one (a LaunchAgent sets only
+// PATH) pbcopy stores text with any non-ASCII character as an empty string
+// and pbpaste prints nothing for it. A LANG, LC_CTYPE or LC_ALL that is not
+// UTF-8 is replaced; one that is stays as it is.
+func utf8Env(env []string) []string {
+	const utf8 = "en_US.UTF-8"
+	isUTF8 := func(v string) bool {
+		v = strings.ToLower(v)
+		return strings.Contains(v, "utf-8") || strings.Contains(v, "utf8")
+	}
+	out := make([]string, 0, len(env)+1)
+	hasLang := false
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		switch k {
+		case "LANG":
+			hasLang = true
+			if !isUTF8(v) {
+				kv = "LANG=" + utf8
+			}
+		case "LC_CTYPE", "LC_ALL":
+			if v != "" && !isUTF8(v) {
+				kv = k + "=" + utf8
+			}
+		}
+		out = append(out, kv)
+	}
+	if !hasLang {
+		out = append(out, "LANG="+utf8)
+	}
+	return out
+}
+
 func (b *macBoard) Name() string { return "macos" }
 
 func (b *macBoard) Watch(ctx context.Context) <-chan Content {

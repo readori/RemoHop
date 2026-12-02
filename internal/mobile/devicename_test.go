@@ -9,6 +9,7 @@ import (
 	"github.com/readori/RemoHop/internal/config"
 	"github.com/readori/RemoHop/internal/dial"
 	"github.com/readori/RemoHop/internal/hostd"
+	"github.com/readori/RemoHop/internal/svc/sysinfo"
 )
 
 func TestAppleModel(t *testing.T) {
@@ -84,5 +85,15 @@ func TestDeviceNameReachesHost(t *testing.T) {
 	}
 	if got := login(); got != "Kitchen phone" {
 		t.Errorf("with a name set, the host saw device %q", got)
+	}
+}
+
+func TestPhoneInfoName(t *testing.T) {
+	SetDeviceName("iPhone15,3")
+	defer SetDeviceName("")
+	i := &sysinfo.Info{Hostname: "localhost"}
+	phoneInfo(i)
+	if !i.Display || i.Hostname == "localhost" || i.Hostname == "" {
+		t.Fatalf("phone info %+v: want a screen and the phone's name", i)
 	}
 }
