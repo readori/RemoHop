@@ -196,6 +196,8 @@ html.fill #workspace, html.fill #panel-desktop:not([hidden]), html.fill #panel-t
 /* Touches on the stage are the picture's (desktop.js): the page does not
    scroll or zoom under them. */
 .stage { position: relative; background: #000; border-radius: 10px; overflow: auto; display: flex; flex: 1 1 0; min-height: 200px; contain: size; touch-action: none; }
+/* Fitted, the stage never scrolls (desktop.js layout). */
+.stage.fit { overflow: hidden; }
 .stage canvas { display: block; outline: none; touch-action: none; max-width: none; background: #000; }
 .stage > #d-canvas { margin: auto; }
 /* Where the keys go on Windows while the picture has the focus (desktop.js,

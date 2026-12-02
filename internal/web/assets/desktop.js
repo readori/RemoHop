@@ -614,6 +614,17 @@
   }
   function layout() {
     if (hello && hello.width && hello.height) src = {w: hello.width, h: hello.height};
+    // Fitted, the picture never needs the stage to scroll, and the stage
+    // must not: a scrollbar takes room from the box the picture is fitted
+    // to, and anything over the picture that reaches past the stage's edge
+    // (the transfer box, in WebKit) brought one in, the smaller picture
+    // took it away again, and the picture changed size many times a
+    // second. Actual size scrolls.
+    const st = $('d-stage');
+    if (st.classList.contains('fit') !== fit) {
+      st.classList.toggle('fit', fit);
+      if (fit) { st.scrollLeft = 0; st.scrollTop = 0; }
+    }
     const gm = geometry(view.z);
     view.z = gm.z; view.k = gm.k;
     view.sw = Math.min(src.w, gm.w / gm.k); view.sh = Math.min(src.h, gm.h / gm.k);
@@ -1636,9 +1647,22 @@
   $('d-xferclose').addEventListener('click', () => { $('d-xfer').hidden = true; canvas.focus(); });
   const countOf = n => n === 1 ? {k: 'd.x.one'} : {k: 'd.x.many', v: {n}};
 
-  // A refusal of the file feature says so, with a way to ask for it.
-  const filesRefused = e => e && (e.code === 'feature_off' || e.code === 'access_refused' ||
-    (e.code === 'host_refused' && /feature "file"|files:|file service/.test(e.message || '')));
+  // A refusal of the file feature. feature_off: the host's owner switched
+  // files off on the host, for every session (`remohop config feature file
+  // off`); asking cannot bring it back. notAllowed: the owner did not give
+  // files to this session (a device the desktop app lets only watch);
+  // Request file access asks for them.
+  const featureOff = e => !!e && e.code === 'feature_off';
+  const notAllowed = e => !!e && e.code === 'host_refused' && /did not allow this session .*\(feature "file"\)/.test(e.message || '');
+  // sayRefusal says why files were refused, in the user's language for the
+  // two above, the host's own words otherwise; false if e is no refusal.
+  function sayRefusal(say, e) {
+    if (featureOff(e)) say('d.x.featureoff');
+    else if (notAllowed(e)) say('d.x.notallowed');
+    else if (e && (e.code === 'host_refused' || e.code === 'access_refused')) say('d.x.refused', {msg: e.message || SD.errVar(e)});
+    else return false;
+    return true;
+  }
   function offerFileAccess(c) {
     const b = xferButton('d.x.askfiles', async () => {
       b.disabled = true; SD.say(b, 'd.x.asking');
@@ -1693,7 +1717,7 @@
       }
     } catch (er) {
       if (c !== conn) return;
-      if (filesRefused(er)) { xferSay('d.x.off', {msg: er.message || SD.errVar(er)}, true); offerFileAccess(c); }
+      if (sayRefusal((k, v) => xferSay(k, v, true), er)) { if (notAllowed(er)) offerFileAccess(c); }
       else if (er && er.code === 'no_file_clipboard') xferSay('d.x.noclipboard', {msg: er.message}, true);
       else xferSay('d.x.failed', {msg: SD.errVar(er)}, true);
     } finally {
@@ -1757,7 +1781,7 @@
         document.body.appendChild(a); a.click(); a.remove();
         await new Promise(r => setTimeout(r, 300)); // browsers drop downloads started together
       } catch (er) {
-        SD.say($('d-hferr'), filesRefused(er) ? 'd.x.off' : 'd.x.failed', {msg: SD.errVar(er)});
+        if (!sayRefusal((k, v) => SD.say($('d-hferr'), k, v), er)) SD.say($('d-hferr'), 'd.x.failed', {msg: SD.errVar(er)});
         return;
       }
     }

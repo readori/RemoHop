@@ -50,8 +50,9 @@ func TestDesktopTabFiles(t *testing.T) {
 			Keys []string
 			API  int
 		}
-		Off      panel
-		OffAsked struct {
+		FeatureOff panel
+		Off        panel
+		OffAsked   struct {
 			panel
 			API []struct {
 				Path string
@@ -141,8 +142,11 @@ func TestDesktopTabFiles(t *testing.T) {
 		t.Errorf("Ctrl+V with text: keys %s, API calls %d (want Ctrl and V to reach the host, nothing sent)", k, res.TextPaste.API)
 	}
 
-	if o := res.Off; !strings.HasPrefix(o.Msg, "d.x.off ") || !strings.Contains(o.Msg, "switched off") || strings.Join(o.Buttons, ",") != "d.x.askfiles" {
-		t.Errorf("without the file feature: %+v", o)
+	if o := res.FeatureOff; o.Msg != "d.x.featureoff" || len(o.Buttons) != 0 {
+		t.Errorf("the file feature switched off on the host: %+v (want its own message and nothing to ask for)", o)
+	}
+	if o := res.Off; o.Msg != "d.x.notallowed" || strings.Join(o.Buttons, ",") != "d.x.askfiles" {
+		t.Errorf("files not given to this session: %+v (want its own message and Request file access)", o)
 	}
 	if len(res.OffUploads) != 0 {
 		t.Errorf("uploads without the file feature: %+v", res.OffUploads)
@@ -172,5 +176,32 @@ func TestDesktopTabFiles(t *testing.T) {
 	}
 	if res.Hidden.Button || res.Hidden.Panel {
 		t.Errorf("after hide: %+v", res.Hidden)
+	}
+}
+
+// The transfer box open in a narrow window (testdata/desktop_xfer_layout.js):
+// the picture's size settles instead of changing many times a second.
+func TestDesktopTabXferLayout(t *testing.T) {
+	j := runDesktopScript(t, "desktop_xfer_layout.js")
+	var res struct {
+		Fatal   string
+		Errors  []string
+		Open    int
+		Changes struct{ N, ScrollH, ClientH, ScrollW, ClientW, OffsetW, OffsetH int }
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
+		t.Fatalf("result %s: %v", j, err)
+	}
+	if res.Fatal != "" || len(res.Errors) > 0 {
+		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
+	}
+	if res.Open < 1 {
+		t.Fatalf("the transfer box is not open with a button: %s", j)
+	}
+	if c := res.Changes; c.N != 0 {
+		t.Errorf("the picture changed size %d times in 1.5 s with the transfer box open (stage %+v)", c.N, c)
+	}
+	if c := res.Changes; c.ClientW != c.OffsetW || c.ClientH != c.OffsetH {
+		t.Errorf("the fitted stage has a scrollbar: client %dx%d, box %dx%d", c.ClientW, c.ClientH, c.OffsetW, c.OffsetH)
 	}
 }

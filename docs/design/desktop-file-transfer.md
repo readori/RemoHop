@@ -36,8 +36,11 @@ the host's clipboard holds only text or an image.
    file and Download all. Nothing is downloaded until the user asks.
 
 Without the session's `file` feature nothing is transferred. A drop or paste
-says that the host's owner has not allowed files for this session, with
-"Request file access" (the same `access` call as Request control). The copy
+says why. When the host's owner did not give files to this session (a device
+the desktop app lets only watch), it offers "Request file access" (the same
+`access` call as Request control). When the owner switched files off on the
+host for everyone (`remohop config feature file off`, the gateway's
+`feature_off`), asking cannot help, so it says only that. The copy
 offer never appears, because the host does not tell such a session what its
 clipboard holds. In a session the user chose to only watch, drop and paste
 say so and send nothing, as in the standalone viewer.

@@ -172,15 +172,28 @@ function fakeDecoder() {
     out.textPaste = await page.evaluate(() => ({keys: window.__sent.filter(m => m.type === 'key').map(m => m.code + (m.down ? '+' : '-')),
       api: window.__api.length}));
 
-    // No file feature: said so, with Request file access.
-    await page.evaluate(() => {
-      window.__api.length = 0;
-      window.__answers['files/dest'] = [{code: 'feature_off', message: 'the host does not allow fs (feature "file" is switched off)'}];
+    // The file feature switched off on the host: said so, and nothing to
+    // ask for (asking cannot switch it back on).
+    const dropX = () => page.evaluate(() => {
       const dt = {types: ['Files'], items: [], files: [new File(['x'], 'x.txt')]};
       const ev = new Event('drop', {bubbles: true, cancelable: true});
       Object.defineProperty(ev, 'dataTransfer', {value: dt});
       document.getElementById('d-canvas').dispatchEvent(ev);
     });
+    await page.evaluate(() => {
+      window.__api.length = 0;
+      window.__answers['files/dest'] = [{code: 'feature_off', message: 'the host does not allow fs (feature "file" is switched off; its owner can allow it with `remohop config feature file on`)'}];
+    });
+    await dropX();
+    await settle(async () => /d\.x\.featureoff/.test((await panel()).msg));
+    out.featureOff = await panel();
+
+    // Files not given to this session: said so, with Request file access.
+    await page.evaluate(() => {
+      window.__api.length = 0;
+      window.__answers['files/dest'] = [{code: 'host_refused', message: 'the host\'s owner did not allow this session fs (feature "file"); ask for it with the access request'}];
+    });
+    await dropX();
     await settle(async () => (await panel()).buttons.length > 0);
     out.off = await panel();
     await page.click('#d-xferact button');
