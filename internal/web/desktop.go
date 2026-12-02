@@ -61,7 +61,10 @@ import (
 //	    the page cannot decode the stream, answered with
 //	    {"type":"decode_error","codec","error"} (no error: a new hello follows);
 //	    transport{transport}: switch the video's transport, answered with
-//	    {"type":"transport","transport","error"}
+//	    {"type":"transport","transport","error"}; host_files{on}: tell the
+//	    page about files copied on the host while on, answered with
+//	    {"type":"host_files","files":[{name,path,size,dir}]} at each change
+//	    or {"type":"host_files","error","code"} once (see clipfiles.go)
 //
 // The pointer. A page that asks with cursor=1 draws it (a CSS cursor that
 // moves at the local mouse's rate): a host that can then leaves it out of
@@ -231,6 +234,7 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 	}
 
 	aud := newDeskAudio(ctx, conn, sess, c)
+	hostFiles := &hostFilesWatch{ctx: ctx, conn: conn, send: c.sendJSON}
 
 	go func() { // page -> host
 		for {
@@ -295,6 +299,8 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 				}
 			case "audio":
 				aud.request(m.On)
+			case "host_files":
+				hostFiles.set(m.On)
 			case "view_only":
 				viewOnly.Store(m.On)
 				// The session refuses input too (and lets go of what is

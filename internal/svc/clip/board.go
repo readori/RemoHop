@@ -76,9 +76,10 @@ func pollWatch(ctx context.Context, b Board, interval time.Duration) <-chan Cont
 // MemoryBoard is the virtual clipboard used when no system clipboard exists.
 // It is event-driven and safe for concurrent use.
 type MemoryBoard struct {
-	mu   sync.Mutex
-	cur  Content
-	subs map[chan Content]struct{}
+	mu    sync.Mutex
+	cur   Content
+	files []string // see WriteFiles
+	subs  map[chan Content]struct{}
 }
 
 // NewMemoryBoard returns an empty in-memory clipboard.
@@ -106,7 +107,7 @@ func (m *MemoryBoard) Write(_ context.Context, c Content) error {
 	c.Data = append([]byte(nil), c.Data...)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.cur = c
+	m.cur, m.files = c, nil
 	for ch := range m.subs {
 		for {
 			select {

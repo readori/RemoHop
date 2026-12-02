@@ -965,6 +965,10 @@
     return m && I.has('feat.' + m[1], 'en') ? {f: {k: 'feat.' + m[1]}} : null;
   };
   SD.refusal = (el, msg) => {
+    // Switched off on the host for everyone: the page's words alone, never
+    // "The host refused this:" with the host's English after it.
+    const off = I.known(msg || '');
+    if (off && /^off\./.test(off.k)) { I.say(el, off.k, off.v); return; }
     const f = featureRefusal(msg);
     if (f) I.say(el, 'refused.feature', f); else I.say(el, 'refused', {msg});
   };

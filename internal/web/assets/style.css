@@ -196,6 +196,8 @@ html.fill #workspace, html.fill #panel-desktop:not([hidden]), html.fill #panel-t
 /* Touches on the stage are the picture's (desktop.js): the page does not
    scroll or zoom under them. */
 .stage { position: relative; background: #000; border-radius: 10px; overflow: auto; display: flex; flex: 1 1 0; min-height: 200px; contain: size; touch-action: none; }
+/* Fitted, the stage never scrolls (desktop.js layout). */
+.stage.fit { overflow: hidden; }
 .stage canvas { display: block; outline: none; touch-action: none; max-width: none; background: #000; }
 .stage > #d-canvas { margin: auto; }
 /* Where the keys go on Windows while the picture has the focus (desktop.js,
@@ -241,6 +243,24 @@ html.pseudo-fs, html.pseudo-fs body { overflow: hidden; }
 .stage canvas#d-rcursor[hidden] { display: none; }
 .dtoast { position: absolute; z-index: 4; bottom: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 6px 12px; border-radius: 6px; background: rgba(0, 0, 0, .85); color: #fff; font-size: .9rem; text-align: center; pointer-events: none; }
 .dtoast[hidden] { display: none; }
+/* Files dropped on or pasted into the picture, and files copied on the host
+   (desktop.js "Files"). */
+.dropzone { position: absolute; z-index: 5; inset: 8px; display: flex; align-items: center; justify-content: center; border: 3px dashed var(--accent); border-radius: 12px; background: rgba(16, 20, 32, .55); color: #fff; font-size: 1.1rem; text-align: center; padding: 16px; pointer-events: none; }
+.dropzone[hidden] { display: none; }
+.xferbox { position: absolute; z-index: 4; right: 10px; bottom: 10px; width: min(380px, calc(100% - 20px)); max-height: calc(100% - 20px); overflow: auto; padding: 8px 12px 10px; border-radius: 8px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 4px 18px rgba(0, 0, 0, .35); font-size: .9rem; }
+.xferbox[hidden] { display: none; }
+.xferbox.hfbox { top: 10px; bottom: auto; }
+.xferbox .xhead { display: flex; align-items: center; gap: 8px; justify-content: space-between; overflow-wrap: anywhere; }
+.xferbox .xclose { min-width: 32px; padding: 0 6px; }
+.xferbox .uploads { margin-top: 6px; }
+.xferbox p { margin: 6px 0; overflow-wrap: anywhere; }
+.xferbox p:empty { display: none; }
+.xferbox .xact { display: flex; gap: 8px; flex-wrap: wrap; }
+.xferbox .xact:empty { display: none; }
+.xferbox .xact button[hidden] { display: none; }
+.hflist { list-style: none; margin: 6px 0; padding: 0; }
+.hflist li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.hflist .hfname { flex: 1; overflow-wrap: anywhere; }
 /* Mouse lock needs a mouse. */
 @media (hover: none) and (pointer: coarse) { #d-lockgroup { display: none; } }
 
