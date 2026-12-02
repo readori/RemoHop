@@ -14,6 +14,11 @@ protocol HostCoreEvents: AnyObject {
     func coreStateChanged(_ json: String)
     /// A viewer sent a short text hint.
     func coreHint(from: String, text: String)
+    /// Someone listens: capture and encode the sound, `channels` at 48 kHz in
+    /// Opus frames of `frameMS` milliseconds. Throwing refuses the listener.
+    func coreStartAudio(channels: Int, frameMS: Int) throws
+    /// Nobody listens any more.
+    func coreStopAudio()
 }
 
 /// The Go core's host mode (internal/mobile/host.go: an in-process hostd
@@ -43,6 +48,8 @@ protocol HostCore: AnyObject {
     /// front); valid only during the call (the core copies it).
     /// `captureMicros` is the capture time in Unix microseconds.
     func push(_ data: UnsafeRawBufferPointer, captureMicros: Int64)
+    /// One Opus packet; valid only during the call (the core copies it).
+    func pushAudio(_ data: UnsafeRawBufferPointer, captureMicros: Int64)
 }
 
 enum HostCoreError: LocalizedError {
@@ -80,6 +87,9 @@ final class GoHostCore: HostCore {
         // injector is set, so the core offers viewing only.
         RemohopcoreSetScreenOptions("videotoolbox", 30)
         RemohopcoreSetScreenSource(a)
+        // The shared screen's sound (ReplayKit's app audio, and the microphone
+        // when the owner turned it on in the broadcast sheet).
+        RemohopcoreSetAudioSource(a)
         RemohopcoreSetHostListener(a)
         RemohopcoreSetHintListener(a)
         var err: NSError?
@@ -87,6 +97,7 @@ final class GoHostCore: HostCore {
             RemohopcoreSetHostListener(nil)
             RemohopcoreSetHintListener(nil)
             RemohopcoreSetScreenSource(nil)
+            RemohopcoreSetAudioSource(nil)
             adapter = nil
             throw HostCoreError.failed(err?.localizedDescription ?? "host mode did not start")
         }
@@ -97,6 +108,7 @@ final class GoHostCore: HostCore {
         RemohopcoreSetHostListener(nil)
         RemohopcoreSetHintListener(nil)
         RemohopcoreSetScreenSource(nil)
+        RemohopcoreSetAudioSource(nil)
         adapter = nil
     }
 
@@ -151,8 +163,17 @@ final class GoHostCore: HostCore {
         }
     }
 
-    /// The core's ScreenSource and HostListener, forwarding to the events.
-    private final class Adapter: NSObject, RemohopcoreScreenSourceProtocol, RemohopcoreHostListenerProtocol, RemohopcoreHintListenerProtocol {
+    func pushAudio(_ data: UnsafeRawBufferPointer, captureMicros: Int64) {
+        guard let base = data.baseAddress, data.count > 0 else { return }
+        let d = NSData(bytesNoCopy: UnsafeMutableRawPointer(mutating: base), length: data.count, freeWhenDone: false)
+        var err: NSError?
+        // Fails only while the owner has the microphone off in the core (no
+        // switch for it on iOS yet); the encoder stops when nobody listens.
+        _ = RemohopcorePushAudioPacket(d as Data, captureMicros, &err)
+    }
+
+    /// The core's ScreenSource, AudioSource and HostListener, forwarding to the events.
+    private final class Adapter: NSObject, RemohopcoreScreenSourceProtocol, RemohopcoreAudioSourceProtocol, RemohopcoreHostListenerProtocol, RemohopcoreHintListenerProtocol {
         weak var events: HostCoreEvents?
 
         init(_ events: HostCoreEvents) { self.events = events }
@@ -162,6 +183,12 @@ final class GoHostCore: HostCore {
         }
 
         func stopScreen() { events?.coreStopScreen() }
+        func startAudio(_ channels: Int, frameMS: Int) throws {
+            guard let events else { throw HostCoreError.failed("sharing has ended") }
+            try events.coreStartAudio(channels: channels, frameMS: frameMS)
+        }
+
+        func stopAudio() { events?.coreStopAudio() }
         func requestKeyframe() { events?.coreWantsKeyframe() }
         func setBitrate(_ bitrate: Int64) { events?.coreWantsBitrate(bitrate) }
         func hostChanged(_ state: String?) { events?.coreStateChanged(state ?? "") }

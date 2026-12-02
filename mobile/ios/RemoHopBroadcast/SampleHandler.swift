@@ -10,7 +10,9 @@ import ReplayKit
 /// in-process host with the quick-support policy (every login asks the
 /// owner, a temporary password or the owner's own, no pairing, view
 /// only), and its screen is the H.264 stream encoded from ReplayKit's
-/// frames. This process has a hard memory limit of about 50 MB; see
+/// frames. While a viewer listens, ReplayKit's app sound (and the
+/// microphone, if the owner turned it on in the broadcast sheet) is encoded
+/// as Opus for them (OpusEncoder). This process has a hard memory limit of about 50 MB; see
 /// BroadcastHost and H264Encoder.
 final class SampleHandler: RPBroadcastSampleHandler {
     private var host: BroadcastHost?
@@ -46,7 +48,17 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
-        // Video only: no app or microphone audio is shared.
+        switch sampleBufferType {
+        case .audioApp:
+            current()?.audio?.append(sampleBuffer, source: .app)
+            return
+        case .audioMic:
+            // Only when the owner turned the microphone on in the broadcast sheet.
+            current()?.audio?.append(sampleBuffer, source: .mic)
+            return
+        default:
+            break
+        }
         guard sampleBufferType == .video, let host = current(), let encoder = host.encoder,
               let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let orientation = (CMGetAttachment(sampleBuffer, key: RPVideoSampleOrientationKey as CFString, attachmentModeOut: nil) as? NSNumber)?.uint32Value ?? 1

@@ -1,3 +1,5 @@
+import AVFoundation
+import CoreMedia
 import UIKit
 import XCTest
 @testable import RemoHop
@@ -490,3 +492,184 @@ final class BroadcastLogicTests: XCTestCase {
 /// Stand-ins named like ReplayKit's private sheet and like one of the app's own.
 private final class RPBroadcastPickerStandaloneViewController: UIViewController {}
 private final class UIHostingControllerStandIn: UIViewController {}
+
+/// The broadcast's sound: ReplayKit-style buffers in, Opus packets out.
+final class OpusEncoderTests: XCTestCase {
+    private final class Sink: OpusEncoderOutput {
+        var packets: [(Data, Int64)] = []
+        func opusPacket(_ data: UnsafeRawBufferPointer, captureMicros: Int64) {
+            packets.append((Data(data), captureMicros))
+        }
+    }
+
+    /// A 440 Hz sine of `seconds` at `rate`, as one CMSampleBuffer per 1024 frames.
+    private func sine(rate: Double, channels: UInt32, int16BigEndian: Bool, seconds: Double, amplitude: Float = 0.5) -> [CMSampleBuffer] {
+        let total = Int(rate * seconds)
+        var asbd = AudioStreamBasicDescription()
+        asbd.mSampleRate = rate
+        asbd.mFormatID = kAudioFormatLinearPCM
+        asbd.mChannelsPerFrame = channels
+        asbd.mFramesPerPacket = 1
+        if int16BigEndian {
+            asbd.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked | kAudioFormatFlagIsBigEndian
+            asbd.mBitsPerChannel = 16
+        } else {
+            asbd.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked
+            asbd.mBitsPerChannel = 32
+        }
+        asbd.mBytesPerFrame = asbd.mBitsPerChannel / 8 * channels
+        asbd.mBytesPerPacket = asbd.mBytesPerFrame
+        var fmt: CMAudioFormatDescription?
+        XCTAssertEqual(CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &fmt), noErr)
+        var out: [CMSampleBuffer] = []
+        var start = 0
+        while start < total {
+            let n = min(1024, total - start)
+            var bytes = Data()
+            for f in start..<(start + n) {
+                let v = amplitude * sinf(2 * .pi * 440 * Float(f) / Float(rate))
+                for _ in 0..<channels {
+                    if int16BigEndian {
+                        let s = Int16(v * 32767).bigEndian
+                        withUnsafeBytes(of: s) { bytes.append(contentsOf: $0) }
+                    } else {
+                        withUnsafeBytes(of: v) { bytes.append(contentsOf: $0) }
+                    }
+                }
+            }
+            var block: CMBlockBuffer?
+            XCTAssertEqual(CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes.count, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: bytes.count, flags: 0, blockBufferOut: &block), noErr)
+            bytes.withUnsafeBytes { _ = CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block!, offsetIntoDestination: 0, dataLength: bytes.count) }
+            var sample: CMSampleBuffer?
+            XCTAssertEqual(CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block!, formatDescription: fmt!, sampleCount: n, presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()), packetDescriptions: nil, sampleBufferOut: &sample), noErr)
+            out.append(sample!)
+            start += n
+        }
+        return out
+    }
+
+    /// Decodes the packets with AudioToolbox and returns the RMS level.
+    private func decodedRMS(_ packets: [(Data, Int64)], frameSamples: Int) -> Float {
+        var asbd = AudioStreamBasicDescription(mSampleRate: 48_000, mFormatID: kAudioFormatOpus, mFormatFlags: 0, mBytesPerPacket: 0, mFramesPerPacket: UInt32(frameSamples), mBytesPerFrame: 0, mChannelsPerFrame: 1, mBitsPerChannel: 0, mReserved: 0)
+        let opus = AVAudioFormat(streamDescription: &asbd)!
+        let pcm = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false)!
+        let dec = AVAudioConverter(from: opus, to: pcm)!
+        var sum: Double = 0
+        var count = 0
+        for (data, _) in packets {
+            let inBuf = AVAudioCompressedBuffer(format: opus, packetCapacity: 1, maximumPacketSize: max(data.count, 1))
+            data.withUnsafeBytes { inBuf.data.copyMemory(from: $0.baseAddress!, byteCount: data.count) }
+            inBuf.byteLength = UInt32(data.count)
+            inBuf.packetCount = 1
+            inBuf.packetDescriptions![0] = AudioStreamPacketDescription(mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: UInt32(data.count))
+            let outBuf = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: AVAudioFrameCount(frameSamples * 2))!
+            var fed = false
+            var err: NSError?
+            _ = dec.convert(to: outBuf, error: &err) { _, st in
+                if fed { st.pointee = .noDataNow; return nil }
+                fed = true
+                st.pointee = .haveData
+                return inBuf
+            }
+            let ch = outBuf.floatChannelData![0]
+            for i in 0..<Int(outBuf.frameLength) {
+                sum += Double(ch[i] * ch[i])
+                count += 1
+            }
+        }
+        return count == 0 ? 0 : Float((sum / Double(count)).squareRoot())
+    }
+
+    func testAppSound48kFloatBecomes20msOpus() throws {
+        let sink = Sink()
+        let enc = OpusEncoder(output: sink)
+        try enc.start(frameMS: 20)
+        for s in sine(rate: 48_000, channels: 1, int16BigEndian: false, seconds: 1) { enc.append(s, source: .app) }
+        // 50 frames of 20 ms; the encoder may hold one or two back.
+        XCTAssertGreaterThanOrEqual(sink.packets.count, 47)
+        XCTAssertLessThanOrEqual(sink.packets.count, 50)
+        XCTAssertTrue(sink.packets.allSatisfy { $0.0.count > 0 && $0.0.count < 1500 })
+        let now = Int64(Date().timeIntervalSince1970 * 1_000_000)
+        XCTAssertTrue(sink.packets.allSatisfy { abs($0.1 - now) < 5_000_000 }, "capture times are Unix microseconds")
+        let rms = decodedRMS(sink.packets, frameSamples: 960)
+        XCTAssertGreaterThan(rms, 0.2, "a 0.5 sine decodes to about 0.35 RMS")
+        XCTAssertEqual(enc.snapshot().errors, 0)
+    }
+
+    func testReplayKitStyleBigEndianStereo44kIsConverted() throws {
+        let sink = Sink()
+        let enc = OpusEncoder(output: sink)
+        try enc.start(frameMS: 20)
+        for s in sine(rate: 44_100, channels: 2, int16BigEndian: true, seconds: 1) { enc.append(s, source: .app) }
+        XCTAssertGreaterThanOrEqual(sink.packets.count, 45)
+        XCTAssertGreaterThan(decodedRMS(sink.packets, frameSamples: 960), 0.2)
+        XCTAssertEqual(enc.snapshot().errors, 0)
+    }
+
+    func testMicrophoneAloneFlows() throws {
+        let sink = Sink()
+        let enc = OpusEncoder(output: sink)
+        try enc.start(frameMS: 20)
+        for s in sine(rate: 48_000, channels: 1, int16BigEndian: false, seconds: 0.5) { enc.append(s, source: .mic) }
+        XCTAssertGreaterThanOrEqual(sink.packets.count, 22)
+    }
+
+    func testOtherFrameLengths() throws {
+        for ms in [10, 40, 60] {
+            let sink = Sink()
+            let enc = OpusEncoder(output: sink)
+            try enc.start(frameMS: ms)
+            for s in sine(rate: 48_000, channels: 1, int16BigEndian: false, seconds: 1) { enc.append(s, source: .app) }
+            XCTAssertGreaterThanOrEqual(sink.packets.count, 1000 / ms - 3, "\(ms) ms")
+            XCTAssertLessThanOrEqual(sink.packets.count, 1000 / ms, "\(ms) ms")
+        }
+    }
+
+    func testNothingWhileNobodyListens() throws {
+        let sink = Sink()
+        let enc = OpusEncoder(output: sink)
+        for s in sine(rate: 48_000, channels: 1, int16BigEndian: false, seconds: 0.2) { enc.append(s, source: .app) }
+        XCTAssertTrue(sink.packets.isEmpty)
+        try enc.start(frameMS: 20)
+        enc.stop()
+        for s in sine(rate: 48_000, channels: 1, int16BigEndian: false, seconds: 0.2) { enc.append(s, source: .app) }
+        XCTAssertTrue(sink.packets.isEmpty)
+        XCTAssertFalse(enc.isRunning)
+    }
+
+    func testSilenceFlowsWhileNothingPlays() throws {
+        let sink = Sink()
+        let enc = OpusEncoder(output: sink)
+        try enc.start(frameMS: 20)
+        // ReplayKit sends nothing while the phone is quiet: 300 ms of silent packets.
+        enc.fillSilence(now: Date().addingTimeInterval(0.3))
+        XCTAssertGreaterThanOrEqual(sink.packets.count, 13)
+        XCTAssertLessThanOrEqual(sink.packets.count, 16)
+        XCTAssertLessThan(decodedRMS(sink.packets, frameSamples: 960), 0.01)
+        // Sound that starts later comes through.
+        sink.packets.removeAll()
+        for s in sine(rate: 48_000, channels: 1, int16BigEndian: false, seconds: 0.5) { enc.append(s, source: .app) }
+        XCTAssertGreaterThanOrEqual(sink.packets.count, 20)
+        XCTAssertGreaterThan(decodedRMS(Array(sink.packets.suffix(15)), frameSamples: 960), 0.2)
+        // No silence while a source is delivering.
+        let before = sink.packets.count
+        enc.fillSilence(now: Date())
+        XCTAssertEqual(sink.packets.count, before)
+        enc.stop()
+    }
+
+    func testSilenceIsCappedAfterALongGap() throws {
+        let sink = Sink()
+        let enc = OpusEncoder(output: sink)
+        try enc.start(frameMS: 20)
+        enc.fillSilence(now: Date().addingTimeInterval(10))
+        XCTAssertLessThanOrEqual(sink.packets.count, OpusEncoder.maxSilentPackets)
+        enc.stop()
+    }
+
+    func testUnsupportedFrameLengthRefusesTheListener() {
+        let enc = OpusEncoder(output: nil)
+        XCTAssertThrowsError(try enc.start(frameMS: 25))
+        XCTAssertFalse(enc.isRunning)
+    }
+}
