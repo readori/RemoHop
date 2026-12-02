@@ -37,6 +37,8 @@ object Core {
         val dir = File(app.filesDir, "remohop")
         val tmp = File(app.cacheDir, "go-tmp")
         Remohopcore.init(dir.absolutePath, tmp.absolutePath)
+        val tz = java.util.TimeZone.getDefault()
+        Remohopcore.setTimeZone(tz.id, (tz.getOffset(System.currentTimeMillis()) / 1000).toLong())
         Remohopcore.setAppVersion("${BuildConfig.VERSION_NAME} (Android)")
         Remohopcore.setDeviceName(deviceName(app).take(64))
         initialized = true

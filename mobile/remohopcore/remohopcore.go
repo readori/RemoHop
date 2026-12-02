@@ -14,6 +14,11 @@ import "github.com/readori/RemoHop/internal/mobile"
 // directory (may be empty). Call it first.
 func Init(configDir, tempDir string) error { return mobile.Init(configDir, tempDir) }
 
+// SetTimeZone makes the device's time zone (its IANA name and current
+// offset from UTC in seconds) the local time of the Go side; call it right
+// after Init.
+func SetTimeZone(name string, offsetSeconds int) { mobile.SetTimeZone(name, offsetSeconds) }
+
 // SetAppVersion sets the version shown by the page.
 func SetAppVersion(v string) { mobile.SetAppVersion(v) }
 
