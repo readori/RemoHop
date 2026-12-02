@@ -45,7 +45,7 @@ window.SD = {tabs: {}, t: k => k, ticket: async () => 'tk', errVar: e => String(
   wsURL: (p, q) => 'ws://gw/' + p + '?' + new URLSearchParams(q),
   say: (el, k, v) => { if (!el) return; el.textContent = !k ? '' : k === 'raw' ? v.s : k + (v ? ' ' + JSON.stringify(v) : ''); },
   sayAttr: (el, a, k) => { if (el) el.setAttribute(a, k); }};
-</script><script src="/i18n.js"></script><script src="/pointer.js"></script><script src="/audio.js"></script><script src="/desktop.js"></script></body></html>`
+</script><script src="/i18n.js"></script><script src="/pointer.js"></script><script src="/audio.js"></script><script src="/xfer.js"></script><script src="/desktop.js"></script></body></html>`
 }
 
 // The web console's desktop tab in a real browser: view-only and the
@@ -296,7 +296,7 @@ func runDesktopScript(t *testing.T, script string) string {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/desktop.js", "/style.css", "/i18n.js":
+		case "/desktop.js", "/style.css", "/i18n.js", "/xfer.js":
 			http.ServeFile(w, r, filepath.Join("assets", r.URL.Path[1:]))
 		case "/pointer.js", "/audio.js":
 			w.Header().Set("Content-Type", "text/javascript")

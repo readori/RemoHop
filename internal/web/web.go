@@ -55,6 +55,8 @@
 //	GET    files/download?t&c&path
 //	POST   files/upload?c&dir&name&overwrite   (raw body)
 //	POST   files/mkdir|rename|delete
+//	GET    files/dest?c       where files dropped on the picture go (clipfiles.go)
+//	POST   files/clip/stage|set  files pasted into the picture (clipfiles.go)
 //	POST   clip/get|clip/set
 //	POST   access            {c, features} ask the host's owner for more (embed.go)
 //	GET    info?c            ; GET screenshot?c&display
@@ -572,6 +574,9 @@ func (s *Server) routes() *http.ServeMux {
 	api("POST /api/v1/files/mkdir", s.handleMkdir)
 	api("POST /api/v1/files/rename", s.handleRename)
 	api("POST /api/v1/files/delete", s.handleDelete)
+	api("GET /api/v1/files/dest", s.handleFilesDest)
+	api("POST /api/v1/files/clip/stage", s.handleClipStage)
+	api("POST /api/v1/files/clip/set", s.handleClipSetFiles)
 	api("POST /api/v1/clip/get", s.handleClipGet)
 	api("POST /api/v1/clip/set", s.handleClipSet)
 	api("POST /api/v1/access", s.handleAccess)

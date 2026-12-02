@@ -900,6 +900,9 @@ func (z *zmtpConn) readFrame() (flags byte, body []byte, err error) {
 // Unix socket, settb and setpts, with the -force_key_frames expression. The
 // answer is kept like an encoder probe's.
 func keyForceWorks(ctx context.Context, ffmpeg string) bool {
+	if ffmpeg == "" {
+		return false
+	}
 	kfProbeMu.Lock()
 	defer kfProbeMu.Unlock()
 	bin := stampOf(ffmpeg)
@@ -911,7 +914,14 @@ func keyForceWorks(ctx context.Context, ffmpeg string) bool {
 		return false
 	}
 	if err != nil {
-		slog.Info("desktop: ffmpeg cannot force key frames on demand; restarting the encoder for them instead", "err", err)
+		// Where the encoders in this process are offered (macOS:
+		// VideoToolbox), sessions use ffmpeg's encoders only as a
+		// fallback, and the line would read as a problem in every log.
+		level := slog.LevelInfo
+		if vtListed() {
+			level = slog.LevelDebug
+		}
+		slog.Log(ctx, level, "desktop: ffmpeg cannot force key frames on demand; restarting the encoder for them instead", "err", err)
 	}
 	kfProbeCache[ffmpeg] = probed{err: err, at: time.Now(), bin: bin}
 	kfKind[ffmpeg] = kind

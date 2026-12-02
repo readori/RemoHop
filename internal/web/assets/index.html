@@ -100,6 +100,7 @@
         <label class="vh" for="d-display" data-i18n="d.monitor">Monitor</label>
         <select id="d-display" hidden></select>
         <button type="button" id="d-stats" aria-pressed="false" data-i18n="d.stats">Stats</button>
+        <button type="button" id="d-hostfiles" hidden aria-expanded="false" aria-controls="d-hf" title="Files copied on the host: download them here" data-i18n-title="d.hf.tip"></button>
         <button type="button" id="d-reconnect" hidden data-i18n="d.reconnect">Reconnect</button>
       </div>
       <div id="d-stage" class="stage">
@@ -111,6 +112,19 @@
         <div id="d-msg" class="overlay" role="status" aria-live="polite" hidden><span id="d-msgtext"></span></div>
         <div id="d-paused" class="paused" role="status" aria-live="polite" hidden></div>
         <div id="d-viewbar" class="viewbar" hidden><span class="vbrow"><span data-i18n="d.viewonly">View only</span><button type="button" id="d-askctl2" data-i18n="d.askctl">Request control</button><button type="button" id="d-viewwhy" class="infobtn" aria-expanded="false" aria-controls="d-viewwhytext" aria-label="Why view only" data-i18n-aria-label="d.viewwhy" title="Why view only" data-i18n-title="d.viewwhy">ⓘ</button></span><span id="d-viewwhytext" hidden></span></div>
+        <div id="d-drop" class="dropzone" hidden><span data-i18n="d.x.drop">Drop to copy to the host’s Downloads folder</span></div>
+        <div id="d-xfer" class="xferbox" role="region" aria-label="Files sent to the host" data-i18n-aria-label="d.x.region" hidden>
+          <div class="xhead"><strong id="d-xfertitle"></strong><button type="button" id="d-xferclose" class="xclose" aria-label="Close" data-i18n-aria-label="d.x.close" title="Close" data-i18n-title="d.x.close">×</button></div>
+          <ul id="d-xferlist" class="uploads"></ul>
+          <p id="d-xfermsg" class="hint" role="status" aria-live="polite"></p>
+          <div id="d-xferact" class="xact"></div>
+        </div>
+        <div id="d-hf" class="xferbox hfbox" role="region" aria-label="Files copied on the host" data-i18n-aria-label="d.hf.title" hidden>
+          <div class="xhead"><strong data-i18n="d.hf.title">Files copied on the host</strong><button type="button" id="d-hfclose" class="xclose" aria-label="Close" data-i18n-aria-label="d.x.close" title="Close" data-i18n-title="d.x.close">×</button></div>
+          <ul id="d-hflist" class="hflist"></ul>
+          <p id="d-hferr" class="err" role="alert"></p>
+          <div class="xact"><button type="button" id="d-hfall" class="primary" data-i18n="d.hf.all">Download all</button><button type="button" id="d-hfdismiss" data-i18n="d.hf.dismiss">Dismiss</button></div>
+        </div>
         <button type="button" id="d-exitfs" class="exitfs" aria-label="Exit full screen" data-i18n-aria-label="d.exitfs" title="Exit full screen" data-i18n-title="d.exitfs"></button>
       </div>
     </div>
@@ -223,6 +237,7 @@
 <script src="assets/term.js"></script>
 <script src="assets/pointer.js"></script>
 <script src="assets/audio.js"></script>
+<script src="assets/xfer.js"></script>
 <script src="assets/desktop.js"></script>
 <script src="assets/files.js"></script>
 </body>

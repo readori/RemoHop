@@ -278,7 +278,7 @@ func inputRefusal(opts Options, hostOff bool) string {
 // serveProbe answers a probe: what the host would offer, without capturing.
 func serveProbe(ctx context.Context, s peer.Stream, opts Options, hostOff bool) error {
 	info := HostInfo{OS: runtime.GOOS, Encoders: map[string]string{}}
-	ffmpeg, err := ffmpegPath()
+	ffmpeg, err := sessionFFmpeg()
 	if err == nil {
 		var spec captureSpec
 		if spec, err = discoverCapture(0, opts.FPS); err == nil {
@@ -746,7 +746,7 @@ type hostSession struct {
 }
 
 func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff bool, path pathSpeed) (*hostSession, error) {
-	ffmpeg, err := ffmpegPath()
+	ffmpeg, err := sessionFFmpeg()
 	if err != nil {
 		return nil, err
 	}
@@ -1169,6 +1169,10 @@ func (h *hostSession) startEncoder() error {
 	}
 	if h.enc.vt {
 		return h.startVT(overlap)
+	}
+	if h.ffmpeg == "" {
+		_, err := ffmpegPath() // a fallback to ffmpeg's encoders, on a host without ffmpeg
+		return err
 	}
 	var kf *keyForcer
 	if h.kfUsable() {
