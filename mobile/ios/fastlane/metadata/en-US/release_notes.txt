@@ -1,0 +1,14 @@
+What's new in RemoHop 1.0.4:
+
+Share this iPhone's screen
+• Viewers hear the iPhone's sound as well as seeing the screen
+• Start sharing in one step from the Home Screen icon (touch and hold) or with Siri
+• Keep the same password for the next share, or tap New password at any time
+• Devices you allowed come back without asking for as long as you choose, also in the next share
+• Viewers can send you a short text; it shows as a notification
+• Sharing ends with a clear reason when you lock the phone
+• Reminders before you share: what viewers can see, and how to get notifications while sharing
+
+Also
+• A phone you connect to shows its own local time in the Info tab
+• When the other side ends a session, the app says so
