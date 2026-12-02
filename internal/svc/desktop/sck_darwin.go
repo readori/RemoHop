@@ -119,6 +119,13 @@ var (
 	sckDispatchQueueCreate              func(label string, attr uintptr) uintptr
 	sckAutoreleasePoolPush              func() uintptr
 	sckAutoreleasePoolPop               func(uintptr)
+	sckCVLock                           func(pb uintptr, flags uint64) int32
+	sckCVUnlock                         func(pb uintptr, flags uint64) int32
+	sckCVPlaneCount                     func(pb uintptr) uintptr
+	sckCVPlaneWidth                     func(pb, plane uintptr) uintptr
+	sckCVPlaneHeight                    func(pb, plane uintptr) uintptr
+	sckCVPlaneBytesPerRow               func(pb, plane uintptr) uintptr
+	sckCVPlaneBase                      func(pb, plane uintptr) unsafe.Pointer
 )
 
 type sckContent struct {
@@ -139,6 +146,7 @@ func sckLoadOnce() error {
 		"sck":        "/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit",
 		"cm":         "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
 		"cf":         "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+		"cv":         "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
 		"objc":       "/usr/lib/libobjc.A.dylib",
 		"system":     "/usr/lib/libSystem.B.dylib",
 	}
@@ -163,6 +171,13 @@ func sckLoadOnce() error {
 		{"system", "dispatch_queue_create", &sckDispatchQueueCreate},
 		{"objc", "objc_autoreleasePoolPush", &sckAutoreleasePoolPush},
 		{"objc", "objc_autoreleasePoolPop", &sckAutoreleasePoolPop},
+		{"cv", "CVPixelBufferLockBaseAddress", &sckCVLock},
+		{"cv", "CVPixelBufferUnlockBaseAddress", &sckCVUnlock},
+		{"cv", "CVPixelBufferGetPlaneCount", &sckCVPlaneCount},
+		{"cv", "CVPixelBufferGetWidthOfPlane", &sckCVPlaneWidth},
+		{"cv", "CVPixelBufferGetHeightOfPlane", &sckCVPlaneHeight},
+		{"cv", "CVPixelBufferGetBytesPerRowOfPlane", &sckCVPlaneBytesPerRow},
+		{"cv", "CVPixelBufferGetBaseAddressOfPlane", &sckCVPlaneBase},
 	} {
 		sym, err := purego.Dlsym(h[f.lib], f.name)
 		if err != nil {
@@ -379,7 +394,11 @@ func sckStart(c sckStreamConfig, hd sckHandler) (*sckStream, error) {
 	conf.Send(objc.RegisterName("setWidth:"), uintptr(max(c.width, 2)))
 	conf.Send(objc.RegisterName("setHeight:"), uintptr(max(c.height, 2)))
 	conf.Send(objc.RegisterName("setMinimumFrameInterval:"), sckCMTime{Value: 1, Timescale: int32(max(c.fps, 1)), Flags: 1})
-	conf.Send(objc.RegisterName("setPixelFormat:"), uint32(0x34323076)) // '420v'
+	conf.Send(objc.RegisterName("setPixelFormat:"), uint32(0x34323076)) // '420v': NV12, limited range
+	// BT.709, as the hub's frames are labelled (hubColor). The value of
+	// kCGDisplayStreamYCbCrMatrix_ITU_R_709_2 is this string.
+	matrix := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), "ITU_R_709_2")
+	conf.Send(objc.RegisterName("setColorMatrix:"), matrix)
 	conf.Send(objc.RegisterName("setShowsCursor:"), c.cursor)
 	conf.Send(objc.RegisterName("setQueueDepth:"), 3)
 	if c.audio {
