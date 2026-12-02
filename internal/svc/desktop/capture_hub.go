@@ -38,11 +38,14 @@ import (
 const (
 	// hubLinger keeps the capture running across an encoder restart.
 	hubLinger = 3 * time.Second
-	// hubFirstFrame is how long a new capture may take to deliver. The
-	// first capture after the host starts can take more than 10 s on a
-	// Mac (screen recording sets up for the first time), and a retry then
-	// opens in under a second; the viewer waits up to 75 s.
-	hubFirstFrame = 30 * time.Second
+	// hubFirstFrame is how long a new capture may take to deliver. On a
+	// Mac a new capture delivers within half a second; one that delivers
+	// nothing for this long usually will not deliver at all.
+	hubFirstFrame = 10 * time.Second
+	// hubBusyHint names the likely cause when a capture delivers nothing:
+	// on a Mac, a second screen capture from another process gets no
+	// frames while the first one runs.
+	hubBusyHint = "another program capturing the screen at the same time (such as a second RemoHop host) keeps a new capture from delivering"
 )
 
 // hubFirstWait is hubFirstFrame; tests shorten it.
@@ -236,9 +239,9 @@ func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, rele
 			case ended:
 				return nil, nil, true, errors.New("screen capture ended")
 			case tail != "":
-				return nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v: %s", wait, tail)
+				return nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v (%s): %s", wait, hubBusyHint, tail)
 			}
-			return nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v", wait)
+			return nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v (%s)", wait, hubBusyHint)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}

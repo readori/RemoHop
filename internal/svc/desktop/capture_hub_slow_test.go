@@ -11,9 +11,8 @@ import (
 	"time"
 )
 
-// A capture that takes a while to start (the first one after a Mac host
-// starts can take more than 10 s) is waited for up to hubFirstWait, and
-// the error names the wait when it is too slow.
+// A capture that takes a while to start is waited for up to hubFirstWait.
+// When it is too slow, the error names the wait and the likely cause.
 func TestCaptureHubSlowFirstFrame(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the shared capture is used on macOS hosts; its pipes are tested on Unix")
@@ -22,8 +21,8 @@ func TestCaptureHubSlowFirstFrame(t *testing.T) {
 	if err != nil {
 		t.Skip("ffmpeg not installed")
 	}
-	if hubFirstFrame < 30*time.Second || hubFirstFrame >= 75*time.Second {
-		t.Fatalf("hubFirstFrame = %v, want at least 30 s and less than the viewer's 75 s", hubFirstFrame)
+	if hubFirstFrame >= 75*time.Second {
+		t.Fatalf("hubFirstFrame = %v, want less than the viewer's 75 s", hubFirstFrame)
 	}
 	// slow is an ffmpeg that sets up for 2 s before it starts.
 	slow := filepath.Join(t.TempDir(), "ffmpeg")
@@ -43,8 +42,8 @@ func TestCaptureHubSlowFirstFrame(t *testing.T) {
 		r.Close()
 		release()
 		t.Fatal("a capture slower than the wait was accepted")
-	} else if !strings.Contains(err.Error(), "within 500ms") {
-		t.Fatalf("error %q does not name the wait", err)
+	} else if !strings.Contains(err.Error(), "within 500ms") || !strings.Contains(err.Error(), "another program capturing the screen") {
+		t.Fatalf("error %q does not name the wait and the likely cause", err)
 	}
 
 	hubFirstWait.set(10 * time.Second)
