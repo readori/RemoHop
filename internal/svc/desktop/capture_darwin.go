@@ -106,6 +106,13 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 			r, release, err := attachCaptureAs(key, ffmpeg, device, nil, w, h, fps, cursor, hubOut{mkv: mkv, kf: kf})
 			return r, release, nil, err
 		}
+		spec.frames = func(fps int, cursor bool) (*hubSub, func(), error) {
+			ffmpeg, err := ffmpegPath()
+			if err != nil {
+				return nil, nil, err
+			}
+			return attachFrames(key, ffmpegProducer(ffmpeg, device, nil, w, h), w, h, fps, cursor)
+		}
 		// REMOHOP_MAC_CAPTURE=sck takes the picture with ScreenCaptureKit
 		// instead of AVFoundation (sck_picture_darwin.go), into the same
 		// hub output.
@@ -120,6 +127,9 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 				}
 				r, release, err := attachProducer(key, sckProducer(id, w, h), w, h, fps, cursor, hubOut{mkv: mkv, kf: kf})
 				return r, release, nil, err
+			}
+			spec.frames = func(fps int, cursor bool) (*hubSub, func(), error) {
+				return attachFrames(key, sckProducer(id, w, h), w, h, fps, cursor)
 			}
 		}
 		spec.cursorShown = func() bool { return hubShowsCursor(key) }

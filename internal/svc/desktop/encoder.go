@@ -63,6 +63,9 @@ type encoder struct {
 	// limitedRange: the encoder cannot label a full-range stream, so it
 	// is fed limited range (see colorMode).
 	limitedRange bool
+	// vt: VideoToolbox in this process, not ffmpeg (vt_darwin.go): args is
+	// unused, and the encoder is listed where vtListed says so.
+	vt bool
 }
 
 // vbv sizes the rate-control buffer. It bounds how far a frame may exceed
@@ -264,6 +267,17 @@ var encoders = []*encoder{
 		},
 	},
 	{
+		// macOS VideoToolbox in the host process, ahead of the same
+		// encoder through ffmpeg (docs/design/macos-videotoolbox.md).
+		name:     "vt_hevc",
+		codec:    codecHEVC,
+		hw:       true,
+		pixFmt:   "format=nv12",
+		pixFmt10: "format=p010le",
+		args:     func(encParams) []string { return nil },
+		vt:       true,
+	},
+	{
 		// macOS VideoToolbox; -allow_sw 0 keeps it a hardware encoder.
 		name:     "hevc_videotoolbox",
 		codec:    codecHEVC,
@@ -324,6 +338,14 @@ var encoders = []*encoder{
 			return []string{"-c:v", "h264_amf", "-usage", "ultralowlatency", "-quality", "speed", "-rc", "cbr",
 				"-b:v", br(p), "-maxrate", br(p), "-bufsize", vbv(p), "-g", strconv.Itoa(p.gop), "-bf", "0"}
 		},
+	},
+	{
+		name:   "vt_h264",
+		codec:  codecH264,
+		hw:     true,
+		pixFmt: "format=nv12",
+		args:   func(encParams) []string { return nil },
+		vt:     true,
 	},
 	{
 		// macOS VideoToolbox; -allow_sw 0 keeps it a hardware encoder.
@@ -914,7 +936,7 @@ func selectEncoder(ctx context.Context, ffmpeg string, req encRequest) (*encoder
 	}
 	if req.forced != "" {
 		e := lookupEncoder(req.forced)
-		if e == nil || !listed[e.name] {
+		if e == nil || !isListed(listed, e) {
 			return nil, fmt.Errorf("ffmpeg at %s has no %s encoder", ffmpeg, req.forced)
 		}
 		p := probe(ctx, ffmpeg, bin, e)
@@ -931,7 +953,7 @@ func selectEncoder(ctx context.Context, ffmpeg string, req encRequest) (*encoder
 	var slowSVT string
 	for _, class := range rank() {
 		for _, e := range encoders {
-			if !listed[e.name] || !req.allows(e.codec) || slices.Contains(req.exclude, e.name) {
+			if !isListed(listed, e) || !req.allows(e.codec) || slices.Contains(req.exclude, e.name) {
 				continue
 			}
 			// The class of libsvtav1 is only known once probed; for the
@@ -987,6 +1009,15 @@ func selectEncoder(ctx context.Context, ffmpeg string, req encRequest) (*encoder
 		"), or use a GPU encoder and its driver.")
 }
 
+// isListed says whether e is there to use: in ffmpeg's list, or for the
+// encoders in this process, where vtListed says so.
+func isListed(listed map[string]bool, e *encoder) bool {
+	if e.vt {
+		return vtListed()
+	}
+	return listed[e.name]
+}
+
 // codecName is how people know a codec family.
 func codecName(c string) string {
 	switch c {
@@ -1005,6 +1036,9 @@ func codecName(c string) string {
 // the encoder printed. HEVC goes into FLV as in a session, which an ffmpeg
 // older than 6.1 cannot do.
 func testEncode(ctx context.Context, ffmpeg string, e *encoder, tenBit bool) (string, error) {
+	if e.vt {
+		return "", vtTestEncode(e.codec == codecHEVC, tenBit)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}

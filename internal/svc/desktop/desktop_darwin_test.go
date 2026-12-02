@@ -297,7 +297,7 @@ func TestMacEncoders(t *testing.T) {
 	}
 	working := map[string]bool{}
 	for _, e := range encoders {
-		if !listed[e.name] {
+		if !isListed(listed, e) {
 			continue
 		}
 		probeMu.Lock()
@@ -338,7 +338,9 @@ func TestMacEncoders(t *testing.T) {
 	}
 	t.Logf("RESULT the host selects %s (hardware=%v, codec=%s) %s", e.name, e.hw, e.codec, e.warning)
 	switch {
-	case working["h264_videotoolbox"] && e.name != "h264_videotoolbox":
+	case working["vt_h264"] && e.name != "vt_h264":
+		t.Errorf("VideoToolbox in the host works but the host selected %s", e.name)
+	case !working["vt_h264"] && working["h264_videotoolbox"] && e.name != "h264_videotoolbox":
 		t.Errorf("VideoToolbox works but the host selected %s", e.name)
 	case !working["h264_videotoolbox"] && working["libx264"] && e.name != "libx264":
 		t.Errorf("without VideoToolbox the host should fall back to libx264, it selected %s", e.name)
@@ -472,7 +474,11 @@ func TestMacDesktopE2E(t *testing.T) {
 			t.Errorf("codec %s, want H.264 (this ffmpeg has no hardware AV1 on macOS)", h.Codec)
 		}
 		if vt.err == nil {
-			if h.Encoder != "h264_videotoolbox" || !h.Hardware {
+			want := "h264_videotoolbox"
+			if vtListed() {
+				want = "vt_h264" // unless REMOHOP_MAC_ENCODER=ffmpeg
+			}
+			if h.Encoder != want || !h.Hardware {
 				t.Errorf("VideoToolbox works here but the session uses %s", h.Encoder)
 			}
 		} else {
@@ -550,6 +556,114 @@ func TestMacDesktopE2E(t *testing.T) {
 			t.Errorf("scale 0.5 gave %dx%d of %dx%d", h.Width, h.Height, main.PixelWidth, main.PixelHeight)
 		}
 		path, _ := macRecord(t, ctx, sess, 10)
+		checkPicture(t, path, h.Width, h.Height)
+	})
+
+	// A region (roi.go): zoomed into the window's green square, the stream
+	// shows it in the middle. VideoToolbox in this process changes the
+	// region on a running encoder; ffmpeg on a Mac restarts for it.
+	t.Run("region", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		sess, err := Open(ctx, client, Options{FPS: 30, Scale: 0.5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sess.Close()
+		h := sess.Hello()
+		if !h.ROI {
+			t.Skip("the host offers no regions")
+		}
+		// Settle on the first picture, then ask.
+		for n := 0; n < 10; {
+			ev, err := sess.Next(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ev.Frame != nil {
+				n++
+			}
+		}
+		cx := (float64(win.x) + float64(win.w)/2) * win.scale
+		cy := (float64(win.y) + float64(win.h)/2) * win.scale
+		asked := time.Now()
+		if err := sess.SetRegion(cx-100, cy-100, 200, 200); err != nil {
+			t.Fatal(err)
+		}
+		restarts := -1
+		var got *Hello
+		for got == nil {
+			ev, err := sess.Next(ctx)
+			if err != nil {
+				t.Fatalf("no Hello with the region: %v", err)
+			}
+			if ev.Stats != nil {
+				restarts = ev.Stats.Restarts
+			}
+			if ev.Hello != nil && ev.Hello.Region != nil {
+				got = ev.Hello
+			}
+		}
+		took := time.Since(asked)
+		r := *got.Region
+		if r.W != h.Width || r.H != h.Height {
+			t.Errorf("region %+v, want the stream's size %dx%d", r, h.Width, h.Height)
+		}
+		path, frames := macRecord(t, ctx, sess, 15)
+		if !frames[0].Key {
+			t.Error("the region's first frame is not a key frame")
+		}
+		w, hh, rgb := macDecodeLast(t, ffmpeg, path)
+		// The square's centre, where it lands in the region's picture.
+		px := int((cx - float64(r.X)) * float64(w) / float64(r.W))
+		py := int((cy - float64(r.Y)) * float64(hh) / float64(r.H))
+		i := (py*w + px) * 3
+		c := [3]int{int(rgb[i]), int(rgb[i+1]), int(rgb[i+2])}
+		if !dominant(c, 1) {
+			t.Errorf("the region's picture has %v at the square's centre (%d,%d), not green", c, px, py)
+		}
+		// Stats come every second or so: one after the change says
+		// whether it took a restart.
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			ev, err := sess.Next(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ev.Stats != nil {
+				restarts = ev.Stats.Restarts
+				break
+			}
+		}
+		t.Logf("RESULT region with %s: %v from the request to its Hello, restarts %d", got.Encoder, took.Round(time.Millisecond), restarts)
+		if got.Encoder == "vt_h264" || got.Encoder == "vt_hevc" {
+			if restarts != 0 {
+				t.Errorf("VideoToolbox restarted its encoder %d times for a region", restarts)
+			}
+		}
+	})
+
+	// VideoToolbox in the host that cannot make a session: the session
+	// moves on to the same encoder through ffmpeg, and says so.
+	t.Run("VideoToolbox fails", func(t *testing.T) {
+		if !vtListed() {
+			t.Skip("VideoToolbox in the host is off (REMOHOP_MAC_ENCODER=ffmpeg)")
+		}
+		vtFailForTest.Store(true)
+		defer vtFailForTest.Store(false)
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		sess, err := Open(ctx, client, Options{FPS: 30, Codec: codecH264})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sess.Close()
+		path, _ := macRecord(t, ctx, sess, 10)
+		h := sess.Hello()
+		t.Logf("RESULT VideoToolbox session refused: the session uses %s (hardware=%v), warning %q", h.Encoder, h.Hardware, h.Warning)
+		if h.Encoder != "h264_videotoolbox" {
+			t.Errorf("encoder %s after VideoToolbox in the host failed, want h264_videotoolbox", h.Encoder)
+		}
 		checkPicture(t, path, h.Width, h.Height)
 	})
 
