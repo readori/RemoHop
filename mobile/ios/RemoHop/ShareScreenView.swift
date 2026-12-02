@@ -196,22 +196,18 @@ struct ShareScreenView: View {
     /// iOS hides every notification while the screen is shared unless
     /// Settings → Notifications → Screen Sharing allows them, and the app
     /// cannot read that switch: so say it before (and while) sharing, until
-    /// dismissed. Without it requests and hints arrive silently.
+    /// dismissed. Without it requests and hints arrive silently. No Settings
+    /// button: no public URL opens the Notifications list, where the switch
+    /// is, and RemoHop's own page there would mislead.
     private var notifyHint: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(L("While sharing, iOS hides notifications unless you allow them: requests and viewers' hints then do not pop up or make a sound."), systemImage: "bell.badge")
+            Label(L("While sharing, iOS hides notifications unless you allow them, so requests and viewers' hints neither pop up nor make a sound."), systemImage: "bell.badge")
                 .foregroundStyle(.orange)
-            Text(L("In the Settings app, open Notifications → Screen Sharing and turn on Allow Notifications. In silent mode they still make no sound."))
+            Text(L("In the Settings app, open Notifications → Screen Sharing and turn on Allow Notifications. Viewers then see all your notifications too, including codes in messages. On silent, they make no sound."))
                 .font(.footnote).foregroundStyle(.secondary)
-            HStack {
-                Button(L("Open Settings")) {
-                    if let u = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(u) }
-                }
-                Spacer()
-                Button(L("Don't show again")) {
-                    ShareNotifyHint.dismiss()
-                    notifyHintDismissed = true
-                }
+            Button(L("Don't show again")) {
+                ShareNotifyHint.dismiss()
+                notifyHintDismissed = true
             }
             .buttonStyle(.borderless)
         }
