@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"time"
 )
 
 // Privacy mode (docs/design/privacy-mode.md): a cover on the host's physical
@@ -111,4 +112,52 @@ func (p *privacyHub) up() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.stop != nil
+}
+
+// The privacy watchdog. A controller that dies without a word (killed, a
+// pulled cable) leaves its session open until the transport gives up, which
+// takes far longer than anyone should be locked out of their own computer.
+// Every client pings every 2 s (Session.pingLoop) besides its acks and
+// input, whether or not the user does anything, and only clients built on
+// Session know the "privacy" control, so a session that holds the cover and has heard nothing from its
+// client for privacyQuiet lets go of the cover at once. The session itself
+// may live on; privacy mode has to be switched on again.
+var (
+	privacyQuiet = 6 * time.Second
+	privacyTick  = 500 * time.Millisecond
+)
+
+// privacyWatch runs while h holds the cover (started by hostControl, under
+// injMu, at most once at a time).
+func (h *hostSession) privacyWatch() {
+	t := time.NewTicker(privacyTick)
+	defer t.Stop()
+	for {
+		select {
+		case <-h.ctx.Done():
+		case <-t.C:
+		}
+		h.injMu.Lock()
+		if h.ctx.Err() != nil || !privacy.holds(h) {
+			// Ended, or taken down another way (run's teardown
+			// releases it as well).
+			h.privacyWatching = false
+			h.injMu.Unlock()
+			return
+		}
+		quiet := time.Since(time.Unix(0, h.heard.Load()))
+		if quiet < privacyQuiet || h.ctlBusy.Load() {
+			h.injMu.Unlock()
+			continue
+		}
+		privacy.release(h)
+		h.privacyWatching = false
+		h.injMu.Unlock()
+		slog.Warn("desktop: privacy mode ended: nothing heard from the viewer", "quiet", quiet.Round(100*time.Millisecond))
+		select {
+		case h.privacyLost <- struct{}{}:
+		default:
+		}
+		return
+	}
 }

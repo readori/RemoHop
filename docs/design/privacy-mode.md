@@ -19,9 +19,11 @@ for most often when they compare RemoHop with other remote-desktop tools
 
 1. **Fail safe.** A host is never left black or locked. The cover comes down
    when the controller switches it off, when the session ends for any
-   reason (disconnect, dropped connection, host error), when the host's
-   owner switches input off for the session, and when the process that put
-   it up exits or crashes (the cover window and the input hooks belong to
+   reason (disconnect, host error), within 6 seconds of the host last
+   hearing from the controller (a controller killed or cut off without a
+   word, see [the watchdog](#watchdog)), when the host's owner switches
+   input off for the session, and when the process that put it up exits
+   or crashes (the cover window and the input hooks belong to
    that process, so the system removes them with it).
 2. **Only a session that may control.** Privacy mode is a host control like
    typing and locking: a view-only session, or one whose input the host's
@@ -64,6 +66,24 @@ with the last. Each host session releases its hold when it ends (in the
 deferred teardown of `run`, which every way out of a session passes) and
 when the owner takes its input away (`setHostInput`). The hub logs when the
 cover goes up and comes down, with no session details beyond that.
+
+### Watchdog
+
+A controller that dies without a word (killed, a pulled cable) leaves its
+session open until the transport gives up, which can take more than a
+minute; a hardware test of the first version left a Windows host covered
+and locked for over 70 seconds that way. So each session that holds the
+cover runs a watchdog: when nothing at all has arrived from its client for
+6 seconds (`privacyQuiet`), it lets go of the cover at once, logs why, and
+has run send a new Hello (with `privacy_on` false). The session itself may
+live on; privacy mode must then be switched on again.
+
+No new keepalive is needed: every client built on `desktop.Session` pings
+the host every 2 seconds for the whole session (clock-offset estimation),
+besides its frame acknowledgements and input, whether the user does
+anything or not; and only such clients know the `privacy` control. A host
+control that `readControl` runs inline (typing a long text, locking) keeps
+it from reading for a while; that is not counted as silence.
 
 The platform part is one function that puts the cover up and returns the
 function that takes it down; it is a variable, so tests replace it with a

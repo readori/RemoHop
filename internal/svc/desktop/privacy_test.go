@@ -261,3 +261,79 @@ func TestPrivacyAfterTeardown(t *testing.T) {
 		t.Fatal("the cover went up after teardown")
 	}
 }
+
+// shortWatchdog makes the privacy watchdog act within the test's time.
+func shortWatchdog(t *testing.T, quiet time.Duration) {
+	t.Helper()
+	oq, ot := privacyQuiet, privacyTick
+	privacyQuiet, privacyTick = quiet, quiet/10
+	t.Cleanup(func() { privacyQuiet, privacyTick = oq, ot })
+}
+
+// A controller that goes quiet without closing anything (killed, a pulled
+// cable) loses the cover within the watchdog time, while the session
+// itself stays; run is told so that a Hello says so; and privacy can be
+// switched on again afterwards.
+func TestPrivacyWatchdogQuiet(t *testing.T) {
+	f := useFakeCover(t)
+	shortWatchdog(t, 300*time.Millisecond)
+	h, _, client := inputSession(t)
+	h.privacyLost = make(chan struct{}, 1)
+	start := time.Now()
+	roundTrip(t, h, client, Control{Type: ctlPrivacy, On: true, ID: 1})
+	if !f.isUp() {
+		t.Fatal("privacy on did not put the cover up")
+	}
+	waitDown(t, f, "after the controller went quiet")
+	if d := time.Since(start); d < privacyQuiet || d > 10*privacyQuiet {
+		t.Errorf("the cover came down after %v, the watchdog time is %v", d, privacyQuiet)
+	}
+	select {
+	case <-h.privacyLost:
+	case <-time.After(time.Second):
+		t.Fatal("run was not told that privacy mode ended")
+	}
+	if h.ctx.Err() != nil {
+		t.Fatal("the watchdog ended the session, not just privacy mode")
+	}
+	// Back: a new "on" puts the cover up and watches it again.
+	roundTrip(t, h, client, Control{Type: ctlPrivacy, On: true, ID: 2})
+	if !f.isUp() {
+		t.Fatal("privacy could not be switched on again")
+	}
+	waitDown(t, f, "the second time the controller went quiet")
+}
+
+// While the controller's pings keep coming the cover stays, however long;
+// once they stop it goes.
+func TestPrivacyWatchdogKeepalive(t *testing.T) {
+	f := useFakeCover(t)
+	shortWatchdog(t, 300*time.Millisecond)
+	h, _, client := inputSession(t)
+	roundTrip(t, h, client, Control{Type: ctlPrivacy, On: true, ID: 1})
+	for end := time.Now().Add(5 * privacyQuiet); time.Now().Before(end); {
+		roundTrip(t, h, client, Control{Type: ctlPing, T: 1}) // about what pingLoop sends
+		time.Sleep(privacyQuiet / 4)
+		if !f.isUp() {
+			t.Fatal("the cover came down while the controller kept pinging")
+		}
+	}
+	waitDown(t, f, "after the pings stopped")
+}
+
+// A host control that keeps readControl busy (typing a long text) is not
+// silence from the controller.
+func TestPrivacyWatchdogBusy(t *testing.T) {
+	f := useFakeCover(t)
+	shortWatchdog(t, 200*time.Millisecond)
+	h, _, client := inputSession(t)
+	roundTrip(t, h, client, Control{Type: ctlPrivacy, On: true, ID: 1})
+	h.ctlBusy.Store(true)
+	time.Sleep(4 * privacyQuiet)
+	if !f.isUp() {
+		t.Fatal("the cover came down while a control was running")
+	}
+	h.heard.Store(time.Now().UnixNano())
+	h.ctlBusy.Store(false)
+	waitDown(t, f, "after the control finished and nothing more came")
+}

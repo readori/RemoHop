@@ -509,6 +509,17 @@ type hostSession struct {
 	// released its privacy cover: a "privacy" control that readControl
 	// still delivers after that must not put it up again.
 	privacyEnded bool
+	// privacyWatching says privacyWatch runs (under injMu); heard is
+	// when the last message from the client arrived (Unix nanoseconds),
+	// which the watchdog reads; privacyLost tells run that the watchdog
+	// took the cover down, so that a Hello says so.
+	privacyWatching bool
+	heard           atomic.Int64
+	// ctlBusy is set while readControl runs a host control inline
+	// (typing a long text, locking): it reads nothing meanwhile, which
+	// the watchdog must not take for a client gone quiet.
+	ctlBusy     atomic.Bool
+	privacyLost chan struct{}
 	// inputOff mirrors hostOff without the lock, so that text being
 	// typed stops between characters when input is switched off.
 	inputOff atomic.Bool
@@ -755,6 +766,7 @@ func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff bo
 		viewOnly:     opts.ViewOnly,
 		hostOff:      hostOff,
 		inputChanged: make(chan struct{}, 1),
+		privacyLost:  make(chan struct{}, 1),
 		cursorFailed: make(chan bool, 1),
 		cursorWant:   opts.Cursor,
 		decode:       opts.decodable(),
@@ -1564,6 +1576,8 @@ func (h *hostSession) run() error {
 			return h.werr
 		case <-h.inputChanged:
 			h.onInputChanged(time.Now())
+		case <-h.privacyLost:
+			h.restartFor(time.Now(), "privacy mode ended: nothing heard from the viewer")
 		case fatal := <-h.cursorFailed:
 			h.onCursorFailed(time.Now(), fatal)
 		case f := <-h.frames:
@@ -2884,6 +2898,7 @@ func (h *hostSession) readControl() {
 		if err := wire.ReadJSON(h.s, &c); err != nil {
 			return
 		}
+		h.heard.Store(time.Now().UnixNano())
 		switch {
 		case c.Type == ctlPing:
 			h.enqueueJSON(framePong, pong{T: c.T, Host: time.Now().UnixMicro()}, true)
@@ -2896,7 +2911,11 @@ func (h *hostSession) readControl() {
 			}
 			h.injMu.Unlock()
 		case c.Type == ctlType || c.Type == ctlLock || c.Type == ctlBlockInput || c.Type == ctlBlackout || c.Type == ctlPrivacy:
-			h.reply(c, h.hostControl(c))
+			h.ctlBusy.Store(true)
+			err := h.hostControl(c)
+			h.heard.Store(time.Now().UnixNano())
+			h.ctlBusy.Store(false)
+			h.reply(c, err)
 		default:
 			select {
 			case h.ctl <- c:
@@ -3000,8 +3019,14 @@ func (h *hostSession) hostControl(c Control) error {
 		var err error
 		if h.privacyEnded {
 			err = errors.New("the session has ended")
-		} else {
-			err = privacy.set(h, true)
+		} else if err = privacy.set(h, true); err == nil {
+			// The "on" itself counts as heard: the watchdog
+			// measures quiet from here at the latest.
+			h.heard.Store(time.Now().UnixNano())
+			if !h.privacyWatching {
+				h.privacyWatching = true
+				go h.privacyWatch()
+			}
 		}
 		h.injMu.Unlock()
 		return err
