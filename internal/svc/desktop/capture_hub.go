@@ -134,10 +134,12 @@ type captureHub struct {
 	run  *hubRun
 	idle *time.Timer
 	pool sync.Pool
-	// last is the newest frame of a sparse capture (holding a reference)
-	// and lastSent when it was last handed to the readers.
-	last     *hubFrame
-	lastSent time.Time
+	// last is the newest frame of a sparse capture (holding a reference),
+	// lastCapture when it came from the capture, and lastSent when it was
+	// last handed to the readers (from the capture or repeated).
+	last        *hubFrame
+	lastCapture time.Time
+	lastSent    time.Time
 }
 
 type hubSub struct {
@@ -250,6 +252,8 @@ func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, rele
 			// pipes and see a short pause.
 			hub.run.src.stop()
 			hub.run = nil
+			// The new capture must not repeat the old one's picture.
+			hub.setLastLocked(nil)
 		}
 	}
 	if hub.run == nil {
@@ -419,13 +423,22 @@ func (h *captureHub) read(run *hubRun) {
 		}
 		now := time.Now()
 		h.mu.Lock()
+		if h.run != run {
+			// A frame left in the pipe of a capture that was replaced
+			// (pointer on or off, a faster reader): it is not the
+			// picture the readers asked for, and a sparse capture would
+			// repeat it. Drop it; Read fails soon.
+			h.mu.Unlock()
+			f.release()
+			continue
+		}
 		run.frames++
 		h.deliverLocked(run, f, now)
 		if h.prod.sparse {
 			// Keep it for repeats (repeat).
 			f.refs.Add(1)
 			h.setLastLocked(f)
-			h.lastSent = now
+			h.lastCapture, h.lastSent = now, now
 		}
 		h.mu.Unlock()
 		f.release()
@@ -501,9 +514,10 @@ func (h *captureHub) repeat(run *hubRun) {
 			h.mu.Unlock()
 			return
 		}
-		// Half a period of slack: a capture frame that is merely late is
-		// not doubled.
-		if now := time.Now(); h.last != nil && now.Sub(h.lastSent) >= period+period/2 {
+		// Repeat once the capture has been quiet for a period and a half (a
+		// frame that is merely late is not doubled), then at the capture's
+		// rate, with a quarter period of slack for the ticker's jitter.
+		if now := time.Now(); h.last != nil && now.Sub(h.lastCapture) >= period+period/2 && now.Sub(h.lastSent) >= period*3/4 {
 			h.lastSent = now
 			h.deliverLocked(run, h.last, now)
 		}
@@ -579,6 +593,7 @@ func (s *hubSub) close() {
 			h.run.src.stop()
 			fps := h.run.fps
 			h.run = nil
+			h.setLastLocked(nil)
 			if err := h.start(fps, false); err != nil {
 				slog.Debug("desktop: shared capture failed to start again", "err", err)
 				for o := range h.subs {
