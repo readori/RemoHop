@@ -116,6 +116,9 @@ var (
 // encStatsWorks reports whether ffmpeg takes encStatsArgs (6.1 and newer
 // do). The answer is kept while the binary stays the same.
 func encStatsWorks(ctx context.Context, ffmpeg string) bool {
+	if ffmpeg == "" {
+		return false
+	}
 	encStatsMu.Lock()
 	defer encStatsMu.Unlock()
 	bin := stampOf(ffmpeg)

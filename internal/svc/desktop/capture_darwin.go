@@ -113,10 +113,12 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 			}
 			return attachFrames(key, ffmpegProducer(ffmpeg, device, nil, w, h), w, h, fps, cursor)
 		}
+		spec.framesFrom = "avfoundation"
 		// REMOHOP_MAC_CAPTURE=sck takes the picture with ScreenCaptureKit
 		// instead of AVFoundation (sck_picture_darwin.go), into the same
 		// hub output.
-		if id := ds[idx].ID; id != 0 && macCaptureSCK() {
+		_, noFF := ffmpegPath()
+		if id := ds[idx].ID; id != 0 && (macCaptureSCK() || noFF != nil && noFFmpegScreen()) {
 			key = fmt.Sprintf("screencapturekit:%d", idx)
 			spec.attach = func(fps int, cursor bool, kf *keyForcer) (*os.File, func(), func() (int64, error), error) {
 				if _, err := ffmpegPath(); err != nil {
@@ -131,6 +133,7 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 			spec.frames = func(fps int, cursor bool) (*hubSub, func(), error) {
 				return attachFrames(key, sckProducer(id, w, h), w, h, fps, cursor)
 			}
+			spec.framesFrom = "screencapturekit"
 		}
 		spec.cursorShown = func() bool { return hubShowsCursor(key) }
 	}

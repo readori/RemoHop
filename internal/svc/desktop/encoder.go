@@ -602,6 +602,18 @@ func ffmpegPath() (string, error) {
 	return f.Path, nil
 }
 
+// sessionFFmpeg is the ffmpeg a session uses, or "" (and no error) on a
+// host without one that can still share its screen with the encoders in
+// this process (macOS: ScreenCaptureKit into VideoToolbox, noFFmpegScreen).
+// Such a session has no audio and no ffmpeg encoder to fall back to.
+func sessionFFmpeg() (string, error) {
+	ff, err := ffmpegPath()
+	if err != nil && noFFmpegScreen() {
+		return "", nil
+	}
+	return ff, err
+}
+
 // ffmpegMissing starts the error of a host without ffmpeg; clients look
 // for it (older hosts say it too) to explain what else works.
 const ffmpegMissing = "ffmpeg not found on the host"
@@ -784,6 +796,9 @@ func listEncoders(ctx context.Context, ffmpeg string) (map[string]bool, error) {
 }
 
 func listEncodersOf(ctx context.Context, ffmpeg string, bin binStamp) (map[string]bool, error) {
+	if ffmpeg == "" {
+		return map[string]bool{}, nil // no ffmpeg: only the encoders in this process (isListed)
+	}
 	if l, ok := listCache[ffmpeg]; ok && l.bin.current(bin, l.at, listingLife) {
 		return l.names, nil
 	}
@@ -852,6 +867,9 @@ func init() { refreshDelay.Store(int64(5 * time.Second)) }
 // an encoder that works now is found by the next session without delaying
 // this one. One refresh runs at a time.
 func refreshProbes(ffmpeg string) {
+	if ffmpeg == "" {
+		return
+	}
 	if !refreshing.CompareAndSwap(false, true) {
 		return
 	}
@@ -901,7 +919,7 @@ func warmEncoders(ctx context.Context) {
 	if !warming.CompareAndSwap(false, true) {
 		return
 	}
-	ffmpeg, err := ffmpegPath()
+	ffmpeg, err := sessionFFmpeg()
 	if err != nil {
 		// Again at the next start: ffmpeg may be installed by then.
 		warming.Store(false)
@@ -917,7 +935,12 @@ func warmEncoders(ctx context.Context) {
 	if err == nil && e.hw && e.pixFmt10 != "" {
 		probeTenBit(ctx, ffmpeg, e)
 	}
-	keyForceWorks(ctx, ffmpeg)
+	if err != nil || !e.vt {
+		// An encoder in this process forces its own key frames; ffmpeg's
+		// way only matters to a session that falls back to ffmpeg, which
+		// probes it then.
+		keyForceWorks(ctx, ffmpeg)
+	}
 	if err == nil {
 		slog.Debug("desktop: encoders probed", "encoder", e.name, "took", time.Since(start).Round(time.Millisecond).String())
 	}
@@ -1002,6 +1025,9 @@ func selectEncoder(ctx context.Context, ffmpeg string, req encRequest) (*encoder
 		what = strings.Join(names[:len(names)-1], ", ") + " or " + what
 	}
 	msg := fmt.Sprintf("ffmpeg at %s has no working %s encoder", ffmpeg, what)
+	if ffmpeg == "" {
+		msg = fmt.Sprintf("%s, and no %s encoder works in the host itself", ffmpegMissing, what)
+	}
 	if len(tried) > 0 {
 		msg += " (tried " + strings.Join(tried, "; ") + ")"
 	}

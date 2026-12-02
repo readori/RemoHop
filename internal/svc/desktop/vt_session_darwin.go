@@ -56,6 +56,12 @@ var vtListedOnce = sync.OnceValue(func() bool {
 // encoder.
 func vtListed() bool { return vtListedOnce() }
 
+// noFFmpegScreen says whether this Mac can share its screen without
+// ffmpeg: VideoToolbox in this process, fed by ScreenCaptureKit (the
+// default AVFoundation capture runs in ffmpeg). Whether a VT encoder
+// actually works is its probe's to say, as with ffmpeg.
+func noFFmpegScreen() bool { return vtListed() && sckLoad() == nil }
+
 // vtTestEncode is the probe of a VT encoder: a few frames at 640x360,
 // which must come back with a configuration record and a key frame.
 func vtTestEncode(hevc, tenBit bool) error {
@@ -417,7 +423,11 @@ func (h *hostSession) startVT(overlap bool) error {
 	bitrate, rate, rateOK := h.bitrate, h.fps, false
 	// The feeder drops the frames itself, so no test is needed; a chain
 	// that an encoder failed with (stall.go) stays off all the same.
-	ok, known := rateProbed(h.rateChainOf(captureName(spec), false))
+	capName := spec.framesFrom
+	if capName == "" {
+		capName = captureName(spec)
+	}
+	ok, known := rateProbed(h.rateChainOf(capName, false))
 	if kf != nil && !h.rateOff && (ok || !known) {
 		rateOK, kf.withRate = true, true
 		if bitrate, rate = h.startRates(true); rate < h.fps {
@@ -449,7 +459,7 @@ func (h *hostSession) startVT(overlap bool) error {
 	p.region = h.roiArgs
 	p.roiCmd = kf != nil
 	p.cfg = encConfig{enc: h.enc, fps: h.fps, bitrate: h.bitrate, kf: kf != nil, noCursor: h.cursorArgs,
-		tenBit: h.tenBitArgs, altCapture: h.altCapture, backend: captureName(spec), roi: !p.region.whole(), rate: rateOK}
+		tenBit: h.tenBitArgs, altCapture: h.altCapture, backend: capName, roi: !p.region.whole(), rate: rateOK}
 	args := []string{"videotoolbox", vtCodecName(cfg.hevc), fmt.Sprintf("%dx%d->%dx%d", cfg.srcW, cfg.srcH, sw, sh),
 		fmt.Sprintf("%d fps", cfg.fps), fmt.Sprintf("%d bit/s", cfg.bitrate), fmt.Sprintf("gop %d", cfg.gop)}
 	if cfg.tenBit {
