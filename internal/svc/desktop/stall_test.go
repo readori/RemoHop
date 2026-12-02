@@ -354,6 +354,41 @@ func TestForcedKeyIgnored(t *testing.T) {
 	}
 }
 
+// One that ignores a forced key frame with the frame rate's filter in its
+// chain takes that filter off the chain, not key frames on demand off the
+// encoder: the next encoder runs as before there was the filter.
+func TestForcedKeyIgnoredWithRate(t *testing.T) {
+	asked := time.Now()
+	h, k := forcedSession(t, asked)
+	k.withRate = true
+	h.proc.cfg.backend, h.proc.gpu = "ddagrab", true
+	chain := h.rateChainOf("ddagrab", true)
+	rateProbeSet(chain, nil, "")
+	defer func() {
+		rateProbeMu.Lock()
+		delete(rateProbes, chain)
+		rateProbeMu.Unlock()
+		kfRefused.Delete(kfRefusedKey(h.ffmpeg, h.enc.name))
+	}()
+	k.appliedSeq.Store(h.forceSeq)
+	k.appliedAt.Store(asked.Add(20 * time.Millisecond).UnixNano())
+	h.checkForced(asked.Add(30 * time.Millisecond))
+	h.encOut += kfIgnoredFrames(h.fps)
+	h.checkForced(asked.Add(700 * time.Millisecond))
+	if h.kfOff || !k.broken.Load() {
+		t.Fatalf("kfOff %v, broken %v", h.kfOff, k.broken.Load())
+	}
+	if _, refused := kfRefused.Load(kfRefusedKey(h.ffmpeg, h.enc.name)); refused {
+		t.Error("the encoder was recorded as ignoring forced key frames")
+	}
+	if ok, known := rateProbed(chain); ok || !known {
+		t.Errorf("the chain still takes the frame rate's filter: ok %v, known %v", ok, known)
+	}
+	if h.restartAt.IsZero() {
+		t.Error("no restart for the key frame")
+	}
+}
+
 // One whose filter never takes the command while frames come out has lost
 // its socket: key frames come from restarts for the rest of the session.
 func TestForcedKeySocketGone(t *testing.T) {

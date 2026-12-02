@@ -25,11 +25,11 @@ import (
 // The encoder's filter chain, behind the filters for key frames on demand
 // (keyforce.go), has
 //
-//	framestep@remohop_fps=step=1000000000:enable=<expression>
+//	shuffleframes@remohop_fps=mapping=-1:enable=<expression>
 //
-// framestep passes one frame in a thousand million, in other words none,
-// and like every filter with timeline support it does nothing at all, and
-// passes every frame, while its enable expression is zero. That expression
+// shuffleframes with the mapping -1 drops every frame, and like every
+// filter with timeline support it does nothing at all, and passes every
+// frame, while its enable expression is zero. That expression
 // can be replaced through the zmq socket ("enable" is a command every such
 // filter takes), and it may keep state between frames (st and ld): the one
 // used here passes a frame when the next one is due at the frame rate
@@ -70,10 +70,13 @@ import (
 const rateInPlaceEnv = "REMOHOP_RATE_IN_PLACE"
 
 const (
-	// rateFilterName names the framestep instance the commands go to, and
-	// rateStep is its step: one frame in so many passes while it is on.
-	rateFilterName = "framestep@remohop_fps"
-	rateStep       = "1000000000"
+	// rateFilterName names the filter instance the commands go to. It is
+	// shuffleframes, not framestep: framestep divides the frame rate it
+	// passes on by its step, so that the encoder was told it ran at next
+	// to 0 fps (Quick Sync's H.264 encoder refused to run, its HEVC
+	// encoder ignored forced key frames, and libx264 budgeted bits by
+	// the buffer alone); shuffleframes leaves the frame rate as it is.
+	rateFilterName = "shuffleframes@remohop_fps"
 	// inPlaceMin: the running encoder is slowed down to this share of the
 	// frame rate the viewer asked for at most; below it the bits per
 	// frame are lowered with a restart.
@@ -93,7 +96,7 @@ const (
 // place off.
 func rateInPlaceOff() bool { return os.Getenv(rateInPlaceEnv) == "0" }
 
-// rateExpr is framestep's enable expression for fps frames a second (0:
+// rateExpr is the filter's enable expression for fps frames a second (0:
 // every frame). It is evaluated for every frame, more than once by some
 // versions of ffmpeg, with t the frame's time in seconds: zero passes the
 // frame. Variable 0 holds when the next frame is due and variable 1 the
@@ -104,6 +107,12 @@ func rateInPlaceOff() bool { return os.Getenv(rateInPlaceEnv) == "0" }
 // average, whatever rate the frames come at (45 fps from a capture at 60
 // is three frames in four), and nothing is made up for after a pause. A
 // frame without a time passes.
+// rateFilter is the filter that drops frames, starting at fps (0: every
+// frame).
+func rateFilter(fps float64) string {
+	return rateFilterName + "=mapping=-1:enable=" + filterEscape(rateExpr(fps))
+}
+
 func rateExpr(fps float64) string {
 	if fps <= 0 {
 		return "0"

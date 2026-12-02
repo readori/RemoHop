@@ -458,7 +458,7 @@ func (k *keyForcer) filters() string {
 	}
 	chain := "zmq=b=" + filterEscape(k.addr) + ",settb=1/1000," + kfFilterName + "=expr=" + kfPTS(false)
 	if k.withRate {
-		chain += "," + rateFilterName + "=step=" + rateStep + ":enable=" + filterEscape(rateExpr(k.rate0))
+		chain += "," + rateFilter(k.rate0)
 	}
 	return chain
 }

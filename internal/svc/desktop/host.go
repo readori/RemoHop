@@ -2364,6 +2364,18 @@ func (h *hostSession) checkForced(now time.Time) {
 	case ok && now.Sub(applied) > keyForceTimeout && h.encOut-h.forceOut >= kfIgnoredFrames(h.fps):
 		// Frames that went through the filter after the command came out
 		// without the key frame.
+		if kf.withRate {
+			// The encoder took forced key frames before the filter that
+			// drops frames was in its chain (it is only put there after
+			// a session ran without it): the chain is to blame, not the
+			// encoder. The next encoder runs without that filter, with
+			// key frames on demand.
+			slog.Info("desktop: the encoder ignored a forced key frame with the frame rate's filter in its chain; restarting it without that filter",
+				"encoder", h.enc.name)
+			rateProbeSet(h.rateChainOf(h.proc.cfg.backend, h.proc.gpu), errors.New("the encoder ignored a forced key frame with the filter in its chain"), "")
+			kf.broken.Store(true)
+			break
+		}
 		slog.Info("desktop: the encoder ignored a forced key frame; restarting it for key frames instead", "encoder", h.enc.name)
 		kfRefused.Store(kfRefusedKey(h.ffmpeg, h.enc.name), true)
 		h.kfOff = true
