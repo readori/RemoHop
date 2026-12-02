@@ -24,9 +24,8 @@ import (
 //
 // The hub runs the capture once (a hubProducer: today an ffmpeg that
 // writes raw NV12 frames of a fixed size) and copies each frame to a pipe
-// per session; the
-// session's own ffmpeg reads its pipe as its input and scales and encodes
-// as it would from the device. A session that is slow simply misses
+// per session; the session's own ffmpeg reads its pipe as its input and
+// scales and encodes as it would from the device. A session that is slow simply misses
 // frames: the hub never waits for a reader. The capture runs at the
 // highest frame rate a session asked for and sessions that want less get
 // every Nth frame. It stops shortly after the last session leaves.
