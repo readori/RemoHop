@@ -13,12 +13,8 @@ import (
 	"github.com/readori/RemoHop/internal/inject"
 )
 
-// macOS capture uses AVFoundation's screen devices, named "Capture screen N"
-// (0-based, in the order of CGGetActiveDisplayList). The host process needs
-// the Screen Recording permission (System Settings > Privacy & Security);
-// without it macOS still delivers frames, but they show only the desktop
-// background and the menu bar, no windows. desktop_darwin_test.go runs the
-// pipeline on a real desktop (opt-in).
+// darwinCaptureInputArgs builds the avfoundation input arguments; capCursor
+// is "1" to draw the pointer in the picture, "0" not to.
 func darwinCaptureInputArgs(queueOpt bool, fps int, capCursor string, idx int) []string {
 	args := []string{"-f", "avfoundation"}
 	if queueOpt {
@@ -38,6 +34,12 @@ func darwinCaptureInputArgs(queueOpt bool, fps int, capCursor string, idx int) [
 	)
 }
 
+// macOS capture uses AVFoundation's screen devices, named "Capture screen N"
+// (0-based, in the order of CGGetActiveDisplayList). The host process needs
+// the Screen Recording permission (System Settings > Privacy & Security);
+// without it macOS still delivers frames, but they show only the desktop
+// background and the menu bar, no windows. desktop_darwin_test.go runs the
+// pipeline on a real desktop (opt-in).
 func discoverCapture(display, fps int) (captureSpec, error) {
 	if display == DisplayAll {
 		return captureSpec{}, errors.New(allMonitorsMac)
