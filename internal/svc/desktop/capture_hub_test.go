@@ -165,6 +165,11 @@ func TestCaptureHubColors(t *testing.T) {
 			t.Fatalf("colour through the hub %v, want 1e90ff", got)
 		}
 	}
+	// RemoHop's own ffmpeg on macOS comes without ffprobe.
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Log("ffprobe not installed: the stream's colour description is not checked")
+		return
+	}
 	probe, _ := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=color_range,color_space,color_primaries,color_transfer", "-of", "csv=p=0", out).Output()
 	if p := strings.TrimSpace(string(probe)); p != "pc,bt709,bt709,bt709" {
 		t.Errorf("stream colour description %q", p)
