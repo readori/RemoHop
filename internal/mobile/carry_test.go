@@ -188,3 +188,60 @@ func TestShareCarryNeverOwnPassword(t *testing.T) {
 		}
 	}
 }
+
+// With the owner's own password, the devices the owner allowed still come
+// back without asking at the next sharing (an iPhone's sharing ends each
+// time it locks), as long as the password stays the same. The carry never
+// holds the own password.
+func TestShareCarryOwnPasswordDevices(t *testing.T) {
+	u := startUnattended(t)
+	const own = "Garden-42-Ok"
+	if err := SetHostFixedPassword(own); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { SetHostFixedPassword("") })
+	u.pw = own
+	_, c := u.allow(u.device, false)
+	c.conn.Close()
+	StopHostWithReason("locked")
+	b, err := os.ReadFile(carryPath(t))
+	if err != nil {
+		t.Fatalf("no carry saved: %v", err)
+	}
+	if strings.Contains(string(b), own) || strings.Contains(strings.ToLower(string(b)), strings.ToLower(own)) {
+		t.Fatal("carry holds the owner's own password")
+	}
+	restart := func() hostDoc {
+		t.Helper()
+		if err := StartHost(); err != nil {
+			t.Fatal(err)
+		}
+		d := waitDoc(t, "the host again", func(d hostDoc) bool { return d.On && d.PasswordMode == "fixed" })
+		run, _ := runningHost()
+		u.addr = run.h.Addr().String()
+		return d
+	}
+	d := restart()
+	if len(d.Allowed) != 1 || d.Allowed[0].Control {
+		t.Fatalf("allowed %+v", d.Allowed)
+	}
+	c2 := u.quick()
+	if c2.err != nil {
+		t.Fatal(c2.err)
+	}
+	u.noRequest()
+	c2.conn.Close()
+
+	// A changed own password asks every device again.
+	StopHostWithReason("locked")
+	if _, err := os.Stat(carryPath(t)); err != nil {
+		t.Fatalf("no carry saved the second time: %v", err)
+	}
+	const other = "Orchard-17-Ok"
+	if err := SetHostFixedPassword(other); err != nil {
+		t.Fatal(err)
+	}
+	if d := restart(); len(d.Allowed) != 0 {
+		t.Fatalf("devices allowed after the own password changed: %+v", d.Allowed)
+	}
+}

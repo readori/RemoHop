@@ -842,11 +842,23 @@ func StopHostWithReason(reason string) {
 }
 
 // saveCarry stores the temporary password (never the owner's own) and the
-// devices still readmitted at now, for the next sharing. The carry holds the
-// password: nothing here logs it.
+// devices still readmitted at now, for the next sharing. With the owner's
+// own password, the devices are tied to it instead (shareCarry.tieToOwn).
+// The carry holds the temporary password: nothing here logs it.
 func (r *hostState) saveCarry(sessions []*hostd.Session, now time.Time) {
-	pw, _ := r.h.TempPassword()
-	if pw == "" {
+	pw, mode := r.h.TempPassword()
+	r.mu.Lock()
+	own := r.own
+	r.mu.Unlock()
+	c := shareCarry{Password: pw, Stopped: now}
+	switch {
+	case pw != "":
+	case mode == "fixed" && auth.NormalizePassword(own) != "":
+		if err := c.tieToOwn(own); err != nil {
+			deleteShareCarry()
+			return
+		}
+	default:
 		deleteShareCarry()
 		return
 	}
@@ -855,7 +867,6 @@ func (r *hostState) saveCarry(sessions []*hostd.Session, now time.Time) {
 		connected[auth.Fingerprint(s.Auth.ClientKey)] = true
 	}
 	window := readmitWindow()
-	c := shareCarry{Password: pw, Stopped: now}
 	r.mu.Lock()
 	for id, a := range r.readmit {
 		seen := a.away
@@ -874,22 +885,28 @@ func (r *hostState) saveCarry(sessions []*hostd.Session, now time.Time) {
 }
 
 // restoreCarry applies a fresh carry to the new host h and to r.readmit.
-// ReadmitAlways (window 0) counts as always fresh.
+// ReadmitAlways (window 0) counts as always fresh. A carry tied to the
+// owner's own password brings its devices back only while the host uses
+// that same password.
 func (r *hostState) restoreCarry(h *hostd.Host, now time.Time) {
 	c, ok := loadShareCarry()
-	if !ok || c.Password == "" {
+	if !ok || (c.Password == "" && c.OwnHash == "") {
 		return
 	}
 	window := readmitWindow()
 	if window != 0 && !c.fresh(now, window) {
 		return
 	}
-	if err := h.SetTempPassword(c.Password); err != nil {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if c.Password == "" {
+		if !c.ownMatches(r.own) {
+			return
+		}
+	} else if err := h.SetTempPassword(c.Password); err != nil {
 		quietLogger().Warn("host mode: carried password not usable")
 		return
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	for _, d := range c.Devices {
 		if d.Fingerprint == "" {
 			continue
