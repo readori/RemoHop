@@ -15,8 +15,11 @@ struct ContentView: View {
                     // The web view handles the keyboard itself (the page
                     // follows the visual viewport) and draws under the status
                     // bar and home indicator, padding with the safe-area
-                    // insets (viewport-fit=cover in app mode).
-                    .ignoresSafeArea()
+                    // insets (viewport-fit=cover in app mode). On a Mac the
+                    // page keeps its desktop layout, which pads for no
+                    // insets: it stays inside the safe area, under the
+                    // window's title bar.
+                    .ignoresSafeArea(edges: ProcessInfo.processInfo.isiOSAppOnMac ? [] : .all)
                 if model.pageCover != .hidden {
                     // Never a blank web view: the logo until the page has
                     // loaded (again), or "Try again" when it could not be.
