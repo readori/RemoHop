@@ -1,6 +1,10 @@
 package mobile
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -9,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/readori/RemoHop/internal/auth"
 	"github.com/readori/RemoHop/internal/config"
 )
 
@@ -18,12 +23,46 @@ const hostShareCarryFile = "host-share-carry"
 // hostKeepSharesFile is present while the owner wants the carry kept.
 const hostKeepSharesFile = "host-keep-shares"
 
-// shareCarry is the state carried across shares. It holds the password:
-// never log it.
+// shareCarry is the state carried across shares. It holds the temporary
+// password: never log it. With the owner's own password it holds no
+// password, only OwnSalt and OwnHash, which tie the carried devices to
+// that password: when the owner changes it, they are asked again.
 type shareCarry struct {
-	Password string          `json:"password"`
+	Password string          `json:"password,omitempty"`
+	OwnSalt  string          `json:"own_salt,omitempty"`
+	OwnHash  string          `json:"own_hash,omitempty"`
 	Stopped  time.Time       `json:"stopped"`
 	Devices  []carriedDevice `json:"devices,omitempty"`
+}
+
+// ownDigest is the salted hash of the owner's own password that a carry
+// keeps instead of the password.
+func ownDigest(salt, own string) string {
+	h := sha256.New()
+	h.Write([]byte("remohop share carry\x00"))
+	h.Write([]byte(salt))
+	h.Write([]byte{0})
+	h.Write([]byte(auth.NormalizePassword(own)))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// tieToOwn ties c to the owner's own password own.
+func (c *shareCarry) tieToOwn(own string) error {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return err
+	}
+	c.OwnSalt = hex.EncodeToString(salt)
+	c.OwnHash = ownDigest(c.OwnSalt, own)
+	return nil
+}
+
+// ownMatches reports whether c was saved with the owner's own password own.
+func (c shareCarry) ownMatches(own string) bool {
+	if c.OwnHash == "" || c.OwnSalt == "" || auth.NormalizePassword(own) == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(ownDigest(c.OwnSalt, own)), []byte(c.OwnHash)) == 1
 }
 
 // carriedDevice is a device the owner allowed.
@@ -80,11 +119,12 @@ func deleteShareCarry() error {
 }
 
 // fresh reports whether the carry may still be used: never without a
-// password, always for a negative window, else if it stopped within window.
-// A stop time after now (the clock was set back) is not within any window:
-// it would keep the password until the clock caught up.
+// password or a tie to the owner's own one, always for a negative window,
+// else if it stopped within window. A stop time after now (the clock was
+// set back) is not within any window: it would keep the password until the
+// clock caught up.
 func (c shareCarry) fresh(now time.Time, window time.Duration) bool {
-	if c.Password == "" {
+	if c.Password == "" && c.OwnHash == "" {
 		return false
 	}
 	if window < 0 {
