@@ -36,6 +36,8 @@ object Core {
         // App-private storage only: identity key, saved peers, settings.
         val dir = File(app.filesDir, "remohop")
         val tmp = File(app.cacheDir, "go-tmp")
+        val tz = java.util.TimeZone.getDefault()
+        Remohopcore.setTimeZone(tz.id, (tz.getOffset(System.currentTimeMillis()) / 1000).toLong())
         Remohopcore.init(dir.absolutePath, tmp.absolutePath)
         Remohopcore.setAppVersion("${BuildConfig.VERSION_NAME} (Android)")
         Remohopcore.setDeviceName(deviceName(app).take(64))

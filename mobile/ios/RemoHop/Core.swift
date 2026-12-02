@@ -30,6 +30,7 @@ enum Core {
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory.appendingPathComponent("go-tmp", isDirectory: true)
         var err: NSError?
+        RemohopcoreSetTimeZone(TimeZone.current.identifier, TimeZone.current.secondsFromGMT())
         if !RemohopcoreInit(dir.path, tmp.path, &err) { throw err ?? Failure(message: "init failed") }
         RemohopcoreSetAppVersion("\(appVersion) (iOS)")
         RemohopcoreSetDeviceName(deviceName)
