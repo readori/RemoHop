@@ -49,7 +49,14 @@ type captureSpec struct {
 	// put into the pipe and the error the capture itself ended with (nil
 	// while it runs, or when the session ended it): an encoder that
 	// delivered nothing although frames went in failed on its own.
-	attach func(fps int, cursor bool) (stdin *os.File, release func(), fed func() (int64, error), err error)
+	// kf, when not nil, is an in-band forcer (inbandKeys): the frames'
+	// timestamps carry its key frames.
+	attach func(fps int, cursor bool, kf *keyForcer) (stdin *os.File, release func(), fed func() (int64, error), err error)
+	// inbandKeys: attach writes its frames with timestamps of its own
+	// (the capture hub's Matroska stream, mkvpipe.go), so the encoder gets
+	// key frames on demand through them, with an in-band forcer, where
+	// ffmpeg has no zmq filter.
+	inbandKeys bool
 	// launch, when set, starts the encoder instead of this process: the
 	// Windows service starts it in the console session, where the screen
 	// can be duplicated (capture_session_windows.go). It returns the

@@ -49,6 +49,8 @@ var hubs = struct {
 
 type hubFrame struct {
 	data []byte
+	// at is when the frame came from the capture, in Unix milliseconds.
+	at   int64
 	refs atomic.Int32
 	pool *sync.Pool
 }
@@ -94,8 +96,12 @@ type hubSub struct {
 	fps    int
 	cursor bool      // the reader needs the pointer in the picture
 	due    time.Time // when the reader's next frame is due (see take)
-	done   chan struct{}
-	once   sync.Once
+	// out is how the reader wants its frames (hubOut); last is the
+	// timestamp of the last frame written as Matroska.
+	out  hubOut
+	last int64
+	done chan struct{}
+	once sync.Once
 }
 
 // hubColor is how the hub converts the screen to NV12; sessions label the
@@ -105,12 +111,24 @@ type hubSub struct {
 const hubColor = colorLimited
 
 // hubInput is what a session's ffmpeg is given to read the hub's frames
-// (which yuvSource(hubColor) then labels).
-// Frames are stamped with the time they are read, which is within a frame
-// of when they were captured.
-func hubInput(w, h, fps int) []string {
+// (which yuvSource(hubColor) then labels). As raw video, frames are stamped
+// with the time ffmpeg reads them, which is within a frame of when they were
+// captured. As Matroska (mkv, see mkvpipe.go), the hub stamps them with the
+// time they came from the capture, and the stream describes itself.
+func hubInput(w, h, fps int, mkv bool) []string {
+	if mkv {
+		return []string{"-f", "matroska", "-i", "pipe:0"}
+	}
 	return []string{"-f", "rawvideo", "-pixel_format", "nv12", "-video_size", fmt.Sprintf("%dx%d", w, h),
 		"-framerate", strconv.Itoa(fps), "-use_wallclock_as_timestamps", "1", "-i", "pipe:0"}
+}
+
+// hubOut is how a reader takes the hub's frames: as raw video, or as
+// Matroska (mkv), with key frames on demand through the timestamps when kf
+// is an in-band forcer.
+type hubOut struct {
+	mkv bool
+	kf  *keyForcer
 }
 
 // attachCapture subscribes a session to the hub for key, starting the
@@ -121,6 +139,11 @@ func hubInput(w, h, fps int) []string {
 // the mouse pointer in the picture; one that does not may still get it
 // (see hubShowsCursor).
 func attachCapture(key, ffmpeg string, input func(fps int, cursor bool) []string, env []string, w, h, fps int, cursor bool) (*os.File, func(), error) {
+	return attachCaptureAs(key, ffmpeg, input, env, w, h, fps, cursor, hubOut{})
+}
+
+// attachCaptureAs is attachCapture with the frames written as out says.
+func attachCaptureAs(key, ffmpeg string, input func(fps int, cursor bool) []string, env []string, w, h, fps int, cursor bool, out hubOut) (*os.File, func(), error) {
 	w, h = w&^1, h&^1
 	if w <= 0 || h <= 0 {
 		return nil, nil, errors.New("the size of the screen is unknown")
@@ -138,7 +161,7 @@ func attachCapture(key, ffmpeg string, input func(fps int, cursor bool) []string
 	// Twice: a capture that was already on its way out when this session
 	// joined (its display went away, say) is started afresh once.
 	for attempt := 1; ; attempt++ {
-		pr, release, retry, err := hub.join(fps, cursor)
+		pr, release, retry, err := hub.join(fps, cursor, out)
 		if err == nil {
 			return pr, release, nil
 		}
@@ -151,12 +174,12 @@ func attachCapture(key, ffmpeg string, input func(fps int, cursor bool) []string
 // join subscribes to the capture, starting it if needed, and waits for a
 // frame captured after joining. retry reports that the capture had been
 // delivering and ended just now.
-func (hub *captureHub) join(fps int, cursor bool) (pr *os.File, release func(), retry bool, err error) {
+func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, release func(), retry bool, err error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return nil, nil, false, err
 	}
-	sub := &hubSub{hub: hub, w: pw, fps: fps, cursor: cursor, latest: make(chan *hubFrame, 1), done: make(chan struct{})}
+	sub := &hubSub{hub: hub, w: pw, fps: fps, cursor: cursor, out: out, latest: make(chan *hubFrame, 1), done: make(chan struct{})}
 	hub.mu.Lock()
 	if hub.idle != nil {
 		hub.idle.Stop()
@@ -280,6 +303,7 @@ func (h *captureHub) read(run *hubRun, stdout io.Reader) {
 			break
 		}
 		now := time.Now()
+		f.at = now.UnixMilli()
 		h.mu.Lock()
 		run.frames++
 		for s := range h.subs {
@@ -348,12 +372,29 @@ func (s *hubSub) take(now time.Time, capPeriod time.Duration) bool {
 
 // write copies frames into the session's pipe.
 func (s *hubSub) write() {
+	if s.out.mkv {
+		if _, err := s.w.Write(mkvHeader(s.hub.w, s.hub.h, s.fps)); err != nil {
+			s.close()
+			return
+		}
+	}
 	for {
 		select {
 		case <-s.done:
 			return
 		case f := <-s.latest:
-			_, err := s.w.Write(f.data)
+			var err error
+			if s.out.mkv {
+				odd := false
+				if s.out.kf != nil {
+					odd = s.out.kf.frameParity(time.Now())
+				}
+				s.last = mkvStamp(f.at, s.last, odd)
+				_, err = s.w.Write(mkvFrameHead(s.last, len(f.data)))
+			}
+			if err == nil {
+				_, err = s.w.Write(f.data)
+			}
 			f.release()
 			if err != nil {
 				s.close()

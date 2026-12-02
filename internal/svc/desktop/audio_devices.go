@@ -43,6 +43,12 @@ func ffmpegHasInputDevice(ffmpeg, name string) bool {
 	return listsInputDevice(ffmpegOutput(ffmpeg, "-hide_banner", "-devices"), name)
 }
 
+// ffmpegHasDemuxer reports whether ffmpeg was built with the named demuxer
+// (as `ffmpeg -demuxers` lists it, in the same layout as -devices).
+func ffmpegHasDemuxer(ffmpeg, name string) bool {
+	return listsInputDevice(ffmpegOutput(ffmpeg, "-hide_banner", "-demuxers"), name)
+}
+
 // listsInputDevice parses the output of `ffmpeg -devices`: lines such as
 // " D  pulse   Pulse audio output" or " DE alsa   ALSA audio output", where
 // the first column holds D when the device can be read from.
