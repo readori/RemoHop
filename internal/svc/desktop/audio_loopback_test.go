@@ -267,6 +267,7 @@ type fakeLoopback struct {
 	playing func(time.Duration) bool
 	failAt  time.Duration // read fails once the clock passes this
 	swapAt  time.Duration // changed reports true once the clock passes this
+	failErr error         // what read returns at failAt (default: invalidated)
 	closed  bool
 }
 
@@ -277,6 +278,9 @@ func (d *fakeLoopback) close()            { d.closed = true }
 
 func (d *fakeLoopback) read(buf []loopbackPacket) ([]loopbackPacket, error) {
 	if d.failAt != 0 && d.clock.t >= d.failAt {
+		if d.failErr != nil {
+			return buf, d.failErr
+		}
 		return buf, errors.New("device invalidated")
 	}
 	period := 10 * time.Millisecond
@@ -459,6 +463,38 @@ func TestRunLoopback(t *testing.T) {
 	}
 	if tone, _ := toneLevel(pcm[len(pcm)-48000:], 440); tone < 0.45 || pcm[0] != 0 {
 		t.Fatalf("exclusive at first: tone %.3f later", tone)
+	}
+}
+
+// A device that turns out unusable (the ScreenCaptureKit sound in a format
+// nothing here reads) ends the feed with its reason, instead of being
+// reopened in a loop; so does an open that says so.
+func TestRunLoopbackUnusableDevice(t *testing.T) {
+	bad := unusableDeviceError{errors.New("unexpected format")}
+	opens := 0
+	_, err := runFake(t, 5*time.Second, func(c *fakeClock) func() (loopbackDevice, error) {
+		return func() (loopbackDevice, error) {
+			opens++
+			return &fakeLoopback{f: loopbackOut, clock: c, next: c.t, failAt: c.t + time.Second, failErr: bad,
+				playing: func(time.Duration) bool { return true }}, nil
+		}
+	})
+	if !errors.Is(err, bad) || opens != 1 {
+		t.Fatalf("read: %v after %d opens", err, opens)
+	}
+	opens = 0
+	_, err = runFake(t, 5*time.Second, func(c *fakeClock) func() (loopbackDevice, error) {
+		return func() (loopbackDevice, error) {
+			opens++
+			if opens > 1 {
+				return nil, bad
+			}
+			return &fakeLoopback{f: loopbackOut, clock: c, next: c.t, failAt: c.t + time.Second,
+				playing: func(time.Duration) bool { return true }}, nil
+		}
+	})
+	if !errors.Is(err, bad) || opens != 2 {
+		t.Fatalf("reopen: %v after %d opens", err, opens)
 	}
 }
 
