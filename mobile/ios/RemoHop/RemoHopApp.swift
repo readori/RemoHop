@@ -200,6 +200,10 @@ final class AppModel: ObservableObject {
     /// background mode is used: once suspended, the sessions drop, and the
     /// gateway re-establishes them on return.
     func enterBackground() {
+        // A Mac does not suspend the app: its window is only hidden,
+        // covered or another app is in front, and the sessions in its
+        // tabs must go on.
+        if Core.desk { return }
         onBackground?()
         endBackgroundTask()
         gatewayQueue.async {

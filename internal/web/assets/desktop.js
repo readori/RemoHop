@@ -315,7 +315,16 @@
     let t, dec;
     try { [t, dec] = await Promise.all([SD.ticket('ws'), decodable()]); } catch (e) { if (my === gen) { stopWaiting(); msg('raw', {s: SD.errVar(e)}, true); } return; }
     if (my !== gen) return;
-    if (!dec.decode.length) { stopWaiting(); msg('d.nocodec', null, false); return; }
+    if (!dec.decode.length) {
+      stopWaiting(); msg('d.nocodec', null, false);
+      // What the browser lacks, for whoever reads a screenshot of this:
+      // no decoder at all (often not a secure context), or no codec.
+      const d = document.createElement('div'); d.className = 'msgdetail';
+      d.textContent = 'VideoDecoder: ' + (typeof VideoDecoder === 'undefined' ? 'missing' : 'no codec') +
+        ' · secure context: ' + (window.isSecureContext ? 'yes' : 'no') + ' · frame: ' + (window.top !== window ? 'yes' : 'no');
+      $('d-msg').appendChild(d);
+      return;
+    }
     openedViewOnly = viewOnly;
     const params = {t, c: conn, decode: dec.decode.join(','), view_only: viewOnly ? '1' : '0'};
     if (dec.decode10.length) params.decode10 = dec.decode10.join(',');
