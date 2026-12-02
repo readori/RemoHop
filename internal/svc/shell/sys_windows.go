@@ -14,6 +14,8 @@ import (
 	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/readori/RemoHop/internal/nowindow"
 )
 
 // userShell picks the host's shell: %REMOHOP_SHELL% if it names an executable,
@@ -144,7 +146,7 @@ func setDetached(cmd *exec.Cmd) {
 // groups in the POSIX sense; taskkill /T walks the parent links instead.
 func killGroup(pid int) {
 	if pid > 0 {
-		exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid)).Run()
+		nowindow.Set(exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid))).Run()
 	}
 }
 
@@ -155,7 +157,7 @@ func signalGroup(pid int, sig syscall.Signal) error {
 	}
 	switch sig {
 	case syscall.SIGKILL, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP:
-		return exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid)).Run()
+		return nowindow.Set(exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid))).Run()
 	}
 	return fmt.Errorf("signal %s is not supported on windows", signalName(sig))
 }

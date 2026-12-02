@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/readori/RemoHop/internal/nowindow"
 )
 
 // helperTimeout bounds every helper process so a wedged display server can
@@ -37,14 +39,23 @@ type helper struct {
 	env []string // nil means inherit
 }
 
+// command builds the process for a tool. On Windows it starts without a
+// console window: the host runs without a console of its own, so each
+// clipboard read or write would otherwise flash a terminal window on the
+// remote computer's screen.
+func (h helper) command(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := nowindow.Set(exec.CommandContext(ctx, name, args...))
+	cmd.Env = h.env
+	cmd.WaitDelay = time.Second
+	return cmd
+}
+
 // output runs name and returns its stdout and (truncated) stderr. A non-zero
 // exit is returned as an error alongside whatever was printed.
 func (h helper) output(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, helperTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = h.env
-	cmd.WaitDelay = time.Second
+	cmd := h.command(ctx, name, args...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -73,9 +84,7 @@ func (h helper) output(ctx context.Context, stdin []byte, name string, args ...s
 func (h helper) own(ctx context.Context, stdin []byte, name string, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, helperTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = h.env
-	cmd.WaitDelay = time.Second
+	cmd := h.command(ctx, name, args...)
 	cmd.Stdin = bytes.NewReader(stdin)
 	errf, ferr := os.CreateTemp("", "remohop-clip-*.err")
 	if ferr == nil {
