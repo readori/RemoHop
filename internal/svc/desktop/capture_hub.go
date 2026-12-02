@@ -286,7 +286,8 @@ func (h *captureHub) start(fps int, cursor bool) error {
 	// The size is forced so that the stream is exactly the frames readers
 	// expect, whatever the device delivers.
 	args = append(args, "-an", "-vf", fmt.Sprintf("scale=%d:%d:flags=fast_bilinear%s,format=nv12", h.w, h.h, hubColor.scaleOpts()),
-		"-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1")
+		"-fps_mode", "passthrough", "-metadata", hubMarker, "-f", "rawvideo", "pipe:1")
+	hubReapOnce.Do(reapHubOrphans)
 	cmd := nowindow.Set(exec.Command(h.ffmpeg, args...))
 	cmd.Env = h.env
 	stdout, err := cmd.StdoutPipe()
@@ -302,6 +303,31 @@ func (h *captureHub) start(fps int, cursor bool) error {
 	slog.Debug("desktop: shared capture started", "size", fmt.Sprintf("%dx%d", h.w, h.h), "fps", fps, "cursor", cursor)
 	go h.read(run, stdout)
 	return nil
+}
+
+// hubMarker is in the arguments of every shared capture's ffmpeg, so that
+// one left behind by a host that died can be found (reapHubOrphans).
+const hubMarker = "comment=remohop-capture-hub"
+
+var hubReapOnce sync.Once
+
+// hubOrphans lists the processes in ps (lines of "pid ppid command") that
+// are shared captures left behind: ffmpeg with hubMarker whose parent is
+// gone (adopted by launchd or init, pid 1). A capture that delivers nothing
+// never writes to its pipe, so it does not notice that its host died, and
+// on a Mac it keeps the screen from every later capture.
+func hubOrphans(ps string) []int {
+	var out []int
+	for _, line := range strings.Split(ps, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 3 || f[1] != "1" || !strings.Contains(line, hubMarker) {
+			continue
+		}
+		if pid, err := strconv.Atoi(f[0]); err == nil && pid > 1 {
+			out = append(out, pid)
+		}
+	}
+	return out
 }
 
 // read distributes the capture's frames until it ends.
