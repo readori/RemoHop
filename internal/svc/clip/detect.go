@@ -43,7 +43,7 @@ func detectSystem(ctx context.Context) Board {
 	switch runtime.GOOS {
 	case "darwin":
 		if have("pbcopy") && have("pbpaste") {
-			return &macBoard{}
+			return newMacBoard()
 		}
 	case "windows":
 		for _, exe := range []string{"powershell.exe", "pwsh.exe"} {
