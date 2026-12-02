@@ -1,6 +1,11 @@
 package desktop
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
 
 func TestInputQueueOption(t *testing.T) {
 	for _, c := range []struct {
@@ -35,5 +40,31 @@ func TestInputQueueOptionForCaches(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("version looked up %d times, want 1", n)
+	}
+}
+
+// An ffmpeg upgraded in place (same path, new file) is asked again.
+func TestInputQueueOptionForUpgradeInPlace(t *testing.T) {
+	old := ffmpegVersion
+	defer func() { ffmpegVersion = old }()
+	path := filepath.Join(t.TempDir(), "ffmpeg")
+	if err := os.WriteFile(path, []byte("9.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	version := "ffmpeg version 9.0.2"
+	ffmpegVersion = func(string) string { return version }
+	if !inputQueueOptionFor(path) {
+		t.Fatal("9.0: want true")
+	}
+	if err := os.WriteFile(path, []byte("9.1.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	version = "ffmpeg version 9.1"
+	if inputQueueOptionFor(path) {
+		t.Fatal("after the upgrade to 9.1: want false")
 	}
 }

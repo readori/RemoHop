@@ -2,9 +2,11 @@ package desktop
 
 import (
 	"context"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/readori/RemoHop/internal/ffmpeg"
 )
@@ -61,16 +63,30 @@ var ffmpegVersion = func(path string) string {
 	return ffmpeg.Version(context.Background(), path)
 }
 
-var inputQueueCache sync.Map // ffmpeg path -> bool
+// inputQueueKey names one ffmpeg binary: its path, size and modification
+// time (of the file a symlink points to). A host daemon runs for weeks, and
+// an upgrade in place (brew upgrade, apt) from 9.0 to 9.1 must not keep the
+// old answer.
+type inputQueueKey struct {
+	path  string
+	size  int64
+	mtime time.Time
+}
+
+var inputQueueCache sync.Map // inputQueueKey -> bool
 
 // inputQueueOptionFor is inputQueueOption for the ffmpeg at path, running
-// ffmpeg -version at most once per path.
+// ffmpeg -version at most once per binary.
 func inputQueueOptionFor(path string) bool {
-	if v, ok := inputQueueCache.Load(path); ok {
+	key := inputQueueKey{path: path}
+	if fi, err := os.Stat(path); err == nil {
+		key.size, key.mtime = fi.Size(), fi.ModTime()
+	}
+	if v, ok := inputQueueCache.Load(key); ok {
 		return v.(bool)
 	}
 	ok := inputQueueOption(ffmpegVersion(path))
-	inputQueueCache.Store(path, ok)
+	inputQueueCache.Store(key, ok)
 	return ok
 }
 
