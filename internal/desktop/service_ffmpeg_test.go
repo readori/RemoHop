@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,16 @@ func fakeServiceFFmpeg(t *testing.T, path string) ffmpeg.Target {
 	return tg
 }
 
+// needNoFFmpegBuild skips where RemoHop has an ffmpeg build of its own for
+// this system: the tests fake a service on a system without one (as on
+// Linux), and with one the steps would download it.
+func needNoFFmpegBuild(t *testing.T) {
+	t.Helper()
+	if _, ok := ffmpeg.BuildFor(runtime.GOOS, runtime.GOARCH); ok {
+		t.Skipf("RemoHop has an ffmpeg build for %s/%s: these tests need a system without one", runtime.GOOS, runtime.GOARCH)
+	}
+}
+
 func TestNeedServiceFFmpeg(t *testing.T) {
 	for _, c := range []struct {
 		st    UnattendedState
@@ -55,6 +66,7 @@ func TestNeedServiceFFmpeg(t *testing.T) {
 // app remembers; a service without one is a problem to show, and so is a
 // step that failed.
 func TestServiceFFmpegStep(t *testing.T) {
+	needNoFFmpegBuild(t)
 	app, _ := startApp(t, "")
 	old := runElevated
 	t.Cleanup(func() { runElevated = old })
@@ -161,6 +173,7 @@ func TestElevatedStepMore(t *testing.T) {
 // says it has none (here: no build for this system), which the app shows;
 // one with its own ffmpeg keeps it, and nothing is downloaded.
 func TestServiceFFmpegUpdate(t *testing.T) {
+	needNoFFmpegBuild(t)
 	sys := t.TempDir()
 	ff := filepath.Join(sys, "ffmpeg")
 	if err := os.WriteFile(ff, []byte("#!/bin/sh\n"), 0o755); err != nil {
