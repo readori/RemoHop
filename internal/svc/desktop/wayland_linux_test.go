@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -88,8 +87,10 @@ func TestWaylandCapture(t *testing.T) {
 	if spec.noCursor != nil {
 		t.Error("the Wayland capture cannot leave the pointer to the client")
 	}
-	if _, err := newInjector(spec); !errors.Is(err, errWaylandInput) {
-		t.Errorf("injector: %v, want %v", err, errWaylandInput)
+	if inj, err := newInjector(spec); err != nil {
+		t.Errorf("injector: %v", err)
+	} else if _, ok := inj.(*mutterInjector); !ok {
+		t.Errorf("injector %T, want the Mutter one", inj)
 	}
 	if _, err := discoverCapture(2, 30); err == nil {
 		t.Error("a second display that does not exist was found")
@@ -184,8 +185,8 @@ func TestWaylandSession(t *testing.T) {
 	if h.Width != d.Width || h.Height != d.Height {
 		t.Fatalf("geometry %dx%d, want %dx%d", h.Width, h.Height, d.Width, d.Height)
 	}
-	if h.Input || h.InputError != errWaylandInput.Error() {
-		t.Errorf("input %v (%q), want none because %q", h.Input, h.InputError, errWaylandInput)
+	if !h.Input {
+		t.Fatalf("no input: %s", h.InputError)
 	}
 	path := filepath.Join(t.TempDir(), "out.mp4")
 	rec, err := NewRecorder(path, false)
@@ -217,4 +218,25 @@ func TestWaylandSession(t *testing.T) {
 	if w, hh, _ := decodeLast(t, path); w != d.Width || hh != d.Height {
 		t.Fatalf("decoded %dx%d", w, hh)
 	}
+
+	// Input from the viewer reaches Mutter through the session that
+	// records the screen: a click in the middle, a key, and typed text,
+	// with the characters a US keyboard lacks pasted.
+	for _, ev := range []InputEvent{
+		{Kind: InputButton, X: 0.5, Y: 0.5, Button: 0, Down: true},
+		{Kind: InputButton, X: 0.5, Y: 0.5, Button: 0, Down: false},
+		{Kind: InputKey, Code: "KeyQ", Down: true},
+		{Kind: InputKey, Code: "KeyQ", Down: false},
+	} {
+		if err := sess.SendInput(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.WaitMutterLog(t, "", "abs=(640.000000, 360.000000)", "virtual button-press of button 0x110", "virtual button-release of button 0x110",
+		"virtual key-press of key 0x10", "virtual key-release of key 0x10")
+	if err := sess.TypeText(ctx, "a✓"); err != nil {
+		t.Fatal(err)
+	}
+	// "a" by keysym, then Ctrl+V for the check mark.
+	d.WaitMutterLog(t, "virtual key-release of key 0x10", "virtual key-press of key 0x1d", "virtual key-press of key 0x2f")
 }

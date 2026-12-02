@@ -254,6 +254,14 @@ same on a Wayland session. It is unchanged.
   check stream discovery, 30 frames at the asked rate on a still screen,
   pointer motion visible in the frames (the pointer is drawn in), and
   session end when Mutter stops.
+- Input: a bare `mutter --headless` (without GNOME Shell) emits the
+  input a remote desktop session sends but does not hand it on to the
+  windows of programs (Mutter 46.2, checked with a GTK window and
+  WAYLAND_DEBUG). So the tests check what Mutter emitted, from its
+  `MUTTER_DEBUG=input,input-events` output, and the clipboard with a second
+  session that reads what the first one offers, which is what a program's
+  paste does. Input reaching programs is checked by hand on a real GNOME
+  (risk 1).
 - The portal backend against a fake portal exported with godbus on a
   private bus: the request/response handshake, `restore_token` storage, and
   the dialog-cancelled error.

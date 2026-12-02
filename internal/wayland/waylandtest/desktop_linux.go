@@ -4,6 +4,7 @@
 package waylandtest
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +27,8 @@ type Desktop struct {
 	Mutter *exec.Cmd
 	// Width and Height are the virtual monitor's size.
 	Width, Height int
+	// mutterLog is Mutter's output, with its input debugging on.
+	mutterLog string
 }
 
 // Start starts a desktop with a 1280x720 monitor, stopped when the test
@@ -60,6 +63,10 @@ func Start(t testing.TB) *Desktop {
 	start := func(name string, args ...string) *exec.Cmd {
 		cmd := exec.Command(name, args...)
 		cmd.Env = env
+		if name == "mutter" {
+			// The input it receives, for MutterLog.
+			cmd.Env = append(append([]string(nil), env...), "MUTTER_DEBUG=input,input-events")
+		}
 		cmd.Dir = dir
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		log, err := os.Create(filepath.Join(dir, name+".log"))
@@ -93,6 +100,7 @@ func Start(t testing.TB) *Desktop {
 		return true, err == nil
 	})
 	start("wireplumber")
+	d.mutterLog = filepath.Join(dir, "mutter.log")
 	d.Mutter = start("mutter", "--headless", "--wayland", "--no-x11", "--virtual-monitor", "1280x720")
 	WaitFor(t, "Mutter's API", func() (bool, bool) {
 		var has bool
@@ -100,6 +108,36 @@ func Start(t testing.TB) *Desktop {
 		return true, err == nil && has
 	})
 	return d
+}
+
+// WaitMutterLog waits until Mutter's output has a line containing each of
+// want, in that order, after the first line that contains after (or from
+// the start, if after is ""). Mutter writes a line for each input event it
+// emits from a remote desktop session ("Emitting virtual key-press of key
+// 0x1e"). A bare Mutter, without GNOME Shell, does not hand that input on
+// to the windows of programs (seen with Mutter 46), so tests check what
+// Mutter received.
+func (d *Desktop) WaitMutterLog(t testing.TB, after string, want ...string) {
+	t.Helper()
+	WaitFor(t, fmt.Sprintf("Mutter's log lines %q", want), func() (bool, bool) {
+		b, _ := os.ReadFile(d.mutterLog)
+		log := string(b)
+		if after != "" {
+			i := strings.Index(log, after)
+			if i < 0 {
+				return false, false
+			}
+			log = log[i+len(after):]
+		}
+		for _, w := range want {
+			i := strings.Index(log, w)
+			if i < 0 {
+				return false, false
+			}
+			log = log[i+len(w):]
+		}
+		return true, true
+	})
 }
 
 // Setenv makes the desktop this process's own for the rest of the test:

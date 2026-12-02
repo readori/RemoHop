@@ -19,8 +19,8 @@ import (
 // compositor (docs/design/wayland-host.md). With REMOHOP_WAYLAND=mutter the
 // host records GNOME's screen through Mutter's screen cast API: a GStreamer
 // pipeline reads the PipeWire stream and writes NV12 frames, and the
-// capture hub hands them to the sessions as on macOS. Input through Mutter
-// comes in the next step; until then such a session is view only.
+// capture hub hands them to the sessions as on macOS. Input goes through
+// the same Mutter session (mutterInjector, wayland_input_linux.go).
 //
 // Anything else in REMOHOP_WAYLAND (or nothing) keeps the X11 capture, which
 // on Wayland sees only XWayland windows.
@@ -32,9 +32,6 @@ func waylandBackend() string {
 	}
 	return ""
 }
-
-// errWaylandInput is why a session on the Mutter capture has no input yet.
-var errWaylandInput = errors.New("remote input on a Wayland desktop is not available yet (REMOHOP_WAYLAND=mutter shows the screen only)")
 
 // waylandTimeout bounds each call to the compositor.
 const waylandTimeout = 20 * time.Second
@@ -95,7 +92,8 @@ func discoverWayland(display, fps int) (captureSpec, error) {
 		r, release, err := attachProducer("wayland", prod, w, h, fps, cursor, hubOut{})
 		return r, release, nil, err
 	}
-	spec.warning = "the host runs Wayland with REMOHOP_WAYLAND=mutter: the screen is shown, input is not available yet"
+	spec.wayland = prod.key
+	spec.warning = "the host runs Wayland with REMOHOP_WAYLAND=mutter: typed characters the host's keyboard layout lacks are pasted through the clipboard"
 	return spec, nil
 }
 
@@ -125,6 +123,7 @@ func mutterProducer(rec wayland.Capture, w, h int) hubProducer {
 			c.Close()
 			return nil, err
 		}
+		setLiveMutter(key, s)
 		cmd := exec.Command(gst, gstArgs(s.Stream().Node, fps, w, h)...)
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {
@@ -132,7 +131,7 @@ func mutterProducer(rec wayland.Capture, w, h int) hubProducer {
 			c.Close()
 			return nil, err
 		}
-		src := &mutterSource{cmd: cmd, stdout: stdout, stderr: &tailBuffer{max: 8 << 10}, s: s, c: c}
+		src := &mutterSource{cmd: cmd, stdout: stdout, stderr: &tailBuffer{max: 8 << 10}, s: s, key: key, c: c}
 		cmd.Stderr = src.stderr
 		if err := startGroup(cmd); err != nil {
 			s.Close()
@@ -185,6 +184,7 @@ type mutterSource struct {
 	stdout io.Reader
 	stderr *tailBuffer
 	s      *wayland.MutterSession
+	key    string // the producer's
 	c      interface{ Close() error }
 	once   sync.Once
 }
@@ -204,6 +204,7 @@ func (m *mutterSource) wait() {
 // close ends the Mutter session and the bus connection, once.
 func (m *mutterSource) close() {
 	m.once.Do(func() {
+		clearLiveMutter(m.key, m.s)
 		m.s.Close()
 		m.c.Close()
 	})
