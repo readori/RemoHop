@@ -37,7 +37,7 @@
     <string name="info_relay">无法直连时，连接经由服务器中转。仍然端到端加密，只是速度较慢。</string>
     <string name="info_admin_title">给管理员</string>
     <string name="info_rendezvous_admin">请向为你的电脑安装 RemoHop 的人索取服务器地址和密钥。如果想自己搭建，请参阅 RemoHop 网站上的“汇合服务器”。</string>
-    <string name="device_heading">本设备</string>
+    <string name="device_heading">名称与身份</string>
     <string name="device_name">设备名称</string>
     <string name="info_device_name">连接或配对时，被控端显示的本设备名称。留空则使用系统设置里的设备名称或设备型号。</string>
     <string name="identity_heading">身份密钥</string>

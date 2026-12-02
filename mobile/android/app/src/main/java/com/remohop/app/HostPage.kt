@@ -172,6 +172,13 @@ class HostPage(
     /** Masks the owner's own password again (the screen is left). */
     fun mask() { if (revealed) reveal(false) }
 
+    /**
+     * The control row again (the screen is back): the accessibility service
+     * is switched on in the system settings, outside this page, and binds a
+     * moment later, so "Starting" shows until it has.
+     */
+    fun refreshControl() { controlRow?.summary(controlText(current)) }
+
     /** What the page lists: when this changes the page is built again. */
     private fun shapeOf(s: HostState) = listOf(s.on, s.id.isNotEmpty() || s.addresses.isEmpty(), s.fixedPassword, s.sessions.map { it.id },
         s.unattended, s.allowed.map { listOf(it.identity, it.label, it.connected, it.control) }).toString()
