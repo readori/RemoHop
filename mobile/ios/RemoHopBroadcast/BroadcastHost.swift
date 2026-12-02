@@ -19,9 +19,11 @@ import UserNotifications
 /// and every tick applies a change the app made meanwhile (the app pings
 /// `DarwinNote.command` after saving, so that tick comes at once).
 /// Its state is used on `queue` only, hence @unchecked Sendable.
-final class BroadcastHost: HostCoreEvents, H264EncoderOutput, @unchecked Sendable {
+final class BroadcastHost: HostCoreEvents, H264EncoderOutput, OpusEncoderOutput, @unchecked Sendable {
     private let core: HostCore
     private(set) var encoder: H264Encoder!
+    /// The screen's sound, encoded while a viewer listens (see OpusEncoder).
+    private(set) var audio: OpusEncoder!
     private let queue = DispatchQueue(label: "com.remohop.broadcast.host")
     private var book = ApprovalBook()
     private var state = BroadcastState(phase: .starting, updated: Date())
@@ -82,6 +84,8 @@ final class BroadcastHost: HostCoreEvents, H264EncoderOutput, @unchecked Sendabl
         BroadcastStore.writeState(state)
 
         encoder = H264Encoder(output: self)
+        audio = OpusEncoder(output: self)
+        audio.log = { ExtLog.log($0) }
         do {
             try core.start(events: self)
         } catch {
@@ -161,6 +165,7 @@ final class BroadcastHost: HostCoreEvents, H264EncoderOutput, @unchecked Sendabl
         // A start that failed left its failed state for the app to show.
         guard wasRunning else { return }
         encoder?.stop()
+        audio?.stop()
         core.stop(locked: locked)
         // Without the password and requests; an error stays for the app to show.
         state = BroadcastState(phase: state.phase == .failed ? .failed : .stopped, error: state.error, updated: Date())
@@ -208,6 +213,10 @@ final class BroadcastHost: HostCoreEvents, H264EncoderOutput, @unchecked Sendabl
             lastStatsLog = now
             let s = encoder.snapshot()
             ExtLog.log("encoder: \(s.size) at \(s.fps) fps, \(s.bitrate / 1000) kbit/s; \(s.stats.encoded) frames (\(s.stats.keyframes) key, \(s.stats.dropped) dropped, \(s.stats.refined) still passes, \(s.stats.errors) errors), \(s.stats.bytes >> 10) KB")
+            let a = audio.snapshot()
+            if a.packets > 0 || a.errors > 0 {
+                ExtLog.log("sound: \(a.packets) Opus packets, \(a.bytes >> 10) KB, \(a.droppedSamples) samples dropped, \(a.errors) errors")
+            }
             ExtLog.memory("periodic")
         }
     }
@@ -387,6 +396,17 @@ final class BroadcastHost: HostCoreEvents, H264EncoderOutput, @unchecked Sendabl
         postHintNotification(from: from, text: text)
     }
 
+    func coreStartAudio(channels: Int, frameMS: Int) throws {
+        // Mono whatever the core asks: the provided audio says 1 channel.
+        try audio.start(frameMS: frameMS)
+        ExtLog.log("sound: a viewer listens (\(frameMS) ms Opus frames)")
+    }
+
+    func coreStopAudio() {
+        audio?.stop()
+        ExtLog.log("sound: nobody listens")
+    }
+
     // MARK: H264EncoderOutput
 
     func encoderScreen(width: Int, height: Int, rotation: Int) {
@@ -395,5 +415,11 @@ final class BroadcastHost: HostCoreEvents, H264EncoderOutput, @unchecked Sendabl
 
     func encoderFrame(_ data: UnsafeRawBufferPointer, captureMicros: Int64, keyframe: Bool) {
         core.push(data, captureMicros: captureMicros)
+    }
+
+    // MARK: OpusEncoderOutput
+
+    func opusPacket(_ data: UnsafeRawBufferPointer, captureMicros: Int64) {
+        core.pushAudio(data, captureMicros: captureMicros)
     }
 }
