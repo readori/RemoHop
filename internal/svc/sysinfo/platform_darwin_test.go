@@ -26,3 +26,11 @@ func TestCollectDarwin(t *testing.T) {
 	}
 	t.Logf("%+v", *i)
 }
+
+func TestIOSName(t *testing.T) {
+	for machine, want := range map[string]string{"iPhone18,1": "iOS", "iPad16,3": "iPadOS", "": "iOS"} {
+		if got := iosName(machine); got != want {
+			t.Errorf("iosName(%q) = %q, want %q", machine, got, want)
+		}
+	}
+}

@@ -3,11 +3,14 @@ package web
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/readori/RemoHop/internal/peer"
 	"github.com/readori/RemoHop/internal/svc/clip"
+	"github.com/readori/RemoHop/internal/svc/hint"
 	"github.com/readori/RemoHop/internal/svc/screenshot"
 	"github.com/readori/RemoHop/internal/svc/sysinfo"
 )
@@ -31,6 +34,8 @@ func (s *Server) handleClipGet(w http.ResponseWriter, r *http.Request, ws *webSe
 	defer release()
 	c, err := clip.GetWith(r.Context(), p.current(), clip.CallOptions{NoHistory: true})
 	switch {
+	case unknownService(err):
+		writeErr(w, &apiError{Status: http.StatusConflict, Code: "no_clipboard", Message: "this device has no clipboard to read"})
 	case errors.Is(err, clip.ErrEmpty):
 		writeJSON(w, http.StatusOK, map[string]any{"kind": "empty"})
 	case err != nil:
@@ -62,11 +67,47 @@ func (s *Server) handleClipSet(w http.ResponseWriter, r *http.Request, ws *webSe
 		return
 	}
 	defer release()
-	if err := clip.SetWith(r.Context(), p.current(), clip.Text(req.Text), clip.CallOptions{NoHistory: true}); err != nil {
+	err := clip.SetWith(r.Context(), p.current(), clip.Text(req.Text), clip.CallOptions{NoHistory: true})
+	if unknownService(err) {
+		// A phone shares its screen but has no clipboard service; it
+		// takes short text notes, which it shows as a notification.
+		if herr := hint.Send(r.Context(), p.current(), req.Text); herr != nil {
+			writeErr(w, hintError(herr))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "as": "hint"})
+		return
+	}
+	if err != nil {
 		writeErr(w, classify(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// unknownService reports whether err is the host's answer that it does
+// not serve the service at all.
+func unknownService(err error) bool {
+	re, ok := errors.AsType[*peer.RemoteError](err)
+	return ok && re.Message == peer.ErrUnknownService
+}
+
+// hintError is the page's error for a text note the host did not take.
+func hintError(err error) *apiError {
+	mk := func(status int, code, msg string) *apiError {
+		return &apiError{Status: status, Code: code, Message: msg}
+	}
+	switch {
+	case unknownService(err):
+		return mk(http.StatusConflict, "no_clipboard", "this device has no clipboard and takes no text notes")
+	case errors.Is(err, hint.ErrOff):
+		return mk(http.StatusConflict, "hints_off", "the device does not accept text notes")
+	case errors.Is(err, hint.ErrTooLong):
+		return mk(http.StatusBadRequest, "hint_too_long", fmt.Sprintf("a text note can be at most %d characters", hint.MaxRunes))
+	case errors.Is(err, hint.ErrTooFast):
+		return mk(http.StatusTooManyRequests, "hint_too_fast", "wait a few seconds before the next note")
+	}
+	return classify(err)
 }
 
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request, ws *webSession) {

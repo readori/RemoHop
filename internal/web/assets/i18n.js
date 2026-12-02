@@ -272,6 +272,9 @@
       'd.audio.nodecoder': 'This browser cannot play the remote sound (no WebCodecs audio decoder). Use a recent Chrome, Edge or Safari.',
       'd.audio.noopus': 'This browser cannot decode Opus audio.',
       'd.audio.failed': 'No sound: {err}',
+      'audio.phone.none': 'this phone cannot send its sound yet',
+      'audio.phone.off': 'the phone\'s owner turned its sound off',
+      'audio.mac.loopback': 'a Mac sends its sound only with a loopback audio driver such as BlackHole (see Remote desktop → Audio in the docs)',
       'd.audio.ended': 'Sound stopped: {err}',
       'd.plock': 'Lock mouse',
       'd.punlock': 'Unlock mouse',
@@ -381,6 +384,11 @@
       'c.empty': 'The remote clipboard is empty.',
       'c.nothing': 'Nothing to send.',
       'c.sent': 'Sent {n} characters to the remote clipboard.',
+      'c.sent.hint': 'The other side is a phone, which has no clipboard: sent as a text note ({n} characters). It shows there as a notification.',
+      'err.no_clipboard': 'This device has no clipboard (a phone takes only text notes, from Send).',
+      'err.hints_off': 'The phone does not accept text notes: its owner turned them off.',
+      'err.hint_too_long': 'A text note to a phone can be at most 120 characters.',
+      'err.hint_too_fast': 'Wait a few seconds before sending the next note.',
       'c.copied': 'Copied to this device.',
       'c.selected': 'Selected; press Ctrl+C to copy.',
       'c.blocked': 'Your browser blocked clipboard access; paste with Ctrl+V.',
@@ -676,6 +684,9 @@
       'd.audio.nodecoder': '此浏览器无法播放远程声音（没有 WebCodecs 音频解码器）。请使用较新版本的 Chrome、Edge 或 Safari。',
       'd.audio.noopus': '此浏览器无法解码 Opus 音频。',
       'd.audio.failed': '没有声音：{err}',
+      'audio.phone.none': '这台手机暂时不能传送声音',
+      'audio.phone.off': '对方手机的主人关闭了声音',
+      'audio.mac.loopback': 'Mac 需要先安装回环音频驱动（如 BlackHole）才能传送声音，详见文档“远程桌面 → 声音”',
       'd.audio.ended': '声音已停止：{err}',
       'd.plock': '锁定鼠标',
       'd.punlock': '解锁鼠标',
@@ -782,6 +793,11 @@
       'c.empty': '远程剪贴板是空的。',
       'c.nothing': '没有要发送的内容。',
       'c.sent': '已将 {n} 个字符发送到远程剪贴板。',
+      'c.sent.hint': '对方是手机，没有剪贴板：已作为文字提示发送（{n} 个字符），会以通知显示在对方手机上。',
+      'err.no_clipboard': '这台设备没有剪贴板（手机只能通过“发送”接收文字提示）。',
+      'err.hints_off': '对方手机关闭了文字提示，无法发送。',
+      'err.hint_too_long': '发给手机的文字提示最多 120 个字。',
+      'err.hint_too_fast': '请稍等几秒再发下一条。',
       'c.copied': '已复制到本设备。',
       'c.selected': '已选中，按 Ctrl+C 复制。',
       'c.blocked': '浏览器阻止了剪贴板访问，请用 Ctrl+V 粘贴。',
@@ -883,10 +899,14 @@
   const GATEWAY_WORDS = {
     'not connected to that host (the session ended or was closed for being idle); connect again': 'err.disconnected',
     'the connection to the host dropped; reconnecting': 'err.reconnecting',
+    'this phone has no microphone capture': 'audio.phone.none',
+    'the phone\'s owner turned the microphone off': 'audio.phone.off',
   };
   function known(s) {
     s = String(s).trim();
     if (Object.prototype.hasOwnProperty.call(GATEWAY_WORDS, s)) return {k: GATEWAY_WORDS[s], fb: s};
+    // A Mac without a loopback driver names its devices and the fix.
+    if (s.startsWith('this Mac has no loopback audio device')) return {k: 'audio.mac.loopback', fb: s};
     const m = /^the host ended the session(?::\s*(.*))?$/i.exec(s);
     if (!m) return null;
     const r = (m[1] || '').trim();
