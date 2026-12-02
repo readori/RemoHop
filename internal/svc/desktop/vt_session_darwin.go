@@ -294,6 +294,11 @@ func (r *vtRun) feed() {
 		case <-r.stop:
 			return
 		case <-r.sub.done:
+			select {
+			case <-r.stop:
+				return // stopped: halt let the capture go
+			default:
+			}
 			r.errMu.Lock()
 			r.capEnded = r.failure == nil
 			r.errMu.Unlock()
