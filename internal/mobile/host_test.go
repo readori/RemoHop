@@ -540,9 +540,18 @@ func TestHostModeReadmitTime(t *testing.T) {
 	run.refreshReadmit(now)
 	run.mu.Lock()
 	a := run.readmit[req.Identity]
-	a.away = now.Add(-20 * time.Minute) // away for 20 minutes
-	run.readmit[req.Identity] = a
 	run.mu.Unlock()
+	// away puts the device back as away for 20 minutes. The host's own
+	// refresh runs every second, and with the default 10 minutes it may
+	// drop the device before the test sets a longer time: as the host
+	// should, but then nothing is left to readmit.
+	away := func() {
+		run.mu.Lock()
+		a.away = now.Add(-20 * time.Minute)
+		run.readmit[req.Identity] = a
+		run.mu.Unlock()
+	}
+	away()
 	if _, ok := run.readmitted(req.Identity, now); ok {
 		t.Fatal("readmitted after 20 minutes with the default 10")
 	}
@@ -552,6 +561,9 @@ func TestHostModeReadmitTime(t *testing.T) {
 	}{{30, true}, {ReadmitAlways, true}, {15, false}, {ReadmitAlways, false}} {
 		if err := SetHostReadmit(c.minutes); err != nil {
 			t.Fatal(err)
+		}
+		if c.minutes == 30 {
+			away() // as it was when the time was set
 		}
 		want := c.minutes
 		if m := HostReadmitMinutes(); m != want {
