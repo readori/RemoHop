@@ -24,6 +24,7 @@ struct ShareScreenView: View {
     @State private var passwordSettings = false
     @State private var revealed = false
     @State private var reminderDismissed = !PrivacyReminder.shouldShow()
+    @State private var notifyHintDismissed = !ShareNotifyHint.shouldShow()
     @State private var hintsOn = true
     @Environment(\.scenePhase) private var scenePhase
 
@@ -57,6 +58,7 @@ struct ShareScreenView: View {
                 LabeledContent(L("Status")) {
                     Text(statusText(s, live: live)).foregroundStyle(live ? .green : .secondary)
                 }
+                if b.available && b.notificationsAllowed && !notifyHintDismissed { notifyHint }
                 if !live {
                     if b.available && !reminderDismissed { privacyReminder }
                     BroadcastButton(title: L("Start sharing"))
@@ -191,6 +193,26 @@ struct ShareScreenView: View {
         ]
     }
 
+    /// iOS hides every notification while the screen is shared unless
+    /// Settings → Notifications → Screen Sharing allows them, and the app
+    /// cannot read that switch: so say it before (and while) sharing, until
+    /// dismissed. Without it requests and hints arrive silently. No Settings
+    /// button: no public URL opens the Notifications list, where the switch
+    /// is, and RemoHop's own page there would mislead.
+    private var notifyHint: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(L("While sharing, iOS hides notifications unless you allow them, so requests and viewers' hints neither pop up nor make a sound."), systemImage: "bell.badge")
+                .foregroundStyle(.orange)
+            Text(L("In the Settings app, open Notifications → Screen Sharing and turn on Allow Notifications. Viewers then see all your notifications too, including codes in messages. On silent, they make no sound."))
+                .font(.footnote).foregroundStyle(.secondary)
+            Button(L("Don't show again")) {
+                ShareNotifyHint.dismiss()
+                notifyHintDismissed = true
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
     private var privacyReminder: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(L("Viewers can see notifications, incoming callers' numbers and keyboard suggestions. Turn on a Focus (Do Not Disturb) first."), systemImage: "exclamationmark.shield")
@@ -274,6 +296,14 @@ struct ShareScreenView: View {
             .accessibilityLabel(L("Copy"))
         }
     }
+}
+
+/// Whether the "allow notifications while sharing" card is still shown;
+/// "Don't show again" stores true.
+enum ShareNotifyHint {
+    static let key = "remohop.share.notifyHintDismissed"
+    static func shouldShow(defaults: UserDefaults = .standard) -> Bool { !defaults.bool(forKey: key) }
+    static func dismiss(defaults: UserDefaults = .standard) { defaults.set(true, forKey: key) }
 }
 
 /// Whether the "turn on Do Not Disturb" card is still shown; "Don't show

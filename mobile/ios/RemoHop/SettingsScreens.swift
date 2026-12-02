@@ -660,6 +660,7 @@ struct NotificationsView: View {
                 InfoButton(title: L("Notifications"), items: [
                     InfoItem(title: L("What they are for"), text: L("While you share this screen, someone asking to see it is announced in a notification with sound, so you can allow or deny without opening RemoHop. A request you do not answer is refused after a minute, and RemoHop reminds you twice before that.")),
                     InfoItem(title: L("Time Sensitive"), text: L("Lets requests through Focus modes and keeps them on the Lock Screen longer. Turn it on under Time Sensitive Notifications in the notification settings.")),
+                    InfoItem(title: L("While sharing the screen"), text: L("iOS hides notifications while the screen is shared unless you allow them: in the Settings app, Notifications → Screen Sharing → Allow Notifications. Viewers then see them too.")),
                     InfoItem(title: L("Sound and vibration"), text: L("Requests use the notification sound. If you hear or feel nothing, turn on Sounds here, and check the Ring/Silent switch and Sounds & Haptics in the Settings app.")),
                 ])
             }
