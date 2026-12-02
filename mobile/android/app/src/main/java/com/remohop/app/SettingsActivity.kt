@@ -157,6 +157,12 @@ class SettingsActivity : AppCompatActivity() {
         out.putStringArrayList(STATE_STACK, stack)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Back from Android's accessibility settings: the control row says what is there now.
+        hostPage?.refreshControl()
+    }
+
     override fun onStop() {
         hidePassword?.invoke() // a shown saved password is masked again when the screen is left
         hostPage?.mask() // and so is a shown own password for host mode

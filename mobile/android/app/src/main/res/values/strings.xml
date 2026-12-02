@@ -36,7 +36,7 @@
     <string name="info_relay">When no direct path works, the connection goes through the server. It stays end-to-end encrypted, but is slower.</string>
     <string name="info_admin_title">For administrators</string>
     <string name="info_rendezvous_admin">Ask whoever set up RemoHop on your computers for the server\'s address and key. To run your own, see "Rendezvous server" on the RemoHop website.</string>
-    <string name="device_heading">This device</string>
+    <string name="device_heading">Name and identity</string>
     <string name="device_name">Device name</string>
     <string name="info_device_name">The name hosts show for this device when it connects or pairs. Empty: the device name in Android\'s settings, or the model.</string>
     <string name="identity_heading">Identity key</string>
