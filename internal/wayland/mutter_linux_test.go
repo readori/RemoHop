@@ -6,14 +6,14 @@ import (
 	"fmt"
 	"image"
 	"io"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/godbus/dbus/v5"
+
+	"github.com/readori/RemoHop/internal/wayland/waylandtest"
 )
 
 func TestMonitorsFrom(t *testing.T) {
@@ -43,109 +43,12 @@ func TestMonitorsFrom(t *testing.T) {
 	}
 }
 
-// headless is a private desktop for one test: a session bus, PipeWire,
-// WirePlumber and a headless Mutter with one 1280x720 virtual monitor.
-type headless struct {
-	bus    *dbus.Conn
-	env    []string
-	mutter *exec.Cmd
-}
-
-func startHeadless(t *testing.T) *headless {
-	t.Helper()
-	if testing.Short() {
-		t.Skip("starts a headless desktop")
-	}
-	for _, p := range []string{"dbus-daemon", "pipewire", "wireplumber", "mutter"} {
-		if _, err := exec.LookPath(p); err != nil {
-			t.Skipf("%s is not installed", p)
-		}
-	}
-	dir, err := os.MkdirTemp("", "rhwl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	run := filepath.Join(dir, "run")
-	home := filepath.Join(dir, "home")
-	for _, d := range []string{run, home} {
-		if err := os.Mkdir(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	addr := "unix:path=" + filepath.Join(run, "bus")
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_RUNTIME_DIR=" + run,
-		"DBUS_SESSION_BUS_ADDRESS=" + addr, "XDG_SESSION_TYPE=wayland", "LANG=C.UTF-8"}
-	h := &headless{env: env}
-	start := func(name string, args ...string) *exec.Cmd {
-		cmd := exec.Command(name, args...)
-		cmd.Env = env
-		cmd.Dir = dir
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		log, err := os.Create(filepath.Join(dir, name+".log"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		cmd.Stdout, cmd.Stderr = log, log
-		if err := cmd.Start(); err != nil {
-			t.Fatalf("start %s: %v", name, err)
-		}
-		t.Cleanup(func() {
-			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			cmd.Wait()
-			log.Close()
-			if t.Failed() {
-				b, _ := os.ReadFile(log.Name())
-				t.Logf("%s's last output:\n%s", name, tail(b, 1500))
-			}
-		})
-		return cmd
-	}
-	start("dbus-daemon", "--session", "--nofork", "--nopidfile", "--address="+addr)
-	h.bus = waitFor(t, "the session bus", func() (*dbus.Conn, bool) {
-		c, err := connect(addr)
-		return c, err == nil
-	})
-	t.Cleanup(func() { h.bus.Close() })
-	start("pipewire")
-	waitFor(t, "PipeWire", func() (bool, bool) {
-		_, err := os.Stat(filepath.Join(run, "pipewire-0"))
-		return true, err == nil
-	})
-	start("wireplumber")
-	h.mutter = start("mutter", "--headless", "--wayland", "--no-x11", "--virtual-monitor", "1280x720")
-	waitFor(t, "Mutter's API", func() (bool, bool) { return true, HasMutter(h.bus) })
-	return h
-}
-
-func tail(b []byte, n int) []byte {
-	if len(b) > n {
-		return b[len(b)-n:]
-	}
-	return b
-}
-
-func waitFor[T any](t *testing.T, what string, f func() (T, bool)) T {
-	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		v, ok := f()
-		if ok {
-			return v
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s did not come up", what)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
 func TestMutterSession(t *testing.T) {
-	h := startHeadless(t)
+	h := waylandtest.Start(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	mons, err := MutterMonitors(ctx, h.bus)
+	mons, err := MutterMonitors(ctx, h.Bus)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +56,7 @@ func TestMutterSession(t *testing.T) {
 		t.Fatalf("monitors: %+v", mons)
 	}
 
-	s, err := StartMutter(ctx, h.bus, Capture{Connector: mons[0].Connector, Cursor: true})
+	s, err := StartMutter(ctx, h.Bus, Capture{Connector: mons[0].Connector, Cursor: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +105,7 @@ func nanValue() float64 {
 // moves: Mutter sends a frame only when the picture changes, so frames
 // arriving show both that the stream carries the screen and that the
 // pointer moved on it.
-func framesFollowPointer(t *testing.T, h *headless, s *MutterSession) {
+func framesFollowPointer(t *testing.T, h *waylandtest.Desktop, s *MutterSession) {
 	if _, err := exec.LookPath("gst-launch-1.0"); err != nil {
 		t.Log("no gst-launch-1.0: frames not checked")
 		return
@@ -215,7 +118,7 @@ func framesFollowPointer(t *testing.T, h *headless, s *MutterSession) {
 	st := s.Stream()
 	cmd := exec.Command("gst-launch-1.0", "-q", "pipewiresrc", fmt.Sprintf("path=%d", st.Node), fmt.Sprintf("num-buffers=%d", frames),
 		"always-copy=true", "!", "videoconvert", "!", "video/x-raw,format=NV12", "!", "fdsink", "fd=1")
-	cmd.Env = h.env
+	cmd.Env = h.Env
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -258,10 +161,10 @@ func framesFollowPointer(t *testing.T, h *headless, s *MutterSession) {
 }
 
 func TestMutterArea(t *testing.T) {
-	h := startHeadless(t)
+	h := waylandtest.Start(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	s, err := StartMutter(ctx, h.bus, Capture{Area: image.Rect(100, 60, 740, 540)})
+	s, err := StartMutter(ctx, h.Bus, Capture{Area: image.Rect(100, 60, 740, 540)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,14 +175,14 @@ func TestMutterArea(t *testing.T) {
 }
 
 func TestMutterSessionEndsWithCompositor(t *testing.T) {
-	h := startHeadless(t)
+	h := waylandtest.Start(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	s, err := StartMutter(ctx, h.bus, Capture{})
+	s, err := StartMutter(ctx, h.Bus, Capture{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	syscall.Kill(-h.mutter.Process.Pid, syscall.SIGKILL)
+	syscall.Kill(-h.Mutter.Process.Pid, syscall.SIGKILL)
 	select {
 	case <-s.Done():
 	case <-time.After(10 * time.Second):

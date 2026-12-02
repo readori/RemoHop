@@ -108,6 +108,10 @@ type captureStats struct {
 	dropped                         int
 }
 
+// waylandCaptureName is captureSpec.backend for the capture through
+// Mutter's screen cast on a Wayland desktop (wayland_linux.go).
+const waylandCaptureName = "pipewire"
+
 // injector delivers input events on the host.
 type injector interface {
 	inject(ev InputEvent) error

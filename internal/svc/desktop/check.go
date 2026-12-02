@@ -36,5 +36,8 @@ func CheckScreen() (found, warning string, err error) {
 	if spec.x11 != nil {
 		found += " on X display " + spec.x11.Name
 	}
+	if spec.backend == waylandCaptureName {
+		found += " through GNOME's screen cast (Wayland)"
+	}
 	return found, spec.warning, nil
 }

@@ -62,6 +62,9 @@ func (e detailErr) Error() string { return e.text }
 func (e detailErr) Unwrap() error { return e.err }
 
 func discoverCapture(display, fps int) (captureSpec, error) {
+	if waylandBackend() == "mutter" {
+		return discoverWayland(display, fps)
+	}
 	d, err := findDisplay()
 	if err != nil {
 		return captureSpec{}, err
@@ -93,7 +96,7 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 		spec.x, spec.y, spec.width, spec.height = int(m.X), int(m.Y), int(m.Width), int(m.Height)
 	}
 	if os.Getenv("WAYLAND_DISPLAY") != "" {
-		spec.warning = "the host runs Wayland; only X11 (XWayland) windows are captured and input may be ignored"
+		spec.warning = "the host runs Wayland; only X11 (XWayland) windows are captured and input may be ignored (REMOHOP_WAYLAND=mutter captures a GNOME desktop, without input for now)"
 	}
 	queueOpt := captureQueueOption()
 	spec.input = x11CaptureInputArgs(queueOpt, fps, "1", spec.width, spec.height, spec.x, spec.y, d.Name)
@@ -140,6 +143,9 @@ func x11Monitors(c *xgb.Conn, root xproto.Window) ([]randr.MonitorInfo, error) {
 }
 
 func newInjector(spec captureSpec) (injector, error) {
+	if spec.backend == waylandCaptureName {
+		return nil, errWaylandInput
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	inj, err := inject.Open(ctx, spec.x11)
