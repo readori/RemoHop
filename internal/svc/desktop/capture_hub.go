@@ -38,9 +38,17 @@ import (
 const (
 	// hubLinger keeps the capture running across an encoder restart.
 	hubLinger = 3 * time.Second
-	// hubFirstFrame is how long a new capture may take to deliver.
-	hubFirstFrame = 10 * time.Second
+	// hubFirstFrame is how long a new capture may take to deliver. The
+	// first capture after the host starts can take more than 10 s on a
+	// Mac (screen recording sets up for the first time), and a retry then
+	// opens in under a second; the viewer waits up to 75 s.
+	hubFirstFrame = 30 * time.Second
 )
+
+// hubFirstWait is hubFirstFrame; tests shorten it.
+var hubFirstWait atomicDuration
+
+func init() { hubFirstWait.set(hubFirstFrame) }
 
 var hubs = struct {
 	mu sync.Mutex
@@ -210,7 +218,8 @@ func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, rele
 	hub.mu.Unlock()
 	go sub.write()
 
-	deadline := time.Now().Add(hubFirstFrame)
+	wait := hubFirstWait.get()
+	deadline := time.Now().Add(wait)
 	for {
 		hub.mu.Lock()
 		frames, ended, rerr, tail := run.frames, run.ended, run.err, run.stderr.errorText()
@@ -227,9 +236,9 @@ func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, rele
 			case ended:
 				return nil, nil, true, errors.New("screen capture ended")
 			case tail != "":
-				return nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v: %s", hubFirstFrame, tail)
+				return nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v: %s", wait, tail)
 			}
-			return nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v", hubFirstFrame)
+			return nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v", wait)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
