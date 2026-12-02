@@ -21,7 +21,8 @@ type AudioPacket struct {
 	Capture time.Time
 	// Received is when it arrived here, on the local clock.
 	Received time.Time
-	// Data is one Opus packet (48 kHz, stereo).
+	// Data is one Opus packet (48 kHz; stereo from a computer, mono from a
+	// phone: Hello().Channels says which).
 	Data []byte
 }
 
@@ -84,7 +85,8 @@ func OpenAudio(ctx context.Context, conn *peer.Conn, o AudioOptions) (*AudioSess
 		s.Reset()
 		return nil, fmt.Errorf("desktop: audio: bad hello: %w", err)
 	}
-	if h.Codec != "opus" || h.SampleRate != audioSampleRate || h.Channels != audioChannels {
+	// Desktop hosts send stereo; phone hosts send mono (provided audio).
+	if h.Codec != "opus" || h.SampleRate != audioSampleRate || (h.Channels != 1 && h.Channels != audioChannels) {
 		s.Reset()
 		return nil, fmt.Errorf("desktop: audio: host sent unsupported audio %q %d Hz x%d", sanitize(h.Codec, 16), h.SampleRate, h.Channels)
 	}

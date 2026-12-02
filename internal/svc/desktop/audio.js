@@ -57,11 +57,13 @@ window.RemoHopAudio = (function () {
       return Promise.resolve();
     }
 
-    // begin starts playing a new stream; reset stops.
-    function begin() {
+    // begin starts playing a new stream of the given channel count (the
+    // host's hello: 2 from a computer, 1 from a phone; stereo if unknown);
+    // reset stops.
+    function begin(channels) {
       if (au.dec && au.dec.state !== 'closed') au.dec.close();
       au.dec = new AudioDecoder({output: onData, error: e => { au.s.errors++; console.warn('audio decoder', e); }});
-      au.dec.configure(cfg);
+      au.dec.configure(Object.assign({}, cfg, {numberOfChannels: channels === 1 ? 1 : 2}));
       au.on = true;
       au.cursor = 0;
       au.prevTransit = null;

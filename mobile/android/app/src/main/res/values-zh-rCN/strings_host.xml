@@ -6,6 +6,8 @@
     <string name="hm_status_off">已关闭：谁都连不上</string>
     <string name="hm_status_starting">正在连接服务器…</string>
     <string name="hm_status_ready">已就绪：每次连接都会先问你</string>
+    <string name="hm_status_ready_readmit">已就绪：允许过的设备可直接重连，新设备会先问你</string>
+    <string name="hm_status_ready_ended">已就绪：屏幕共享已结束，重新共享前每次连接都会先问你</string>
     <string name="hm_status_offline">离线：正在重试…</string>
     <string name="hm_status_no_server">没有服务器：同一网络内可按地址连接</string>
     <string name="hm_status_error">无法启动：%1$s</string>
@@ -106,7 +108,7 @@
     <string name="hm_req_left">%1$d 秒后自动拒绝</string>
     <string name="hm_req_gone">这个请求已经不在等待了。</string>
     <string name="hm_req_expired">这个请求已过期。</string>
-    <string name="hm_req_returning">本次共享中已允许过</string>
+    <string name="hm_req_returning">之前允许过，屏幕共享已结束</string>
     <string name="hm_req_public_title">有设备请求连接这台手机</string>
     <string name="hm_close">关闭</string>
     <string name="hm_consent_denied">没有允许共享屏幕，请求已拒绝。</string>

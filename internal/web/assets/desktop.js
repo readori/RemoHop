@@ -1044,7 +1044,7 @@
       au.wanted = false; sound.reset();
       toast('d.audio.failed', {err: m.error});
     } else if (m.on && au.wanted) {
-      sound.begin();
+      sound.begin(m.audio && m.audio.channels);
       if (m.audio && m.audio.warning) toast('raw', {s: m.audio.warning});
     }
     audioButtons();

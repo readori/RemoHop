@@ -272,6 +272,25 @@ class HostModeLogicTest {
         assertFalse(HostState.OFF.unattended)
     }
 
+    @Test fun admission() {
+        val viewer = """{"id":1,"label":"Laptop","identity":"SHA256:aa","seconds":5,"control":false}"""
+        val allowed = """"allowed":[{"identity":"SHA256:aa","label":"Laptop","connected":true}]"""
+        // Nobody allowed: every connection asks, also while someone views.
+        assertEquals(HostState.Admission.ASKS, HostState.parse("""{"on":true,"phase":"ready","readmit_minutes":-1}""").admission)
+        assertEquals(HostState.Admission.ASKS, HostState.parse("""{"on":true,"phase":"ready","sessions":[$viewer]}""").admission)
+        // Someone allowed while the screen is shared (a time limit or unattended): they come back without asking.
+        assertEquals(HostState.Admission.READMITS,
+            HostState.parse("""{"on":true,"phase":"ready","readmit_minutes":10,$allowed,"sessions":[$viewer]}""").admission)
+        assertEquals(HostState.Admission.READMITS,
+            HostState.parse("""{"on":true,"phase":"ready","readmit_minutes":-1,"unattended":true,$allowed}""").admission)
+        // Unattended, but the system ended the sharing: they are asked until it is shared again.
+        val ended = HostState.parse("""{"on":true,"phase":"ready","readmit_minutes":-1,"unattended":true,"screen_off":true,
+            "allowed":[{"identity":"SHA256:aa","label":"Laptop"}]}""")
+        assertTrue(ended.screenOff)
+        assertEquals(HostState.Admission.SHARING_ENDED, ended.admission)
+        assertFalse(HostState.OFF.screenOff)
+    }
+
     @Test fun sharingHeld() {
         val idle = HostState.parse("""{"on":true,"phase":"ready","readmit_minutes":10}""")
         val viewer = """{"id":1,"label":"Laptop","identity":"SHA256:aa","seconds":5,"control":false}"""

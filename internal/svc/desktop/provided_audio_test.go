@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/readori/RemoHop/internal/peer"
+	"github.com/readori/RemoHop/internal/peer/peertest"
 )
 
 // provStream is a peer.Stream whose writes land in a channel; with stall
@@ -223,4 +224,35 @@ func TestProvidedAudioProbeAndClose(t *testing.T) {
 	waitListeners(t, h, 1)
 	s2.Close()
 	wg.Wait()
+}
+
+// TestViewerPlaysAPhoneHostsMonoSound: a viewer opens the sound of a phone
+// host (provided audio, 1 channel) and gets its packets. Viewers used to
+// accept only stereo and refused every phone with "unsupported audio".
+func TestViewerPlaysAPhoneHostsMonoSound(t *testing.T) {
+	h := NewProvidedAudio(ProvidedAudioConfig{
+		Channels: 1,
+		Source:   "phone microphone",
+		Start:    func(int, int) error { return nil },
+		Stop:     func() {},
+	})
+	reg := peer.NewRegistry()
+	reg.Handle(AudioServiceName, h.Serve)
+	client, _ := peertest.PairWith(t, reg)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	a, err := OpenAudio(ctx, client, AudioOptions{})
+	if err != nil {
+		t.Fatalf("open a phone's sound: %v", err)
+	}
+	defer a.Close()
+	if hello := a.Hello(); hello.Channels != 1 || hello.Source != "phone microphone" {
+		t.Fatalf("hello = %+v", hello)
+	}
+	waitListeners(t, h, 1)
+	h.Push([]byte{0xF8, 0xFF, 0xFE}, time.Now())
+	p, err := a.Next(ctx)
+	if err != nil || p.Seq != 1 {
+		t.Fatalf("packet %+v, %v", p, err)
+	}
 }

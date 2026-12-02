@@ -8,6 +8,8 @@
     <string name="hm_status_off">Off: nobody can connect</string>
     <string name="hm_status_starting">Connecting to the server…</string>
     <string name="hm_status_ready">Ready: every connection asks you</string>
+    <string name="hm_status_ready_readmit">Ready: devices you allowed reconnect without asking; new ones ask you</string>
+    <string name="hm_status_ready_ended">Ready: screen sharing ended, so every connection asks you until you share again</string>
     <string name="hm_status_offline">Offline: trying again…</string>
     <string name="hm_status_no_server">No server: reachable by address on this network</string>
     <string name="hm_status_error">Could not start: %1$s</string>
@@ -115,7 +117,7 @@
     <string name="hm_req_left">Refused in %1$d s</string>
     <string name="hm_req_gone">This request is no longer waiting.</string>
     <string name="hm_req_expired">This request has expired.</string>
-    <string name="hm_req_returning">Allowed earlier in this sharing</string>
+    <string name="hm_req_returning">Allowed before; screen sharing has ended</string>
     <string name="hm_req_public_title">A device wants to connect to this phone</string>
     <string name="hm_close">Close</string>
     <string name="hm_consent_denied">Screen sharing was not allowed, so the request was denied.</string>

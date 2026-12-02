@@ -46,7 +46,26 @@ data class HostState(
      * nobody is connected ([HostSharing]).
      */
     val unattended: Boolean = false,
+    /** The core counts the screen as not shared right now ([HostMode]'s sharing ended), so allowed devices are asked. */
+    val screenOff: Boolean = false,
 ) {
+    /** Who gets in without being asked while host mode is ready, for the status line. */
+    enum class Admission {
+        /** Every connection asks the owner. */
+        ASKS,
+        /** Devices the owner allowed come back without asking; new ones ask. */
+        READMITS,
+        /** Devices the owner allowed are kept, but the screen sharing ended: they are asked until it is shared again. */
+        SHARING_ENDED,
+    }
+
+    val admission: Admission
+        get() = when {
+            allowed.isEmpty() -> Admission.ASKS
+            screenOff -> Admission.SHARING_ENDED
+            else -> Admission.READMITS
+        }
+
     /** What the status line says, as one of a few kinds (the screen picks the words). */
     enum class Status { OFF, STARTING, READY, OFFLINE, NO_SERVER, ERROR }
 
@@ -114,6 +133,7 @@ data class HostState(
                     readmitMinutes = o.optInt("readmit_minutes", HostReadmit.DEFAULT),
                     allowed = objects(o.optJSONArray("allowed")).map { HostAllowed.of(it) },
                     unattended = o.optBoolean("unattended"),
+                    screenOff = o.optBoolean("screen_off"),
                 )
             } catch (e: Exception) {
                 OFF
