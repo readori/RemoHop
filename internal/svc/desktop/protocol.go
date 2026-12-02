@@ -485,6 +485,11 @@ type Hello struct {
 	// so in the Hello that follows.
 	Privacy   bool `json:"privacy,omitempty"`
 	PrivacyOn bool `json:"privacy_on,omitempty"`
+	// PrivacyEnded, in the first Hello after the host ended this
+	// session's privacy mode on its own, says why: PrivacyEndedLocked,
+	// PrivacyEndedSecure or PrivacyEndedQuiet (others may come; show a
+	// general message for those).
+	PrivacyEnded string `json:"privacy_ended,omitempty"`
 	// Region, when set, is the part of the screen the frames after this
 	// Hello show, in host screen pixels: that part scaled to Width x
 	// Height. nil means the whole screen.

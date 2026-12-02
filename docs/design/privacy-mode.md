@@ -21,8 +21,10 @@ for most often when they compare RemoHop with other remote-desktop tools
    when the controller switches it off, when the session ends for any
    reason (disconnect, host error), within 6 seconds of the host last
    hearing from the controller (a controller killed or cut off without a
-   word, see [the watchdog](#watchdog)), when the host's owner switches
-   input off for the session, and when the process that put it up exits
+   word, see [the watchdog](#watchdog)), when the host's screen locks or
+   shows a secure screen (see [Lock and secure screens](#lock-and-secure-screens)),
+   when the host's owner switches input off for the session, and when the
+   process that put it up exits
    or crashes (the cover window and the input hooks belong to
    that process, so the system removes them with it).
 2. **Only a session that may control.** Privacy mode is a host control like
@@ -40,7 +42,7 @@ for most often when they compare RemoHop with other remote-desktop tools
 ## Wire protocol
 
 A new host control, `privacy`, with `on` true or false, answered with a
-Reply like the other host controls. The Hello gains two fields:
+Reply like the other host controls. The Hello gains three fields:
 
 - `privacy` (bool): this host takes the `privacy` control for this session.
   It is the capability: older hosts never set it, so an older host never
@@ -51,6 +53,11 @@ Reply like the other host controls. The Hello gains two fields:
   shows the right state; when the host drops privacy mode on its own (the
   owner switched input off), the Hello that announces the loss of input
   also says `privacy_on: false`.
+- `privacy_ended` (string): in the first Hello after the host ended this
+  session's privacy mode on its own, why: `locked` (the session locked,
+  logged off or lost the console), `secure` (a secure screen: the lock or
+  sign-in screen, Ctrl+Alt+Del, a UAC prompt) or `quiet` (the watchdog).
+  The console says so; an unknown value gets a general message.
 
 The existing `block_input` and `blackout` controls stay unimplemented:
 privacy mode is the one switch for both, because a cover without blocked
@@ -85,9 +92,33 @@ anything or not; and only such clients know the `privacy` control. A host
 control that `readControl` runs inline (typing a long text, locking) keeps
 it from reading for a while; that is not counted as silence.
 
+### Lock and secure screens
+
+A hardware test found that with privacy mode on, locking the screen from
+the session (Win+L, `LockWorkStation`) showed the lock screen above the
+cover, while the keyboard hook went on dropping local keys: the owner could
+not type their password until the viewer switched privacy off. So when the
+host's session locks, privacy mode ends, for every session that holds it:
+
+- the platform reports it (`ended`, below) from the cover's own thread,
+  after it has already removed the input hooks and hidden the cover, so
+  local input is back at once, before anything else is taken down;
+- the hub lets every holder go, takes the cover down, logs
+  `desktop: privacy mode ended: the host's session was locked`, and each
+  session sends a Hello with `privacy_on` false and `privacy_ended`;
+- nothing switches it back on after unlocking; the viewer can.
+
+The same goes for any secure screen: Ctrl+Alt+Del and UAC prompts switch
+the input desktop away from the user's (Default) to Winlogon, where local
+input must never be blocked. Switching privacy mode on while the host is on
+a secure screen is refused with that reason. An `ended` from a cover that
+is already gone (the hub counts covers) is ignored.
+
 The platform part is one function that puts the cover up and returns the
-function that takes it down; it is a variable, so tests replace it with a
-fake and check the hub and the host session without a real display.
+function that takes it down, given the `ended` function to call when the
+platform ends privacy mode on its own; it is a variable, so tests replace
+it with a fake and check the hub and the host session without a real
+display.
 
 ## Platforms
 
@@ -110,6 +141,12 @@ fake and check the hub and the host session without a real display.
   Key and button releases always pass, so a key held at the moment the
   cover goes up is not left stuck. Ctrl+Alt+Del cannot be blocked by any
   hook and stays available to the person at the computer.
+- The session's lock, log-off and console disconnects arrive as
+  `WM_WTSSESSION_CHANGE` (`WTSRegisterSessionNotification` on the cover
+  window) and end privacy mode (`locked`). A timer checks the input desktop
+  every 250 ms as a second line: anything but Default (the lock screen,
+  Ctrl+Alt+Del, UAC) ends it too (`secure`), and so does whichever of the
+  two comes first.
 
 The cover is not built on the desktop app's "connected" banner
 (`internal/desktop/assets/overlay.html`, a web view window the app opens
@@ -154,8 +191,9 @@ host takes the cover down.
   That is intended: privacy mode must never take the computer away from
   the person in front of it.
 - The Windows secure desktop (UAC prompts, the lock screen, Ctrl+Alt+Del)
-  is drawn above every window, so it shows on the physical screen even
-  with privacy mode on. A window that is itself topmost (Task Manager with
+  ends privacy mode (above), so a UAC prompt the controller causes turns it
+  off too; it has to be switched on again afterwards. A window that is
+  itself topmost (Task Manager with
   "Always on top", say) can also come above the cover for a moment, until
   the cover re-asserts its place within a second; one that keeps pushing
   itself to the top can stay visible.

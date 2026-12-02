@@ -69,6 +69,12 @@ function fakeDecoder() {
     await deliver({type: 'privacy', on: true, error: 'cannot hide the cover'});
     await sleep(100);
     out.refused = await look();
+    // The host's session locked: privacy mode ended, and the page says why.
+    await deliver(hello({privacy: true, privacy_on: true}));
+    await sleep(100);
+    await deliver(hello({privacy: true, privacy_ended: 'locked'}));
+    await sleep(100);
+    out.locked = await look();
     // The owner switched input off: the host dropped privacy mode.
     await deliver(hello({privacy: false, input: false, input_error: 'switched off'}));
     await sleep(100);

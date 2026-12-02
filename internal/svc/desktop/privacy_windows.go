@@ -25,6 +25,7 @@ import (
 var (
 	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+	wtsapi32 = windows.NewLazySystemDLL("wtsapi32.dll")
 
 	pvRegisterClassExW         = user32.NewProc("RegisterClassExW")
 	pvCreateWindowExW          = user32.NewProc("CreateWindowExW")
@@ -54,6 +55,8 @@ var (
 	pvSelectObject             = gdi32.NewProc("SelectObject")
 	pvDeleteObject             = gdi32.NewProc("DeleteObject")
 	pvGetUserDefaultUILanguage = kernel32.NewProc("GetUserDefaultUILanguage")
+	pvWTSRegister              = wtsapi32.NewProc("WTSRegisterSessionNotification")
+	pvWTSUnRegister            = wtsapi32.NewProc("WTSUnRegisterSessionNotification")
 )
 
 const (
@@ -65,6 +68,7 @@ const (
 	pvWsExNoActivate   = 0x08000000
 	pvLwaAlpha         = 0x2
 	pvWdaExcludeFromCC = 0x11 // WDA_EXCLUDEFROMCAPTURE
+	pvSwHide           = 0
 	pvSwShowNoActivate = 4
 	pvSwpNoSize        = 0x0001
 	pvSwpNoMove        = 0x0002
@@ -87,6 +91,7 @@ const (
 	pvWmDisplayChange = 0x007E
 	pvWmNcHitTest     = 0x0084
 	pvWmTimer         = 0x0113
+	pvWmWTSSession    = 0x02B1 // WM_WTSSESSION_CHANGE
 	pvWmApp           = 0x8000
 	pvMaNoActivate    = 3
 	pvHtTransparent   = ^uintptr(0) // HTTRANSPARENT, -1
@@ -112,6 +117,11 @@ const (
 	// pvTimer re-asserts the cover's place on top and its size.
 	pvTimerID    = 1
 	pvTimerEvery = time.Second
+	// pvDeskTimer checks that the input desktop is still the user's:
+	// the lock screen, Ctrl+Alt+Del and UAC prompts switch to the
+	// secure one, where local input must never be blocked.
+	pvDeskTimerID    = 2
+	pvDeskTimerEvery = 250 * time.Millisecond
 
 	// pvMinBuild is Windows 10 2004, the first with WDA_EXCLUDEFROMCAPTURE.
 	pvMinBuild = 19041
@@ -168,7 +178,7 @@ type pvMouseLL struct {
 // platformPrivacy: privacy mode needs Windows 10 2004 or later, and a host
 // in the user's session (not the unattended-access service, whose session-0
 // process cannot show a window on the user's desktop).
-func platformPrivacy() (func() (func(), error), string) {
+func platformPrivacy() (privacyStart, string) {
 	if unattended.Active() {
 		return nil, "not available through the RemoHop service with unattended access yet: " +
 			"the cover has to be shown by its helper in the user's session, which is not built"
@@ -192,16 +202,28 @@ var (
 	pvClassErr  error
 
 	pvHwnd  uintptr
-	pvFont  uintptr
-	pvSmall uintptr
-	pvVX    int32
-	pvVY    int32
-	pvLines [2]string
+	pvHooks []uintptr
+	// pvEnded is set once the cover ended privacy mode on its own (the
+	// session locked): the hooks are gone and pass everything meanwhile;
+	// pvEndedCB is the hub's ended.
+	pvEnded   bool
+	pvEndedCB func(code string)
+	pvFont    uintptr
+	pvSmall   uintptr
+	pvVX      int32
+	pvVY      int32
+	pvLines   [2]string
 )
 
 // startPrivacyCover puts the cover up on a thread of its own and returns
-// once it is up (or failed), with the function that takes it down.
-func startPrivacyCover() (func(), error) {
+// once it is up (or failed), with the function that takes it down. ended is
+// called when the cover ends privacy mode on its own (the session locked, a
+// secure screen came up), after the hooks are already gone.
+func startPrivacyCover(ended func(code string)) (func(), error) {
+	if why := secureDesktop(); why != "" {
+		return nil, fmt.Errorf("the host's screen is locked or shows a secure screen (sign-in, Ctrl+Alt+Del, UAC); " +
+			"privacy mode can be switched on once its desktop is back")
+	}
 	type started struct {
 		tid uint32
 		err error
@@ -213,6 +235,7 @@ func startPrivacyCover() (func(), error) {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 		tid := windows.GetCurrentThreadId()
+		pvEnded, pvEndedCB = false, ended
 		cleanup, err := pvSetUp()
 		ready <- started{tid, err}
 		if err != nil {
@@ -316,9 +339,18 @@ func pvSetUp() (func(), error) {
 	pvShowWindow.Call(hwnd, pvSwShowNoActivate)
 	pvSetWindowPos.Call(hwnd, pvHwndTopmost, 0, 0, 0, 0, pvSwpNoMove|pvSwpNoSize|pvSwpNoActivate|pvSwpShowWindow)
 	pvSetTimer.Call(hwnd, pvTimerID, uintptr(pvTimerEvery.Milliseconds()), 0)
+	pvSetTimer.Call(hwnd, pvDeskTimerID, uintptr(pvDeskTimerEvery.Milliseconds()), 0)
+	// Lock, log-off and console disconnects of this session end privacy
+	// mode (WM_WTSSESSION_CHANGE); the desktop timer is the second line.
+	wts := false
+	if r, _, err := pvWTSRegister.Call(hwnd, 0 /* NOTIFY_FOR_THIS_SESSION */); r != 0 {
+		wts = true
+	} else {
+		slog.Warn("desktop: privacy mode cannot be told when the session locks; it watches the input desktop instead", "err", err)
+	}
 
 	// Hooks last: local input is blocked only once the cover shows.
-	var hooks []uintptr
+	pvHooks = nil
 	for _, hk := range []struct {
 		id uintptr
 		cb uintptr
@@ -330,12 +362,14 @@ func pvSetUp() (func(), error) {
 			privacyHookFailed(hk.id, err)
 			continue
 		}
-		hooks = append(hooks, r)
+		pvHooks = append(pvHooks, r)
 	}
 	return func() {
-		for _, h := range hooks {
-			pvUnhookWindowsHookEx.Call(h)
+		pvUnhook()
+		if wts {
+			pvWTSUnRegister.Call(pvHwnd)
 		}
+		pvEndedCB = nil
 		pvDestroyWindow.Call(pvHwnd)
 		pvHwnd = 0
 		for _, f := range []*uintptr{&pvFont, &pvSmall} {
@@ -345,6 +379,31 @@ func pvSetUp() (func(), error) {
 			}
 		}
 	}, nil
+}
+
+// pvUnhook removes the input hooks (on the cover's thread).
+func pvUnhook() {
+	for _, h := range pvHooks {
+		pvUnhookWindowsHookEx.Call(h)
+	}
+	pvHooks = nil
+}
+
+// pvEnd ends privacy mode from the cover's own thread: local input is
+// unblocked and the cover hidden at once, before the hub takes the rest
+// down.
+func pvEnd(code string) {
+	if pvEnded {
+		return
+	}
+	pvEnded = true
+	pvUnhook()
+	if pvHwnd != 0 {
+		pvShowWindow.Call(pvHwnd, pvSwHide)
+	}
+	if pvEndedCB != nil {
+		pvEndedCB(code) // the hub's, which returns at once
+	}
 }
 
 func privacyHookFailed(id uintptr, err error) {
@@ -391,7 +450,21 @@ func pvWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 		return pvHtTransparent
 	case pvWmEraseBkgnd:
 		return 1 // WM_PAINT fills it
+	case pvWmWTSSession:
+		if privacySessionEnd(wp) {
+			pvEnd(PrivacyEndedLocked)
+		}
+		return 0
 	case pvWmTimer, pvWmDisplayChange:
+		if msg == pvWmTimer && wp == pvDeskTimerID {
+			if secureDesktop() != "" {
+				pvEnd(PrivacyEndedSecure)
+			}
+			return 0
+		}
+		if pvEnded {
+			return 0 // hidden for good
+		}
 		x, y, w, h := pvVirtualScreen()
 		moved := x != pvVX || y != pvVY
 		pvVX, pvVY = x, y
@@ -453,7 +526,7 @@ func pvPaintCover(hwnd uintptr) {
 // Windows passes the event's structure as lParam, a pointer, which is how
 // the callbacks take it.
 func pvKbdHook(code, wp uintptr, k *pvKbdLL) uintptr {
-	if int32(code) == 0 && k.Flags&pvLLKHInjected == 0 && wp != pvWmKeyUp && wp != pvWmSysKeyUp {
+	if int32(code) == 0 && !pvEnded && k.Flags&pvLLKHInjected == 0 && wp != pvWmKeyUp && wp != pvWmSysKeyUp {
 		return 1
 	}
 	r, _, _ := pvCallNextHookEx.Call(0, code, wp, uintptr(unsafe.Pointer(k)))
@@ -461,7 +534,7 @@ func pvKbdHook(code, wp uintptr, k *pvKbdLL) uintptr {
 }
 
 func pvMouseHook(code, wp uintptr, m *pvMouseLL) uintptr {
-	if int32(code) == 0 && m.Flags&pvLLMHInjected == 0 && !pvMouseRelease(wp) {
+	if int32(code) == 0 && !pvEnded && m.Flags&pvLLMHInjected == 0 && !pvMouseRelease(wp) {
 		return 1
 	}
 	r, _, _ := pvCallNextHookEx.Call(0, code, wp, uintptr(unsafe.Pointer(m)))

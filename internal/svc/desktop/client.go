@@ -630,6 +630,7 @@ func validateHello(h *Hello) error {
 	h.InputError = sanitize(h.InputError, 300)
 	h.Warning = sanitize(h.Warning, 600)
 	h.Unsupported = sanitizeReasons(h.Unsupported)
+	h.PrivacyEnded = sanitize(h.PrivacyEnded, 40)
 	if h.Cursor && (h.ScreenWidth <= 0 || h.ScreenHeight <= 0 || h.ScreenWidth > 1<<16 || h.ScreenHeight > 1<<16) {
 		return errors.New("desktop: host sent a pointer without the screen size")
 	}

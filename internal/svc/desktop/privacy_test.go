@@ -18,9 +18,10 @@ type fakeCover struct {
 	fail  error  // start fails with this
 	why   string // unsupported, with this reason
 	panic bool   // stop panics
+	ended func(code string)
 }
 
-func (f *fakeCover) platform() (func() (func(), error), string) {
+func (f *fakeCover) platform() (privacyStart, string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.why != "" {
@@ -29,12 +30,13 @@ func (f *fakeCover) platform() (func() (func(), error), string) {
 	return f.start, ""
 }
 
-func (f *fakeCover) start() (func(), error) {
+func (f *fakeCover) start(ended func(code string)) (func(), error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail != nil {
 		return nil, f.fail
 	}
+	f.ended = ended
 	f.ups++
 	return func() {
 		f.mu.Lock()
@@ -45,6 +47,15 @@ func (f *fakeCover) start() (func(), error) {
 			panic("cover stop")
 		}
 	}, nil
+}
+
+// end is the platform ending privacy mode on its own, as the Windows cover
+// does when the session locks: from the cover's thread, so not waiting.
+func (f *fakeCover) end(code string) {
+	f.mu.Lock()
+	ended := f.ended
+	f.mu.Unlock()
+	ended(code)
 }
 
 // isUp reports whether the cover is up: put up more often than taken down.
@@ -101,13 +112,13 @@ func waitDown(t *testing.T, f *fakeCover, why string) {
 func TestPrivacyHubCounts(t *testing.T) {
 	f := useFakeCover(t)
 	a, b := new(int), new(int)
-	if err := privacy.set(a, true); err != nil {
+	if err := privacy.set(a, true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := privacy.set(a, true); err != nil {
+	if err := privacy.set(a, true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := privacy.set(b, true); err != nil {
+	if err := privacy.set(b, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if ups, _ := f.counts(); ups != 1 {
@@ -118,7 +129,7 @@ func TestPrivacyHubCounts(t *testing.T) {
 	if !f.isUp() || !privacy.holds(b) || privacy.holds(a) {
 		t.Fatal("the cover came down while b still holds it")
 	}
-	if err := privacy.set(b, false); err != nil {
+	if err := privacy.set(b, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if ups, downs := f.counts(); ups != 1 || downs != 1 || privacy.up() {
@@ -136,12 +147,12 @@ func TestPrivacyHubFailures(t *testing.T) {
 	f := useFakeCover(t)
 	f.why = "no cover here"
 	h := new(int)
-	if err := privacy.set(h, true); err == nil || err.Error() != "no cover here" {
+	if err := privacy.set(h, true, nil); err == nil || err.Error() != "no cover here" {
 		t.Fatalf("unsupported: %v", err)
 	}
 	f.why = ""
 	f.fail = errors.New("cannot hide the cover from capture")
-	if err := privacy.set(h, true); err == nil || !strings.Contains(err.Error(), "hide") {
+	if err := privacy.set(h, true, nil); err == nil || !strings.Contains(err.Error(), "hide") {
 		t.Fatalf("failed start: %v", err)
 	}
 	if privacy.holds(h) || privacy.up() {
@@ -155,7 +166,7 @@ func TestPrivacyHubStopPanics(t *testing.T) {
 	f := useFakeCover(t)
 	f.panic = true
 	h := new(int)
-	if err := privacy.set(h, true); err != nil {
+	if err := privacy.set(h, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	privacy.release(h)
@@ -163,7 +174,7 @@ func TestPrivacyHubStopPanics(t *testing.T) {
 		t.Fatal("hub still up after a panicking stop")
 	}
 	f.panic = false
-	if err := privacy.set(h, true); err != nil {
+	if err := privacy.set(h, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	privacy.release(h)
@@ -336,4 +347,72 @@ func TestPrivacyWatchdogBusy(t *testing.T) {
 	h.heard.Store(time.Now().UnixNano())
 	h.ctlBusy.Store(false)
 	waitDown(t, f, "after the control finished and nothing more came")
+}
+
+// The host's session locks (or a secure screen comes up) while privacy mode
+// is on: every holder loses it, each session is told why in its next Hello,
+// and nothing switches it back on by itself.
+func TestPrivacyEndedByHost(t *testing.T) {
+	f := useFakeCover(t)
+	a, _, ca := inputSession(t)
+	b, _, cb := inputSession(t)
+	for _, h := range []*hostSession{a, b} {
+		h.privacyLost = make(chan struct{}, 1)
+	}
+	roundTrip(t, a, ca, Control{Type: ctlPrivacy, On: true, ID: 1})
+	roundTrip(t, b, cb, Control{Type: ctlPrivacy, On: true, ID: 1})
+	if ups, _ := f.counts(); ups != 1 {
+		t.Fatalf("cover put up %d times", ups)
+	}
+	f.end(PrivacyEndedLocked)
+	waitDown(t, f, "after the session locked")
+	for i, h := range []*hostSession{a, b} {
+		select {
+		case <-h.privacyLost:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("session %d: run was not told", i)
+		}
+		if why := h.privacyWhy.Swap(nil); why == nil || *why != PrivacyEndedLocked {
+			t.Fatalf("session %d: reason for the next Hello %v", i, why)
+		}
+		if privacy.holds(h) {
+			t.Fatalf("session %d still holds the cover", i)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	if ups, _ := f.counts(); ups != 1 {
+		t.Fatal("privacy mode came back on by itself")
+	}
+	// An ended call from a cover that is already gone changes nothing
+	// for the next one.
+	old := f.ended
+	roundTrip(t, a, ca, Control{Type: ctlPrivacy, On: true, ID: 2})
+	old(PrivacyEndedSecure)
+	time.Sleep(50 * time.Millisecond)
+	if !f.isUp() || !privacy.holds(a) {
+		t.Fatal("a stale ended call took the new cover down")
+	}
+	f.end(PrivacyEndedSecure)
+	waitDown(t, f, "after a secure screen")
+	if why := a.privacyWhy.Swap(nil); why == nil || *why != PrivacyEndedSecure {
+		t.Fatalf("reason %v", why)
+	}
+}
+
+// The WTS session changes that end privacy mode on Windows.
+func TestPrivacySessionEnd(t *testing.T) {
+	for ev, want := range map[uintptr]bool{
+		0x1: false, // WTS_CONSOLE_CONNECT
+		0x2: true,  // WTS_CONSOLE_DISCONNECT
+		0x3: false, // WTS_REMOTE_CONNECT
+		0x4: true,  // WTS_REMOTE_DISCONNECT
+		0x5: false, // WTS_SESSION_LOGON
+		0x6: true,  // WTS_SESSION_LOGOFF
+		0x7: true,  // WTS_SESSION_LOCK
+		0x8: false, // WTS_SESSION_UNLOCK: never back on by itself
+	} {
+		if got := privacySessionEnd(ev); got != want {
+			t.Errorf("event %#x: %v, want %v", ev, got, want)
+		}
+	}
 }

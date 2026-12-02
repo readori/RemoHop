@@ -117,6 +117,7 @@
   // answered. A session that ends takes the cover down on the host, so a
   // closed socket means off here too.
   const privacy = {on: false, busy: false};
+  const PRIVACY_ENDED = {locked: 'd.privacy.ended.locked', secure: 'd.privacy.ended.secure', quiet: 'd.privacy.ended.quiet'};
   // toast shows key (with vars) for a few seconds: hints, never fine
   // print under the controls.
   let toastTimer = 0;
@@ -487,6 +488,9 @@
     if (cur.locked && (!inputOK() || !h.relative)) document.exitPointerLock();
     lockButtons();
     privacy.on = !!h.privacy_on; privacyButton();
+    // The host ended privacy mode on its own (its screen locked, a secure
+    // screen, nothing heard from here): say why, once.
+    if (h.privacy_ended) toast(PRIVACY_ENDED[h.privacy_ended] || 'd.privacy.ended');
     scheduleCursor();
     if (au.wanted && !sound.on && !au.requesting) setAudio(true);
     // The monitor menu is rebuilt from every hello: another host has other

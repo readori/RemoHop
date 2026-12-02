@@ -101,3 +101,49 @@ func TestPrivacyViewOnlyXvfb(t *testing.T) {
 		t.Fatal("the cover went up for a view-only session")
 	}
 }
+
+// The host ends privacy mode on its own (its session locked): the client
+// gets a Hello with privacy_on false and the reason, and the session goes
+// on with the picture.
+func TestPrivacyEndedHelloXvfb(t *testing.T) {
+	startXvfb(t, 320, 240)
+	f := useFakeCover(t)
+	client, _ := peertest.Pair(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	sess, err := Open(ctx, client, Options{FPS: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	if err := sess.Privacy(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	f.end(PrivacyEndedLocked)
+	waitDown(t, f, "after the session locked")
+	for {
+		ev, err := sess.Next(ctx)
+		if err != nil {
+			t.Fatalf("no Hello saying privacy ended: %v", err)
+		}
+		if ev.Hello == nil {
+			continue
+		}
+		if ev.Hello.PrivacyEnded != "" {
+			if ev.Hello.PrivacyEnded != PrivacyEndedLocked || ev.Hello.PrivacyOn || !ev.Hello.Privacy {
+				t.Fatalf("hello: ended %q, on %v, offered %v", ev.Hello.PrivacyEnded, ev.Hello.PrivacyOn, ev.Hello.Privacy)
+			}
+			break
+		}
+	}
+	// The session goes on: a frame follows.
+	for {
+		ev, err := sess.Next(ctx)
+		if err != nil {
+			t.Fatalf("no picture after privacy ended: %v", err)
+		}
+		if ev.Frame != nil {
+			break
+		}
+	}
+}

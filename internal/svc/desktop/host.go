@@ -520,6 +520,9 @@ type hostSession struct {
 	// the watchdog must not take for a client gone quiet.
 	ctlBusy     atomic.Bool
 	privacyLost chan struct{}
+	// privacyWhy is why the host ended privacy mode on its own, for the
+	// next Hello (PrivacyEnded); taken by sendHello.
+	privacyWhy atomic.Pointer[string]
 	// inputOff mirrors hostOff without the lock, so that text being
 	// typed stops between characters when input is switched off.
 	inputOff atomic.Bool
@@ -1577,7 +1580,7 @@ func (h *hostSession) run() error {
 		case <-h.inputChanged:
 			h.onInputChanged(time.Now())
 		case <-h.privacyLost:
-			h.restartFor(time.Now(), "privacy mode ended: nothing heard from the viewer")
+			h.restartFor(time.Now(), "the host ended privacy mode")
 		case fatal := <-h.cursorFailed:
 			h.onCursorFailed(time.Now(), fatal)
 		case f := <-h.frames:
@@ -1968,6 +1971,9 @@ func (h *hostSession) sendHello() bool {
 		CaptureMode:     h.captureMode(),
 		Privacy:         unsupported[ControlPrivacy] == "",
 		PrivacyOn:       privacy.holds(h),
+	}
+	if why := h.privacyWhy.Swap(nil); why != nil {
+		hello.PrivacyEnded = *why
 	}
 	var region Region
 	if h.proc != nil {
@@ -3007,7 +3013,7 @@ func (h *hostSession) hostControl(c Control) error {
 	if c.Type == ctlPrivacy && !c.On {
 		// Taking the cover down is always allowed, whatever happened
 		// to the session's input meanwhile.
-		return privacy.set(h, false)
+		return privacy.set(h, false, nil)
 	}
 	h.injMu.Lock()
 	reason := unsupportedControls(h.inErr)[c.Type]
@@ -3019,7 +3025,7 @@ func (h *hostSession) hostControl(c Control) error {
 		var err error
 		if h.privacyEnded {
 			err = errors.New("the session has ended")
-		} else if err = privacy.set(h, true); err == nil {
+		} else if err = privacy.set(h, true, h.privacyEnd); err == nil {
 			// The "on" itself counts as heard: the watchdog
 			// measures quiet from here at the latest.
 			h.heard.Store(time.Now().UnixNano())

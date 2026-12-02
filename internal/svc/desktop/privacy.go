@@ -14,9 +14,28 @@ import (
 // switches it off or ends.
 
 // privacyPlatform says whether this host can put the cover up now: start
-// when it can (it puts the cover up and returns the function that takes it
-// down), else why not. A variable so that tests can replace it.
+// when it can, else why not. start puts the cover up and returns the
+// function that takes it down; it calls ended (on any goroutine, at most
+// once) when the platform had to end privacy mode on its own (the host's
+// session locked, say), after it has already stopped blocking local input.
+// A variable so that tests can replace it.
 var privacyPlatform = platformPrivacy
+
+// privacyStart is the type of privacyPlatform's start.
+type privacyStart func(ended func(code string)) (stop func(), err error)
+
+// Why the host ended privacy mode on its own (Hello.PrivacyEnded).
+const (
+	// PrivacyEndedLocked: the host's session was locked, logged off or
+	// disconnected from the console.
+	PrivacyEndedLocked = "locked"
+	// PrivacyEndedSecure: the host showed a secure screen (the lock or
+	// sign-in screen, Ctrl+Alt+Del, a UAC prompt).
+	PrivacyEndedSecure = "secure"
+	// PrivacyEndedQuiet: nothing was heard from the viewer for
+	// privacyQuiet.
+	PrivacyEndedQuiet = "quiet"
+)
 
 // privacyUnsupported is why privacy mode is not available on this host now,
 // "" when it is.
@@ -25,19 +44,24 @@ func privacyUnsupported() string {
 	return why
 }
 
-// privacyHub holds the sessions that have the cover up.
+// privacyHub holds the sessions that have the cover up, each with what to
+// call when the host ends privacy mode on its own.
 type privacyHub struct {
 	mu      sync.Mutex
-	holders map[any]struct{}
+	holders map[any]func(code string)
 	stop    func()
+	// gen counts covers put up, so that an ended call from a cover that
+	// is already gone is ignored.
+	gen int
 }
 
 // privacy is the host's one hub.
 var privacy privacyHub
 
 // set switches the cover on or off for holder. Switching on puts the cover
-// up if it is not already; switching off is release.
-func (p *privacyHub) set(holder any, on bool) error {
+// up if it is not already; ended (may be nil) is called if the host ends
+// privacy mode on its own. Switching off is release.
+func (p *privacyHub) set(holder any, on bool, ended func(code string)) error {
 	if !on {
 		p.release(holder)
 		return nil
@@ -45,6 +69,7 @@ func (p *privacyHub) set(holder any, on bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if _, ok := p.holders[holder]; ok {
+		p.holders[holder] = ended
 		return nil
 	}
 	if p.stop == nil {
@@ -55,7 +80,11 @@ func (p *privacyHub) set(holder any, on bool) error {
 			}
 			return errors.New(why)
 		}
-		stop, err := start()
+		p.gen++
+		gen := p.gen
+		// Not under p.mu: the platform calls it from its own
+		// thread, which stop may be waiting for.
+		stop, err := start(func(code string) { go p.end(gen, code) })
 		if err != nil {
 			return err
 		}
@@ -66,9 +95,9 @@ func (p *privacyHub) set(holder any, on bool) error {
 		slog.Info("desktop: privacy mode on: the host's screen is covered and local input is blocked")
 	}
 	if p.holders == nil {
-		p.holders = map[any]struct{}{}
+		p.holders = map[any]func(string){}
 	}
-	p.holders[holder] = struct{}{}
+	p.holders[holder] = ended
 	return nil
 }
 
@@ -81,7 +110,34 @@ func (p *privacyHub) release(holder any) {
 		return
 	}
 	delete(p.holders, holder)
-	if len(p.holders) > 0 || p.stop == nil {
+	if len(p.holders) > 0 {
+		return
+	}
+	p.takeDown("")
+}
+
+// end is the platform ending privacy mode on its own: every holder lets go,
+// the cover comes down and each holder is told why.
+func (p *privacyHub) end(gen int, code string) {
+	p.mu.Lock()
+	if gen != p.gen || p.stop == nil {
+		p.mu.Unlock()
+		return
+	}
+	holders := p.holders
+	p.holders = nil
+	p.takeDown(code)
+	p.mu.Unlock()
+	for _, ended := range holders {
+		if ended != nil {
+			ended(code)
+		}
+	}
+}
+
+// takeDown takes the cover down (under p.mu).
+func (p *privacyHub) takeDown(code string) {
+	if p.stop == nil {
 		return
 	}
 	stop := p.stop
@@ -96,7 +152,16 @@ func (p *privacyHub) release(holder any) {
 		}()
 		stop()
 	}()
-	slog.Info("desktop: privacy mode off: the host's screen and local input are back")
+	switch code {
+	case "":
+		slog.Info("desktop: privacy mode off: the host's screen and local input are back")
+	case PrivacyEndedLocked:
+		slog.Warn("desktop: privacy mode ended: the host's session was locked")
+	case PrivacyEndedSecure:
+		slog.Warn("desktop: privacy mode ended: the host showed a secure screen (lock, sign-in, Ctrl+Alt+Del or UAC)")
+	default:
+		slog.Warn("desktop: privacy mode ended by the host", "why", code)
+	}
 }
 
 // holds reports whether holder has the cover up.
@@ -154,10 +219,33 @@ func (h *hostSession) privacyWatch() {
 		h.privacyWatching = false
 		h.injMu.Unlock()
 		slog.Warn("desktop: privacy mode ended: nothing heard from the viewer", "quiet", quiet.Round(100*time.Millisecond))
-		select {
-		case h.privacyLost <- struct{}{}:
-		default:
-		}
+		h.privacyEnd(PrivacyEndedQuiet)
 		return
 	}
+}
+
+// privacyEnd is called when the host ended this session's privacy mode on
+// its own: the next Hello says why (PrivacyEnded), and run is told to send
+// one.
+func (h *hostSession) privacyEnd(code string) {
+	h.privacyWhy.Store(&code)
+	select {
+	case h.privacyLost <- struct{}{}:
+	default:
+	}
+}
+
+// privacySessionEnd says whether a WTS session change (WM_WTSSESSION_CHANGE's
+// wParam) ends privacy mode: the session locked, logged off, or lost the
+// console. Here rather than in the Windows file so that it is tested
+// everywhere.
+func privacySessionEnd(event uintptr) bool {
+	switch event {
+	case 0x2, // WTS_CONSOLE_DISCONNECT
+		0x4, // WTS_REMOTE_DISCONNECT
+		0x6, // WTS_SESSION_LOGOFF
+		0x7: // WTS_SESSION_LOCK
+		return true
+	}
+	return false
 }

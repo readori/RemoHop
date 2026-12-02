@@ -860,7 +860,7 @@ func TestDesktopTabPrivacy(t *testing.T) {
 		Fatal                                                                   string
 		Errors                                                                  []string
 		Older, Offered, Asking, On, ViewOnlyOn, ViewOnlyOff, FromHello, Refused look
-		NoInput                                                                 look
+		NoInput, Locked                                                         look
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
 		t.Fatalf("result %s: %v", j, err)
@@ -891,6 +891,9 @@ func TestDesktopTabPrivacy(t *testing.T) {
 	}
 	if r := res.Refused; r.Pressed || r.Disabled || !strings.Contains(r.Toast, "d.privacy.fail") || !strings.Contains(r.Toast, "cannot hide the cover") {
 		t.Errorf("refused: %+v", r)
+	}
+	if l := res.Locked; !l.Shown || l.Pressed || !strings.Contains(l.Toast, "d.privacy.ended.locked") {
+		t.Errorf("after the host locked: %+v", l)
 	}
 	if n := res.NoInput; n.Shown || n.Pressed {
 		t.Errorf("without input: %+v", n)

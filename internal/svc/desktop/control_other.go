@@ -19,6 +19,6 @@ func lockScreen(context.Context, captureSpec) error {
 	return errors.New("not supported on this host's operating system")
 }
 
-func platformPrivacy() (func() (func(), error), string) {
+func platformPrivacy() (privacyStart, string) {
 	return nil, "not supported on this host's operating system"
 }
