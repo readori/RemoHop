@@ -174,3 +174,41 @@ func TestVTRunFails(t *testing.T) {
 	run.Kill()
 	run.Wait()
 }
+
+// TestVTRunOverflow: a coded frame lost to a full channel takes the frames
+// that refer to it along, until the key frame that follows; a dropped
+// forced key frame asks for another.
+func TestVTRunOverflow(t *testing.T) {
+	r := &vtRun{out: make(chan encFrame, 1)}
+	frame := func(seq int64, key bool) vtOut { return vtOut{seq: seq, key: key, data: []byte{byte(seq)}} }
+	if !r.put(frame(1, true)) {
+		t.Fatal("first frame refused")
+	}
+	if r.put(frame(2, false)) {
+		t.Fatal("a frame went into a full channel")
+	}
+	if !r.overflow.Load() {
+		t.Fatal("no key frame asked for after a lost frame")
+	}
+	<-r.out
+	r.put(frame(3, false)) // refers to frame 2
+	select {
+	case f := <-r.out:
+		t.Fatalf("frame %d after a lost one, before the key frame", f.data[0])
+	default:
+	}
+	r.put(frame(4, true))
+	r.put(frame(5, false))
+	if f := <-r.out; f.data[0] != 4 {
+		t.Fatalf("got frame %d, want the key frame 4", f.data[0])
+	}
+	r.overflow.Store(false)
+	r.put(vtOut{seq: 6, dropped: true})
+	if r.overflow.Load() {
+		t.Fatal("a frame VT dropped by itself asked for a key frame")
+	}
+	r.put(vtOut{seq: 7, dropped: true, force: true})
+	if !r.overflow.Load() {
+		t.Fatal("a dropped forced key frame was not asked for again")
+	}
+}

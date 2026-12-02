@@ -136,8 +136,11 @@ type vtRun struct {
 	once   sync.Once
 	fed    atomic.Int64
 	// overflow: a coded frame found out full and was dropped; the next
-	// frame is a key frame, so the viewer's decoder recovers.
+	// frame is a key frame, so the viewer's decoder recovers. waitKey:
+	// until that key frame, the frames that refer to the lost one are
+	// dropped too (put runs on VT's one output thread).
 	overflow atomic.Bool
+	waitKey  bool
 
 	errMu   sync.Mutex
 	failure error
@@ -224,11 +227,21 @@ func (r *vtRun) put(o vtOut) bool {
 	if r.outEnd {
 		return true
 	}
+	if !o.config {
+		if o.key {
+			r.waitKey = false
+		} else if r.waitKey {
+			return true // refers to a lost frame
+		}
+	}
 	select {
 	case r.out <- f:
 		return true
 	default:
 		r.overflow.Store(true)
+		if !o.config {
+			r.waitKey = true
+		}
 		return false
 	}
 }
