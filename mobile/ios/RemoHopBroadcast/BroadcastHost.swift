@@ -70,8 +70,8 @@ final class BroadcastHost: HostCoreEvents, H264EncoderOutput, OpusEncoderOutput,
         guard AppGroup.isReady else { throw HostCoreError.openAppFirst }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("go-tmp", isDirectory: true)
         var err: NSError?
-        if !RemohopcoreInit(dir.path, tmp.path, &err) { throw HostCoreError.failed(err?.localizedDescription ?? "init failed") }
         RemohopcoreSetTimeZone(TimeZone.current.identifier, TimeZone.current.secondsFromGMT())
+        if !RemohopcoreInit(dir.path, tmp.path, &err) { throw HostCoreError.failed(err?.localizedDescription ?? "init failed") }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         RemohopcoreSetAppVersion("\(version) (iOS broadcast)")
         RemohopcoreSetDeviceName(UIDevice.current.model)

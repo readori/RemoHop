@@ -10,7 +10,8 @@ import (
 // UTC. Go cannot find it by itself on a phone: on iOS the sandbox hides
 // /etc/localtime, and Go on Android reads no system setting, so local
 // time was UTC there (a host's Info tab showed "local time ... UTC").
-// The app calls it once, right after Init and before anything runs.
+// The app calls it once, before Init: time.Local is a plain variable,
+// so it must be set before any goroutine formats a time.
 //
 // The name is loaded with its rules (daylight saving) where Go has the
 // zone database (Android's, or the copy compiled in on iOS); otherwise the
