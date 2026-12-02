@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"syscall"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -90,7 +91,7 @@ func (s *MutterSession) Clipboard(ctx context.Context) (string, error) {
 			lastErr = err
 			continue
 		}
-		f := os.NewFile(uintptr(fd), "clipboard")
+		f := pipeFile(fd)
 		if dl, ok := ctx.Deadline(); ok {
 			f.SetReadDeadline(dl)
 		} else {
@@ -140,25 +141,35 @@ func (s *MutterSession) clipSignal(sg *dbus.Signal) bool {
 
 // serve writes the offered text for one transfer.
 func (s *MutterSession) serve(serial uint32, offer []byte, owned bool, served chan struct{}) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*callTimeout)
+	defer cancel()
 	if !owned {
-		s.rd.Call(mutterRD+".Session.SelectionWriteDone", 0, serial, false)
+		s.rd.CallWithContext(ctx, mutterRD+".Session.SelectionWriteDone", 0, serial, false)
 		return
 	}
 	var fd dbus.UnixFD
-	if err := s.rd.Call(mutterRD+".Session.SelectionWrite", 0, serial).Store(&fd); err != nil {
+	if err := s.rd.CallWithContext(ctx, mutterRD+".Session.SelectionWrite", 0, serial).Store(&fd); err != nil {
 		return
 	}
-	f := os.NewFile(uintptr(fd), "clipboard")
+	f := pipeFile(fd)
 	f.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	_, err := f.Write(offer)
 	f.Close()
-	s.rd.Call(mutterRD+".Session.SelectionWriteDone", 0, serial, err == nil)
+	s.rd.CallWithContext(ctx, mutterRD+".Session.SelectionWriteDone", 0, serial, err == nil)
 	if err == nil {
 		select {
 		case served <- struct{}{}:
 		default:
 		}
 	}
+}
+
+// pipeFile is a pipe Mutter handed over. It is made non-blocking first, so
+// that Go's poller serves it and its deadlines hold: a program that never
+// reads or writes its end must not hang the session.
+func pipeFile(fd dbus.UnixFD) *os.File {
+	syscall.SetNonblock(int(fd), true)
+	return os.NewFile(uintptr(fd), "clipboard")
 }
 
 // alive fails once the session has ended.

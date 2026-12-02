@@ -36,6 +36,12 @@ type Desktop struct {
 // installed.
 func Start(t testing.TB) *Desktop {
 	t.Helper()
+	return StartSize(t, 1280, 720)
+}
+
+// StartSize is Start with a monitor of width×height.
+func StartSize(t testing.TB, width, height int) *Desktop {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("starts a headless desktop")
 	}
@@ -59,7 +65,7 @@ func Start(t testing.TB) *Desktop {
 	addr := "unix:path=" + filepath.Join(run, "bus")
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_RUNTIME_DIR=" + run,
 		"DBUS_SESSION_BUS_ADDRESS=" + addr, "XDG_SESSION_TYPE=wayland", "LANG=C.UTF-8"}
-	d := &Desktop{Env: env, Width: 1280, Height: 720}
+	d := &Desktop{Env: env, Width: width, Height: height}
 	start := func(name string, args ...string) *exec.Cmd {
 		cmd := exec.Command(name, args...)
 		cmd.Env = env
@@ -101,7 +107,7 @@ func Start(t testing.TB) *Desktop {
 	})
 	start("wireplumber")
 	d.mutterLog = filepath.Join(dir, "mutter.log")
-	d.Mutter = start("mutter", "--headless", "--wayland", "--no-x11", "--virtual-monitor", "1280x720")
+	d.Mutter = start("mutter", "--headless", "--wayland", "--no-x11", "--virtual-monitor", fmt.Sprintf("%dx%d", width, height))
 	WaitFor(t, "Mutter's API", func() (bool, bool) {
 		var has bool
 		err := d.Bus.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, "org.gnome.Mutter.ScreenCast").Store(&has)

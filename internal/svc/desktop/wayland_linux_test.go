@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/readori/RemoHop/internal/peer/peertest"
+	"github.com/readori/RemoHop/internal/wayland"
 	"github.com/readori/RemoHop/internal/wayland/waylandtest"
 )
 
@@ -239,4 +242,86 @@ func TestWaylandSession(t *testing.T) {
 	}
 	// "a" by keysym, then Ctrl+V for the check mark.
 	d.WaitMutterLog(t, "virtual key-release of key 0x10", "virtual key-press of key 0x1d", "virtual key-press of key 0x2f")
+}
+
+// TestWaylandOddWidth records a 1366-wide monitor: GStreamer pads NV12 rows
+// to a multiple of 4 bytes, so the frames are made 1364 wide, and each
+// buffer the pipeline writes is exactly one frame of that size.
+func TestWaylandOddWidth(t *testing.T) {
+	d := waylandtest.StartSize(t, 1366, 768)
+	if exec.Command("gst-inspect-1.0", "pipewiresrc").Run() != nil {
+		t.Skip("GStreamer has no pipewiresrc")
+	}
+	d.Setenv(t)
+	t.Setenv("REMOHOP_WAYLAND", "mutter")
+	spec, err := discoverCapture(1, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := strings.Join(spec.input, " "); spec.width != 1366 || !strings.Contains(size, "-video_size 1364x768") {
+		t.Fatalf("display %d wide, input %q; want 1366 and frames of 1364x768", spec.width, size)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	mons, err := wayland.MutterMonitors(ctx, d.Bus)
+	if err != nil || len(mons) != 1 {
+		t.Fatalf("monitors %+v: %v", mons, err)
+	}
+	s, err := wayland.StartMutter(ctx, d.Bus, wayland.Capture{Connector: mons[0].Connector})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const n = 5
+	args := gstArgs(s.Stream().Node, 30, 1364, 768)
+	i := slices.Index(args, "pipewiresrc")
+	args = slices.Insert(args, i+1, fmt.Sprintf("num-buffers=%d", n))
+	out, err := exec.CommandContext(ctx, "gst-launch-1.0", args...).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := n * 1364 * 768 * 3 / 2; len(out) != want {
+		t.Fatalf("%d buffers made %d bytes, want %d", n, len(out), want)
+	}
+}
+
+// TestWaylandStopOnHost: once the desktop ended the sharing (GNOME's Stop
+// sharing), the sessions that watched cannot start it again; a new
+// connection, which discovers the capture afresh, can.
+func TestWaylandStopOnHost(t *testing.T) {
+	d := waylandtest.Start(t)
+	if exec.Command("gst-inspect-1.0", "pipewiresrc").Run() != nil {
+		t.Skip("GStreamer has no pipewiresrc")
+	}
+	d.Setenv(t)
+	t.Setenv("REMOHOP_WAYLAND", "mutter")
+	spec, err := discoverCapture(1, 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, release, _, err := spec.attach(15, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	release()
+	if mutterEnded(spec.wayland, nil) {
+		t.Error("a session closed by the host counts as ended by the desktop")
+	}
+	if !mutterEnded(spec.wayland, wayland.ErrEnded) {
+		t.Error("the user's Stop sharing does not end the run")
+	}
+	if _, _, _, err := spec.attach(15, true, nil); !errors.Is(err, errStoppedOnHost) {
+		t.Fatalf("attach after Stop sharing: %v", err)
+	}
+	again, err := discoverCapture(1, 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, release, _, err = again.attach(15, true, nil)
+	if err != nil {
+		t.Fatalf("a new connection cannot share: %v", err)
+	}
+	r.Close()
+	release()
 }

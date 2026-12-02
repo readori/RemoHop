@@ -96,7 +96,7 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 		spec.x, spec.y, spec.width, spec.height = int(m.X), int(m.Y), int(m.Width), int(m.Height)
 	}
 	if os.Getenv("WAYLAND_DISPLAY") != "" {
-		spec.warning = "the host runs Wayland; only X11 (XWayland) windows are captured and input may be ignored (REMOHOP_WAYLAND=mutter captures a GNOME desktop, without input for now)"
+		spec.warning = "the host runs Wayland; only X11 (XWayland) windows are captured and input may be ignored (on GNOME, REMOHOP_WAYLAND=mutter captures the desktop through its screen cast)"
 	}
 	queueOpt := captureQueueOption()
 	spec.input = x11CaptureInputArgs(queueOpt, fps, "1", spec.width, spec.height, spec.x, spec.y, d.Name)

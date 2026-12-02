@@ -81,20 +81,63 @@ func discoverWayland(display, fps int) (captureSpec, error) {
 		spec.all = true
 		spec.x, spec.y, spec.width, spec.height = area.Min.X, area.Min.Y, area.Dx(), area.Dy()
 	}
-	w, h := spec.width&^1, spec.height&^1
+	// GStreamer pads each NV12 row to a multiple of 4 bytes, and fdsink
+	// writes its buffers as they are: the hub, which reads w*h*3/2 bytes a
+	// frame, would drift through a 1366-wide picture. So the frames are a
+	// multiple of 4 wide (the picture loses up to 3 columns to scaling).
+	w, h := spec.width&^3, spec.height&^1
 	if w <= 0 || h <= 0 {
 		return captureSpec{}, errors.New("the compositor reports a monitor without a size")
 	}
 	prod := mutterProducer(rec, w, h)
+	// The user stopping the sharing from GNOME (its indicator) is final for
+	// the sessions that were watching: their encoders restart and attach
+	// again, which must not start a new screen cast behind the user's
+	// back. A new connection discovers the capture afresh and may share.
+	since := mutterStops(prod.key)
 	spec.input = hubInput(w, h, fps, false)
 	spec.filter = yuvSource(hubColor)
 	spec.attach = func(fps int, cursor bool, _ *keyForcer) (*os.File, func(), func() (int64, error), error) {
+		if mutterStops(prod.key) != since {
+			return nil, nil, nil, errStoppedOnHost
+		}
 		r, release, err := attachProducer("wayland", prod, w, h, fps, cursor, hubOut{})
 		return r, release, nil, err
 	}
 	spec.wayland = prod.key
 	spec.warning = "the host runs Wayland with REMOHOP_WAYLAND=mutter: typed characters the host's keyboard layout lacks are pasted through the clipboard"
 	return spec, nil
+}
+
+// errStoppedOnHost ends the sessions that watched when the user stopped
+// the sharing on the host.
+var errStoppedOnHost = errors.New("the screen sharing was stopped on the host (GNOME's Stop sharing); connect again to share the screen")
+
+// mutterStopped counts, per capture, the times the desktop ended a screen
+// cast (the user's Stop sharing, a logout).
+var mutterStopped = struct {
+	sync.Mutex
+	n map[string]int
+}{n: map[string]int{}}
+
+// mutterEnded notes how the session of capture key ended, and says
+// whether the desktop ended it (err is nil after Close).
+func mutterEnded(key string, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, wayland.ErrEnded) {
+		mutterStopped.Lock()
+		mutterStopped.n[key]++
+		mutterStopped.Unlock()
+	}
+	return true
+}
+
+func mutterStops(key string) int {
+	mutterStopped.Lock()
+	defer mutterStopped.Unlock()
+	return mutterStopped.n[key]
 }
 
 // mutterProducer records rec through a Mutter screen cast, as w×h NV12.
@@ -127,6 +170,7 @@ func mutterProducer(rec wayland.Capture, w, h int) hubProducer {
 		cmd := exec.Command(gst, gstArgs(s.Stream().Node, fps, w, h)...)
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {
+			clearLiveMutter(key, s)
 			s.Close()
 			c.Close()
 			return nil, err
@@ -134,23 +178,30 @@ func mutterProducer(rec wayland.Capture, w, h int) hubProducer {
 		src := &mutterSource{cmd: cmd, stdout: stdout, stderr: &tailBuffer{max: 8 << 10}, s: s, key: key, c: c}
 		cmd.Stderr = src.stderr
 		if err := startGroup(cmd); err != nil {
+			clearLiveMutter(key, s)
 			s.Close()
 			c.Close()
 			return nil, fmt.Errorf("start gst-launch-1.0: %w", err)
 		}
 		// The desktop ending the sharing (GNOME's indicator, a logout)
-		// ends the run, with that as the reason.
+		// ends the run, with that as the reason. After Close (the hub
+		// stopping the run) there is nothing to do: stop has killed the
+		// pipeline, and wait may have reaped it already.
 		go func() {
 			<-s.Done()
-			killGroup(cmd)
+			if mutterEnded(key, s.Err()) {
+				killGroup(cmd)
+			}
 		}()
 		return src, nil
 	}}
 }
 
 // gstArgs is the pipeline that turns PipeWire node into the hub's frames:
-// NV12 at w×h in hubColor (BT.709, limited range). Mutter sends a frame
-// only when the screen changed and the hub repeats the last one while it
+// NV12 at w×h in hubColor (BT.709, limited range). The stream's format
+// asks Mutter for at most fps frames a second; otherwise it sends a frame
+// for each change, up to the monitor's refresh rate. (videorate cannot
+// cap it: PipeWire's buffers carry no duration, which it asserts.) Mutter sends a frame only when the screen changed and the hub repeats the last one while it
 // is quiet (hubProducer.sparse); keepalive-time resends it from PipeWire
 // as well, a few periods after the last one, so that a still screen never
 // looks like a stalled capture.
@@ -158,6 +209,7 @@ func gstArgs(node uint32, fps, w, h int) []string {
 	keep := max(4000/max(fps, 1), 100)
 	return []string{"-q",
 		"pipewiresrc", fmt.Sprintf("path=%d", node), fmt.Sprintf("keepalive-time=%d", keep), "always-copy=true", "!",
+		fmt.Sprintf("video/x-raw,max-framerate=%d/1", max(fps, 1)), "!",
 		"videoconvert", "!", "videoscale", "!",
 		fmt.Sprintf("video/x-raw,format=NV12,width=%d,height=%d,colorimetry=bt709", w, h), "!",
 		"fdsink", "fd=1", "sync=false"}
