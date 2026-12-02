@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/readori/RemoHop/internal/auth"
+	"github.com/readori/RemoHop/internal/cli"
 	"github.com/readori/RemoHop/internal/config"
 	"github.com/readori/RemoHop/internal/perm"
 	"github.com/readori/RemoHop/internal/portmap"
@@ -57,6 +58,10 @@ type Status struct {
 	Sessions int             `json:"sessions"`
 	Clients  []SessionStatus `json:"clients,omitempty"`
 	Started  time.Time       `json:"started"`
+	// Version is the program's version (cli.Version); hosts before
+	// v1.0.11 leave it out. The desktop app restarts a background
+	// service that runs another version of its own program file.
+	Version string `json:"version,omitempty"`
 }
 
 // PortMapStatus describes the router port mapping (UPnP, NAT-PMP or PCP).
@@ -117,6 +122,7 @@ func (h *Host) Status() Status {
 		Pending:      len(h.approvals),
 		Sessions:     len(h.sessions),
 		Started:      h.started,
+		Version:      cli.Version,
 	}
 	if pol.ask {
 		st.Ask = "on"

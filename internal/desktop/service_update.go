@@ -111,21 +111,22 @@ func (a *App) UpdateService(ctx context.Context) error {
 }
 
 // restartOldService restarts the user's background service (macOS,
-// Linux) when it still runs the program this app replaced: it started
-// before the upgrade (Settings.UpdatedAt) and runs this program's file.
-// Only when nobody is connected through it or waiting; once per run.
+// Linux) when it still runs the program this app replaced: it runs this
+// program's file, and it started before the upgrade (Settings.UpdatedAt)
+// or says another version (older hosts say none). The version is what
+// catches an upgrade made by v1.0.9, which did not record when it
+// upgraded: its background service ran on, as v1.0.9, after the app had
+// become v1.0.10. Only when nobody is connected through it or waiting;
+// once per run.
 func (a *App) restartOldService() {
 	if runtime.GOOS == "windows" || a.svcRestarted {
 		return
 	}
 	a.mu.Lock()
-	at := a.settings.UpdatedAt
+	at, current := a.settings.UpdatedAt, a.upd.current
 	a.mu.Unlock()
-	if at.IsZero() {
-		return
-	}
 	hs, _ := hostd.ReadStatus(a.dir)
-	if hs == nil || hs.Started.IsZero() || !hs.Started.Before(at) {
+	if hs == nil || !serviceOutdated(hs, at, current) {
 		return
 	}
 	if hs.Sessions > 0 || hs.Pending > 0 {
@@ -145,6 +146,19 @@ func (a *App) restartOldService() {
 	unattended.at = time.Time{}
 	unattended.mu.Unlock()
 	a.wake()
+}
+
+// serviceOutdated reports whether the host whose status is hs runs an
+// older program than this one (current), given when this app last
+// upgraded itself (at, zero if it does not know).
+func serviceOutdated(hs *hostd.Status, at time.Time, current string) bool {
+	if !at.IsZero() && !hs.Started.IsZero() && hs.Started.Before(at) {
+		return true
+	}
+	if _, ok := update.ParseVersion(current); !ok {
+		return false // a development build: nothing to compare with
+	}
+	return hs.Version != current
 }
 
 // sameProgram reports whether a and b are the same file.
