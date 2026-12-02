@@ -73,7 +73,8 @@ remohop dev desktop --transport stream
 
   | 采集方式 | 在哪里裁剪 | 如何切换 |
   |---|---|---|
-  | Linux（x11grab）、macOS（包括多个查看端共享的采集）、Windows GDI，以及 Windows 桌面复制（Desktop Duplication）接 NVENC 或 AMF（它们的 GPU 路径只处理未缩放的画面，缩放过的画面本来就走 CPU） | ffmpeg 的 `crop` 滤镜，在 CPU 上、缩放之前 | libx264、libx265、NVENC、VAAPI、VideoToolbox 和 libaom：向正在运行的编码器发送命令，下一帧即为关键帧（libx264 约 15-30 毫秒）；会话中第一次放大需要重启编码器。SVT-AV1、AMF 和 Media Foundation 不一定把强制关键帧编成完整的关键帧：每次切换都重启编码器 |
+  | macOS，被控端进程内的 VideoToolbox（默认） | VideoToolbox 的像素转换，在 GPU 上随缩放一起完成 | 在运行中的编码器上直接切换，下一帧即为关键帧（在一台 Mac mini 上从请求到放大后的画面约 30-50 毫秒），第一次放大也一样：不重启编码器 |
+  | Linux（x11grab）、设置了 `REMOHOP_MAC_ENCODER=ffmpeg` 的 macOS、Windows GDI，以及 Windows 桌面复制（Desktop Duplication）接 NVENC 或 AMF（它们的 GPU 路径只处理未缩放的画面，缩放过的画面本来就走 CPU） | ffmpeg 的 `crop` 滤镜，在 CPU 上、缩放之前 | libx264、libx265、NVENC、VAAPI、VideoToolbox 和 libaom：向正在运行的编码器发送命令，下一帧即为关键帧（libx264 约 15-30 毫秒）；会话中第一次放大需要重启编码器。SVT-AV1、AMF 和 Media Foundation 不一定把强制关键帧编成完整的关键帧：每次切换都重启编码器 |
   | Windows 桌面复制接 Quick Sync | 视频处理器（`vpp_qsv`），在 GPU 上随缩放一起完成 | 重启编码器（约 100-300 毫秒，先启动新的再停旧的：旧编码器持续输出画面） |
 
   如果编码器无法裁剪到该区域（失败或没有输出），会话会从此回到整幅画面。手机应用自身的屏幕共享只有一个编码器服务所有查看端，不支持此功能。独立查看器（`remohop dev desktop`）不能缩放，因此录制的始终是整幅画面。

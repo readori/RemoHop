@@ -57,6 +57,11 @@ type captureSpec struct {
 	// key frames on demand through them, with an in-band forcer, where
 	// ffmpeg has no zmq filter.
 	inbandKeys bool
+	// frames, when set, subscribes an in-process encoder to the same
+	// shared capture as attach (macOS: the VideoToolbox encoder,
+	// vt_session_darwin.go): it takes NV12 frames of the capture's size
+	// from the subscription until it calls release.
+	frames func(fps int, cursor bool) (sub *hubSub, release func(), err error)
 	// launch, when set, starts the encoder instead of this process: the
 	// Windows service starts it in the console session, where the screen
 	// can be duplicated (capture_session_windows.go). It returns the

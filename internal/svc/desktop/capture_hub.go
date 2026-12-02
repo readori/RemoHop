@@ -182,6 +182,10 @@ func hubInput(w, h, fps int, mkv bool) []string {
 type hubOut struct {
 	mkv bool
 	kf  *keyForcer
+	// inproc: the reader is in this process (the VideoToolbox encoder,
+	// vt_session_darwin.go): there is no pipe, and it takes its frames
+	// from the subscription's latest itself, releasing each.
+	inproc bool
 }
 
 // attachCapture subscribes a session to the hub for key, starting the
@@ -202,29 +206,55 @@ func attachCaptureAs(key, ffmpeg string, input func(fps int, cursor bool) []stri
 
 // attachProducer is attachCaptureAs for any producer.
 func attachProducer(key string, prod hubProducer, w, h, fps int, cursor bool, out hubOut) (*os.File, func(), error) {
+	hub, err := hubFor(key, prod, w, h)
+	if err != nil {
+		return nil, nil, err
+	}
+	pr, _, release, err := hub.joinTwice(fps, cursor, out)
+	return pr, release, err
+}
+
+// attachFrames subscribes an in-process reader to the hub for key and
+// prod: it takes frames from the subscription's latest (each with its own
+// reference, which it releases) until it calls release.
+func attachFrames(key string, prod hubProducer, w, h, fps int, cursor bool) (*hubSub, func(), error) {
+	hub, err := hubFor(key, prod, w, h)
+	if err != nil {
+		return nil, nil, err
+	}
+	_, sub, release, err := hub.joinTwice(fps, cursor, hubOut{inproc: true})
+	return sub, release, err
+}
+
+// hubFor finds or makes the hub for key and prod at w×h.
+func hubFor(key string, prod hubProducer, w, h int) (*captureHub, error) {
 	w, h = w&^1, h&^1
 	if w <= 0 || h <= 0 {
-		return nil, nil, errors.New("the size of the screen is unknown")
+		return nil, errors.New("the size of the screen is unknown")
 	}
 	key = fmt.Sprintf("%s|%s|%dx%d", key, prod.key, w, h)
 	hubs.mu.Lock()
+	defer hubs.mu.Unlock()
 	hub := hubs.m[key]
 	if hub == nil {
 		hub = &captureHub{key: key, prod: prod, w: w, h: h, size: w * h * 3 / 2, subs: map[*hubSub]struct{}{}}
 		hub.pool.New = func() any { return &hubFrame{data: make([]byte, hub.size), pool: &hub.pool} }
 		hubs.m[key] = hub
 	}
-	hubs.mu.Unlock()
+	return hub, nil
+}
 
-	// Twice: a capture that was already on its way out when this session
-	// joined (its display went away, say) is started afresh once.
+// joinTwice is join, again once if the capture had just ended: one that
+// was already on its way out when this session joined (its display went
+// away, say) is started afresh.
+func (hub *captureHub) joinTwice(fps int, cursor bool, out hubOut) (*os.File, *hubSub, func(), error) {
 	for attempt := 1; ; attempt++ {
-		pr, release, retry, err := hub.join(fps, cursor, out)
+		pr, sub, release, retry, err := hub.join(fps, cursor, out)
 		if err == nil {
-			return pr, release, nil
+			return pr, sub, release, nil
 		}
 		if !retry || attempt == 2 {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 }
@@ -232,12 +262,14 @@ func attachProducer(key string, prod hubProducer, w, h, fps int, cursor bool, ou
 // join subscribes to the capture, starting it if needed, and waits for a
 // frame captured after joining. retry reports that the capture had been
 // delivering and ended just now.
-func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, release func(), retry bool, err error) {
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		return nil, nil, false, err
+func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, sub *hubSub, release func(), retry bool, err error) {
+	var pw *os.File
+	if !out.inproc {
+		if pr, pw, err = os.Pipe(); err != nil {
+			return nil, nil, nil, false, err
+		}
 	}
-	sub := &hubSub{hub: hub, w: pw, fps: fps, cursor: cursor, out: out, latest: make(chan hubItem, 1), done: make(chan struct{})}
+	sub = &hubSub{hub: hub, w: pw, fps: fps, cursor: cursor, out: out, latest: make(chan hubItem, 1), done: make(chan struct{})}
 	hub.mu.Lock()
 	if hub.idle != nil {
 		hub.idle.Stop()
@@ -259,9 +291,11 @@ func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, rele
 	if hub.run == nil {
 		if err := hub.start(rate, want); err != nil {
 			hub.mu.Unlock()
-			pr.Close()
-			pw.Close()
-			return nil, nil, false, err
+			if pr != nil {
+				pr.Close()
+				pw.Close()
+			}
+			return nil, nil, nil, false, err
 		}
 	}
 	run := hub.run
@@ -271,7 +305,9 @@ func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, rele
 	hasPicture := hub.prod.sparse && hub.last != nil && run.frames > 0
 	hub.subs[sub] = struct{}{}
 	hub.mu.Unlock()
-	go sub.write()
+	if !out.inproc {
+		go sub.write()
+	}
 
 	wait := hubFirstWait.get()
 	deadline := time.Now().Add(wait)
@@ -280,20 +316,22 @@ func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, rele
 		frames, ended, rerr, tail := run.frames, run.ended, run.err, run.src.errorText()
 		hub.mu.Unlock()
 		if (frames > before || hasPicture) && !ended {
-			return pr, sub.close, false, nil
+			return pr, sub, sub.close, false, nil
 		}
 		if ended || time.Now().After(deadline) {
 			sub.close()
-			pr.Close()
+			if pr != nil {
+				pr.Close()
+			}
 			switch {
 			case rerr != nil:
-				return nil, nil, false, fmt.Errorf("screen capture failed: %w", rerr)
+				return nil, nil, nil, false, fmt.Errorf("screen capture failed: %w", rerr)
 			case ended:
-				return nil, nil, true, errors.New("screen capture ended")
+				return nil, nil, nil, true, errors.New("screen capture ended")
 			case tail != "":
-				return nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v (%s): %s", wait, hubBusyHint, tail)
+				return nil, nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v (%s): %s", wait, hubBusyHint, tail)
 			}
-			return nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v (%s)", wait, hubBusyHint)
+			return nil, nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v (%s)", wait, hubBusyHint)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -630,7 +668,9 @@ func (s *hubSub) close() {
 			o.close() // their sessions notice and start again
 		}
 		close(s.done)
-		s.w.Close()
+		if s.w != nil {
+			s.w.Close()
+		}
 		select {
 		case it := <-s.latest:
 			it.f.release()

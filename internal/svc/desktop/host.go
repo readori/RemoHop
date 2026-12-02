@@ -411,6 +411,10 @@ type encProc struct {
 	roiSeen int64
 	// times notes when frames go into the encoder (nil: not known).
 	times *encTimes
+	// vt is the encoder when it is VideoToolbox in this process
+	// (vt_session_darwin.go): cmd is then vt, and its frames come from it
+	// rather than from an ffmpeg's output.
+	vt *vtRun
 	// noCursor: the capture leaves the mouse pointer out, for a client
 	// that draws it (cursor.go).
 	noCursor bool
@@ -1138,6 +1142,9 @@ func (h *hostSession) startEncoder() error {
 		h.stopEncoder()
 		old.wait(time.Second)
 	}
+	if h.enc.vt {
+		return h.startVT(overlap)
+	}
 	var kf *keyForcer
 	if h.kfUsable() {
 		if h.kfOK {
@@ -1254,6 +1261,14 @@ func (h *hostSession) startEncoder() error {
 	p.roiCmd = !p.region.whole() && kf != nil && !kf.inband && !h.gpuChain && roiByCommand(h.enc)
 	p.cfg = encConfig{enc: h.enc, fps: h.fps, bitrate: h.bitrate, gpu: h.gpuChain, kf: kf != nil, noCursor: h.cursorArgs,
 		tenBit: h.tenBitArgs, altCapture: h.altCapture, backend: captureName(spec), roi: !p.region.whole(), rate: rateOK}
+	h.launched(p, overlap, args, stdout)
+	return nil
+}
+
+// launched makes p, an encoder just started, the session's (or the one
+// to take over, when it starts before the old one stops) and reads it.
+func (h *hostSession) launched(p *encProc, overlap bool, args []string, stdout io.Reader) {
+	kf := p.kf
 	p.args, p.started, p.stallAfter = args, time.Now(), firstStall.get()
 	if h.delivered {
 		p.stallAfter = restartStall.get()
@@ -1279,7 +1294,6 @@ func (h *hostSession) startEncoder() error {
 		"fps_ceiling", h.fpsCeil, "fps_fails", h.fpsFails, "bitrate_ceiling", h.ceilBitrate, "next_probe_wait", h.recoverWait(now))
 	slog.Debug("desktop: encoder arguments", "gen", p.gen, "args", strings.Join(args, " "))
 	go h.readEncoder(p, stdout)
-	return nil
 }
 
 // setSpec makes spec the captured area: input aims at it, and Lock finds
@@ -1370,7 +1384,7 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 				f.ptsUS = int64(ms) * 1000
 			}
 		}
-		if p.times != nil && !f.config {
+		if p.times != nil && !f.config && f.encAt.IsZero() {
 			f.encAt, _ = p.times.at(f.ptsUS)
 		}
 		select {
@@ -1381,6 +1395,17 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 		}
 	}
 	err := func() error {
+		if p.vt != nil {
+			for f := range p.vt.out {
+				if !f.config {
+					n++
+				}
+				if err := push(f); err != nil {
+					return err
+				}
+			}
+			return p.vt.err()
+		}
 		if p.flv {
 			fr, err := newFLVReader(stdout)
 			if err != nil {

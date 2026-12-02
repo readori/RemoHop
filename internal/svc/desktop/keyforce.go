@@ -176,6 +176,10 @@ type keyForcer struct {
 	inband  bool
 	odd     bool
 	lastKey time.Time
+	// direct: an in-band forcer whose encoder is VideoToolbox in this
+	// process (vt_session_darwin.go), which also takes regions and frame
+	// rates from it.
+	direct bool
 	// remove, if set, replaces removeKFDir at close (tests).
 	remove func(dir string) error
 }
@@ -481,6 +485,8 @@ func kfWay(kf *keyForcer) string {
 	switch {
 	case kf == nil:
 		return "restart"
+	case kf.direct:
+		return "videotoolbox"
 	case kf.inband:
 		return "timestamps"
 	}
