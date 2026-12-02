@@ -78,14 +78,14 @@
     <string name="hm_info_end_t">共享如何结束</string>
     <string name="hm_info_end">共享屏幕之前 Android 会先征得你的同意。最后一台设备断开（选“一直（静默值守）”时共享会保持并暂停，直到你停止）、你点通知里的“停止”或这里的“断开”，或者在 Android 的屏幕共享指示器里结束时，共享就会结束。较新的 Android 版本在手机锁屏时也会结束共享。</string>
     <string name="hm_info_control_t">无障碍服务</string>
-    <string name="hm_info_control">为了能被控制，RemoHop 使用一项 Android 无障碍服务，需要你在系统设置里开启。它只在你勾选“控制”允许的设备连接期间，替该设备执行点按、滑动、按键和文字输入，自己不读取屏幕上的任何内容。你随时可以在 设置 → 无障碍 → RemoHop 中关闭它。</string>
+    <string name="hm_info_control">为了能被控制，RemoHop 使用一项 Android 无障碍服务（AccessibilityService API）。RemoHop 先向你说明并经你同意后，由你在系统设置里开启。它只在你勾选“控制”允许的设备连接期间，替该设备执行点按、滑动、按键和文字输入。输入文字时，它会读取获得焦点的输入框，并可能通过剪贴板粘贴；它不读取屏幕上的其他内容，也不收集、保存或发送任何数据。你随时可以在 设置 → 无障碍 → RemoHop 中关闭它。</string>
 
-    <string name="hm_ax_title">允许别人控制这台手机吗？</string>
-    <string name="hm_ax_body">RemoHop 使用一项 Android 无障碍服务，让你允许的设备能够控制这台手机：替该设备执行点按、滑动、滚动、返回、主屏幕和文字输入。\n\n它只在你勾选了“控制”并批准的远程会话期间起作用，其他时候什么都不做。它不会为自己读取、收集或发送你的屏幕内容或个人数据。\n\n你随时可以在 设置 → 无障碍 → RemoHop 中关闭它。</string>
+    <string name="hm_ax_title">远程控制需要使用无障碍服务</string>
+    <string name="hm_ax_body">RemoHop 使用 Android 无障碍服务（AccessibilityService API），让你批准的设备能够控制这台手机。\n\n<b>它做什么：</b>在这台手机上替该设备执行点按、滑动、滚动、返回、主屏幕和文字输入。\n\n<b>它访问什么：</b>输入文字时，它会读取当前获得焦点的输入框里的文字（以便把新文字加在后面），并可能把要输入的文字放到剪贴板后粘贴。它不监视你的操作，不读取屏幕上的其他内容，也不收集、保存或发送任何数据。对方看到的画面来自屏幕共享，Android 会另外询问你。\n\n<b>什么时候：</b>只在你勾选了“控制”并批准的远程会话期间。其他时候它什么都不做。\n\n<b>如何关闭：</b>随时可以在 设置 → 无障碍 → RemoHop 中关闭。\n\n点“同意并打开设置”后，在无障碍设置里开启它。</string>
     <string name="hm_ax_agree">同意并打开设置</string>
-    <string name="hm_ax_not_now">暂不</string>
+    <string name="hm_ax_not_now">不同意</string>
     <string name="hm_ax_label">RemoHop 远程控制</string>
-    <string name="hm_ax_description">让你在 RemoHop 里允许的设备控制这台手机：点按、滑动、滚动、返回、主屏幕和文字输入。它只在你勾选“控制”并批准的远程会话期间起作用，不会读取或收集你的屏幕内容和个人数据。你随时可以在这里关闭它。</string>
+    <string name="hm_ax_description">让你在 RemoHop 里批准的设备控制这台手机：点按、滑动、滚动、返回、主屏幕和文字输入。输入文字时，它会读取获得焦点的输入框，并可能通过剪贴板粘贴。它只在你勾选“控制”并批准的远程会话期间起作用，不读取屏幕上的其他内容，也不收集、保存或发送任何数据。你随时可以在这里关闭它。</string>
 
     <string name="hm_channel_requests">连接请求</string>
     <string name="hm_channel_active">本机：远程连接</string>
