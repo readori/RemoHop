@@ -129,6 +129,7 @@ type MutterSession struct {
 	mu      sync.Mutex
 	err     error
 	matches [][]dbus.MatchOption
+	clip    clipboard
 }
 
 // ErrEnded is the error of a session the desktop ended: the user stopped
@@ -279,6 +280,9 @@ func (s *MutterSession) watch() {
 				s.end(errors.New("the session bus connection closed"))
 				return
 			}
+			if s.clipSignal(sg) {
+				continue
+			}
 			if err := s.ending(sg); err != nil {
 				s.end(err)
 				return
@@ -341,13 +345,8 @@ func (s *MutterSession) Close() error {
 const callTimeout = 5 * time.Second
 
 func (s *MutterSession) notify(method string, args ...any) error {
-	select {
-	case <-s.done:
-		if err := s.Err(); err != nil {
-			return err
-		}
-		return errors.New("the remote desktop session is closed")
-	default:
+	if err := s.alive(); err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
@@ -364,6 +363,15 @@ func (s *MutterSession) Pointer(x, y float64) error {
 		return errors.New("pointer position is not a number")
 	}
 	return s.notify("NotifyPointerMotionAbsolute", string(s.stream), x, y)
+}
+
+// PointerBy moves the pointer by dx, dy pixels (a pointer the viewer has
+// locked).
+func (s *MutterSession) PointerBy(dx, dy float64) error {
+	if math.IsNaN(dx) || math.IsNaN(dy) {
+		return errors.New("pointer movement is not a number")
+	}
+	return s.notify("NotifyPointerMotionRelative", dx, dy)
 }
 
 // Button presses or releases an evdev pointer button (BtnLeft, ...).

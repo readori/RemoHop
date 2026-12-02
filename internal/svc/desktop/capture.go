@@ -97,6 +97,10 @@ type captureSpec struct {
 	// with the fallback.
 	fallback      func() (captureSpec, error)
 	primaryFailed func()
+	// wayland, on a Wayland desktop recorded through Mutter, names the
+	// capture whose remote desktop session input goes through
+	// (wayland_input_linux.go).
+	wayland string
 	// stats, when set, reports the capture's own timings (HostStats).
 	stats func() (captureStats, bool)
 }

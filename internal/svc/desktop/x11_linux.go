@@ -144,7 +144,7 @@ func x11Monitors(c *xgb.Conn, root xproto.Window) ([]randr.MonitorInfo, error) {
 
 func newInjector(spec captureSpec) (injector, error) {
 	if spec.backend == waylandCaptureName {
-		return nil, errWaylandInput
+		return newMutterInjector(spec), nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
