@@ -174,8 +174,8 @@ func TestHostModeUnattendedSharingEnded(t *testing.T) {
 		t.Fatal("the screen still counts as shared")
 	}
 	d := waitDoc(t, "no session", func(d hostDoc) bool { return len(d.Sessions) == 0 })
-	if !d.Unattended || len(d.Allowed) != 1 || d.Allowed[0].Identity != req.Identity {
-		t.Fatalf("after the system ended the sharing: unattended %v, allowed %+v", d.Unattended, d.Allowed)
+	if !d.Unattended || !d.ScreenOff || len(d.Allowed) != 1 || d.Allowed[0].Identity != req.Identity {
+		t.Fatalf("after the system ended the sharing: unattended %v, screen off %v, allowed %+v", d.Unattended, d.ScreenOff, d.Allowed)
 	}
 
 	// Nobody at the phone answers: refused, and still allowed.
@@ -190,6 +190,9 @@ func TestHostModeUnattendedSharingEnded(t *testing.T) {
 	// The owner taps the notification and allows the sharing again: the
 	// device comes back without asking.
 	SetHostScreenSharing(true)
+	if d := hostDocNow(t); d.ScreenOff {
+		t.Fatal("the state says the screen is off after the sharing was allowed again")
+	}
 	again := u.quick()
 	if again.err != nil {
 		t.Fatalf("not let in after the sharing was allowed again: %v", again.err)

@@ -193,7 +193,7 @@ class ApprovalActivity : AppCompatActivity() {
         val (scroll, col) = ui.page()
         scroll.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         col.setPadding(ui.dp(24), ui.dp(4), ui.dp(24), ui.dp(8))
-        // Allowed earlier in this sharing, new, or known device.
+        // Allowed before but the sharing has ended since, new, or known device.
         val (badge, tone) = when {
             r.returning -> R.string.hm_req_returning to SettingsUi.Tone.PRIMARY
             r.firstSeen -> R.string.hm_req_new to SettingsUi.Tone.ERROR

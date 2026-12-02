@@ -1234,6 +1234,10 @@ type hostDoc struct {
 	// allowed, so it may come back with nobody at the phone (Android keeps
 	// the screen sharing running, paused, for it).
 	Unattended bool `json:"unattended"`
+	// ScreenOff: the app said its screen sharing is off right now
+	// (SetHostScreenSharing, HostSharingEnded; Android only), so a device
+	// the owner allowed is asked again until the sharing is allowed again.
+	ScreenOff bool `json:"screen_off,omitempty"`
 	// Codec: what the native encoder is to produce now ("h264" or "hevc").
 	Codec string `json:"codec"`
 	// Hints: viewers may send text hints (SetHostHints).
@@ -1364,6 +1368,7 @@ func HostStateJSON() (string, error) {
 		sort.Slice(doc.Sessions, func(i, j int) bool { return doc.Sessions[i].ID < doc.Sessions[j].ID })
 		doc.Allowed = run.allowed(now, connected)
 		doc.Unattended = doc.ReadmitMinutes == ReadmitAlways && len(doc.Allowed) > 0
+		doc.ScreenOff = screenSharingOff()
 	}
 	b, err := json.Marshal(doc)
 	return string(b), err
