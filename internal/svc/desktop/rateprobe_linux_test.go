@@ -63,7 +63,7 @@ func TestRateProbeCommandRefusedXvfb(t *testing.T) {
 	dir := t.TempDir()
 	wrapper := filepath.Join(dir, "ffmpeg")
 	script := "#!/bin/sh\nfor a; do shift\n" +
-		"case \"$a\" in *" + rateFilterName + "*) a=$(printf '%s\\n' \"$a\" | sed 's/" + rateFilterName + "/framestep@remohop_elsewhere/g');; esac\n" +
+		"case \"$a\" in *" + rateFilterName + "*) a=$(printf '%s\\n' \"$a\" | sed 's/" + rateFilterName + "/shuffleframes@remohop_elsewhere/g');; esac\n" +
 		"set -- \"$@\" \"$a\"; done\n" +
 		"exec '" + real + "' \"$@\"\n"
 	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
