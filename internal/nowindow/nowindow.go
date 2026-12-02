@@ -1,5 +1,6 @@
-// Package nowindow starts helper programs (ffmpeg, sc.exe, net.exe, route,
-// netsh) without a console window on Windows.
+// Package nowindow starts helper programs (ffmpeg, PowerShell for the
+// clipboard, sc.exe, net.exe, taskkill, tailscale) without a console window
+// on Windows.
 //
 // The host runs without a console of its own (as a service, from the
 // desktop app or from quick support), so Windows gives every console

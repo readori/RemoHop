@@ -39,6 +39,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/readori/RemoHop/internal/nowindow"
 )
 
 // The address ranges Tailscale assigns from: carrier-grade NAT space for
@@ -488,7 +490,7 @@ func cliStatus(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, p, "status", "--json")
+	cmd := nowindow.Set(exec.CommandContext(ctx, p, "status", "--json"))
 	out, err := cmd.Output()
 	if err != nil {
 		// `tailscale status` exits non-zero when stopped but may still
