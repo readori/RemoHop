@@ -1090,7 +1090,7 @@ button.on{background:#7a2020;border-color:#c44}
       audioButtons();
       return;
     }
-    sound.begin();
+    sound.begin(r.audio && r.audio.channels);
     au.source = (r.audio && r.audio.source) || '';
     if (r.audio && r.audio.warning && !quiet) toast(r.audio.warning);
     audioButtons();
