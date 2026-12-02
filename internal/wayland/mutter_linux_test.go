@@ -198,3 +198,29 @@ func TestMutterSessionEndsWithCompositor(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestMutterSessionEndedByDesktop: a session the compositor closes (as
+// GNOME's Stop sharing does) ends with ErrEnded.
+func TestMutterSessionEndedByDesktop(t *testing.T) {
+	h := waylandtest.Start(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	s, err := StartMutter(ctx, h.Bus, Capture{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	// Stopped behind the session's back, Mutter sends Closed as it does
+	// when the user stops the sharing.
+	if err := s.rd.CallWithContext(ctx, mutterRD+".Session.Stop", 0).Err; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-s.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the session did not end")
+	}
+	if !errors.Is(s.Err(), ErrEnded) {
+		t.Fatalf("Err: %v, want ErrEnded", s.Err())
+	}
+}
