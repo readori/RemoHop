@@ -1582,22 +1582,33 @@
   // open the file instead.
   const stageEl = $('d-stage'), dropHint = $('d-drop');
   const hasFiles = e => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+  // The hint goes away a moment after the last dragleave, unless a
+  // dragenter or dragover (every ~50 ms while the pointer is over the page)
+  // comes first. A dragleave fires at every child the pointer crosses (the
+  // canvas, the pointer drawn over it) and says where it went to only in
+  // some engines (relatedTarget is null in WebKit), so hiding at once made
+  // the hint flicker.
+  let hintTimer = 0;
+  const hideHint = () => { clearTimeout(hintTimer); hintTimer = 0; dropHint.hidden = true; };
   for (const ev of ['dragenter', 'dragover']) {
     $('panel-desktop').addEventListener(ev, e => {
       if (!hasFiles(e)) return;
       e.preventDefault();
+      clearTimeout(hintTimer); hintTimer = 0;
       const on = stageEl.contains(e.target) && !!conn && !ended;
       e.dataTransfer.dropEffect = on ? 'copy' : 'none';
-      dropHint.hidden = !on;
+      if (dropHint.hidden === on) dropHint.hidden = !on;
     });
   }
-  $('panel-desktop').addEventListener('dragleave', e => {
-    if (!e.relatedTarget || !stageEl.contains(e.relatedTarget)) dropHint.hidden = true;
+  $('panel-desktop').addEventListener('dragleave', () => {
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(hideHint, 100);
   });
+  document.addEventListener('dragend', hideHint);
   $('panel-desktop').addEventListener('drop', e => {
     if (!hasFiles(e)) return;
     e.preventDefault();
-    dropHint.hidden = true;
+    hideHint();
     if (!stageEl.contains(e.target) || !conn || ended) return;
     sendFiles(SD.xfer.snapshot(e.dataTransfer), 'drop');
   });

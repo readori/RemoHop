@@ -85,6 +85,36 @@ function fakeDecoder() {
     await sleep(200);
     out.asked = await page.evaluate(() => window.__sent.filter(m => m.type === 'host_files'));
 
+    // Dragging over the picture: a dragleave at every child the pointer
+    // crosses, with relatedTarget null as in WebKit, must not make the
+    // hint flicker; leaving the page hides it shortly after.
+    out.drag = await page.evaluate(async () => {
+      const hint = document.getElementById('d-drop'), canvas = document.getElementById('d-canvas');
+      const dt = () => ({types: ['Files'], items: [], files: [], dropEffect: ''});
+      const fire = (el, type) => {
+        const ev = new Event(type, {bubbles: true, cancelable: true});
+        Object.defineProperty(ev, 'dataTransfer', {value: dt()});
+        Object.defineProperty(ev, 'relatedTarget', {value: null});
+        el.dispatchEvent(ev);
+      };
+      let toggles = 0;
+      const mo = new MutationObserver(() => toggles++);
+      mo.observe(hint, {attributes: true, attributeFilter: ['hidden']});
+      fire(canvas, 'dragenter'); fire(canvas, 'dragover');
+      const shown = !hint.hidden;
+      for (let i = 0; i < 10; i++) {
+        fire(canvas, 'dragleave'); fire(canvas, 'dragenter');
+        await new Promise(r => setTimeout(r, 50));
+        fire(canvas, 'dragover');
+      }
+      await new Promise(r => setTimeout(r, 0));
+      const during = toggles, stillShown = !hint.hidden;
+      fire(canvas, 'dragleave');
+      await new Promise(r => setTimeout(r, 250));
+      mo.disconnect();
+      return {shown, toggles: during, stillShown, goneAfterLeave: hint.hidden};
+    });
+
     // A drop: a file and a folder (photos/a.jpg, photos/raw/b.raw), where
     // "photos" is taken in Downloads.
     await page.evaluate(() => {

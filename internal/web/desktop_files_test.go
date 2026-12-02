@@ -31,6 +31,10 @@ func TestDesktopTabFiles(t *testing.T) {
 			Hint, HintAfter, Prevented bool
 			API                        []string
 		}
+		Drag struct {
+			Shown, StillShown, GoneAfterLeave bool
+			Toggles                           int
+		}
 		DropUploads []upload
 		Opened      []string
 		Paste       struct {
@@ -90,6 +94,9 @@ func TestDesktopTabFiles(t *testing.T) {
 		t.Errorf("the page did not ask for the host's copied files: %+v", res.Asked)
 	}
 
+	if g := res.Drag; !g.Shown || g.Toggles != 1 || !g.StillShown || !g.GoneAfterLeave {
+		t.Errorf("dragging over the picture: %+v (want the hint shown once, kept while crossing children, gone after leaving)", g)
+	}
 	d := res.Drop
 	if !d.Hint || d.HintAfter || !d.Prevented {
 		t.Errorf("drop hint %v, after the drop %v, drop handled %v", d.Hint, d.HintAfter, d.Prevented)
