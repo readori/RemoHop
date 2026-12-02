@@ -15,6 +15,8 @@ type DisplayGeometry struct {
 	PixelWidth, PixelHeight int
 	// Main marks the main display (menu bar; origin of the global space).
 	Main bool
+	// ID is the macOS CGDirectDisplayID (0 elsewhere).
+	ID uint32
 }
 
 // PixelToPoint maps pixel (px, py) of the display, counted from its

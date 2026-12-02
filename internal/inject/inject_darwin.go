@@ -182,7 +182,7 @@ func MacDisplays() ([]DisplayGeometry, error) {
 	out := make([]DisplayGeometry, 0, n)
 	for _, id := range ids[:min(int(n), len(ids))] {
 		b := cgDisplayBounds(id)
-		g := DisplayGeometry{X: b.Origin.X, Y: b.Origin.Y, Width: b.Size.W, Height: b.Size.H, Main: id == main}
+		g := DisplayGeometry{X: b.Origin.X, Y: b.Origin.Y, Width: b.Size.W, Height: b.Size.H, Main: id == main, ID: id}
 		// The mode's pixel size is the backing store a screenshot has;
 		// CGDisplayPixelsWide reports points in HiDPI modes.
 		if mode := cgDisplayCopyDisplayMode(id); mode != 0 {

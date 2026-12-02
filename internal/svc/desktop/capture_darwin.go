@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/ebitengine/purego"
@@ -105,6 +106,22 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 			r, release, err := attachCaptureAs(key, ffmpeg, device, nil, w, h, fps, cursor, hubOut{mkv: mkv, kf: kf})
 			return r, release, nil, err
 		}
+		// REMOHOP_MAC_CAPTURE=sck takes the picture with ScreenCaptureKit
+		// instead of AVFoundation (sck_picture_darwin.go), into the same
+		// hub output.
+		if id := ds[idx].ID; id != 0 && macCaptureSCK() {
+			key = fmt.Sprintf("screencapturekit:%d", idx)
+			spec.attach = func(fps int, cursor bool, kf *keyForcer) (*os.File, func(), func() (int64, error), error) {
+				if _, err := ffmpegPath(); err != nil {
+					return nil, nil, nil, err
+				}
+				if kf != nil && !kf.inband {
+					kf = nil
+				}
+				r, release, err := attachProducer(key, sckProducer(id, w, h), w, h, fps, cursor, hubOut{mkv: mkv, kf: kf})
+				return r, release, nil, err
+			}
+		}
 		spec.cursorShown = func() bool { return hubShowsCursor(key) }
 	}
 	for _, d := range ds {
@@ -124,6 +141,12 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 			"enable remohop (or the terminal or agent it runs in) and restart remohop host"
 	}
 	return spec, nil
+}
+
+// macCaptureSCK says whether REMOHOP_MAC_CAPTURE asks for the
+// ScreenCaptureKit picture and this Mac has it.
+func macCaptureSCK() bool {
+	return strings.EqualFold(os.Getenv("REMOHOP_MAC_CAPTURE"), "sck") && sckLoad() == nil
 }
 
 func init() {
