@@ -129,9 +129,16 @@ host takes the cover down.
 
 ## What is not covered
 
+- Ctrl+Alt+Del and Win+L reach Windows below any low-level hook, so the
+  person at the computer can always lock it or reach the security screen.
+  That is intended: privacy mode must never take the computer away from
+  the person in front of it.
 - The Windows secure desktop (UAC prompts, the lock screen, Ctrl+Alt+Del)
   is drawn above every window, so it shows on the physical screen even
-  with privacy mode on.
+  with privacy mode on. A window that is itself topmost (Task Manager with
+  "Always on top", say) can also come above the cover for a moment, until
+  the cover re-asserts its place within a second; one that keeps pushing
+  itself to the top can stay visible.
 - Other software that injects input (an on-screen keyboard, accessibility
   tools) passes the hooks like RemoHop's own input does.
 - Privacy mode hides the screen from someone looking at it; it is not a
