@@ -128,6 +128,11 @@ func (c *Client) deliver(typ byte, payload []byte) error {
 // call sends one request and waits for its reply. A remote failure comes
 // back as a *fs.PathError naming op and path.
 func (c *Client) call(ctx context.Context, op byte, opName, path string, req *request, data []byte) (*result, error) {
+	// A call whose context has already ended is not sent: once sent, its
+	// reply and the context's end would race in the select below.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	meta, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
