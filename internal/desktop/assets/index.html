@@ -123,8 +123,10 @@
   <section class="view" id="v-computer" aria-labelledby="h-home" hidden>
     <div class="page">
       <header class="ph"><div class="grow"><div class="eyebrow mono" id="home-date"></div><h1 id="h-home" data-t="tab.home">Home</h1></div></header>
+      <!-- a viewer whose web engine cannot decode video (app.js, renderViewer) -->
+      <div class="warnbox viewer-only" id="viewer-codec" hidden><svg class="i"><use href="#i-warn"/></svg><span><span data-t="viewer.nocodec">This window's web engine has no video decoder: remote screens cannot be shown here.</span> <span class="mono small" id="viewer-codec-d"></span></span></div>
       <div class="grid home">
-        <section class="card hero" aria-labelledby="in-allow-l">
+        <section class="card hero host-only" aria-labelledby="in-allow-l">
           <div class="card-h">
             <span class="tile"><svg class="i"><use href="#i-computer"/></svg></span>
             <div class="grow"><h2 class="ct" id="in-allow-l" data-t="in.allow">Allow incoming connections</h2>
@@ -170,12 +172,12 @@
           <div class="card-f"><button class="link" data-view="connect"><span data-t="qc.all">All saved computers</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
         </section>
 
-        <section class="card kpi k1">
+        <section class="card kpi k1 host-only">
           <div class="kpi-h"><span class="kdot ok" id="k-live-dot"></span><span data-t="kpi.live">Connected now</span></div>
           <div class="kpi-v num" id="k-live">0</div><div class="kpi-s" id="k-live-s"></div>
           <div class="card-f"><button class="link" data-view="sessions"><span data-t="link.sessions">Sessions</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
         </section>
-        <section class="card kpi k2">
+        <section class="card kpi k2 host-only">
           <div class="kpi-h"><span class="kdot warn" id="k-queue-dot"></span><span data-t="kpi.queue">Needs you</span></div>
           <div class="kpi-v num" id="k-queue">0</div><div class="kpi-s" id="k-queue-s"></div>
           <div class="card-f"><button class="link" data-view="sessions"><span data-t="link.queue">Approval queue</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
@@ -186,7 +188,7 @@
           <div class="card-f"><button class="link" data-view="connect"><span data-t="link.connect">Address book</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
         </section>
 
-        <section class="card un" aria-labelledby="un-h">
+        <section class="card un host-only" aria-labelledby="un-h">
           <div class="card-h"><span class="tile"><svg class="i"><use href="#i-key"/></svg></span>
             <h2 class="ct grow" id="un-h"><span data-t="un.title">Unattended access</span> <button class="info" data-help="h-un" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h2>
             <input type="checkbox" class="switch onoff" id="un-switch" role="switch" data-ta="un.title"></div>
@@ -198,7 +200,7 @@
             <button class="btn tonal sm" id="un-cad" hidden><span data-t="un.cad">Allow Ctrl+Alt+Del</span><svg class="i uac" aria-hidden="true"><use href="#i-shield"/></svg></button></div>
         </section>
 
-        <section class="card act" aria-labelledby="act-h">
+        <section class="card act host-only" aria-labelledby="act-h">
           <div class="card-h"><span class="tile"><svg class="i"><use href="#i-activity"/></svg></span>
             <h2 class="ct grow" id="act-h"><span data-t="act.title">Activity</span> <button class="info" data-help="h-act" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h2>
             <span class="chip" id="act-peak"></span></div>
@@ -225,11 +227,11 @@
         <p class="err" id="c-err"></p>
       </section>
       <!-- computers on this network that answered discovery (lan.go) -->
-      <div class="sec-h">
+      <div class="sec-h host-only">
         <h2 class="st"><span data-t="lan.title">On this network</span> <span class="count" id="lan-count" hidden></span> <button class="info" data-help="h-lan" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h2>
       </div>
-      <div class="help" id="h-lan" hidden><span data-t="help.lan">Computers on this network running RemoHop with incoming connections on, found without a server. Connect uses their address; their key is checked when you connect, as always.</span> <button type="button" class="link glink" data-guide="lan"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
-      <section class="card table lan-card">
+      <div class="help host-only" id="h-lan" hidden><span data-t="help.lan">Computers on this network running RemoHop with incoming connections on, found without a server. Connect uses their address; their key is checked when you connect, as always.</span> <button type="button" class="link glink" data-guide="lan"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
+      <section class="card table lan-card host-only">
         <div class="thead mono" id="lan-head" hidden><span data-t="col.name">Computer</span><span data-t="col.id">ID</span><span data-t="col.key">Key fingerprint</span><span></span></div>
         <div class="peers" id="lan"></div>
         <div class="empty" id="lan-empty"><span class="empty-ic"><svg class="i"><use href="#i-search"/></svg></span>
@@ -262,7 +264,7 @@
     <div class="page">
       <header class="ph"><div class="grow"><div class="eyebrow mono" data-t="sess.eyebrow">Sessions and approvals</div><h1 id="h-sessions" data-t="tab.sessions">Sessions</h1></div></header>
       <div class="grid sessgrid">
-        <section class="card queue" aria-labelledby="q-h">
+        <section class="card queue host-only" aria-labelledby="q-h">
           <div class="card-h"><h2 class="ct grow" id="q-h"><span data-t="q.title">Needs you</span> <span class="count warn" id="q-count" hidden></span> <button class="info" data-help="h-q" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h2></div>
           <div class="help" id="h-q" hidden><span id="h-q-t"></span> <button type="button" class="link glink" data-guide="approval"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
           <div class="qlist" id="queue"></div>
@@ -270,7 +272,7 @@
             <div class="empty-t" data-t="q.none">Nothing needs you</div></div>
         </section>
 
-        <section class="card live" aria-labelledby="live-h">
+        <section class="card live host-only" aria-labelledby="live-h">
           <div class="card-h"><h2 class="ct grow" id="live-h"><span data-t="in.sessions">Connected now</span> <span class="count ok" id="live-count" hidden></span> <button class="info" data-help="h-live" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h2></div>
           <div class="help" id="h-live" hidden><span data-t="help.live">Control and Files change what each device may do, at once. Disconnect everyone ends every connection; so does switching off Allow incoming connections.</span> <button type="button" class="link glink" data-guide="ending"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
           <div id="sessions-box" hidden>
@@ -290,7 +292,7 @@
             <div class="empty-t" data-t="out.none">No computer is open.</div></div>
         </section>
 
-        <section class="card trust" aria-labelledby="tr-h">
+        <section class="card trust host-only" aria-labelledby="tr-h">
           <div class="card-h"><h2 class="ct grow" id="tr-h"><span data-t="tr.title">Remembered devices</span> <button class="info" data-help="h-tr" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h2></div>
           <div class="help" id="h-tr" hidden><span data-t="help.tr">These devices connect without asking, with the access you chose, while incoming connections are on. Tick "Remember this device" when you allow one to add it here.</span> <button type="button" class="link glink" data-guide="sessions"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
           <div id="trusted-box" hidden><div id="trusted"></div></div>
@@ -309,8 +311,8 @@
       <nav class="set-index" id="set-index" aria-label="Settings">
         <button data-sec="sg-conn" data-t="set.g.conn">Connection</button>
         <button data-sec="sg-gen" data-t="set.g.general">General</button>
-        <button data-sec="sg-un" data-t="un.title">Unattended access</button>
-        <button data-sec="sg-upd" data-t="upd.h">Updates</button>
+        <button class="host-only" data-sec="sg-un" data-t="un.title">Unattended access</button>
+        <button class="host-only" data-sec="sg-upd" data-t="upd.h">Updates</button>
         <button data-sec="sg-sup" data-t="set.g.support">Support</button>
         <button data-sec="sg-about" data-t="about.h">About</button>
       </nav>
@@ -339,17 +341,21 @@
         <label class="item" id="autostart-box"><span class="tile"><svg class="i"><use href="#i-power"/></svg></span>
           <span class="lbl" data-t="set.start">Start automatically</span>
           <input type="checkbox" class="switch" id="autostart" role="switch"></label>
+        <!-- the iOS app on a Mac: its own settings (rendezvous server key,
+             this device's name, diagnostics) -->
+        <button class="item viewer-only" id="native-settings"><span class="tile"><svg class="i"><use href="#i-settings"/></svg></span>
+          <span class="lbl"><span data-t="set.more">More settings</span><span class="note" data-t="set.more.note">Server key, this device's name, diagnostic logs</span></span><svg class="i chev"><use href="#i-chev"/></svg></button>
       </div>
 
-      <h3 class="gh" id="sg-un" data-t="un.title">Unattended access</h3>
-      <div class="group">
+      <h3 class="gh host-only" id="sg-un" data-t="un.title">Unattended access</h3>
+      <div class="group host-only">
         <button class="item" id="un-open"><span class="tile"><svg class="i"><use href="#i-key"/></svg></span><span class="lbl" data-t="un.creds">Unattended ID and password</span>
           <span class="status" id="un-open-st"><span class="d"></span><span id="un-open-t"></span></span><svg class="i chev"><use href="#i-chev"/></svg></button>
       </div>
 
-      <h3 class="gh" id="sg-upd"><span data-t="upd.h">Updates</span> <button class="info" data-help="h-upd" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h3>
-      <div class="help" id="h-upd" hidden><span data-t="upd.privacy">Only the latest version number is read from remohop.com; nothing about this computer is sent. A new version is installed only when you click Upgrade now, or when you turn on Install updates automatically.</span> <button type="button" class="link glink" data-guide="settings"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
-      <div class="group">
+      <h3 class="gh host-only" id="sg-upd"><span data-t="upd.h">Updates</span> <button class="info" data-help="h-upd" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h3>
+      <div class="help host-only" id="h-upd" hidden><span data-t="upd.privacy">Only the latest version number is read from remohop.com; nothing about this computer is sent. A new version is installed only when you click Upgrade now, or when you turn on Install updates automatically.</span> <button type="button" class="link glink" data-guide="settings"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
+      <div class="group host-only">
         <label class="item"><span class="tile"><svg class="i"><use href="#i-refresh"/></svg></span><span class="lbl" data-t="upd.auto">Check for updates automatically (once a day)</span>
           <input type="checkbox" class="switch" id="upd-auto" role="switch"></label>
         <label class="item" id="upd-ai-row"><span class="tile"><svg class="i"><use href="#i-bolt"/></svg></span><span class="lbl" id="upd-ai-l" data-t="upd.ai">Install updates automatically</span>
@@ -361,10 +367,10 @@
 
       <h3 class="gh" id="sg-sup" data-t="set.g.support">Support</h3>
       <div class="group">
-        <div class="item"><span class="tile"><svg class="i"><use href="#i-diag"/></svg></span><span class="lbl" data-t="diag.h">Diagnostic logs</span>
+        <div class="item host-only"><span class="tile"><svg class="i"><use href="#i-diag"/></svg></span><span class="lbl" data-t="diag.h">Diagnostic logs</span>
           <button class="info" data-help="h-diag" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button>
           <button class="btn sm tonal" id="diag-export" data-t="diag.export">Export</button></div>
-        <div class="help in" id="h-diag" hidden><span data-t="diag.help">A text file with the app's version, the system, its state and its recent log (and, if you choose, the unattended-access service's), to send to support when something does not work. Passwords, tokens and keys are removed; IDs, names and addresses stay. It is saved in your Downloads folder and goes nowhere unless you send it.</span> <button type="button" class="link glink" data-guide="trouble-more"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
+        <div class="help in host-only" id="h-diag" hidden><span data-t="diag.help">A text file with the app's version, the system, its state and its recent log (and, if you choose, the unattended-access service's), to send to support when something does not work. Passwords, tokens and keys are removed; IDs, names and addresses stay. It is saved in your Downloads folder and goes nowhere unless you send it.</span> <button type="button" class="link glink" data-guide="trouble-more"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
         <button class="item" id="set-guide" data-guide="start"><span class="tile"><svg class="i"><use href="#i-book"/></svg></span><span class="lbl" data-t="guide.open">User guide</span><svg class="i chev"><use href="#i-chev"/></svg></button>
         <button class="item" data-page="support"><span class="tile"><svg class="i"><use href="#i-help"/></svg></span><span class="lbl" data-t="about.support">Help and support</span><svg class="i chev"><use href="#i-chev"/></svg></button>
         <button class="item" data-page="telegram"><span class="tile"><svg class="i"><use href="#i-telegram"/></svg></span><span class="lbl">Telegram</span><span class="val mono">@remohop</span><svg class="i chev"><use href="#i-chev"/></svg></button>

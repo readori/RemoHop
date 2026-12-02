@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	_ "embed"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -10,17 +9,13 @@ import (
 	"sync"
 
 	"github.com/readori/RemoHop/internal/config"
+	"github.com/readori/RemoHop/internal/desktop/assets"
 	"github.com/readori/RemoHop/internal/nativeui"
 )
 
 // The tray icons: the RemoHop mark in colour (Linux) and as a template
 // (macOS draws only its alpha channel, in the menu bar's colour).
-//
-//go:embed assets/tray.png
-var trayPNG []byte
-
-//go:embed assets/tray-template.png
-var trayTemplatePNG []byte
+var trayPNG, trayTemplatePNG = assets.TrayPNG, assets.TrayTemplatePNG
 
 // nativeShell is the UI in native windows: the main window, a window per
 // popped-out host, the "being controlled" banner and the tray icon.

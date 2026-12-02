@@ -1,20 +1,16 @@
 package desktop
 
 import (
-	"embed"
 	"encoding/json"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"runtime"
 	"strings"
 	"sync"
 
+	"github.com/readori/RemoHop/internal/desktop/assets"
 	"github.com/readori/RemoHop/internal/localui"
 )
-
-//go:embed assets
-var assetFS embed.FS
 
 // UI is what the page may ask of the window around it.
 type UI interface {
@@ -77,8 +73,7 @@ func validSID(s string) bool {
 
 // NewServer prepares the UI server for app on a free loopback port.
 func NewServer(app *App, log *slog.Logger) (*Server, error) {
-	sub, _ := fs.Sub(assetFS, "assets")
-	ls, err := localui.New(sub, log)
+	ls, err := localui.New(assets.FS, log)
 	if err != nil {
 		return nil, err
 	}

@@ -552,3 +552,18 @@ body.overlay { background: var(--card); color: var(--text); box-shadow: inset 0 
   .tab[aria-current="page"], .seg button[aria-pressed="true"], .chip[aria-pressed="true"] { outline: 2px solid CanvasText; }
   svg.dm rect.v1, svg.dm rect.v2, svg.dm rect.v3, svg.dm rect.v4, .runbar i.on { fill: Highlight; background: Highlight; }
 }
+
+/* ---- viewer: the iOS app on a Mac (internal/mobile, desk.go) ----
+   This device connects to others and is never connected to: the parts
+   about incoming connections, unattended access, updates and windows of
+   their own are left out. */
+body:not(.viewer) .viewer-only { display: none !important; }
+body.viewer .host-only, body.viewer .tab .x.pop, body.viewer #out-list .icon-btn { display: none !important; }
+body.viewer .grid.home { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-areas: none; }
+body.viewer .home .qc { grid-area: 1 / 1; }
+body.viewer .home .k3 { grid-area: 1 / 2; }
+@media (max-width: 640px) {
+  body.viewer .grid.home { grid-template-columns: minmax(0, 1fr); }
+  body.viewer .home .k3 { grid-area: 2 / 1; }
+}
+body.viewer .grid.sessgrid { grid-template-columns: minmax(0, 1fr); }
