@@ -472,30 +472,74 @@ func TestPrivacyRefusedWhileLocked(t *testing.T) {
 	privacy.release(h)
 }
 
-// The lock state as WTSQuerySessionInformation(WTSSessionInfoEx) gives it.
+// wtsSample is a WTSINFOEXW as Windows 11 gave it (232 bytes, session 3,
+// WTSActive, unlocked), with SessionFlags set to flags: Level at 0, padding
+// at 4 (the level-1 union holds LARGE_INTEGERs, so it is 8-byte aligned),
+// SessionId at 8, SessionState at 12, SessionFlags at 16.
+func wtsSample(flags int32) []byte {
+	b := make([]byte, 232)
+	binary.LittleEndian.PutUint32(b[0:], 1)  // Level
+	binary.LittleEndian.PutUint32(b[8:], 3)  // SessionId
+	binary.LittleEndian.PutUint32(b[12:], 0) // SessionState: WTSActive
+	binary.LittleEndian.PutUint32(b[16:], uint32(flags))
+	return b
+}
+
+// The lock state as WTSQuerySessionInformation(WTSSessionInfoEx) gives it,
+// at the measured offsets.
 func TestWTSLockState(t *testing.T) {
-	info := func(level uint32, flags int32) []byte {
-		b := make([]byte, 16)
-		binary.LittleEndian.PutUint32(b, level)
-		binary.LittleEndian.PutUint32(b[4:], 1) // SessionId
-		binary.LittleEndian.PutUint32(b[8:], 0) // SessionState: WTSActive
-		binary.LittleEndian.PutUint32(b[12:], uint32(flags))
-		return b
+	if wtsInfoLevel != 0 || wtsInfoSessionID != 8 || wtsInfoSessionState != 12 || wtsInfoSessionFlags != 16 {
+		t.Fatal("WTSINFOEXW offsets changed: the level-1 union is 8-byte aligned (LARGE_INTEGER), SessionFlags is at 16")
 	}
+	locked := wtsSample(0)
+	other := wtsSample(1)
+	binary.LittleEndian.PutUint32(other[0:], 2)
 	for _, c := range []struct {
 		name          string
 		b             []byte
 		locked, known bool
 	}{
-		{"locked", info(1, 0), true, true},
-		{"unlocked", info(1, 1), false, true},
-		{"unknown", info(1, -1), false, false},
-		{"other level", info(2, 0), false, false},
-		{"short", info(1, 0)[:12], false, false},
+		{"unlocked (measured)", wtsSample(1), false, true},
+		{"locked", locked, true, true},
+		{"unknown", wtsSample(-1), false, false},
+		{"other level", other, false, false},
+		{"too short for SessionFlags", locked[:19], false, false},
 		{"empty", nil, false, false},
 	} {
 		if l, k := wtsLockState(c.b); l != c.locked || k != c.known {
 			t.Errorf("%s: locked %v known %v", c.name, l, k)
 		}
 	}
+}
+
+// The decision the Windows cover polls every 250 ms and refuses with: an
+// active, unlocked session on the user's desktop (the measured sample)
+// leaves privacy mode on; locked or a secure desktop ends it.
+func TestPrivacyBlockedBy(t *testing.T) {
+	if code, why := privacyBlockedBy(wtsSample(1), ""); code != "" || why != "" {
+		t.Fatalf("unlocked session on its desktop counted as blocked: %q %q", code, why)
+	}
+	if code, _ := privacyBlockedBy(wtsSample(0), ""); code != PrivacyEndedLocked {
+		t.Fatalf("locked: %q", code)
+	}
+	if code, _ := privacyBlockedBy(wtsSample(1), "secure"); code != PrivacyEndedSecure {
+		t.Fatalf("secure desktop: %q", code)
+	}
+	if code, _ := privacyBlockedBy(nil, ""); code != "" {
+		t.Fatalf("unreadable info: %q", code)
+	}
+	// Through the hub, with the poll's decision on the measured unlocked
+	// sample: privacy goes on and stays on.
+	f := useFakeCover(t)
+	old := privacyBlocked
+	privacyBlocked = func() (string, string) { return privacyBlockedBy(wtsSample(1), "") }
+	t.Cleanup(func() { privacyBlocked = old })
+	h := new(int)
+	if err := privacy.set(h, true, nil); err != nil {
+		t.Fatalf("privacy on with an unlocked session: %v", err)
+	}
+	if code, _ := privacyBlocked(); code != "" || !f.isUp() {
+		t.Fatal("the poll would end privacy on an unlocked session")
+	}
+	privacy.release(h)
 }

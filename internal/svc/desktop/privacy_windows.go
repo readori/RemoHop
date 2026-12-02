@@ -555,24 +555,18 @@ func pvMouseRelease(wp uintptr) bool {
 // tell), or the input desktop is not the user's (the lock or sign-in
 // screen, Ctrl+Alt+Del, a UAC prompt).
 func platformPrivacyBlocked() (code, why string) {
-	if locked, known := pvSessionLocked(); known && locked {
-		return PrivacyEndedLocked, privacyBlockedWhy(PrivacyEndedLocked)
-	}
-	if secureDesktop() != "" {
-		return PrivacyEndedSecure, privacyBlockedWhy(PrivacyEndedSecure)
-	}
-	return "", ""
+	return privacyBlockedBy(pvSessionInfo(), secureDesktop())
 }
 
-// pvSessionLocked asks Windows whether this process's session is locked.
-func pvSessionLocked() (locked, known bool) {
+// pvSessionInfo is this process's session's WTSINFOEXW (a copy), or nil.
+func pvSessionInfo() []byte {
 	var buf *byte
 	var n uint32
 	r, _, _ := pvWTSQuery.Call(0 /* WTS_CURRENT_SERVER_HANDLE */, 0xFFFFFFFF, /* WTS_CURRENT_SESSION */
 		25 /* WTSSessionInfoEx */, uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&n)))
 	if r == 0 || buf == nil {
-		return false, false
+		return nil
 	}
 	defer pvWTSFree.Call(uintptr(unsafe.Pointer(buf)))
-	return wtsLockState(unsafe.Slice(buf, n))
+	return append([]byte(nil), unsafe.Slice(buf, n)...)
 }

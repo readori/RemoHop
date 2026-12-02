@@ -273,23 +273,49 @@ func privacyBlockedWhy(code string) string {
 	return "the host shows a secure screen (sign-in, Ctrl+Alt+Del, UAC); privacy mode can be switched on once its desktop is back"
 }
 
-// wtsLockState reads the lock state from a WTSINFOEXW buffer (Level 1):
-// Level (4 bytes), then WTSINFOEX_LEVEL1_W's SessionId, SessionState and
-// SessionFlags (4 bytes each). SessionFlags is WTS_SESSIONSTATE_LOCK (0),
+// WTSINFOEXW offsets. Level is a DWORD; the union after it
+// (WTSINFOEX_LEVEL1_W) holds LARGE_INTEGER fields, so it is 8-byte aligned
+// and starts at offset 8, not 4: SessionId at 8, SessionState at 12,
+// SessionFlags at 16. Measured on Windows 11 (an unlocked session 3:
+// Level 1, 0 at 4, SessionId 3, SessionState 0 = WTSActive, SessionFlags 1
+// = unlocked). Reading SessionFlags at 12 took WTSActive for "locked".
+const (
+	wtsInfoLevel        = 0
+	wtsInfoSessionID    = 8
+	wtsInfoSessionState = 12
+	wtsInfoSessionFlags = 16
+)
+
+// wtsLockState reads the lock state from a WTSINFOEXW buffer (Level 1; the
+// offsets above). SessionFlags is WTS_SESSIONSTATE_LOCK (0),
 // WTS_SESSIONSTATE_UNLOCK (1) or WTS_SESSIONSTATE_UNKNOWN (-1) on Windows
 // 8 and later (Windows 7 swaps lock and unlock; privacy mode needs Windows
 // 10 anyway). known is false for a buffer it cannot read or an unknown
 // state. Here rather than in the Windows file so that it is tested
 // everywhere.
 func wtsLockState(b []byte) (locked, known bool) {
-	if len(b) < 16 || binary.LittleEndian.Uint32(b) != 1 {
+	if len(b) < wtsInfoSessionFlags+4 || binary.LittleEndian.Uint32(b[wtsInfoLevel:]) != 1 {
 		return false, false
 	}
-	switch int32(binary.LittleEndian.Uint32(b[12:])) {
+	switch int32(binary.LittleEndian.Uint32(b[wtsInfoSessionFlags:])) {
 	case 0:
 		return true, true
 	case 1:
 		return false, true
 	}
 	return false, false
+}
+
+// privacyBlockedBy is privacyBlocked's decision, from the session's
+// WTSINFOEXW (nil if it could not be read) and the secure-desktop reason
+// ("" on the user's desktop): the Windows cover polls it, and refuses with
+// it. Here so that it is tested everywhere.
+func privacyBlockedBy(info []byte, secure string) (code, why string) {
+	if locked, known := wtsLockState(info); known && locked {
+		return PrivacyEndedLocked, privacyBlockedWhy(PrivacyEndedLocked)
+	}
+	if secure != "" {
+		return PrivacyEndedSecure, privacyBlockedWhy(PrivacyEndedSecure)
+	}
+	return "", ""
 }

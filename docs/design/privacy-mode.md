@@ -152,7 +152,9 @@ display.
   second line, and the same check refuses switching on: the session's lock
   state (`WTSQuerySessionInformation` with `WTSSessionInfoEx`,
   `WTS_SESSIONSTATE_LOCK`; the meaning of the flag is swapped on Windows 7,
-  which privacy mode does not support) ends it as `locked`, and an input
+  which privacy mode does not support; `SessionFlags` is at offset 16,
+  because the level-1 union holds LARGE_INTEGERs and so is 8-byte aligned
+  after the 4-byte Level, as measured on Windows 11) ends it as `locked`, and an input
   desktop other than Default (the sign-in screen, Ctrl+Alt+Del, UAC) as
   `secure`. Whichever comes first ends it.
 
