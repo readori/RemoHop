@@ -29,7 +29,7 @@ func TestUTF8Env(t *testing.T) {
 
 // On a Mac, text with Chinese characters goes through the pasteboard even
 // when the host's environment has no locale (as under launchd). It puts
-// back what the pasteboard held before.
+// back the text the pasteboard held before, or empties it.
 func TestMacBoardNonASCIIWithoutLocale(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS pasteboard")
@@ -52,7 +52,11 @@ func TestMacBoardNonASCIIWithoutLocale(t *testing.T) {
 	defer func() {
 		if berr == nil && before.Kind == KindText {
 			b.Write(ctx, before)
+			return
 		}
+		// It was empty (or held something else, which a text test cannot
+		// put back): leave no test text behind.
+		exec.Command("pbcopy").Run()
 	}()
 	const text = "RemoHop 剪贴板测试 你好"
 	if err := b.Write(ctx, Content{Kind: KindText, Data: []byte(text)}); err != nil {
