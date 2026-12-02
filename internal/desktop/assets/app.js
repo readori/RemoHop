@@ -15,7 +15,7 @@
       'tab.home': 'Home', 'tab.sessions': 'Sessions', 'nav.main': 'Main menu', 'nav.open': 'Open computers',
       'nav.collapse': 'Collapse the sidebar', 'nav.expand': 'Expand the sidebar',
       'me.title': 'This computer', 'me.off': 'Not reachable', 'me.on': 'Reachable', 'me.viewer': 'Connects to others', 'me.viewer.noserver': 'Connects by address',
-      'set.more': 'More settings', 'set.more.note': 'Server key, this device\'s name, diagnostic logs', 'wiz.eyebrow': 'First start',
+      'set.more': 'More settings', 'viewer.nocodec': 'This window\'s web engine has no video decoder: remote screens cannot be shown here.', 'set.more.note': 'Server key, this device\'s name, diagnostic logs', 'wiz.eyebrow': 'First start',
       'in.offnote': "Switch on to show this computer's ID and a password to give to whoever helps you.",
       'qc.title': 'Quick connect', 'qc.recent': 'Recently seen', 'qc.all': 'All saved computers', 'qc.none': 'Computers you connect to appear here.',
       'kpi.live': 'Connected now', 'kpi.live.s0': 'Nobody is connected', 'kpi.live.s': 'Control {c} · Files {f}',
@@ -131,7 +131,7 @@
       'tab.home': '首页', 'tab.sessions': '会话', 'nav.main': '主菜单', 'nav.open': '已打开的电脑',
       'nav.collapse': '收起侧栏', 'nav.expand': '展开侧栏',
       'me.title': '这台电脑', 'me.off': '不可连接', 'me.on': '可连接', 'me.viewer': '可连接其他电脑', 'me.viewer.noserver': '按地址连接其他电脑',
-      'set.more': '更多设置', 'set.more.note': '服务器密钥、本机名称、诊断日志', 'wiz.eyebrow': '首次启动',
+      'set.more': '更多设置', 'viewer.nocodec': '这个窗口的网页引擎没有视频解码器，远程画面无法在这里显示。', 'set.more.note': '服务器密钥、本机名称、诊断日志', 'wiz.eyebrow': '首次启动',
       'in.offnote': '打开后会显示这台电脑的 ID 和密码，把它们告诉帮你的人。',
       'qc.title': '快速连接', 'qc.recent': '最近在线', 'qc.all': '全部已保存的电脑', 'qc.none': '连接过的电脑会出现在这里。',
       'kpi.live': '当前连接', 'kpi.live.s0': '没有人连接', 'kpi.live.s': '控制 {c} · 文件 {f}',
@@ -546,6 +546,11 @@
     $('me-pres').className = 'pres' + (srv ? ' online' : '');
     $('me-s').textContent = t(srv ? 'me.viewer' : 'me.viewer.noserver');
     $('me').title = t('me.title') + ' · ' + $('me-s').textContent;
+    // The computers' tabs decode video with WebCodecs, in a frame of this
+    // page: say so on Home when this window has none.
+    const vd = typeof VideoDecoder !== 'undefined';
+    $('viewer-codec').hidden = vd;
+    $('viewer-codec-d').textContent = vd ? '' : '(VideoDecoder: missing · secure context: ' + (window.isSecureContext ? 'yes' : 'no') + ' · top)';
   }
   function smokeView(v) {
     if (v.startsWith('open:')) openHost(v.slice(5)); else show(v);

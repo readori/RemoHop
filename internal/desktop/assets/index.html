@@ -123,6 +123,8 @@
   <section class="view" id="v-computer" aria-labelledby="h-home" hidden>
     <div class="page">
       <header class="ph"><div class="grow"><div class="eyebrow mono" id="home-date"></div><h1 id="h-home" data-t="tab.home">Home</h1></div></header>
+      <!-- a viewer whose web engine cannot decode video (app.js, renderViewer) -->
+      <div class="warnbox viewer-only" id="viewer-codec" hidden><svg class="i"><use href="#i-warn"/></svg><span><span data-t="viewer.nocodec">This window's web engine has no video decoder: remote screens cannot be shown here.</span> <span class="mono small" id="viewer-codec-d"></span></span></div>
       <div class="grid home">
         <section class="card hero host-only" aria-labelledby="in-allow-l">
           <div class="card-h">
