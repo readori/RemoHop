@@ -22,6 +22,11 @@ protocol OpusEncoderOutput: AnyObject {
 /// A queue never holds more than `maxBacklog` samples (the oldest go), which
 /// bounds memory (about 200 KB) and latency in the broadcast extension.
 ///
+/// ReplayKit may send no app audio at all while the phone plays nothing.
+/// So, like a desktop host, the encoder sends silent packets while every
+/// source is idle (a timer every 100 ms), and the viewer's stream never
+/// stalls: sound that starts later is heard at once.
+///
 /// Nothing is converted while no viewer listens (between stop and start).
 /// Thread-safe; the output is called outside the lock, so it may call into
 /// the core even while the core is calling `start` or `stop`.
@@ -57,6 +62,8 @@ final class OpusEncoder: @unchecked Sendable {
     static let maxBacklog = 24_000
     /// Frame lengths AudioToolbox's Opus encoder takes, in milliseconds.
     static let frameLengths = [10, 20, 40, 60]
+    /// The most silent packets one timer tick makes up (0.5 s at 20 ms).
+    static let maxSilentPackets = 25
 
     private weak var output: OpusEncoderOutput?
     private let lock = NSLock()
@@ -75,6 +82,10 @@ final class OpusEncoder: @unchecked Sendable {
     private var pending: [Int64] = []
     private var stats = Stats()
     private var loggedFormat: [Bool] = [false, false]
+    /// When the last packet's worth of sound was taken (Unix seconds).
+    private var lastEmit: Double = 0
+    private var timer: DispatchSourceTimer?
+    private let timerQueue = DispatchQueue(label: "com.remohop.opus.silence")
 
     /// Logs a line (the extension's ExtLog); never called with the lock held.
     var log: ((String) -> Void)?
@@ -88,6 +99,8 @@ final class OpusEncoder: @unchecked Sendable {
     init(output: OpusEncoderOutput?) {
         self.output = output
     }
+
+    deinit { timer?.cancel() }
 
     var isRunning: Bool {
         lock.lock()
@@ -123,7 +136,14 @@ final class OpusEncoder: @unchecked Sendable {
         heads = [0, 0]
         lastSeen = [.distantPast, .distantPast]
         pending = []
+        lastEmit = Date().timeIntervalSince1970
         running = true
+        timer?.cancel()
+        let t = DispatchSource.makeTimerSource(queue: timerQueue)
+        t.schedule(deadline: .now() + 0.1, repeating: 0.1)
+        t.setEventHandler { [weak self] in self?.fillSilence(now: Date()) }
+        t.resume()
+        timer = t
     }
 
     /// Stops encoding (nobody listens) and lets go of the queues.
@@ -131,6 +151,8 @@ final class OpusEncoder: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         running = false
+        timer?.cancel()
+        timer = nil
         opus = nil
         opusFormat = nil
         queues = [[], []]
@@ -259,8 +281,44 @@ final class OpusEncoder: @unchecked Sendable {
             }
             for j in 0..<n { mix[j] = max(-1, min(1, mix[j])) }
             out.append(contentsOf: encode(mix, captured: start, notes: &notes))
+            lastEmit = now.timeIntervalSince1970
         }
         return out
+    }
+
+    /// While every source is idle, makes up the packets that would have come
+    /// since the last one: what is left in the queues, then silence.
+    func fillSilence(now: Date) {
+        var notes: [String] = []
+        var packets: [(Data, Int64)] = []
+        lock.lock()
+        if running, !Source.allCases.contains(where: { now.timeIntervalSince(lastSeen[$0.rawValue]) < Self.idle }) {
+            let n = frameSamples
+            let frame = Double(n) / Self.sampleRate
+            let t = now.timeIntervalSince1970
+            var due = Int((t - lastEmit) / frame)
+            if due > Self.maxSilentPackets {
+                lastEmit = t - Double(Self.maxSilentPackets) * frame
+                due = Self.maxSilentPackets
+            }
+            for _ in 0..<max(due, 0) {
+                var mix = [Float](repeating: 0, count: n)
+                for i in queues.indices where !queues[i].isEmpty {
+                    let k = min(n, queues[i].count)
+                    for j in 0..<k { mix[j] = max(-1, min(1, mix[j] + queues[i][j])) }
+                    queues[i].removeFirst(k)
+                    heads[i] += Double(k) / Self.sampleRate
+                }
+                packets.append(contentsOf: encode(mix, captured: lastEmit, notes: &notes))
+                lastEmit += frame
+            }
+        }
+        lock.unlock()
+        for m in notes { log?(m) }
+        guard let output else { return }
+        for (d, c) in packets {
+            d.withUnsafeBytes { output.opusPacket($0, captureMicros: c) }
+        }
     }
 
     /// Encodes one frame; the encoder may hand back nothing yet, or more than one packet.

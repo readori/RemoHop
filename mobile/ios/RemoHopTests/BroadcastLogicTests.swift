@@ -623,6 +623,36 @@ final class OpusEncoderTests: XCTestCase {
         XCTAssertFalse(enc.isRunning)
     }
 
+    func testSilenceFlowsWhileNothingPlays() throws {
+        let sink = Sink()
+        let enc = OpusEncoder(output: sink)
+        try enc.start(frameMS: 20)
+        // ReplayKit sends nothing while the phone is quiet: 300 ms of silent packets.
+        enc.fillSilence(now: Date().addingTimeInterval(0.3))
+        XCTAssertGreaterThanOrEqual(sink.packets.count, 13)
+        XCTAssertLessThanOrEqual(sink.packets.count, 16)
+        XCTAssertLessThan(decodedRMS(sink.packets, frameSamples: 960), 0.01)
+        // Sound that starts later comes through.
+        sink.packets.removeAll()
+        for s in sine(rate: 48_000, channels: 1, int16BigEndian: false, seconds: 0.5) { enc.append(s, source: .app) }
+        XCTAssertGreaterThanOrEqual(sink.packets.count, 20)
+        XCTAssertGreaterThan(decodedRMS(Array(sink.packets.suffix(15)), frameSamples: 960), 0.2)
+        // No silence while a source is delivering.
+        let before = sink.packets.count
+        enc.fillSilence(now: Date())
+        XCTAssertEqual(sink.packets.count, before)
+        enc.stop()
+    }
+
+    func testSilenceIsCappedAfterALongGap() throws {
+        let sink = Sink()
+        let enc = OpusEncoder(output: sink)
+        try enc.start(frameMS: 20)
+        enc.fillSilence(now: Date().addingTimeInterval(10))
+        XCTAssertLessThanOrEqual(sink.packets.count, OpusEncoder.maxSilentPackets)
+        enc.stop()
+    }
+
     func testUnsupportedFrameLengthRefusesTheListener() {
         let enc = OpusEncoder(output: nil)
         XCTAssertThrowsError(try enc.start(frameMS: 25))
