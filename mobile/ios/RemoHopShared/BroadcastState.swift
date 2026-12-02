@@ -98,6 +98,8 @@ struct BroadcastCommand: Codable, Equatable {
         case disconnect
         /// Stop sharing.
         case stop
+        /// Replace the temporary password.
+        case newPassword
     }
 
     var kind: Kind

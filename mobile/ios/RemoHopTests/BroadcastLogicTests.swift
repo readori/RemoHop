@@ -285,6 +285,13 @@ final class BroadcastLogicTests: XCTestCase {
         XCTAssertEqual(try BroadcastStore.decoder.decode(BroadcastCommand.self, from: BroadcastStore.encoder.encode(c)), c)
     }
 
+    func testNewPasswordCommandRoundTrips() throws {
+        let c = BroadcastCommand(kind: .newPassword, issued: Date(timeIntervalSince1970: 1_700_000_000))
+        let back = try BroadcastStore.decoder.decode(BroadcastCommand.self, from: BroadcastStore.encoder.encode(c))
+        XCTAssertEqual(back, c)
+        XCTAssertEqual(back.kind, .newPassword)
+    }
+
     func testNotificationTexts() {
         XCTAssertEqual(BroadcastStrings.requestTitle(device: "Pixel 8", lang: "en"), "Pixel 8 wants to view your screen")
         XCTAssertEqual(BroadcastStrings.requestTitle(device: "", lang: "zh"), "一台设备 请求查看你的屏幕")

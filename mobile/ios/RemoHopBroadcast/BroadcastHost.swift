@@ -189,6 +189,10 @@ final class BroadcastHost: HostCoreEvents, H264EncoderOutput, @unchecked Sendabl
             case .disconnect:
                 ExtLog.log("viewer \(c.viewer == 0 ? "all" : String(c.viewer)) disconnected from the app")
                 core.disconnect(viewer: c.viewer)
+            case .newPassword:
+                ExtLog.log("new password requested from the app")
+                core.newPassword()
+                refresh()
             case .stop:
                 ExtLog.log("stop requested from the app")
                 let msg = text("You stopped screen sharing in RemoHop.")
