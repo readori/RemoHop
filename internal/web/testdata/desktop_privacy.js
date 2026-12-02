@@ -79,6 +79,14 @@ function fakeDecoder() {
     await deliver(hello({privacy: false, input: false, input_error: 'switched off'}));
     await sleep(100);
     out.noInput = await look();
+    // Windows' secure screen pauses the picture: the page's own words.
+    await deliver({type: 'stats', host: {paused: 'Windows is showing a secure screen (a UAC prompt, the lock or sign-in screen, or Ctrl+Alt+Del), which only the RemoHop service with unattended access can capture; the picture comes back when it closes'}});
+    await sleep(100);
+    out.paused = await page.evaluate(() => { const p = document.getElementById('d-paused'); return p.hidden ? '' : p.textContent; });
+    await deliver({type: 'stats', host: {paused: 'something else'}});
+    await sleep(100);
+    out.pausedOther = await page.evaluate(() => document.getElementById('d-paused').textContent);
+    out.pausedZh = await page.evaluate(() => { window.SDI18n.set('zh'); return window.SDI18n.t('d.paused.secure'); });
   } catch (e) {
     out.fatal = String(e && e.stack || e);
   }

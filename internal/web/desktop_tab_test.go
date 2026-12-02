@@ -158,7 +158,8 @@ func TestDesktopTabBrowser(t *testing.T) {
 	if strings.Join(got, ", ") != want {
 		t.Errorf("input sent\n%s\nwant\n%s", strings.Join(got, ", "), want)
 	}
-	if res.Paused.Hidden || !strings.Contains(res.Paused.Text, "secure screen") || !res.Unpaused {
+	// Windows' secure screen is said in the page's own words (d.paused.secure).
+	if res.Paused.Hidden || res.Paused.Text != "d.paused.secure" || !res.Unpaused {
 		t.Errorf("paused banner %+v, hidden again %v", res.Paused, res.Unpaused)
 	}
 	if res.Actual != "320px" {
@@ -861,6 +862,7 @@ func TestDesktopTabPrivacy(t *testing.T) {
 		Errors                                                                  []string
 		Older, Offered, Asking, On, ViewOnlyOn, ViewOnlyOff, FromHello, Refused look
 		NoInput, Locked                                                         look
+		Paused, PausedOther, PausedZh                                           string
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
 		t.Fatalf("result %s: %v", j, err)
@@ -894,6 +896,12 @@ func TestDesktopTabPrivacy(t *testing.T) {
 	}
 	if l := res.Locked; !l.Shown || l.Pressed || !strings.Contains(l.Toast, "d.privacy.ended.locked") {
 		t.Errorf("after the host locked: %+v", l)
+	}
+	if res.Paused != "d.paused.secure" || !strings.Contains(res.PausedOther, "something else") {
+		t.Errorf("paused banner: secure %q, other %q", res.Paused, res.PausedOther)
+	}
+	if res.PausedZh != "被控端正在显示安全界面（锁屏、登录、Ctrl+Alt+Del 或 UAC），结束后画面会恢复。" {
+		t.Errorf("zh secure-screen line: %q", res.PausedZh)
 	}
 	if n := res.NoInput; n.Shown || n.Pressed {
 		t.Errorf("without input: %+v", n)

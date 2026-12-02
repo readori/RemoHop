@@ -416,7 +416,10 @@
       // The host cannot capture its screen right now (Windows' secure
       // desktop: a UAC prompt, the lock screen); the session goes on.
       const p = $('d-paused'), why = m.host && m.host.paused;
-      if (why) SD.say(p, 'd.paused', {s: why});
+      // Windows' secure screen (secure_windows.go's reason) in the page's
+      // own words; other reasons as the host gives them.
+      if (why && why.startsWith('Windows is showing a secure screen')) SD.say(p, 'd.paused.secure');
+      else if (why) SD.say(p, 'd.paused', {s: why});
       p.hidden = !why;
     } else if (m.type === 'end') {
       // code (from newer gateways): conn_lost, the connection to the host
