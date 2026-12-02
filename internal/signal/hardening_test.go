@@ -36,6 +36,13 @@ func (as *acctServer) clientFrom(ip string) *Client {
 // Extension requests read their body before taking a slot: a client that
 // sends headers only holds none.
 func TestExtHeaderOnlyHoldsNoSlot(t *testing.T) {
+	// Sources 127.0.0.2-5: all of 127/8 is loopback on Linux, while macOS
+	// has only 127.0.0.1 unless more aliases are added.
+	if pc, err := net.ListenPacket("udp", "127.0.0.5:0"); err != nil {
+		t.Skipf("no loopback address 127.0.0.5 here: %v", err)
+	} else {
+		pc.Close()
+	}
 	as := startAccounts(t, t.TempDir(), generous(AccountsConfig{})) // default ExtLimits: 20 burst, 5/s, 64 at once
 	ctx := tctx(t)
 	held := 0
