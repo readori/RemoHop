@@ -35,6 +35,8 @@ protocol HostCore: AnyObject {
     /// Applies the owner's own password as the app saved it in the shared
     /// configuration directory, if it changed (cheap when it did not).
     func reloadPassword()
+    /// Replaces the temporary password with a new random one.
+    func newPassword()
     /// The upright picture's size before scaling, and the rotation applied to it.
     func setScreenInfo(width: Int, height: Int, rotation: Int)
     /// One access unit in Annex-B (a keyframe carries SPS and PPS in
@@ -116,6 +118,15 @@ final class GoHostCore: HostCore {
         var err: NSError?
         if !RemohopcoreDisconnectHostSession(id, &err) {
             ExtLog.log("disconnect \(id) failed: \(err?.localizedDescription ?? "?")")
+        }
+    }
+
+    func newPassword() {
+        var err: NSError?
+        if RemohopcoreRegenerateHostPassword(&err) {
+            ExtLog.log("temporary password replaced")
+        } else {
+            ExtLog.log("new password failed: \(err?.localizedDescription ?? "?")")
         }
     }
 

@@ -123,6 +123,8 @@ final class BroadcastModel: ObservableObject {
     @Published private(set) var passwordFixed = false
     /// "Reconnect without asking" (ReadmitChoice): minutes, or always.
     @Published private(set) var readmitMinutes = ReadmitChoice.defaultMinutes
+    /// Whether the temporary password is kept for the next share.
+    @Published private(set) var keepAcross = true
     /// Whether the App Group is there (a build without it cannot share).
     let available = AppGroup.containerURL != nil
     private var note: DarwinNote.Observation?
@@ -172,6 +174,11 @@ final class BroadcastModel: ObservableObject {
         BroadcastStore.send(BroadcastCommand(kind: .stop))
     }
 
+    func newPassword() {
+        Diag.log("screen sharing: new password from the app")
+        BroadcastStore.send(BroadcastCommand(kind: .newPassword))
+    }
+
     // MARK: the password setting
 
     func loadPasswordSetting() {
@@ -181,9 +188,33 @@ final class BroadcastModel: ObservableObject {
             try? Core.initialize(deviceName: device, appVersion: version)
             let fixed = Core.sharePasswordFixed
             let readmit = Core.shareReadmitMinutes
+            let keep = Core.shareKeepAcross
             await MainActor.run {
                 self.passwordFixed = fixed
                 self.readmitMinutes = readmit
+                self.keepAcross = keep
+            }
+        }
+    }
+
+    /// Sets "Keep the same password next time" (random passwords only).
+    func setKeepAcross(_ on: Bool) {
+        let device = AppInfo.modelIdentifier()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        keepAcross = on
+        Task.detached {
+            var ok = true
+            do {
+                try Core.initialize(deviceName: device, appVersion: version)
+                try Core.setShareKeepAcross(on)
+            } catch {
+                ok = false
+            }
+            let now = Core.shareKeepAcross
+            await MainActor.run {
+                self.keepAcross = now
+                Diag.log(ok ? "screen sharing: keep password across shares \(on ? "on" : "off")"
+                    : "screen sharing: keep-password setting not saved")
             }
         }
     }

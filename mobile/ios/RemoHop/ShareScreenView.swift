@@ -10,7 +10,9 @@ import UniformTypeIdentifiers
 /// other explanation, the scam warning included, is behind the ⓘ.
 /// Each request keeps a short scam reminder of its own.
 ///
-/// The password is a new temporary one at every start, or the owner's own
+/// The password is a random temporary one, kept for the next share unless
+/// "Keep the same password next time" is off; New password replaces it at any
+/// time while sharing (after a confirmation). Or it is the owner's own
 /// (Password settings): that one is shown as dots until the eye is tapped,
 /// and hidden again when the app leaves the foreground.
 @MainActor
@@ -18,6 +20,7 @@ struct ShareScreenView: View {
     @StateObject private var b = BroadcastModel()
     @State private var copied: String?
     @State private var confirmStop = false
+    @State private var confirmNewPassword = false
     @State private var passwordSettings = false
     @State private var revealed = false
     @State private var reminderDismissed = !PrivacyReminder.shouldShow()
@@ -72,6 +75,11 @@ struct ShareScreenView: View {
                         if !s.password.isEmpty {
                             if s.passwordFixed { ownPasswordRow(s.password) } else { copyRow(L("Password"), s.password, mono: true) }
                         }
+                        if !s.passwordFixed {
+                            Button { confirmNewPassword = true } label: {
+                                Label(L("New password"), systemImage: "arrow.triangle.2.circlepath")
+                            }
+                        }
                     }
                     Button { passwordSettings = true } label: {
                         LabeledContent(L("Password settings")) {
@@ -88,9 +96,16 @@ struct ShareScreenView: View {
                         Text(L("Reconnect without asking"))
                     }
                     .pickerStyle(.navigationLink)
+                    if !b.passwordFixed {
+                        Toggle(L("Keep the same password next time"),
+                               isOn: Binding(get: { b.keepAcross }, set: { b.setKeepAcross($0) }))
+                    }
                     Toggle(L("Viewers can send hints"), isOn: Binding(get: { hintsOn }, set: { setHints($0) }))
                 } footer: {
                     Text(L("A short text from a viewer shows here as a notification."))
+                    if live && !s.passwordFixed {
+                        Text(L("Tap New password if someone else may have seen the password."))
+                    }
                 }
             }
             if !b.notificationsAllowed {
@@ -136,6 +151,10 @@ struct ShareScreenView: View {
         .confirmationDialog(L("Stop sharing"), isPresented: $confirmStop, titleVisibility: .hidden) {
             Button(L("Stop sharing"), role: .destructive) { b.stop() }
         }
+        .confirmationDialog(L("Make a new password? Viewers already connected stay connected; anyone who only has the old password can no longer connect."),
+                            isPresented: $confirmNewPassword, titleVisibility: .visible) {
+            Button(L("New password"), role: .destructive) { b.newPassword() }
+        }
         .sheet(isPresented: $passwordSettings) {
             SharePasswordSheet(fixedNow: b.passwordFixed) { pw, done in
                 b.savePassword(pw) { failure in
@@ -154,7 +173,7 @@ struct ShareScreenView: View {
         [
             InfoItem(title: L("View only"), text: L("Viewers see this screen and nothing else. They cannot tap, type or open anything on this device, and no sound is shared.")),
             InfoItem(title: L("Start and stop"), text: L("Sharing starts only when you tap Start sharing and then Start Broadcast. Stop it any time from the red status bar or Control Center, or with Stop sharing here.")),
-            InfoItem(title: L("Who can connect"), text: L("Someone with the ID and the password shown here. You are asked every time, in a notification and on this page; a request you do not answer is refused after a minute. The password is new each time sharing starts, unless you set your own in Password settings.")),
+            InfoItem(title: L("Who can connect"), text: L("Someone with the ID and the password shown here. You are asked every time, in a notification and on this page; a request you do not answer is refused after a minute. A random password stays the same for the next share unless you tap New password or turn off Keep the same password next time; your own password stays until you change it.")),
             InfoItem(title: L("Coming back"), text: L("A viewer you allowed that drops out, for example because its app went to the background, comes back without asking you again: for 10 minutes, or as long as you choose in Reconnect without asking, up to always (unattended). Disconnecting it or stopping sharing ends that; a new device is always asked.")),
             InfoItem(title: L("What viewers see"), text: L("Everything on the screen while sharing: notification banners and alerts, incoming calls with the caller's number and location, keyboard suggestions (which can show your e-mail addresses) and the Wi-Fi name in Control Center. Password fields show dots, but the number of characters can be seen. Turn on a Focus (Do Not Disturb) and close anything private first.")),
             InfoItem(title: L("When it ends"), text: L("When you stop it, when you lock the phone, when the phone restarts, or when the system ends it, for example when memory runs short. Viewers are disconnected at once and told why; after a lock, start sharing again.")),

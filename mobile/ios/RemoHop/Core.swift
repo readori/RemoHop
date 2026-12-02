@@ -160,6 +160,15 @@ enum Core {
         if !RemohopcoreSetHostHints(on, &err) { throw err ?? Failure(message: "could not save the setting") }
     }
 
+    /// Whether the temporary password and allowed viewers are kept from one
+    /// share to the next (default on).
+    static var shareKeepAcross: Bool { RemohopcoreKeepAcrossShares() }
+
+    static func setShareKeepAcross(_ on: Bool) throws {
+        var err: NSError?
+        if !RemohopcoreSetKeepAcrossShares(on, &err) { throw err ?? Failure(message: "could not save the setting") }
+    }
+
     static func setShareReadmit(_ minutes: Int) throws {
         var err: NSError?
         if !RemohopcoreSetHostReadmit(minutes, &err) { throw err ?? Failure(message: "could not save the setting") }
