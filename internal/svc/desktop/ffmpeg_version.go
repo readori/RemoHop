@@ -3,12 +3,14 @@ package desktop
 import (
 	"context"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/readori/RemoHop/internal/ffmpeg"
+	"github.com/readori/RemoHop/internal/nowindow"
 )
 
 // inputQueueOption reports whether ffmpeg accepts -thread_queue_size as an
@@ -85,9 +87,39 @@ func inputQueueOptionFor(path string) bool {
 	if v, ok := inputQueueCache.Load(key); ok {
 		return v.(bool)
 	}
-	ok := inputQueueOption(ffmpegVersion(path))
+	ok, known := ffmpegQueueProbe(path)
+	if !known {
+		ok = inputQueueOption(ffmpegVersion(path))
+	}
 	inputQueueCache.Store(key, ok)
 	return ok
+}
+
+// ffmpegQueueProbe asks the ffmpeg at path itself whether it takes
+// -thread_queue_size as an input option, by running it with one on a
+// second of a synthetic source: accepts if it ran, not if it said that the
+// option belongs to an output. known is false when the run tells neither
+// (it failed for another reason); the version then decides. The version
+// alone was not enough: a host with ffmpeg 9.1 still passed the option,
+// and could not capture the screen. A variable so tests can replace it.
+var ffmpegQueueProbe = func(path string) (accepts, known bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, err := nowindow.Set(exec.CommandContext(ctx, path, "-hide_banner", "-nostdin", "-loglevel", "error",
+		"-thread_queue_size", "2", "-f", "lavfi", "-i", "nullsrc=s=16x16:r=1:d=1", "-frames:v", "1", "-f", "null", "-")).CombinedOutput()
+	if err == nil {
+		return true, true
+	}
+	if ctx.Err() == nil && queueOptionRefused(string(out)) {
+		return false, true
+	}
+	return false, false
+}
+
+// queueOptionRefused reports whether ffmpeg's error output says it does
+// not take -thread_queue_size as an input option.
+func queueOptionRefused(stderr string) bool {
+	return strings.Contains(stderr, "thread_queue_size") && strings.Contains(stderr, "cannot be applied to input")
 }
 
 // captureQueueOption is inputQueueOptionFor the ffmpeg that will run; false
