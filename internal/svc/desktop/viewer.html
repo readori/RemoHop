@@ -94,7 +94,12 @@ button.on{background:#7a2020;border-color:#c44}
   const $ = id => document.getElementById(id);
   const P = window.RemoHopPointer;
   const canvas = $('screen');
-  const g = canvas.getContext('2d', {alpha: false, desynchronized: true});
+  // Not desynchronized (the low-latency canvas, added in 3029639 to save up
+  // to one display frame): in Chromium such a canvas bypasses the normal
+  // compositing, and whatever the page puts over the picture (the button
+  // bar, uploads, the drop hint, the paused banner, a toast) flickers for
+  // as long as it is open. That costs more than the frame it saves.
+  const g = canvas.getContext('2d', {alpha: false});
   // Wall-clock microseconds, the clock capture times are converted to.
   // performance.timeOrigin + performance.now() drifts from it: the
   // monotonic clock stops while the machine sleeps, so after a suspend the
