@@ -64,6 +64,11 @@ struct GatewayWebView: UIViewRepresentable {
             config.dataDetectorTypes = []
             config.allowsInlineMediaPlayback = true
             let ucc = config.userContentController
+            if ProcessInfo.processInfo.isiOSAppOnMac {
+                // A Mac window with a mouse and a keyboard: the page keeps
+                // its desktop layout (remohop-mobile.js, deskLayout).
+                ucc.addUserScript(WKUserScript(source: "window.remohopLayout = 'desktop';", injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+            }
             if let file = Bundle.main.url(forResource: "remohop-mobile", withExtension: "js"),
                let js = try? String(contentsOf: file, encoding: .utf8) {
                 ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))

@@ -30,6 +30,13 @@
   // The page's style.css styles html.app as a phone app (compact top bar,
   // grouped lists, 16px fields, help on demand). Only the apps inject this
   // script, so the browser page never gets the class.
+  //
+  // The iOS app on a Mac (an iPhone and iPad app on Apple silicon) says so
+  // before this script runs (window.remohopLayout = 'desktop'): its window
+  // has a mouse and a keyboard, so it keeps the page's own desktop layout
+  // and input, as the desktop app does, and takes only the app's services
+  // from here (downloads, dialogs, clipboard, Settings).
+  const deskLayout = window.remohopLayout === 'desktop';
   // At document start the <html> element may not exist yet.
   (function markApp() {
     // The platform picks the idiom (style.css): Material 3 on Android, the
@@ -39,7 +46,8 @@
       (!window.remohopNative && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent));
     const mark = () => {
       if (!document.documentElement) return false;
-      document.documentElement.classList.add('app', ios ? 'platform-ios' : 'platform-android');
+      if (deskLayout) document.documentElement.classList.add('app-desk');
+      else document.documentElement.classList.add('app', ios ? 'platform-ios' : 'platform-android');
       return true;
     };
     if (mark()) return;
@@ -448,6 +456,13 @@
     interceptDownloads();
     nativeDialogs();
     addSettingsButton();
+    if (deskLayout) {
+      // The page's layout, mouse, keyboard and full screen, as in the
+      // desktop app: no phone chrome, gestures or key bar.
+      native.post('ready', {});
+      lastState = ''; state();
+      return;
+    }
     setupAppChrome();
     if (!canvas || !stage) return;
     css(canvas, {touchAction: 'none', webkitUserSelect: 'none', userSelect: 'none', webkitTouchCallout: 'none'});

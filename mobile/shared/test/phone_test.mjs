@@ -676,9 +676,28 @@ async function gatewayTests(b) {
   check(ours.length === 0, 'no script errors on the gateway page', p.errors.map(e => (e.exception && e.exception.description) || e.text));
 }
 
+// The iOS app on a Mac says window.remohopLayout = 'desktop' first: the page
+// keeps its desktop layout and input, and the script adds only the app's
+// services (the bridge, Settings, downloads, dialogs).
+async function deskLayoutTests(b) {
+  const srv = await serveHarness();
+  const p = await newPhonePage(b, [fakeSocket, fakeNative, "window.remohopLayout = 'desktop';", script]);
+  await p.goto('http://127.0.0.1:' + srv.address().port + '/');
+  check(await p.waitFor('window.__native.some(n => n.method === "ready")'), 'desktop layout: the app hears the page is ready');
+  const cls = await p.eval('[...document.documentElement.classList]');
+  check(cls.includes('app-desk') && !cls.includes('app') && !cls.some(c => c.startsWith('platform-')), 'desktop layout: no phone styles', cls);
+  check(await p.eval('!!document.getElementById("sdm-settings")'), 'desktop layout: the Settings button is there');
+  check(await p.eval('!document.getElementById("sdm-bar") && !document.getElementById("sdm-input") && !document.getElementById("sdm-title")'),
+    'desktop layout: no key bar, soft keyboard field or phone title');
+  check(await p.eval('document.getElementById("d-canvas").style.touchAction !== "none"'), 'desktop layout: the page handles input itself');
+  srv.close();
+  await p.s('Page.close').catch(() => {});
+}
+
 const b = await launch();
 try {
   await harnessTests(b);
+  await deskLayoutTests(b);
   if (process.argv.includes('--gateway')) await gatewayTests(b);
 } catch (e) {
   failures++;
