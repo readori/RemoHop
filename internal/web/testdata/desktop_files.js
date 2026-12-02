@@ -185,7 +185,7 @@ function fakeDecoder() {
       window.__answers['files/dest'] = [{code: 'feature_off', message: 'the host does not allow fs (feature "file" is switched off; its owner can allow it with `remohop config feature file on`)'}];
     });
     await dropX();
-    await settle(async () => /d\.x\.featureoff/.test((await panel()).msg));
+    await settle(async () => /off\.file/.test((await panel()).msg));
     out.featureOff = await panel();
 
     // Files not given to this session: said so, with Request file access.
@@ -237,6 +237,20 @@ function fakeDecoder() {
     // Hidden: the gateway stops watching.
     await page.evaluate(() => { window.__sent.length = 0; window.SD.tabs.desktop.hide(); });
     out.hidden = await page.evaluate(() => ({button: !document.getElementById('d-hostfiles').hidden, panel: !document.getElementById('d-xfer').hidden}));
+    // A feature switched off on the host, in the page's words (the
+    // clipboard tab and the Files tab show these through SD.refusal): no
+    // host English on a Chinese page.
+    out.offWords = await page.evaluate(() => {
+      const I = window.SDI18n, res = {};
+      const msg = f => 'the host does not allow ' + f + ' (feature "' + f + '" is switched off; its owner can allow it with `remohop config feature ' + f + ' on`)';
+      for (const l of ['en', 'zh']) {
+        I.set(l, {persist: false});
+        res[l] = {};
+        for (const f of ['clip', 'file', 'shell', 'usb']) { const v = I.known(msg(f)); res[l][f] = v ? I.t(v.k, v.v) : null; }
+      }
+      I.set('en', {persist: false});
+      return res;
+    });
   } catch (e) {
     out.fatal = String(e && e.stack || e);
   }

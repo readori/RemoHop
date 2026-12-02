@@ -1657,7 +1657,7 @@
   // sayRefusal says why files were refused, in the user's language for the
   // two above, the host's own words otherwise; false if e is no refusal.
   function sayRefusal(say, e) {
-    if (featureOff(e)) say('d.x.featureoff');
+    if (featureOff(e)) say('off.file');
     else if (notAllowed(e)) say('d.x.notallowed');
     else if (e && (e.code === 'host_refused' || e.code === 'access_refused')) say('d.x.refused', {msg: e.message || SD.errVar(e)});
     else return false;

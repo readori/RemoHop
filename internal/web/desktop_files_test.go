@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -84,6 +85,7 @@ func TestDesktopTabFiles(t *testing.T) {
 		OfferGone struct{ Button, Panel bool }
 		OfferOff  bool
 		Hidden    struct{ Button, Panel bool }
+		OffWords  map[string]map[string]string
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
 		t.Fatalf("result %s: %v", j, err)
@@ -142,7 +144,7 @@ func TestDesktopTabFiles(t *testing.T) {
 		t.Errorf("Ctrl+V with text: keys %s, API calls %d (want Ctrl and V to reach the host, nothing sent)", k, res.TextPaste.API)
 	}
 
-	if o := res.FeatureOff; o.Msg != "d.x.featureoff" || len(o.Buttons) != 0 {
+	if o := res.FeatureOff; o.Msg != "off.file" || len(o.Buttons) != 0 {
 		t.Errorf("the file feature switched off on the host: %+v (want its own message and nothing to ask for)", o)
 	}
 	if o := res.Off; o.Msg != "d.x.notallowed" || strings.Join(o.Buttons, ",") != "d.x.askfiles" {
@@ -173,6 +175,18 @@ func TestDesktopTabFiles(t *testing.T) {
 	}
 	if res.OfferGone.Button || res.OfferGone.Panel || res.OfferOff {
 		t.Errorf("the offer stays without files: %+v, after an error %v", res.OfferGone, res.OfferOff)
+	}
+	en, zh := res.OffWords["en"], res.OffWords["zh"]
+	if zh["clip"] != "被控端的主人关闭了剪贴板共享。只有主人能在被控端上重新开启。" ||
+		en["clip"] != "The host\u2019s owner has switched clipboard sharing off on the host. Only they can switch it back on, there." ||
+		zh["file"] != "被控端的主人关闭了文件传输。只有主人能在被控端上重新开启。" || !strings.Contains(zh["shell"], "终端") ||
+		!strings.Contains(en["usb"], "switched USB devices off") {
+		t.Errorf("a feature switched off on the host, in the page's words: %q", res.OffWords)
+	}
+	for f, s := range zh {
+		if regexp.MustCompile(`[A-Za-z]{3,}`).MatchString(strings.NewReplacer("USB", "", "VPN", "").Replace(s)) {
+			t.Errorf("English in the Chinese words for %s switched off: %q", f, s)
+		}
 	}
 	if res.Hidden.Button || res.Hidden.Panel {
 		t.Errorf("after hide: %+v", res.Hidden)

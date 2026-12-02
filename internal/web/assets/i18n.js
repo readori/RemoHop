@@ -166,6 +166,9 @@
       'tab.clipboard': 'Clipboard',
       'tab.info': 'Info',
       'refused': 'The host refused this: {msg}',
+      'off.feature': 'The host\u2019s owner has switched {f} off on the host. Only they can switch it back on, there.',
+      'off.file': 'The host\u2019s owner has switched file transfer off on the host. Only they can switch it back on, there.',
+      'off.clip': 'The host\u2019s owner has switched clipboard sharing off on the host. Only they can switch it back on, there.',
       'refused.feature': 'This computer does not allow {f} in this session. Its owner can allow it on that computer.',
       'feat.shell': 'the terminal', 'feat.file': 'file transfer', 'feat.clip': 'the clipboard', 'feat.input': 'mouse and keyboard control', 'feat.forward': 'port forwarding', 'feat.vpn': 'the VPN', 'feat.serial': 'serial ports', 'feat.usb': 'USB devices', 'feat.screen': 'the screen',
 
@@ -254,7 +257,6 @@
       'd.x.pasted.some': '{n} on the host’s clipboard ({failed} could not be sent). Paste them into a folder on the host.',
       'd.x.pasted.trunc': '{n} on the host’s clipboard; only the first 10,000 files and folders, at most 32 levels deep, were sent. Paste them into a folder on the host.',
       'd.x.show': 'Show in Files',
-      'd.x.featureoff': 'The host\u2019s owner has switched file transfer off on the host. Only they can switch it back on, there.',
       'd.x.notallowed': 'The host\u2019s owner has not allowed files for this session.',
       'd.x.refused': 'The host refused the files: {msg}',
       'd.x.askfiles': 'Request file access',
@@ -617,6 +619,9 @@
       'tab.clipboard': '剪贴板',
       'tab.info': '信息',
       'refused': '被控端拒绝了此操作：{msg}',
+      'off.feature': '被控端的主人关闭了{f}。只有主人能在被控端上重新开启。',
+      'off.file': '被控端的主人关闭了文件传输。只有主人能在被控端上重新开启。',
+      'off.clip': '被控端的主人关闭了剪贴板共享。只有主人能在被控端上重新开启。',
       'refused.feature': '这台电脑没有对这次连接开放{f}，需要对方在那台电脑上允许。',
       'feat.shell': '终端', 'feat.file': '文件传输', 'feat.clip': '剪贴板', 'feat.input': '鼠标键盘控制', 'feat.forward': '端口转发', 'feat.vpn': 'VPN', 'feat.serial': '串口', 'feat.usb': 'USB 设备', 'feat.screen': '屏幕',
 
@@ -704,7 +709,6 @@
       'd.x.pasted.some': '{n}已放到被控端的剪贴板（有 {failed} 项未能发送）。请在被控端的文件夹中粘贴。',
       'd.x.pasted.trunc': '{n}已放到被控端的剪贴板；只发送了前 10,000 个文件和文件夹（最多 32 层）。请在被控端的文件夹中粘贴。',
       'd.x.show': '在“文件”中显示',
-      'd.x.featureoff': '被控端的主人关闭了文件传输。只有主人能在被控端上重新开启。',
       'd.x.notallowed': '被控端的主人未允许本次会话传输文件。',
       'd.x.refused': '被控端拒绝了文件：{msg}',
       'd.x.askfiles': '请求文件权限',
@@ -981,6 +985,15 @@
   function known(s) {
     s = String(s).trim();
     if (Object.prototype.hasOwnProperty.call(GATEWAY_WORDS, s)) return {k: GATEWAY_WORDS[s], fb: s};
+    // A feature the host's owner switched off on the host (hostd's policy:
+    // "the host does not allow clip (feature "clip" is switched off; ...)"),
+    // for every session: its own words for files and the clipboard, the
+    // feature's name for the others.
+    const off = /^the host does not allow \S+ \(feature "([a-z]+)" is switched off\b/.exec(s);
+    if (off) {
+      const f = off[1];
+      return has('off.' + f, 'en') ? {k: 'off.' + f, fb: s} : {k: 'off.feature', v: {f: {k: 'feat.' + f, fb: f}}, fb: s};
+    }
     // A Mac without a loopback driver names its devices and the fix.
     if (s.startsWith('this Mac has no loopback audio device')) return {k: 'audio.mac.loopback', fb: s};
     const m = /^the host ended the session(?::\s*(.*))?$/i.exec(s);
