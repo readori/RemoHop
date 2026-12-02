@@ -492,23 +492,34 @@ object HostTime {
 }
 
 /**
- * The prominent disclosure Google Play asks of an app before it sends the
- * user to switch on its accessibility service: what the service does, that
- * it acts only during sessions the owner approves with control, and how
- * to switch it off. Shown only when the owner taps to turn control on.
+ * The prominent disclosure Google Play's User Data policy asks of an app
+ * that is not an accessibility tool, every time before it sends the user to
+ * switch on its accessibility service: that it uses the AccessibilityService
+ * API and why, what it does, what it accesses (the focused text field, the
+ * clipboard to paste) and that it collects and sends nothing, when it acts,
+ * and how to switch it off. Every way to the accessibility settings for
+ * turning the service on goes through here (the control row, allowing
+ * control for a session, the request card's Turn on control).
+ *
+ * Only Agree is consent: the dialog cannot be dismissed by tapping outside
+ * or Back, so leaving it is the explicit No thanks. The first version was
+ * rejected by Google Play (Dec 1, 2026: "could not locate prominent
+ * disclosure"); it said the service reads nothing on the screen, which the
+ * system's own "retrieve window content" contradicted.
  */
 object ControlDisclosure {
     fun show(a: AppCompatActivity, then: () -> Unit = {}) {
         Diag.log("control: disclosure shown")
         MaterialAlertDialogBuilder(a)
             .setTitle(R.string.hm_ax_title)
-            .setMessage(R.string.hm_ax_body)
+            .setMessage(a.getText(R.string.hm_ax_body))
+            .setCancelable(false)
             .setPositiveButton(R.string.hm_ax_agree) { _, _ ->
                 Diag.log("control: disclosure accepted; opening the accessibility settings")
                 ControlService.openSettings(a)
                 then()
             }
-            .setNegativeButton(R.string.hm_ax_not_now, null)
+            .setNegativeButton(R.string.hm_ax_not_now) { _, _ -> Diag.log("control: disclosure declined") }
             .show()
     }
 }

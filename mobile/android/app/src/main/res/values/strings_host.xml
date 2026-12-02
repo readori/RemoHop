@@ -85,15 +85,15 @@
     <string name="hm_info_end_t">How sharing ends</string>
     <string name="hm_info_end">Android asks you before your screen is shared. The sharing ends when the last device disconnects (with Always (unattended) it stays on, paused, until you stop it), when you tap Stop in the notification or Disconnect here, or when you end it from Android\'s screen sharing indicator. Newer Android versions also end it when the phone locks.</string>
     <string name="hm_info_control_t">The accessibility service</string>
-    <string name="hm_info_control">To be controlled, RemoHop uses an Android accessibility service that you switch on in the system settings. It only performs the taps, swipes, keys and text of a device you allowed with Control, during that session. It reads nothing from the screen for itself. Switch it off in Settings → Accessibility → RemoHop at any time.</string>
+    <string name="hm_info_control">To be controlled, RemoHop uses an Android accessibility service (the AccessibilityService API) that you switch on in the system settings, after RemoHop explains it and you agree. It only performs the taps, swipes, keys and text of a device you allowed with Control, during that session. To type, it reads the focused text field and may paste through the clipboard; it reads nothing else on the screen and collects, stores or sends no data. Switch it off in Settings → Accessibility → RemoHop at any time.</string>
 
     <!-- Google Play's prominent disclosure, before the accessibility settings. -->
-    <string name="hm_ax_title">Let others control this phone?</string>
-    <string name="hm_ax_body">RemoHop uses an Android accessibility service so that a device you allow can control this phone: it performs that device\'s taps, swipes, scrolling, Back, Home and typed text.\n\nIt acts only during a remote session you approved with Control ticked, and does nothing at any other time. It does not read, collect or send your screen content or personal data for itself.\n\nYou can switch it off at any time in Settings → Accessibility → RemoHop.</string>
+    <string name="hm_ax_title">Remote control uses an accessibility service</string>
+    <string name="hm_ax_body">RemoHop uses the Android AccessibilityService API so that a device you approve can control this phone.\n\n<b>What it does:</b> it performs that device\'s taps, swipes, scrolling, Back, Home and typed text on this phone.\n\n<b>What it accesses:</b> to type, it reads the text in the text field that has the focus (to add the new text to it), and may put the typed text on the clipboard to paste it. It does not watch what you do, does not read anything else on the screen, and does not collect, store or send any data. The picture the other device sees comes from screen sharing, which Android asks you about separately.\n\n<b>When:</b> only during a remote session you approved with Control ticked. At any other time it does nothing.\n\n<b>Turning it off:</b> Settings → Accessibility → RemoHop, at any time.\n\nTap Agree to open the accessibility settings, where you switch it on.</string>
     <string name="hm_ax_agree">Agree and open settings</string>
-    <string name="hm_ax_not_now">Not now</string>
+    <string name="hm_ax_not_now">No thanks</string>
     <string name="hm_ax_label">RemoHop remote control</string>
-    <string name="hm_ax_description">Lets a device you allow in RemoHop control this phone: taps, swipes, scrolling, Back, Home and typed text. It acts only during a remote session you approved with Control ticked. It does not read or collect your screen content or personal data. Switch it off here at any time.</string>
+    <string name="hm_ax_description">Lets a device you approve in RemoHop control this phone: taps, swipes, scrolling, Back, Home and typed text. To type, it reads the focused text field and may paste through the clipboard. It acts only during a remote session you approved with Control ticked, reads nothing else on the screen, and collects, stores or sends no data. Switch it off here at any time.</string>
 
     <!-- The approval dialog and its notification -->
     <string name="hm_channel_requests">Connection requests</string>
