@@ -4,6 +4,7 @@ package sysinfo
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -44,6 +45,29 @@ func platform(i *Info) {
 	}
 	i.Display = displayAvailable()
 	statRoot(i)
+	if runtime.GOOS == "ios" {
+		phoneFields(i)
+	}
+}
+
+// phoneFields corrects what the macOS sysctls say on an iPhone or iPad:
+// the system's name, and the device's model (iPhone18,1) where there is no
+// CPU brand string.
+func phoneFields(i *Info) {
+	machine, _ := unix.Sysctl("hw.machine")
+	machine = strings.TrimSpace(machine)
+	i.DistroName = iosName(machine)
+	if i.CPUModel == "" {
+		i.CPUModel = machine
+	}
+}
+
+// iosName is the system's name on a device with model identifier machine.
+func iosName(machine string) string {
+	if strings.HasPrefix(machine, "iPad") {
+		return "iPadOS"
+	}
+	return "iOS"
 }
 
 func sysctlUint(name string) (uint64, bool) {

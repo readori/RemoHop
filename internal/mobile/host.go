@@ -620,8 +620,17 @@ func phoneServices(screen *desktop.Screen) *peer.Registry {
 	// The platform probe finds no display on a phone (no X server, no
 	// console), and a client then opens its Terminal tab first, which the
 	// phone does not serve: its screen is what it shares.
-	reg.Handle("sysinfo", sysinfo.Handler(func(i *sysinfo.Info) { i.Display = true }))
+	reg.Handle("sysinfo", sysinfo.Handler(phoneInfo))
 	return reg
+}
+
+// phoneInfo adjusts the phone's description for viewers. It has a screen,
+// and its host name says nothing ("localhost"): the phone's name does.
+func phoneInfo(i *sysinfo.Info) {
+	i.Display = true
+	if n := pairLabel(); n != "" {
+		i.Hostname = n
+	}
 }
 
 // HintListener receives the text hints viewers send to the phone's owner.

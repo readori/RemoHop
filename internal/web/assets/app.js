@@ -968,8 +968,8 @@
     const text = $('c-local').value;
     if (!text) { SD.status('c-status', 'c.nothing'); return; }
     try {
-      await SD.json('POST', 'clip/set', {c: st.cur, text});
-      SD.status('c-status', 'c.sent', {n: text.length});
+      const j = await SD.json('POST', 'clip/set', {c: st.cur, text});
+      SD.status('c-status', j && j.as === 'hint' ? 'c.sent.hint' : 'c.sent', {n: [...text].length});
     } catch (e) { SD.showErr('c-err', e); }
   }
   $('c-fetch').addEventListener('click', clipFetch);
@@ -987,7 +987,9 @@
 
   // ---- info tab ----
   // [label key, value]: a value is text from the host or an i18n variable.
-  const free = (f, t) => ({k: 'i.free', v: {free: SD.fmtSize(f), total: SD.fmtSize(t)}});
+  // A system that does not say what is free (an iPhone's sandbox) gives 0:
+  // then only the total.
+  const free = (f, t) => !t ? '' : !f ? SD.fmtSize(t) : ({k: 'i.free', v: {free: SD.fmtSize(f), total: SD.fmtSize(t)}});
   const infoRows = [
     ['i.host', i => i.hostname], ['i.system', i => [i.distro_name, i.distro_version].filter(Boolean).join(' ') || i.os],
     ['i.osarch', i => i.os + ' / ' + i.arch], ['i.kernel', i => i.kernel], ['i.cpu', i => ({k: 'i.cpu.v', v: {model: i.cpu_model, n: i.cpu_cores}})],
