@@ -3,9 +3,11 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // On macOS 13 and later the host records the system sound itself with
@@ -29,6 +31,10 @@ func platformAudioSources(ctx context.Context, ffmpeg string) ([]audioSource, st
 			sck = append(sck, audioSource{desc: "ScreenCaptureKit system sound", args: loopbackInputArgs(), feed: sckAudioFeed})
 		} else if want != "" {
 			return nil, fmt.Sprintf("%s=%s: %v", audioSourceEnv, want, err)
+		} else {
+			sckSkipped.Do(func() {
+				slog.Info("desktop: no system sound through ScreenCaptureKit, trying the loopback devices", "why", err)
+			})
 		}
 	}
 	if want != "" && len(sck) > 0 {
@@ -40,6 +46,9 @@ func platformAudioSources(ctx context.Context, ffmpeg string) ([]audioSource, st
 	}
 	return nil, why
 }
+
+// sckSkipped logs once why the ScreenCaptureKit sound is not used.
+var sckSkipped sync.Once
 
 // sckAudioName is the REMOHOP_DESKTOP_AUDIO_SOURCE value that picks the
 // ScreenCaptureKit sound.
