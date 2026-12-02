@@ -80,10 +80,10 @@ type hubItem struct {
 }
 
 // A hubProducer is the hub's capture: something that writes NV12 frames of
-// the hub's size at the rate it was started with. The first is ffmpeg with
-// a platform input (ffmpegProducer); ScreenCaptureKit on macOS and PipeWire
-// on Wayland are planned (docs/design/macos-screencapturekit.md,
-// docs/design/wayland-host.md).
+// the hub's size at the rate it was started with: ffmpeg with a platform
+// input (ffmpegProducer), or a Mutter screen cast on Wayland
+// (mutterProducer, docs/design/wayland-host.md). ScreenCaptureKit on macOS
+// is planned (docs/design/macos-screencapturekit.md).
 type hubProducer struct {
 	// name is the capture's name in errors ("ffmpeg").
 	name string
