@@ -82,6 +82,24 @@ no cgo.
 The output callbacks run on dispatch threads and call into Go through
 purego. They must be short: copy and hand off, never block on a session.
 
+Rules for the purego side:
+
+- **Callback slots.** Every method of a class registered with
+  `objc.RegisterClass` and every `objc.NewBlock` takes one of purego's
+  callback slots, which are limited and never freed. So `RemoHopSCKOutput`
+  is registered once per process, and the completion blocks
+  (`getShareableContent`, `startCapture`, `stopCapture`,
+  `updateConfiguration`) are made once and reused: they report to a Go
+  channel chosen by a request number, not by capturing a new closure. No
+  start, stop or update makes a new block. The spike starts and stops a
+  stream about 50 times in a loop to prove the count stays flat.
+- **Sample buffers.** A `CMSampleBuffer` is used only inside the callback:
+  the planes or the audio are copied out, then the base address is unlocked
+  and the retained block buffer from
+  `CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer` is released.
+  Nothing that was not retained in the callback is released, and no sample
+  buffer is kept after it returns.
+
 ### Picture: into the existing capture hub
 
 The hub already turns one capture into a pipe per session, with each
@@ -126,12 +144,12 @@ source. macOS reuses all of it:
   `CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer` gives the planes.
   The feed interleaves them into `loopbackOut` (48 kHz stereo f32le). Other
   layouts go through the existing `pcmConverter`.
-- Sound and picture are separate subscribers. When sound is wanted and no
-  picture capture runs (a viewer listening with video paused), the feed
-  starts its own SCK stream with a 2×2 picture at 1 fps and drops those
-  frames. When a picture capture runs, the feed adds an `.audio` output to
-  that stream (`updateConfiguration` with `capturesAudio`), so the Mac
-  captures once.
+- Sound always has its own SCK stream: a 2×2 picture at 1 fps, whose frames
+  are dropped, with `capturesAudio`. SCK allows several streams in one
+  process, so the picture stream never carries sound. Moving the `.audio`
+  output between streams when a picture starts or stops would be a seam
+  where sound drops or repeats; one stream per job has none, and the extra
+  stream costs almost nothing.
 - `excludesCurrentProcessAudio` keeps the host's own sounds out. The viewer's
   voice, if live talk is ever built, would be played by the host process and
   so be excluded too.
@@ -155,6 +173,8 @@ source. macOS reuses all of it:
 1. **purego and SCK** (spike, before anything else): a 10-second run on the
    owner's Mac.
    - A display stream at 60 fps plus audio, `CGO_ENABLED=0`.
+   - Start and stop the stream about 50 times in a loop: the purego
+     callback count must not grow (see the rules above).
    - Frames per second while a video plays.
    - The time from `CMSampleBuffer` to the copied `hubFrame`.
    - Audio buffer sizes and format.
@@ -170,8 +190,15 @@ source. macOS reuses all of it:
    Mac (macOS 27). An unattended Mac must not lose its picture to a dialog
    nobody sees. If SCK prompts and AVFoundation does not, phase 2 needs a
    different default for unattended hosts.
-4. **Login window and lock screen.** What SCK delivers there compared with
-   AVFoundation. The quick-support window and unattended service matter here.
+   The known fix is the `com.apple.developer.persistent-content-capture`
+   entitlement, which Apple grants on request to remote desktop (VNC-style)
+   apps and which avoids the re-confirmation. Requesting it from Apple is the
+   owner's decision; the spike only says whether it is needed.
+4. **Login window and lock screen.** SCK delivers nothing at the login
+   window, where no user session exists. The login window stays on the
+   current path (the unattended service's capture) and is out of scope here.
+   The lock screen inside a user session is measured: what SCK delivers
+   there compared with AVFoundation.
 5. **CPU and latency** versus avfoundation through `remohop desktop --bench`
    on the same Mac: capture time and end-to-end delay from the Stats.
 
@@ -219,3 +246,8 @@ use (`provided.go`: `ScreenSource`, `CodecSource`, `PushFrame`), extended
 with what a desktop host has and a phone does not: the zoomed-in region
 (`roi.go`), the pointer messages, several displays and input. That is the
 subject of the item 3 design.
+
+The compression session's output callback is a purego callback too, so the
+same rule holds: it is made once per process and finds its session through
+the `sourceFrameRefcon` or the session's refcon, never a new callback per
+session.
