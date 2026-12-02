@@ -7,12 +7,7 @@
   const SD = window.SD;
   const P = window.RemoHopPointer; // pointer.js, shared with the standalone viewer
   const A = window.RemoHopAudio;   // audio.js, likewise
-  // Not desynchronized (the low-latency canvas, added in 3029639 to save up
-  // to one display frame): in Chromium such a canvas bypasses the normal
-  // compositing, and whatever the page puts over the picture (the transfer
-  // box, the drop hint, the paused banner, a toast) flickers for as long
-  // as it is open. That costs more than the frame it saves.
-  const canvas = $('d-canvas'), g = canvas.getContext('2d', {alpha: false});
+  const canvas = $('d-canvas'), g = canvas.getContext('2d', {alpha: false, desynchronized: true});
   // Wall-clock microseconds, the clock the gateway stamps capture times
   // with. performance.timeOrigin + performance.now() is not that clock: the
   // monotonic clock stops while the device sleeps or the app is suspended
