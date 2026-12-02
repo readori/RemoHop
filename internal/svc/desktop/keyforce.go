@@ -154,6 +154,13 @@ type keyForcer struct {
 	quiet    bool
 	// dialErr is why the forcer could not reach its encoder, once broken.
 	dialErr atomic.Pointer[string]
+	// inband: there is no socket; the capture hub that feeds the encoder
+	// gives the frames timestamps of the parity the key frames need
+	// (mkvpipe.go), asking frameParity for each. odd and lastKey belong to
+	// that writer.
+	inband  bool
+	odd     bool
+	lastKey time.Time
 	// remove, if set, replaces removeKFDir at close (tests).
 	remove func(dir string) error
 }
@@ -420,14 +427,57 @@ func newKeyForcerFor(ffmpeg string) (*keyForcer, error) {
 	return m[kind]()
 }
 
+// newInbandKeyForcer prepares a forcer for an encoder that reads the capture
+// hub's Matroska stream, whose timestamps carry the requests: no socket, no
+// zmq filter (mkvpipe.go). It cannot change a region or anything else; the
+// crop of a region then takes a restart (roi.go).
+func newInbandKeyForcer() *keyForcer {
+	return &keyForcer{inband: true, want: make(chan struct{}, 1), stop: make(chan struct{})}
+}
+
 // filters is the head of the encoder's filter chain.
 func (k *keyForcer) filters() string {
+	if k.inband {
+		// The stream's own timestamps are milliseconds already.
+		return "settb=1/1000"
+	}
 	return "zmq=b=" + filterEscape(k.addr) + ",settb=1/1000," + kfFilterName + "=expr=" + kfPTS(false)
 }
 
 // start connects to the encoder in the background and then sends a command
-// for every request.
-func (k *keyForcer) start() { go k.run() }
+// for every request. An in-band forcer has nothing to connect to.
+func (k *keyForcer) start() {
+	if k.inband {
+		k.connected.Store(true)
+		return
+	}
+	go k.run()
+}
+
+// kfWay names how kf gets key frames, for the log.
+func kfWay(kf *keyForcer) string {
+	switch {
+	case kf == nil:
+		return "restart"
+	case kf.inband:
+		return "timestamps"
+	}
+	return "zmq " + kf.network
+}
+
+// frameParity is, for an in-band forcer, the parity of the next frame's
+// timestamp: it flips when a key frame was asked for (and keyForceGap has
+// passed since the last), and that frame is then a forced key frame, as
+// when the zmq filter takes a command. Called by the one goroutine that
+// writes the encoder's frames.
+func (k *keyForcer) frameParity(now time.Time) bool {
+	if n := k.asked.Load(); n > k.appliedSeq.Load() && now.Sub(k.lastKey) >= keyForceGap {
+		k.odd, k.lastKey = !k.odd, now
+		k.appliedAt.Store(now.UnixNano())
+		k.appliedSeq.Store(n)
+	}
+	return k.odd
+}
 
 // request asks for a key frame and returns the request's number (see
 // applied); requests made while one is on its way come to one.

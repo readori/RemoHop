@@ -141,7 +141,7 @@ func TestCaptureHubColors(t *testing.T) {
 	}
 	defer release()
 	defer r.Close()
-	args := append([]string{"-hide_banner", "-loglevel", "error"}, hubInput(w, h, 10)...)
+	args := append([]string{"-hide_banner", "-loglevel", "error"}, hubInput(w, h, 10, false)...)
 	args = append(args, "-frames:v", "3", "-vf", yuvSource(hubColor)+",scale=w=32:h=24:flags=bilinear"+colorFull.scaleOpts()+",format=yuv420p",
 		"-c:v", "libx264", "-qp", "0")
 	args = append(args, colorFull.encArgs()...)

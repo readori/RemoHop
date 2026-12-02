@@ -233,7 +233,7 @@ func TestStallFedEncoderFallsBack(t *testing.T) {
 	newSession := func() *hostSession {
 		h := &hostSession{ctx: context.Background(), ffmpeg: ffmpeg, enc: qsv, fps: 60, bitrate: 20_000_000, opts: Options{FPS: 60, Scale: 1}}
 		h.spec = captureSpec{width: 1920, height: 1080, backend: "console-session helper (GDI)", displays: []DisplayInfo{{Width: 1920, Height: 1080}},
-			attach: func(int, bool) (*os.File, func(), func() (int64, error), error) {
+			attach: func(int, bool, *keyForcer) (*os.File, func(), func() (int64, error), error) {
 				return nil, nil, nil, errors.New("unused")
 			}}
 		return h

@@ -587,9 +587,12 @@ type hostSession struct {
 	// forceSeq of its forcer), kfArgs the forcer of the encoder whose
 	// arguments are being built.
 	kfOK, kfOff bool
-	forceAsked  time.Time
-	forceSeq    int64
-	kfArgs      *keyForcer
+	// kfInband: no zmq filter, but the capture can carry key frames in its
+	// timestamps (captureSpec.inbandKeys, mkvpipe.go).
+	kfInband   bool
+	forceAsked time.Time
+	forceSeq   int64
+	kfArgs     *keyForcer
 	// encStatsOK: ffmpeg reports when frames go into the encoder
 	// (encstats.go).
 	encStatsOK bool
@@ -721,6 +724,7 @@ func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff bo
 	h.enc = preferGPUChain(ctx, ffmpeg, spec, h.enc, req)
 	h.updateTenBit(ctx)
 	h.kfOK = !forceKeyOff() && keyForceWorks(ctx, ffmpeg)
+	h.kfInband = !forceKeyOff() && !h.kfOK && spec.inbandKeys
 	h.encStatsOK = encStatsWorks(ctx, ffmpeg)
 	h.ctx, h.cancel = context.WithCancel(ctx)
 	h.bitrate = h.targetBitrate()
@@ -1066,10 +1070,14 @@ func (h *hostSession) startEncoder() error {
 	}
 	var kf *keyForcer
 	if h.kfUsable() {
-		var err error
-		if kf, err = newKeyForcerFor(h.ffmpeg); err != nil {
-			slog.Debug("desktop: no key frames on demand for this encoder", "err", err)
-			kf = nil
+		if h.kfOK {
+			var err error
+			if kf, err = newKeyForcerFor(h.ffmpeg); err != nil {
+				slog.Debug("desktop: no key frames on demand for this encoder", "err", err)
+				kf = nil
+			}
+		} else if h.spec.inbandKeys {
+			kf = newInbandKeyForcer()
 		}
 	}
 	closeKF := func() {
@@ -1079,6 +1087,13 @@ func (h *hostSession) startEncoder() error {
 	}
 	h.kfArgs = kf
 	args, spec, err := h.ffmpegArgs()
+	if err == nil && kf != nil && kf.inband && !spec.inbandKeys {
+		// The screen is captured another way now: no timestamps of ours,
+		// so no key frames through them.
+		kf.close()
+		kf, h.kfArgs = nil, nil
+		args, spec, err = h.ffmpegArgs()
+	}
 	h.kfArgs = nil
 	if err != nil {
 		closeKF()
@@ -1118,7 +1133,7 @@ func (h *hostSession) startEncoder() error {
 		cmd.Env = h.spec.env
 		if spec.attach != nil {
 			// The screen comes from a capture shared between sessions.
-			stdin, rel, f, err := spec.attach(h.fps, !h.cursorArgs)
+			stdin, rel, f, err := spec.attach(h.fps, !h.cursorArgs, kf)
 			if err != nil {
 				closeKF()
 				return err
@@ -1148,7 +1163,7 @@ func (h *hostSession) startEncoder() error {
 	p.region = h.roiArgs
 	// The crop in a CPU chain takes commands through the key frame
 	// socket (roi.go).
-	p.roiCmd = !p.region.whole() && kf != nil && !h.gpuChain && roiByCommand(h.enc)
+	p.roiCmd = !p.region.whole() && kf != nil && !kf.inband && !h.gpuChain && roiByCommand(h.enc)
 	p.cfg = encConfig{enc: h.enc, fps: h.fps, bitrate: h.bitrate, gpu: h.gpuChain, kf: kf != nil, noCursor: h.cursorArgs,
 		tenBit: h.tenBitArgs, altCapture: h.altCapture, backend: captureName(spec), roi: !p.region.whole()}
 	p.args, p.started, p.stallAfter = args, time.Now(), firstStall.get()
@@ -1170,7 +1185,7 @@ func (h *hostSession) startEncoder() error {
 	netQ, _ := h.pathQueue(now)
 	slog.Info("desktop: encoder started", "gen", p.gen, "encoder", h.enc.name, "capture", p.cfg.backend, "pointer", pointerText(p.cfg.noCursor),
 		"fps", h.fps, "bitrate", h.bitrate, "ten_bit", h.tenBitArgs, "gpu_chain", p.gpu, "path", h.pathSpeed(), "overlap", overlap,
-		"key_frames_on_demand", kf != nil, "region", regionText(p.region), "reason", h.lastWhy,
+		"key_frames_on_demand", kf != nil, "key_frames_by", kfWay(kf), "region", regionText(p.region), "reason", h.lastWhy,
 		"restarts_before", h.restarts, "since_last", sinceText(now, prevStart), "ack_ms", h.acks.srtt.Milliseconds(), "ack_floor_ms", h.acks.floor(now).Milliseconds(),
 		"path_queue_ms", netQ.Milliseconds(), "capture_ms", int(h.captureEW), "encode_ms", int(h.encodeEW),
 		"fps_ceiling", h.fpsCeil, "fps_fails", h.fpsFails, "bitrate_ceiling", h.ceilBitrate, "next_probe_wait", h.recoverWait(now))
@@ -2182,7 +2197,7 @@ func kfIgnoredFrames(fps int) uint64 { return uint64(max(12, fps/4)) }
 // kfUsable reports whether the next encoder is to run with the filters for
 // key frames on demand.
 func (h *hostSession) kfUsable() bool {
-	if !h.kfOK || h.kfOff {
+	if !(h.kfOK || h.kfInband) || h.kfOff {
 		return false
 	}
 	_, refused := kfRefused.Load(kfRefusedKey(h.ffmpeg, h.enc.name))

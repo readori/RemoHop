@@ -120,7 +120,7 @@ func unattendedCapture(display, fps int, compat bool) (spec captureSpec, ok bool
 			return captureStats{fps: c.FPS(), changedFPS: float64(c.Frames) / c.Window, grabMS: c.GrabMS,
 				pipeMS: c.IPCMS + c.FeedMS, dropped: c.Dropped}, true
 		},
-		attach: func(fps int, cursor bool) (*os.File, func(), func() (int64, error), error) {
+		attach: func(fps int, cursor bool, _ *keyForcer) (*os.File, func(), func() (int64, error), error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 			defer cancel()
 			st, err := unattended.OpenStream(ctx, r, fps, cursor)

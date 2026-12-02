@@ -82,15 +82,27 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 	// needs it in the picture (see capture_hub.go).
 	if w, h := spec.width&^1, spec.height&^1; w > 0 && h > 0 && os.Getenv("REMOHOP_MAC_DIRECT_CAPTURE") != "1" {
 		key := fmt.Sprintf("avfoundation:%d", idx)
-		spec.input = hubInput(w, h, fps)
+		// As Matroska where this ffmpeg reads it (every ordinary build
+		// does): the frames then carry the hub's timestamps, and with them
+		// key frames on demand without the zmq filter, which the ffmpeg
+		// RemoHop installs on macOS lacks (mkvpipe.go).
+		mkv := false
+		if ff, err := ffmpegPath(); err == nil {
+			mkv = ffmpegHasDemuxer(ff, "matroska")
+		}
+		spec.input = hubInput(w, h, fps, mkv)
 		spec.noCursor = spec.input
 		spec.filter = yuvSource(hubColor)
-		spec.attach = func(fps int, cursor bool) (*os.File, func(), func() (int64, error), error) {
+		spec.inbandKeys = mkv
+		spec.attach = func(fps int, cursor bool, kf *keyForcer) (*os.File, func(), func() (int64, error), error) {
 			ffmpeg, err := ffmpegPath()
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			r, release, err := attachCapture(key, ffmpeg, device, nil, w, h, fps, cursor)
+			if kf != nil && !kf.inband {
+				kf = nil // a zmq forcer: its socket does the work
+			}
+			r, release, err := attachCaptureAs(key, ffmpeg, device, nil, w, h, fps, cursor, hubOut{mkv: mkv, kf: kf})
 			return r, release, nil, err
 		}
 		spec.cursorShown = func() bool { return hubShowsCursor(key) }
