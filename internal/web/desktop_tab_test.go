@@ -841,3 +841,58 @@ func TestDesktopTabViewOnlyBar(t *testing.T) {
 		t.Errorf("view only by the user's choice: %+v", c)
 	}
 }
+
+// The Privacy button (docs/design/privacy-mode.md): offered only by a host
+// whose hello sets privacy, to a session with input; it sends the switch,
+// follows the answer and each hello's privacy_on, stays while privacy mode
+// is on even in view only, and says why when the host refuses.
+func TestDesktopTabPrivacy(t *testing.T) {
+	j := runDesktopScript(t, "desktop_privacy.js")
+	type look struct {
+		Shown, Pressed, Disabled bool
+		Text, Toast              string
+		Sent                     []struct {
+			Type string
+			On   bool
+		}
+	}
+	var res struct {
+		Fatal                                                                   string
+		Errors                                                                  []string
+		Older, Offered, Asking, On, ViewOnlyOn, ViewOnlyOff, FromHello, Refused look
+		NoInput                                                                 look
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
+		t.Fatalf("result %s: %v", j, err)
+	}
+	if res.Fatal != "" || len(res.Errors) > 0 {
+		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
+	}
+	if res.Older.Shown {
+		t.Errorf("offered by a host that did not say it can: %+v", res.Older)
+	}
+	if o := res.Offered; !o.Shown || o.Pressed || o.Disabled || o.Text != "d.privacy" {
+		t.Errorf("offered: %+v", o)
+	}
+	if a := res.Asking; len(a.Sent) != 1 || !a.Sent[0].On || !a.Disabled {
+		t.Errorf("switching on: %+v", a)
+	}
+	if o := res.On; !o.Shown || !o.Pressed || o.Disabled || o.Text != "d.privacy.on" || !strings.Contains(o.Toast, "d.privacy.covered") {
+		t.Errorf("on: %+v", o)
+	}
+	if v := res.ViewOnlyOn; !v.Shown || !v.Pressed {
+		t.Errorf("view only with privacy on: the switch must stay to take it down: %+v", v)
+	}
+	if v := res.ViewOnlyOff; v.Shown || v.Pressed || len(v.Sent) != 2 || v.Sent[1].On {
+		t.Errorf("switched off in view only: %+v", v)
+	}
+	if f := res.FromHello; !f.Shown || !f.Pressed {
+		t.Errorf("hello with privacy_on: %+v", f)
+	}
+	if r := res.Refused; r.Pressed || r.Disabled || !strings.Contains(r.Toast, "d.privacy.fail") || !strings.Contains(r.Toast, "cannot hide the cover") {
+		t.Errorf("refused: %+v", r)
+	}
+	if n := res.NoInput; n.Shown || n.Pressed {
+		t.Errorf("without input: %+v", n)
+	}
+}

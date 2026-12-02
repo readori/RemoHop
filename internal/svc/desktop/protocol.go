@@ -32,8 +32,8 @@ import (
 //	  'E' JSON {"error"}   fatal error; the host closes the stream after it
 //	client -> host: wire JSON messages (Control)
 //	  ack, keyframe, behind, config, ping, cursor, decode_error, roi,
-//	  input events, and the host controls type, lock, block_input and
-//	  blackout
+//	  input events, and the host controls type, lock, block_input,
+//	  blackout and privacy (only to a host whose Hello sets Privacy)
 //
 // A request with Probe set is answered with one 'I' frame (JSON HostInfo)
 // and nothing is captured.
@@ -376,6 +376,10 @@ const (
 	ControlBlockInput = "block_input"  // disable the physical keyboard and mouse
 	ControlBlackout   = "blackout"     // hide the physical screen
 	ControlCtrlAltDel = "ctrl_alt_del" // the secure attention sequence
+	// ControlPrivacy is privacy mode: a cover on the physical screen that
+	// the capture does not see, with local input blocked where the host
+	// can (docs/design/privacy-mode.md).
+	ControlPrivacy = "privacy"
 	// ControlAllMonitors is the all-monitors view (DisplayAll).
 	ControlAllMonitors = "all_monitors"
 )
@@ -474,6 +478,13 @@ type Hello struct {
 	// or CaptureCompatible. Such a host takes Config.Capture; older hosts
 	// and hosts without a choice leave it empty.
 	CaptureMode string `json:"capture_mode,omitempty"`
+	// Privacy says the host takes the "privacy" control on this session
+	// (privacy mode; it is false whenever Unsupported names it). Older
+	// hosts never set it. PrivacyOn says the cover is up for this session;
+	// a host that drops it on its own (the owner switched input off) says
+	// so in the Hello that follows.
+	Privacy   bool `json:"privacy,omitempty"`
+	PrivacyOn bool `json:"privacy_on,omitempty"`
 	// Region, when set, is the part of the screen the frames after this
 	// Hello show, in host screen pixels: that part scaled to Width x
 	// Height. nil means the whole screen.
@@ -662,7 +673,7 @@ type Control struct {
 
 	// host controls
 	Text string `json:"text,omitempty"` // type
-	On   bool   `json:"on,omitempty"`   // block_input, blackout
+	On   bool   `json:"on,omitempty"`   // block_input, blackout, privacy
 
 	// input; see InputEvent
 	X      float64 `json:"x,omitempty"`
@@ -705,6 +716,7 @@ const (
 	ctlLock       = ControlLock
 	ctlBlockInput = ControlBlockInput
 	ctlBlackout   = ControlBlackout
+	ctlPrivacy    = ControlPrivacy
 )
 
 // maxTypeText bounds the text of one "type" control, in bytes.

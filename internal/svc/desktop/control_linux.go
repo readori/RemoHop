@@ -90,3 +90,10 @@ func logindSession(ctx context.Context, loginctl string, spec captureSpec) strin
 	}
 	return ""
 }
+
+// platformPrivacy: no privacy mode on Linux hosts, for the reasons blackout
+// and block input give (docs/design/privacy-mode.md).
+func platformPrivacy() (func() (func(), error), string) {
+	return nil, "not supported on Linux hosts: whatever covers the physical screen is also what gets captured, " +
+		"and blocking the local keyboard and mouse would also block the viewer's own input"
+}

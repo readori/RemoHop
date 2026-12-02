@@ -505,6 +505,10 @@ type hostSession struct {
 	hostOff bool   // the owner switched input off
 	// viewOnly is what the client asked for when it opened the session.
 	viewOnly bool
+	// privacyEnded is set, under injMu, once the session's teardown has
+	// released its privacy cover: a "privacy" control that readControl
+	// still delivers after that must not put it up again.
+	privacyEnded bool
 	// inputOff mirrors hostOff without the lock, so that text being
 	// typed stops between characters when input is switched off.
 	inputOff atomic.Bool
@@ -863,6 +867,9 @@ func (h *hostSession) setHostInput(allowed bool) {
 		if h.inErr == "" || changed {
 			h.inErr = inputRefusal(h.opts0(), true)
 		}
+		// Privacy mode needs control of the host: without input it
+		// ends, and the Hello that announces the change says so.
+		privacy.release(h)
 	}
 	h.injMu.Unlock()
 	if changed {
@@ -1509,6 +1516,9 @@ func (h *hostSession) run() error {
 			h.inj.close()
 			h.inj = nil
 		}
+		// However the session ends, a cover it put up comes down.
+		h.privacyEnded = true
+		privacy.release(h)
 		h.injMu.Unlock()
 	}()
 	if err := h.startEncoder(); err != nil {
@@ -1926,12 +1936,13 @@ func (h *hostSession) sendHello() bool {
 	h.injMu.Lock()
 	input, inErr := h.inj != nil, h.inErr
 	h.injMu.Unlock()
+	unsupported := unsupportedControls(inErr)
 	hello := Hello{
 		FPS: h.fps, Bitrate: h.bitrate, Encoder: h.enc.name, Hardware: h.enc.hw,
 		ScreenWidth: h.spec.width, ScreenHeight: h.spec.height,
 		Input: input, InputError: inErr, Warning: joinWarnings(h.spec.warning, h.enc.warning, h.encWarn, h.limitWarn, h.stallWarn),
 		Display: h.opts.Display, Displays: h.spec.displays, AllDisplays: h.spec.all,
-		Unsupported: unsupportedControls(inErr),
+		Unsupported: unsupported,
 		Generation:  h.wireGen(),
 		Relative:    true,
 		Cursor:      h.proc != nil && h.proc.noCursor,
@@ -1941,6 +1952,8 @@ func (h *hostSession) sendHello() bool {
 		Transport:       h.transport(),
 		ROI:             h.roiOffered(),
 		CaptureMode:     h.captureMode(),
+		Privacy:         unsupported[ControlPrivacy] == "",
+		PrivacyOn:       privacy.holds(h),
 	}
 	var region Region
 	if h.proc != nil {
@@ -2882,7 +2895,7 @@ func (h *hostSession) readControl() {
 				}
 			}
 			h.injMu.Unlock()
-		case c.Type == ctlType || c.Type == ctlLock || c.Type == ctlBlockInput || c.Type == ctlBlackout:
+		case c.Type == ctlType || c.Type == ctlLock || c.Type == ctlBlockInput || c.Type == ctlBlackout || c.Type == ctlPrivacy:
 			h.reply(c, h.hostControl(c))
 		default:
 			select {
@@ -2972,8 +2985,27 @@ func (h *hostSession) reply(c Control, err error) {
 // pointer and key events. All of them need the session to be allowed input:
 // a view-only client, or a host whose owner switched input off, gets none.
 func (h *hostSession) hostControl(c Control) error {
+	if c.Type == ctlPrivacy && !c.On {
+		// Taking the cover down is always allowed, whatever happened
+		// to the session's input meanwhile.
+		return privacy.set(h, false)
+	}
 	h.injMu.Lock()
 	reason := unsupportedControls(h.inErr)[c.Type]
+	if reason == "" && c.Type == ctlPrivacy {
+		// Under injMu, so that neither the owner switching input off
+		// (setHostInput) nor the session's teardown can slip between
+		// this check and the cover going up: both release the cover
+		// under the lock.
+		var err error
+		if h.privacyEnded {
+			err = errors.New("the session has ended")
+		} else {
+			err = privacy.set(h, true)
+		}
+		h.injMu.Unlock()
+		return err
+	}
 	h.injMu.Unlock()
 	if reason != "" {
 		return errors.New(reason)
@@ -3020,8 +3052,11 @@ func unsupportedControls(inputErr string) map[string]string {
 	if adjustControls != nil {
 		adjustControls(out)
 	}
+	if why := privacyUnsupported(); why != "" {
+		out[ControlPrivacy] = why
+	}
 	if inputErr != "" {
-		for _, k := range []string{ControlType, ControlLock, ControlCtrlAltDel, ControlBlockInput, ControlBlackout} {
+		for _, k := range []string{ControlType, ControlLock, ControlCtrlAltDel, ControlBlockInput, ControlBlackout, ControlPrivacy} {
 			if out[k] == "" {
 				out[k] = "input is off for this session: " + inputErr
 			}

@@ -33,3 +33,10 @@ func lockScreen(ctx context.Context, _ captureSpec) error {
 	}
 	return nil
 }
+
+// platformPrivacy: privacy mode on macOS needs a cover window that the
+// ScreenCaptureKit capture leaves out, which waits for the capture path to
+// move to ScreenCaptureKit (docs/design/privacy-mode.md).
+func platformPrivacy() (func() (func(), error), string) {
+	return nil, "not available on macOS hosts yet"
+}

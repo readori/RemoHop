@@ -1,0 +1,82 @@
+// Drives the Desktop tab's Privacy button in headless Chromium (Playwright),
+// against the stand-in gateway of runDesktopScript: it shows only for a
+// host whose hello sets privacy and a session with input, sends the switch,
+// follows the answer and the hello's privacy_on, stays while it is on even
+// in view only (to switch it off), and says why when the host refuses.
+// Prints "RESULT <json>".
+'use strict';
+const {chromium} = require('playwright');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function fakeDecoder() {
+  window.VideoDecoder = class {
+    constructor(init) { this.init = init; this.state = 'unconfigured'; this.decodeQueueSize = 0; }
+    static async isConfigSupported(config) { return {supported: true, config}; }
+    configure() { this.state = 'configured'; }
+    decode() {}
+    close() { this.state = 'closed'; }
+    reset() {} flush() { return Promise.resolve(); }
+  };
+}
+
+(async () => {
+  const browser = await chromium.launch({args: ['--no-sandbox']});
+  const page = await browser.newPage({viewport: {width: 1200, height: 800}});
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.addInitScript(fakeDecoder);
+  const out = {};
+  const deliver = m => page.evaluate(m => window.__wss[window.__wss.length - 1].onmessage({data: JSON.stringify(m)}), m);
+  const hello = extra => Object.assign({type: 'hello', input: true, codec: 'avc1.42001f', width: 320, height: 240, encoder: 'x'}, extra);
+  const look = () => page.evaluate(() => {
+    const b = document.getElementById('d-privacy'), t = document.getElementById('d-toast');
+    return {shown: !b.hidden, pressed: b.getAttribute('aria-pressed') === 'true', disabled: b.disabled, text: b.textContent,
+      toast: t.hidden ? '' : t.textContent,
+      sent: window.__sent.filter(m => m.type === 'privacy')};
+  });
+  try {
+    await page.goto(process.env.PAGE_URL);
+    await page.evaluate(() => window.SD.tabs.desktop.show('P'));
+    for (let i = 0; i < 100 && await page.evaluate(() => window.__wss.length) < 1; i++) await sleep(50);
+    await deliver(hello({}));
+    await sleep(100);
+    out.older = await look();
+    await deliver(hello({privacy: true}));
+    await sleep(100);
+    out.offered = await look();
+    await page.click('#d-privacy');
+    out.asking = await look();
+    await deliver({type: 'privacy', on: true});
+    await sleep(100);
+    out.on = await look();
+    // View only: the switch stays, to take the cover down.
+    await page.click('#d-viewonly');
+    await sleep(100);
+    out.viewOnlyOn = await look();
+    await page.click('#d-privacy');
+    await deliver({type: 'privacy', on: false});
+    await sleep(100);
+    out.viewOnlyOff = await look();
+    await page.click('#d-viewonly');
+    await sleep(100);
+    // A hello says the cover is up (a restart of the stream).
+    await deliver(hello({privacy: true, privacy_on: true}));
+    await sleep(100);
+    out.fromHello = await look();
+    // The host refuses.
+    await deliver(hello({privacy: true}));
+    await page.click('#d-privacy');
+    await deliver({type: 'privacy', on: true, error: 'cannot hide the cover'});
+    await sleep(100);
+    out.refused = await look();
+    // The owner switched input off: the host dropped privacy mode.
+    await deliver(hello({privacy: false, input: false, input_error: 'switched off'}));
+    await sleep(100);
+    out.noInput = await look();
+  } catch (e) {
+    out.fatal = String(e && e.stack || e);
+  }
+  out.errors = errors;
+  console.log('RESULT ' + JSON.stringify(out));
+  await browser.close();
+})();

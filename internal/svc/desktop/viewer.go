@@ -489,6 +489,9 @@ func (v *viewer) bridge(ws *websocket.Conn) {
 			case c.Type == ctlBlackout:
 				on := c.On
 				reply(c.ID, call(func(ctx context.Context) error { return sess.Blackout(ctx, on) }))
+			case c.Type == ctlPrivacy:
+				on := c.On
+				reply(c.ID, call(func(ctx context.Context) error { return sess.Privacy(ctx, on) }))
 			case c.Type == pageAudio:
 				on := c.On
 				reply(c.ID, func() (pageReply, error) { return ab.set(on) })
