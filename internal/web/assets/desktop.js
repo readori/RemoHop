@@ -378,6 +378,7 @@
     const ds = $('d-display'); ds.textContent = ''; ds.hidden = true;
     $('d-paused').hidden = true;
     au.wanted = false; stopSound();
+    forgetHostFiles();
     lockButtons(); tenBitOption(); captureOption();
     layout();
     g.fillStyle = '#000'; g.fillRect(0, 0, canvas.width, canvas.height);
@@ -403,6 +404,7 @@
       audioButtons();
     }
     else if (m.type === 'transport') { if (m.error) toast('d.transport.fail', {err: m.error}); }
+    else if (m.type === 'host_files') onHostFiles(m);
     else if (m.type === 'stats') {
       stats.host = m.host; stats.rtt = m.rtt_ms; stats.rt = m.realtime || null;
       // The host cannot capture its screen right now (Windows' secure
@@ -469,6 +471,7 @@
     stopWaiting(); reopens = 0;
     const prev = hello;
     hello = h;
+    hostFilesWanted(); // the gateway tells this page of files copied on the host
     roiHello(prev, h);
     hostInput = !!h.input;
     // A session opened view-only has no input from the host either; the
@@ -1215,6 +1218,14 @@
   const keyTargets = useKbd ? [canvas, kbd] : [canvas];
   const onKeyDown = e => {
     if (!inputOK()) return;
+    // The paste shortcut: the browser may go ahead (its paste event can
+    // bring files copied on this computer, see "Files" below), and the
+    // key waits for that until the event has run.
+    if (isPasteKey(e) && !e.repeat && e.code) {
+      e.stopPropagation();
+      holdPasteKey(e.code);
+      return;
+    }
     e.preventDefault(); e.stopPropagation();
     // The page's own shortcut, kept from the host: Ctrl+Alt+Shift+M locks
     // or releases the mouse.
@@ -1529,6 +1540,227 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && pseudoOn() && !keysHere()) pseudoFs(false); });
   document.addEventListener('fullscreenchange', () => SD.say($('d-fs'), document.fullscreenElement ? 'd.exitfs' : 'd.fs'));
 
+  // ---- Files: dropped on or pasted into the picture, and copied on the
+  // host (docs/design/desktop-file-transfer.md). Dropped files go to the
+  // host's Downloads folder; pasted ones to a staging folder on the host,
+  // then onto its clipboard as files. Both are the Files tab's uploads
+  // (xfer.js) and need the session's "file" feature; so does the offer of
+  // files copied on the host, which the gateway watches only while this
+  // tab shows.
+  const xf = {busy: false, holdCode: null};
+  // The paste shortcut: Ctrl+V, ⌘V or Shift+Insert.
+  function isPasteKey(e) {
+    if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'Insert') return true;
+    return (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyV' || String(e.key).toLowerCase() === 'v');
+  }
+  // holdPasteKey sends the key after the browser's paste event, unless
+  // that event took files (pastedFiles): then the host never sees it.
+  function holdPasteKey(code) {
+    xf.holdCode = code;
+    setTimeout(() => {
+      if (xf.holdCode !== code) return;
+      xf.holdCode = null;
+      pressed.add(code); send({type: 'key', code, down: true});
+    }, 0);
+  }
+  document.addEventListener('paste', e => {
+    if ($('panel-desktop').hidden || !keysHere()) return;
+    const snap = SD.xfer && e.clipboardData ? SD.xfer.snapshot(e.clipboardData) : null;
+    if (!snap || !snap.count) {
+      // Text: the shortcut goes to the host, which pastes its own
+      // clipboard, as before. Nothing goes into the keyboard field.
+      if (useKbd) e.preventDefault();
+      return;
+    }
+    e.preventDefault();
+    if (xf.holdCode) { swallowed.add(xf.holdCode); xf.holdCode = null; }
+    sendFiles(snap, 'paste');
+  });
+
+  // The drop: anything with files dragged over the picture shows where it
+  // goes; elsewhere on the tab a drop is refused, so the browser does not
+  // open the file instead.
+  const stageEl = $('d-stage'), dropHint = $('d-drop');
+  const hasFiles = e => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+  for (const ev of ['dragenter', 'dragover']) {
+    $('panel-desktop').addEventListener(ev, e => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      const on = stageEl.contains(e.target) && !!conn && !ended;
+      e.dataTransfer.dropEffect = on ? 'copy' : 'none';
+      dropHint.hidden = !on;
+    });
+  }
+  $('panel-desktop').addEventListener('dragleave', e => {
+    if (!e.relatedTarget || !stageEl.contains(e.relatedTarget)) dropHint.hidden = true;
+  });
+  $('panel-desktop').addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dropHint.hidden = true;
+    if (!stageEl.contains(e.target) || !conn || ended) return;
+    sendFiles(SD.xfer.snapshot(e.dataTransfer), 'drop');
+  });
+
+  // The transfer panel on the picture: rows, a line saying how it went,
+  // and its buttons.
+  function xferPanel(titleKey, vars) {
+    const box = $('d-xfer');
+    $('d-xferlist').textContent = ''; $('d-xferact').textContent = '';
+    SD.say($('d-xfertitle'), titleKey, vars);
+    SD.say($('d-xfermsg'), null); $('d-xfermsg').className = 'hint';
+    box.hidden = false;
+  }
+  function xferSay(key, vars, err) {
+    const p = $('d-xfermsg');
+    SD.say(p, key, vars); p.className = err ? 'err' : 'hint';
+  }
+  function xferButton(key, fn, primary) {
+    const b = document.createElement('button');
+    b.type = 'button'; if (primary) b.className = 'primary';
+    SD.say(b, key); b.addEventListener('click', fn);
+    $('d-xferact').appendChild(b);
+    return b;
+  }
+  $('d-xferclose').addEventListener('click', () => { $('d-xfer').hidden = true; canvas.focus(); });
+  const countOf = n => n === 1 ? {k: 'd.x.one'} : {k: 'd.x.many', v: {n}};
+
+  // A refusal of the file feature says so, with a way to ask for it.
+  const filesRefused = e => e && (e.code === 'feature_off' || e.code === 'access_refused' ||
+    (e.code === 'host_refused' && /feature "file"|files:|file service/.test(e.message || '')));
+  function offerFileAccess(c) {
+    const b = xferButton('d.x.askfiles', async () => {
+      b.disabled = true; SD.say(b, 'd.x.asking');
+      try {
+        await SD.api('POST', 'access', {c, features: ['file']});
+        if (c !== conn) return;
+        b.remove(); xferSay('d.x.allowed');
+        hostFilesWanted(true);
+      } catch (er) {
+        if (c !== conn) return;
+        b.disabled = false; SD.say(b, 'd.x.askfiles');
+        xferSay('d.x.askfailed', {msg: SD.errVar(er)}, true);
+      }
+    }, true);
+  }
+
+  // sendFiles sends what a drop or a paste (mode) carried.
+  async function sendFiles(snap, mode) {
+    const c = conn;
+    if (!c || !SD.xfer) return;
+    if (viewOnly) { toast('d.x.viewonly'); return; }
+    if (xf.busy) { toast('d.x.busy'); return; }
+    xf.busy = true;
+    xferPanel(mode === 'drop' ? 'd.x.title.drop' : 'd.x.title.paste');
+    xferSay('d.x.reading');
+    let dest = null, res = null;
+    try {
+      const got = await SD.xfer.walk(snap);
+      if (!got.files.length && !got.dirs.length) { xferSay('d.x.nothing'); return; }
+      dest = mode === 'drop' ? await SD.json('GET', 'files/dest', undefined, {c})
+        : await SD.json('POST', 'files/clip/stage', {c});
+      if (c !== conn) return;
+      if (mode === 'drop') SD.say($('d-xfertitle'), 'd.x.to', {dir: dest.dir});
+      xferSay('d.x.sending');
+      res = await SD.xfer.send({conn: c, dir: dest.dir, sep: dest.sep, files: got.files, dirs: got.dirs, list: $('d-xferlist')});
+      if (res.refused) throw res.refused;
+      if (c !== conn) return;
+      const extra = (res.failed ? 1 : 0) + (got.truncated ? 2 : 0);
+      if (mode === 'paste') {
+        if (!res.tops.length) { xferSay('d.x.nonesent', null, true); return; }
+        try { await SD.json('POST', 'files/clip/set', {c, paths: res.tops}); }
+        catch (er) {
+          if (c !== conn) return;
+          xferSay('d.x.noclip', {msg: SD.errVar(er), dir: dest.dir}, true);
+          xferButton('d.x.show', () => SD.openFiles && SD.openFiles(dest.dir));
+          return;
+        }
+        xferSay(['d.x.pasted', 'd.x.pasted.some', 'd.x.pasted.trunc', 'd.x.pasted.some'][extra], {n: countOf(res.tops.length), failed: res.failed}, extra > 0);
+      } else {
+        xferSay(['d.x.dropped', 'd.x.dropped.some', 'd.x.dropped.trunc', 'd.x.dropped.some'][extra], {dir: dest.dir, failed: res.failed}, extra > 0);
+        xferButton('d.x.show', () => SD.openFiles && SD.openFiles(dest.dir), true);
+      }
+    } catch (er) {
+      if (c !== conn) return;
+      if (filesRefused(er)) { xferSay('d.x.off', {msg: er.message || SD.errVar(er)}, true); offerFileAccess(c); }
+      else if (er && er.code === 'no_file_clipboard') xferSay('d.x.noclipboard', {msg: er.message}, true);
+      else xferSay('d.x.failed', {msg: SD.errVar(er)}, true);
+    } finally {
+      xf.busy = false;
+    }
+  }
+
+  // Files copied on the host: a toolbar button that opens their list.
+  // Nothing is downloaded until the user asks.
+  let hostFiles = [];
+  function hostFilesWanted(again) {
+    const on = !document.hidden && !$('panel-desktop').hidden && !!hello;
+    if (again) send({type: 'host_files', on: false});
+    send({type: 'host_files', on});
+  }
+  document.addEventListener('visibilitychange', () => { if (ws) hostFilesWanted(); });
+  function onHostFiles(m) {
+    if (m.error) { hostFiles = []; } // the session has no file feature, or the host cannot tell
+    else hostFiles = (m.files || []).slice(0, 1000);
+    const b = $('d-hostfiles');
+    b.hidden = !hostFiles.length;
+    if (hostFiles.length) SD.say(b, 'd.hf.btn', {n: hostFiles.length});
+    if (!hostFiles.length) closeHostFiles();
+    else if (!$('d-hf').hidden) renderHostFiles();
+  }
+  function forgetHostFiles() { hostFiles = []; $('d-hostfiles').hidden = true; closeHostFiles(); }
+  function closeHostFiles() { $('d-hf').hidden = true; $('d-hostfiles').setAttribute('aria-expanded', 'false'); }
+  function renderHostFiles() {
+    const ul = $('d-hflist');
+    ul.textContent = '';
+    for (const f of hostFiles) {
+      const li = document.createElement('li'), name = document.createElement('span');
+      name.className = 'hfname';
+      name.textContent = (f.dir ? '\u{1F4C1} ' : '') + f.name;
+      const size = document.createElement('span'); size.className = 'hint';
+      size.textContent = f.dir ? '' : SD.fmtSize(f.size);
+      const b = document.createElement('button'); b.type = 'button';
+      if (f.dir) { SD.say(b, 'd.x.show'); b.addEventListener('click', () => SD.openFiles && SD.openFiles(f.path)); }
+      else {
+        SD.say(b, 'd.hf.download'); SD.sayAttr(b, 'aria-label', 'd.hf.aria', {name: f.name});
+        b.addEventListener('click', () => downloadHost([f]));
+      }
+      li.append(name, size, b);
+      ul.appendChild(li);
+    }
+    $('d-hfall').hidden = hostFiles.filter(f => !f.dir).length < 2;
+  }
+  // downloadHost downloads files one after the other, each with its own
+  // single-use ticket (files/download, as the Files tab).
+  async function downloadHost(files) {
+    const c = conn;
+    SD.say($('d-hferr'), null);
+    for (const f of files) {
+      if (f.dir) continue;
+      try {
+        const t = await SD.ticket('dl');
+        if (c !== conn) return;
+        const a = document.createElement('a');
+        a.href = SD.url('files/download', {t, c, path: f.path}).toString();
+        a.download = '';
+        document.body.appendChild(a); a.click(); a.remove();
+        await new Promise(r => setTimeout(r, 300)); // browsers drop downloads started together
+      } catch (er) {
+        SD.say($('d-hferr'), filesRefused(er) ? 'd.x.off' : 'd.x.failed', {msg: SD.errVar(er)});
+        return;
+      }
+    }
+  }
+  $('d-hostfiles').addEventListener('click', () => {
+    const p = $('d-hf'), open = p.hidden;
+    if (open) { renderHostFiles(); SD.say($('d-hferr'), null); }
+    p.hidden = !open;
+    $('d-hostfiles').setAttribute('aria-expanded', String(open));
+  });
+  $('d-hfall').addEventListener('click', () => downloadHost(hostFiles));
+  $('d-hfclose').addEventListener('click', () => { closeHostFiles(); canvas.focus(); });
+  $('d-hfdismiss').addEventListener('click', () => { forgetHostFiles(); canvas.focus(); });
+
   SD.tabs.desktop = {
     show(c) {
       conn = c;
@@ -1551,6 +1783,7 @@
       au.wanted = false; audioButtons(); // another host: its sound only if asked for
       const ds = $('d-display'); ds.textContent = ''; ds.hidden = true;
       $('d-paused').hidden = true;
+      forgetHostFiles(); $('d-xfer').hidden = true; $('d-drop').hidden = true;
       if (pseudoOn()) pseudoFs(false);
       // Another host: its own picture, not zoomed.
       if (shown) { shown.close(); shown = null; }

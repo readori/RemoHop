@@ -133,36 +133,10 @@
     running = false;
     await list(dir);
   }
+  // The upload row is xfer.js's, shared with the Desktop tab's drop and
+  // paste.
   function upload(f, overwrite) {
-    return new Promise(resolve => {
-      const li = document.createElement('li');
-      const t = document.createElement('div'); SD.say(t, 'f.up.item', {name: f.name, size: SD.fmtSize(f.size)});
-      const p = document.createElement('progress'); p.max = Math.max(1, f.size); p.value = 0;
-      SD.sayAttr(p, 'aria-label', 'f.up.aria', {name: f.name});
-      const s = document.createElement('div'); s.className = 'hint'; SD.say(s, 'f.up.running');
-      li.append(t, p, s); $('f-uploads').appendChild(li);
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', SD.url('files/upload', {c: conn, dir, name: f.name, overwrite: overwrite ? '1' : '0'}));
-      const h = SD.headers();
-      for (const k of Object.keys(h)) xhr.setRequestHeader(k, h[k]);
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-      xhr.upload.onprogress = ev => { p.value = ev.loaded; };
-      xhr.onload = () => {
-        let j = {}; try { j = JSON.parse(xhr.responseText); } catch (e) { /* ignore */ }
-        if (xhr.status === 200) {
-          p.value = p.max;
-          if (j.renamed) SD.say(s, 'f.up.renamed', {name: j.name}); else SD.say(s, 'f.up.done');
-        } else {
-          const er = j.error || {};
-          if (er.code === 'feature_off' || er.code === 'host_refused') SD.say(s, 'f.up.refused', {msg: er.message || xhr.statusText});
-          else SD.say(s, 'f.up.failed', {msg: er.code ? SD.errVar(er) : (er.message || xhr.statusText)});
-          s.className = 'err';
-        }
-        resolve();
-      };
-      xhr.onerror = () => { SD.say(s, 'f.up.neterr'); s.className = 'err'; resolve(); };
-      xhr.send(f);
-    });
+    return SD.xfer.uploadRow($('f-uploads'), {conn, dir, file: f, overwrite});
   }
 
   $('f-up').addEventListener('click', () => list($('f-up').dataset.parent));
@@ -180,11 +154,16 @@
   // Dates follow the page's language.
   addEventListener('remohop:lang', () => { if (entries.length) render(); });
 
+  // openAt: a folder another tab asks to show (the Desktop tab's "Show
+  // in Files"), listed when the tab shows next.
+  let openAt = null;
   SD.tabs.files = {
     show(c) {
       if (c !== conn) { conn = c; dir = ''; entries = []; render(); }
       conn = c;
+      if (openAt !== null) { dir = openAt; openAt = null; }
       list(dir);
     },
   };
+  SD.openFiles = path => { openAt = path; SD.showTab('files'); };
 })();
