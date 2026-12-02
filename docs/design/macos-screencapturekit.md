@@ -64,7 +64,7 @@ no cgo.
    - `pixelFormat`: `'420v'` (NV12, video range), which is what the hub
      delivers today (`hubColor`, limited range). `colorMatrix` set to the matrix
      `hubColor` uses, so sessions label the frames as now.
-   - `showsCursor`: the hub's current choice. a small `queueDepth` (3),
+   - `showsCursor`: the hub's current choice. A small `queueDepth` (3),
      so no frame waits behind older ones.
    - Sound: `capturesAudio = YES`, `sampleRate = 48000`, `channelCount = 2`,
      `excludesCurrentProcessAudio = YES` (macOS 13+).
