@@ -1,63 +1,122 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/readori/RemoHop/internal/auth"
 	"github.com/readori/RemoHop/internal/dial"
 	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/peer"
 	"github.com/readori/RemoHop/internal/wire"
 )
 
-// restartHost is the host side of the test sessions' restart service: the
-// real one needs a hostd session, and must never restart anything here.
+// restartHost is the host side of the test sessions' restart, pair and
+// ping services: the real ones need a hostd session, and the restart must
+// never restart anything here. A restart moves the host to a new boot
+// (unless stuck), as a computer that restarted.
 type restartHost struct {
 	refuse     atomic.Value // string: the code to refuse with, "" to accept
 	unattended atomic.Bool
+	temporary  atomic.Bool // the session logged in with the temporary password
+	noPairing  atomic.Bool
+	force      atomic.Bool
+	stuck      atomic.Bool // a restart leaves the boot as it was
+	outcome    atomic.Pointer[hostd.RestartOutcome]
 	restarts   atomic.Int32
+	pairs      atomic.Int32
+	forced     atomic.Bool // the last restart request agreed to force
+	boot       atomic.Value
+	id         atomic.Value
 }
 
 func (rh *restartHost) services() *peer.Registry {
+	rh.boot.Store("boot-1")
+	rh.id.Store("")
 	r := peer.HostServices.Wrapped(func(_ string, h peer.Handler) peer.Handler { return h })
 	r.Handle(hostd.ServiceRestart, func(_ context.Context, _ *peer.Conn, s peer.Stream, raw json.RawMessage) error {
 		var req struct {
-			Op string `json:"op"`
+			Op    string `json:"op"`
+			Force bool   `json:"force"`
 		}
 		json.Unmarshal(raw, &req)
 		if code, _ := rh.refuse.Load().(string); code != "" {
-			return wire.WriteJSON(s, hostd.RestartInfo{Code: code, Error: "refused by the test host"})
+			return wire.WriteJSON(s, hostd.RestartInfo{Code: code, Error: "refused by the test host", Hint: hintOf(code)})
 		}
-		in := hostd.RestartInfo{Supported: true, Unattended: rh.unattended.Load()}
+		in := hostd.RestartInfo{Supported: true, Unattended: rh.unattended.Load(), Force: rh.force.Load(),
+			Relogin: !rh.temporary.Load(), Boot: rh.boot.Load().(string)}
+		in.Pairable = !in.Relogin && !rh.noPairing.Load()
 		if req.Op == "restart" {
 			rh.restarts.Add(1)
-			in.OK, in.DelayMS = true, 5000
+			rh.forced.Store(req.Force)
+			in.OK, in.DelayMS, in.ID = true, 5000, fmt.Sprintf("restart-%d", rh.restarts.Load())
+			rh.id.Store(in.ID)
+			err := wire.WriteJSON(s, in)
+			if !rh.stuck.Load() {
+				rh.boot.Store("boot-2")
+			}
+			return err
 		}
 		return wire.WriteJSON(s, in)
+	})
+	r.Handle(hostd.ServicePair, func(_ context.Context, _ *peer.Conn, s peer.Stream, _ json.RawMessage) error {
+		rh.pairs.Add(1)
+		return wire.WriteJSON(s, hostd.Pairing{TokenID: "ab12", Token: testPairToken})
+	})
+	r.Handle(hostd.ServicePing, func(_ context.Context, _ *peer.Conn, s peer.Stream, _ json.RawMessage) error {
+		info := hostd.PingInfo{Boot: rh.boot.Load().(string), Restart: rh.outcome.Load()}
+		if err := wire.WriteJSON(s, info); err != nil {
+			return err
+		}
+		var buf [8]byte
+		for {
+			if _, err := io.ReadFull(s, buf[:]); err != nil {
+				return nil
+			}
+			if _, err := s.Write(buf[:]); err != nil {
+				return err
+			}
+		}
 	})
 	return r
 }
 
+func hintOf(code string) string {
+	if code == hostd.RestartNotPermitted {
+		return hostd.HintPolkit
+	}
+	return ""
+}
+
+var testPairToken = bytes.Repeat([]byte{7}, auth.TokenSize)
+
 // downDialer fails dials while the host is "down" (a count of attempts),
-// and records when each dial came.
+// and records when each dial came. After a restart of a host the session
+// logged in to with its temporary password (newPassword), that password
+// fails; the pairing the gateway made works.
 type downDialer struct {
 	*dialer
-	down    atomic.Int32
-	keyGone atomic.Bool // the host came back with another identity
-	mu      sync.Mutex
-	at      []time.Time
+	down        atomic.Int32
+	keyGone     atomic.Bool // the host came back with another identity
+	newPassword atomic.Bool
+	mu          sync.Mutex
+	at          []time.Time
+	reqs        []DialRequest
 }
 
 func (d *downDialer) dial(ctx context.Context, req DialRequest) (*peer.Conn, error) {
 	d.mu.Lock()
 	d.at = append(d.at, time.Now())
+	d.reqs = append(d.reqs, DialRequest{Target: req.Target, Password: req.Password, Pairing: req.Pairing})
 	d.mu.Unlock()
 	if d.keyGone.Load() {
 		return nil, fmt.Errorf("%w: the host presents another key", dial.ErrHostKeyChanged)
@@ -66,7 +125,21 @@ func (d *downDialer) dial(ctx context.Context, req DialRequest) (*peer.Conn, err
 		d.down.Add(-1)
 		return nil, errors.New("no answer from the host")
 	}
+	if req.Pairing != nil {
+		if !bytes.Equal(req.Pairing.Token, testPairToken) {
+			return nil, &auth.Error{Code: auth.CodeUnknownToken}
+		}
+		req.Pairing, req.Password = nil, "hostpw"
+	} else if d.newPassword.Load() && req.Password == "hostpw" {
+		return nil, &auth.Error{Code: auth.CodeAuthFailed}
+	}
 	return d.dialer.dial(ctx, req)
+}
+
+func (d *downDialer) lastReq() DialRequest {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.reqs[len(d.reqs)-1]
 }
 
 func (d *downDialer) dials() []time.Time {
@@ -99,11 +172,16 @@ func newRestartRig(t *testing.T, persistent bool, timing restartTiming) *restart
 
 func (r *restartRig) restart(t *testing.T) (int, restartView, *apiError) {
 	t.Helper()
+	return r.restartWith(t, false)
+}
+
+func (r *restartRig) restartWith(t *testing.T, force bool) (int, restartView, *apiError) {
+	t.Helper()
 	var j struct {
 		restartView
 		Error *apiError `json:"error"`
 	}
-	code := r.c.jsonCall("POST", "api/v1/restart", map[string]any{"c": r.key}, &j)
+	code := r.c.jsonCall("POST", "api/v1/restart", map[string]any{"c": r.key, "force": force}, &j)
 	return code, j.restartView, j.Error
 }
 
@@ -263,7 +341,7 @@ func TestRestartRefused(t *testing.T) {
 	} {
 		r.rh.refuse.Store(tc.code)
 		code, _, aerr := r.restart(t)
-		if code != tc.status || aerr == nil || aerr.Code != "restart_"+tc.code {
+		if code != tc.status || aerr == nil || aerr.Code != restartCode(tc.code, hintOf(tc.code)) {
 			t.Fatalf("refused with %s: %d %+v", tc.code, code, aerr)
 		}
 	}
@@ -286,7 +364,7 @@ func TestRestartInfo(t *testing.T) {
 	}
 	r.rh.refuse.Store(hostd.RestartNotPermitted)
 	var v restartView
-	if code := r.c.jsonCall("GET", "api/v1/restart?c="+r.key, nil, &v); code != 200 || v.Supported || v.Code != "restart_not_permitted" {
+	if code := r.c.jsonCall("GET", "api/v1/restart?c="+r.key, nil, &v); code != 200 || v.Supported || v.Code != "restart_not_permitted_polkit" {
 		t.Fatalf("info from a host that may not restart: %d %+v", code, v)
 	}
 	r.rh.refuse.Store(hostd.RestartNoControl)
@@ -356,4 +434,103 @@ func TestKeptPasswordForgotten(t *testing.T) {
 			t.Fatalf("connections after the timeout: %d", code)
 		}
 	})
+}
+
+// A session logged in with the host's temporary password: the host makes a
+// new one when it starts. The gateway pairs first (in memory) and logs in
+// with the pairing after the restart; the password goes.
+func TestRestartPairsForTemporaryPassword(t *testing.T) {
+	r := newRestartRig(t, false, quickRestart)
+	r.rh.temporary.Store(true)
+	var v restartView
+	if code := r.c.jsonCall("GET", "api/v1/restart?c="+r.key, nil, &v); code != 200 || !v.Relogin {
+		t.Fatalf("info: %d %+v", code, v)
+	}
+	code, rv, aerr := r.restart(t)
+	if code != http.StatusOK || !rv.Relogin {
+		t.Fatalf("restart: %d %+v %v", code, rv, aerr)
+	}
+	r.d.newPassword.Store(true)
+	if r.rh.pairs.Load() != 1 {
+		t.Fatalf("paired %d times before the restart, want 1", r.rh.pairs.Load())
+	}
+	if r.pooledOf(t).kept.holdsPassword() {
+		t.Fatal("the temporary password is still kept beside the pairing")
+	}
+	r.waitView(t, "connected", func(ci connInfo) bool { return ci.State == stateConnected })
+	if last := r.d.lastReq(); last.Pairing == nil || last.Password != "" {
+		t.Fatalf("the login after the restart was %+v, want the pairing", last)
+	}
+}
+
+// Without pairing, the temporary password is all the session has: the
+// dialog is told (relogin false), and the wait ends plainly when the host
+// answers with its new password, not as a bad password.
+func TestRestartNoRelogin(t *testing.T) {
+	r := newRestartRig(t, false, quickRestart)
+	r.rh.temporary.Store(true)
+	r.rh.noPairing.Store(true)
+	var v restartView
+	if code := r.c.jsonCall("GET", "api/v1/restart?c="+r.key, nil, &v); code != 200 || v.Relogin || !v.Supported {
+		t.Fatalf("info: %d %+v", code, v)
+	}
+	if code, rv, aerr := r.restart(t); code != http.StatusOK || rv.Relogin {
+		t.Fatalf("restart: %d %+v %v", code, rv, aerr)
+	}
+	r.d.newPassword.Store(true)
+	ci := r.waitView(t, "failed", func(ci connInfo) bool { return ci.State == stateFailed })
+	if ci.Error == nil || ci.Error.Code != "restart_no_relogin" {
+		t.Fatalf("after the host came back with a new password: %+v", ci)
+	}
+}
+
+// A host that answers on the same boot has not restarted: the session
+// keeps waiting (and gives up at the limit, not "back"); a failure the
+// host reports for this restart ends the wait at once, with its reason.
+func TestRestartSameBoot(t *testing.T) {
+	timing := restartTiming{first: 100 * time.Millisecond, every: 100 * time.Millisecond, jitter: 10 * time.Millisecond, limit: 900 * time.Millisecond}
+	r := newRestartRig(t, false, timing)
+	r.rh.stuck.Store(true)
+	if code, _, aerr := r.restart(t); code != http.StatusOK {
+		t.Fatalf("restart: %d %v", code, aerr)
+	}
+	for end := time.Now().Add(5 * time.Second); len(r.d.dials()) < 3 && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if ci, _ := r.view(t); ci.State == stateConnected || ci.State == stateFailed {
+		t.Fatalf("a login to the same boot counted as back: %+v", ci)
+	}
+	ci := r.waitView(t, "failed", func(ci connInfo) bool { return ci.State == stateFailed })
+	if ci.Error == nil || ci.Error.Code != "restart_timeout" {
+		t.Fatalf("same boot until the limit: %+v", ci)
+	}
+
+	r = newRestartRig(t, false, quickRestart)
+	r.rh.stuck.Store(true)
+	start := time.Now()
+	if code, _, aerr := r.restart(t); code != http.StatusOK {
+		t.Fatalf("restart: %d %v", code, aerr)
+	}
+	r.rh.outcome.Store(&hostd.RestartOutcome{ID: r.rh.id.Load().(string), Code: hostd.RestartNotPermitted, Hint: hostd.HintPolkit, Error: "polkit says no"})
+	ci = r.waitView(t, "failed", func(ci connInfo) bool { return ci.State == stateFailed })
+	if ci.Error == nil || ci.Error.Code != "restart_not_permitted_polkit" || !contains(ci.Error.Message, "polkit says no") {
+		t.Fatalf("a restart the host reports failed: %+v", ci)
+	}
+	if took := time.Since(start); took > quickRestart.limit/2 {
+		t.Fatalf("a failed restart was waited for %v", took)
+	}
+}
+
+// A forced restart (a locked Windows session) goes only with the user's
+// consent, which the page sends.
+func TestRestartForceConsent(t *testing.T) {
+	r := newRestartRig(t, false, quickRestart)
+	r.rh.force.Store(true)
+	var v restartView
+	if code := r.c.jsonCall("GET", "api/v1/restart?c="+r.key, nil, &v); code != 200 || !v.Force {
+		t.Fatalf("info: %d %+v", code, v)
+	}
+	if code, rv, aerr := r.restartWith(t, true); code != http.StatusOK || !rv.Force || !r.rh.forced.Load() {
+		t.Fatalf("restart with consent: %d %+v %v (forced %v)", code, rv, aerr, r.rh.forced.Load())
+	}
 }

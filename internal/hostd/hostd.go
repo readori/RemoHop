@@ -137,6 +137,10 @@ type Config struct {
 	Restarter    Restarter
 	RestartDelay time.Duration
 	OnRestart    func(RestartNotice)
+	// BootID, if set, replaces the name of the computer's boot that
+	// clients compare to tell that it restarted (PingInfo.Boot). Tests
+	// that stand a new host in for a restarted one set it.
+	BootID string
 
 	// PacketConn, if set, is used instead of opening a socket on Listen,
 	// and Locals replaces interface enumeration. Tests on a virtual
@@ -169,6 +173,7 @@ type Host struct {
 	policies policyCache
 	audit    *auditLog
 	restarts *restarts
+	bootID   string // names the computer's boot for clients (newBootID)
 	// The router port mapping, while Run runs (see startPortmap), and the
 	// public address the rendezvous server last saw the socket at. Read
 	// by the socket's Mapped hook, which must not take mu.
@@ -321,6 +326,10 @@ func New(cfg Config) (*Host, error) {
 	var err error
 	if h.identity, err = auth.LoadIdentity(dir); err != nil {
 		return nil, fmt.Errorf("identity: %w", err)
+	}
+	h.bootID = cfg.BootID
+	if h.bootID == "" {
+		h.bootID = newBootID(h.identity.Public())
 	}
 	h.audit = &auditLog{path: filepath.Join(dir, AuditFile)}
 	if cfg.Password != "" {

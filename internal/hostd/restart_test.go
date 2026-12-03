@@ -20,25 +20,37 @@ import (
 // may ever restart the machine it runs on.
 type fakeRestarter struct {
 	check      error
+	force      bool  // Check plans a forced restart (a locked Windows session)
+	fail       error // what Restart returns
 	unattended bool
 	calls      atomic.Int32
+	forced     atomic.Bool   // the plan Restart was given
 	done       chan struct{} // closed by the first Restart
 }
 
 func newFakeRestarter() *fakeRestarter { return &fakeRestarter{done: make(chan struct{})} }
 
-func (f *fakeRestarter) Check() error     { return f.check }
+func (f *fakeRestarter) Check(context.Context) (hostd.RestartPlan, error) {
+	return hostd.RestartPlan{Force: f.force}, f.check
+}
 func (f *fakeRestarter) Unattended() bool { return f.unattended }
-func (f *fakeRestarter) Restart() error {
+func (f *fakeRestarter) Restart(_ context.Context, plan hostd.RestartPlan) error {
+	f.forced.Store(plan.Force)
 	if f.calls.Add(1) == 1 {
 		close(f.done)
 	}
-	return nil
+	return f.fail
 }
 
 // runHost starts a host with its own lifetime: stop ends Run and returns
 // once it has returned.
 func runHost(t *testing.T, cfg hostd.Config) (h *hostd.Host, stop func()) {
+	h, stop, _ = runHostDir(t, cfg)
+	return h, stop
+}
+
+// runHostDir is runHost, also returning the host's directory.
+func runHostDir(t *testing.T, cfg hostd.Config) (h *hostd.Host, stop func(), dir string) {
 	t.Helper()
 	cfg.Dir, cfg.Listen, cfg.Locals = t.TempDir(), "127.0.0.1:0", noLocals
 	h, err := hostd.New(cfg)
@@ -59,7 +71,7 @@ func runHost(t *testing.T, cfg hostd.Config) (h *hostd.Host, stop func()) {
 		}
 	}
 	t.Cleanup(stop)
-	return h, stop
+	return h, stop, cfg.Dir
 }
 
 func restartCode(err error) string {
@@ -82,7 +94,7 @@ func TestRestartNeedsInput(t *testing.T) {
 	if _, err := hostd.QueryRestart(testCtx(t), conn); restartCode(err) != hostd.RestartNoControl {
 		t.Fatalf("query with input off: %v, want %s", err, hostd.RestartNoControl)
 	}
-	if _, err := hostd.Restart(testCtx(t), conn); restartCode(err) != hostd.RestartNoControl {
+	if _, err := hostd.Restart(testCtx(t), conn, false); restartCode(err) != hostd.RestartNoControl {
 		t.Fatalf("restart with input off: %v, want %s", err, hostd.RestartNoControl)
 	}
 	time.Sleep(50 * time.Millisecond) // well past the delay
@@ -114,7 +126,7 @@ func TestRestartLimitedSessionRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if _, err := hostd.Restart(testCtx(t), conn); restartCode(err) != hostd.RestartNoControl {
+	if _, err := hostd.Restart(testCtx(t), conn, false); restartCode(err) != hostd.RestartNoControl {
 		t.Fatalf("restart from a view-only session: %v, want %s", err, hostd.RestartNoControl)
 	}
 	if _, refused := errors.AsType[*peer.RemoteError](err); refused {
@@ -142,7 +154,7 @@ func TestRestartAnswersFirst(t *testing.T) {
 		t.Fatalf("query: %+v, %v", in, err)
 	}
 	asked := time.Now()
-	in, err = hostd.Restart(testCtx(t), conn)
+	in, err = hostd.Restart(testCtx(t), conn, false)
 	answered := time.Now()
 	if err != nil || !in.OK || in.DelayMS != int(delay/time.Millisecond) {
 		t.Fatalf("restart: %+v, %v", in, err)
@@ -159,7 +171,7 @@ func TestRestartAnswersFirst(t *testing.T) {
 		t.Fatal("no notice")
 	}
 	// A second request while the first is pending is busy.
-	if _, err := hostd.Restart(testCtx(t), conn); restartCode(err) != hostd.RestartBusy {
+	if _, err := hostd.Restart(testCtx(t), conn, false); restartCode(err) != hostd.RestartBusy {
 		t.Fatalf("second restart: %v, want %s", err, hostd.RestartBusy)
 	}
 	select {
@@ -177,13 +189,13 @@ func TestRestartAnswersFirst(t *testing.T) {
 
 func TestRestartDroppedWhenHostStops(t *testing.T) {
 	fake := newFakeRestarter()
-	h, stop := runHost(t, hostd.Config{Restarter: fake, RestartDelay: time.Hour})
+	h, stop, dir := runHostDir(t, hostd.Config{Restarter: fake, RestartDelay: time.Hour})
 	conn, err := dial.Dial(testCtx(t), h.Addr().String(), dial.Options{Dir: t.TempDir(), Password: h.Password(), Locals: noLocals})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if _, err := hostd.Restart(testCtx(t), conn); err != nil {
+	if _, err := hostd.Restart(testCtx(t), conn, false); err != nil {
 		t.Fatal(err)
 	}
 	// Run returns promptly although the restart is an hour away: the
@@ -197,6 +209,10 @@ func TestRestartDroppedWhenHostStops(t *testing.T) {
 	}
 	if fake.calls.Load() != 0 {
 		t.Fatal("a host that stopped restarted the computer anyway")
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, hostd.AuditFile))
+	if !bytes.Contains(raw, []byte(`"restart-canceled"`)) {
+		t.Fatalf("the dropped restart is not in the audit log:\n%s", raw)
 	}
 }
 
@@ -214,7 +230,7 @@ func TestRestartNotPermitted(t *testing.T) {
 	if err != nil || in.Supported || !in.Unattended || in.Code != hostd.RestartNotPermitted || in.Error != "no shutdown privilege" {
 		t.Fatalf("query: %+v, %v", in, err)
 	}
-	_, err = hostd.Restart(testCtx(t), conn)
+	_, err = hostd.Restart(testCtx(t), conn, false)
 	if restartCode(err) != hostd.RestartNotPermitted {
 		t.Fatalf("restart: %v, want %s", err, hostd.RestartNotPermitted)
 	}
@@ -236,7 +252,7 @@ func TestRestartAudited(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if _, err := hostd.Restart(testCtx(t), conn); err != nil {
+	if _, err := hostd.Restart(testCtx(t), conn, false); err != nil {
 		t.Fatal(err)
 	}
 	<-fake.done
@@ -246,5 +262,105 @@ func TestRestartAudited(t *testing.T) {
 	}
 	if bytes.Contains(raw, []byte(h.Password())) {
 		t.Fatal("the password is in the audit log")
+	}
+}
+
+// dialPassword logs in to h with its password.
+func dialPassword(t *testing.T, h *hostd.Host, dir string) *peer.Conn {
+	t.Helper()
+	conn, err := dial.Dial(testCtx(t), h.Addr().String(), dial.Options{Dir: dir, Password: h.Password(), Locals: noLocals})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+// A login with the temporary password does not survive the restart (the
+// host makes a new one when it starts): the host says so, and whether it
+// would pair the session instead. A pairing or a fixed password does.
+func TestRestartRelogin(t *testing.T) {
+	fake := newFakeRestarter()
+	h, _ := runHost(t, hostd.Config{Restarter: fake, RestartDelay: time.Hour})
+	clientDir := t.TempDir()
+	conn := dialPassword(t, h, clientDir)
+	in, err := hostd.QueryRestart(testCtx(t), conn)
+	if err != nil || in.Relogin || !in.Pairable {
+		t.Fatalf("temporary password: %+v, %v", in, err)
+	}
+	p, err := hostd.Pair(testCtx(t), conn, hostd.PairRequest{Name: "gateway"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paired, err := dial.Dial(testCtx(t), h.Addr().String(), dial.Options{Dir: clientDir, Pairing: p, Locals: noLocals})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer paired.Close()
+	if in, err := hostd.QueryRestart(testCtx(t), paired); err != nil || !in.Relogin || in.Pairable {
+		t.Fatalf("pairing: %+v, %v", in, err)
+	}
+
+	noPair, _ := runHost(t, hostd.Config{Restarter: newFakeRestarter(), NoPairing: true})
+	if in, err := hostd.QueryRestart(testCtx(t), dialPassword(t, noPair, t.TempDir())); err != nil || in.Relogin || in.Pairable {
+		t.Fatalf("temporary password, no pairing: %+v, %v", in, err)
+	}
+	fixed, _ := runHost(t, hostd.Config{Restarter: newFakeRestarter(), Password: "a fixed password for restarts"})
+	if in, err := hostd.QueryRestart(testCtx(t), dialPassword(t, fixed, t.TempDir())); err != nil || !in.Relogin {
+		t.Fatalf("fixed password: %+v, %v", in, err)
+	}
+}
+
+// A restart that would close applications without saving needs the
+// controller's consent, given after it saw the query say so.
+func TestRestartForceNeedsConsent(t *testing.T) {
+	fake := newFakeRestarter()
+	fake.force = true
+	h, _ := runHost(t, hostd.Config{Restarter: fake, RestartDelay: 10 * time.Millisecond})
+	conn := dialPassword(t, h, t.TempDir())
+	if in, err := hostd.QueryRestart(testCtx(t), conn); err != nil || !in.Force {
+		t.Fatalf("query: %+v, %v", in, err)
+	}
+	if _, err := hostd.Restart(testCtx(t), conn, false); restartCode(err) != hostd.RestartChanged {
+		t.Fatalf("forced restart without consent: %v, want %s", err, hostd.RestartChanged)
+	}
+	if in, err := hostd.Restart(testCtx(t), conn, true); err != nil || !in.Force {
+		t.Fatalf("forced restart with consent: %+v, %v", in, err)
+	}
+	<-fake.done
+	if !fake.forced.Load() {
+		t.Fatal("the confirmed forced plan did not reach the restarter")
+	}
+}
+
+// The boot ID is the same in the restart's answer and in the ping a
+// controller makes when it logs in again; a restart that failed after the
+// answer is told there, with its ID and reason.
+func TestRestartBootAndOutcome(t *testing.T) {
+	fake := newFakeRestarter()
+	fake.fail = &hostd.RestartError{Code: hostd.RestartNotPermitted, Hint: hostd.HintPolkit, Message: "polkit says no"}
+	h, _ := runHost(t, hostd.Config{Restarter: fake, RestartDelay: 10 * time.Millisecond})
+	conn := dialPassword(t, h, t.TempDir())
+	before, err := hostd.Ping(testCtx(t), conn, hostd.PingOptions{Count: 1})
+	if err != nil || before.Info.Boot == "" || before.Info.Restart != nil {
+		t.Fatalf("ping before: %+v, %v", before, err)
+	}
+	in, err := hostd.Restart(testCtx(t), conn, false)
+	if err != nil || in.Boot != before.Info.Boot || in.ID == "" {
+		t.Fatalf("restart: %+v, %v (boot before %q)", in, err, before.Info.Boot)
+	}
+	<-fake.done
+	var after *hostd.PingResult
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if after, err = hostd.Ping(testCtx(t), conn, hostd.PingOptions{Count: 1}); err == nil && after.Info.Restart != nil {
+			break
+		}
+	}
+	o := after.Info.Restart
+	if o == nil || o.ID != in.ID || o.Code != hostd.RestartNotPermitted || o.Hint != hostd.HintPolkit || o.Error != "polkit says no" {
+		t.Fatalf("outcome: %+v", o)
+	}
+	if after.Info.Boot != before.Info.Boot {
+		t.Fatal("the boot ID changed without a restart")
 	}
 }

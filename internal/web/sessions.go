@@ -59,6 +59,7 @@ type pooled struct {
 	// set once it was asked, so that a failed restart stays listed.
 	restartStart time.Time
 	restarted    bool
+	restartFor   restartWait
 
 	// guarded by the web session's mu
 	users int

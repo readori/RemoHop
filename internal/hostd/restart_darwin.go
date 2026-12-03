@@ -1,8 +1,8 @@
 package hostd
 
 import (
+	"context"
 	"os"
-	"os/exec"
 	"strings"
 )
 
@@ -15,32 +15,39 @@ func systemRestarter() Restarter { return macRestarter{root: os.Geteuid() == 0} 
 
 const automationHint = "macOS did not let RemoHop ask System Events to restart: allow it under System Settings > Privacy & Security > Automation"
 
-// Unattended: the LaunchDaemon (root) starts at boot; the app and a
-// LaunchAgent only once the user logs in.
-func (r macRestarter) Unattended() bool { return r.root }
+// Unattended: the LaunchDaemon `remohop service install --system` makes
+// (root, started by launchd with its com.remohop.* label) starts at boot;
+// the app, a LaunchAgent and sudo in a terminal only once someone logs in.
+func (r macRestarter) Unattended() bool {
+	return r.root && strings.HasPrefix(os.Getenv("XPC_SERVICE_NAME"), "com.remohop.")
+}
 
-func (r macRestarter) Check() error {
+func (r macRestarter) Check(context.Context) (RestartPlan, error) {
 	prog := "/usr/bin/osascript"
 	if r.root {
 		prog = "/sbin/shutdown"
 	}
-	if _, err := exec.LookPath(prog); err != nil {
-		return &RestartError{Code: RestartUnsupported, Message: prog + " is missing"}
+	if st, err := os.Stat(prog); err != nil || st.Mode()&0o111 == 0 {
+		return RestartPlan{}, &RestartError{Code: RestartUnsupported, Message: prog + " is missing"}
 	}
-	return nil
+	return RestartPlan{}, nil
 }
 
-func (r macRestarter) Restart() error {
+// Restart: osascript runs on ctx, so that a host stopping while macOS asks
+// the user for permission does not wait for the prompt; shutdown(8) runs
+// on its own.
+func (r macRestarter) Restart(ctx context.Context, _ RestartPlan) error {
 	if r.root {
-		_, err := runRestartCmd("/sbin/shutdown", "-r", "now")
+		_, err := runRestartCmd(context.Background(), "/sbin/shutdown", "-r", "now")
 		return err
 	}
 	// The first time, macOS may ask the user at the computer to allow
 	// this; an application that refuses to quit cancels the restart
-	// later, which nothing here sees.
-	out, err := runRestartCmd("/usr/bin/osascript", "-e", `tell application "System Events" to restart`)
+	// later, which nothing here sees (the controller finds the same boot
+	// when it logs in again).
+	out, err := runRestartCmd(ctx, "/usr/bin/osascript", "-e", `tell application "System Events" to restart`)
 	if err != nil && (strings.Contains(out, "-1743") || strings.Contains(out, "Not authorized")) {
-		return &RestartError{Code: RestartNotPermitted, Message: automationHint}
+		return &RestartError{Code: RestartNotPermitted, Hint: HintAutomation, Message: automationHint}
 	}
 	return err
 }

@@ -158,7 +158,8 @@ keys are listed with their current values.
 On a host, what connected clients may do (takes effect at once, also for
 sessions that are already connected):
   feature NAME on|off   NAME is shell, file, forward, clip, screen, input,
-                        info, vpn, serial or usb; all are on by default
+                        info, vpn, serial or usb; all are on by default;
+                        input also lets a client restart the computer
   ask on|off            password logins need approval at the host
   ask-paired on|off     with ask on, paired clients need approval too
   otp on|off            the temporary password is replaced after each use

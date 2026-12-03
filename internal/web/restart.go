@@ -5,11 +5,13 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/readori/RemoHop/internal/cli"
 	"github.com/readori/RemoHop/internal/hostd"
+	"github.com/readori/RemoHop/internal/peer"
 )
 
 // Restarting the host's computer (docs/design/restart-reconnect.md).
@@ -63,19 +65,42 @@ func restartErr(err error) *apiError {
 		if e.Code == hostd.RestartNoControl || e.Code == hostd.RestartNotPermitted {
 			status = http.StatusForbidden
 		}
-		return &apiError{Status: status, Code: "restart_" + e.Code, Message: cli.Sanitize(e.Message)}
+		return &apiError{Status: status, Code: restartCode(e.Code, e.Hint), Message: cli.Sanitize(e.Message)}
 	}
 	return classify(err)
 }
 
+// restartCode is the page's code for a host's restart code and hint:
+// restart_not_permitted_polkit, say, which the page explains in its own
+// words, with what to do about it.
+func restartCode(code, hint string) string {
+	if hint != "" {
+		return "restart_" + code + "_" + hint
+	}
+	return "restart_" + code
+}
+
 // restartView is what the page learns from a query or a restart.
+// Relogin: the session logs in again by itself after the restart (with its
+// pairing or key, a fixed password, or a pairing the gateway makes for
+// it); false when the host's temporary password, which changes, is all it
+// has. Force: open applications will be closed without saving.
 type restartView struct {
 	OK         bool   `json:"ok,omitempty"`
 	Supported  bool   `json:"supported"`
 	Unattended bool   `json:"unattended"`
+	Relogin    bool   `json:"relogin"`
+	Force      bool   `json:"force,omitempty"`
 	DelayMS    int    `json:"delay_ms,omitempty"`
 	Code       string `json:"code,omitempty"`
 	Message    string `json:"message,omitempty"`
+}
+
+// willRelogin reports whether p logs in again after the restart the host
+// described: its login lasts, or the gateway can pair it first (its own
+// login; the apps' Redial pairs by itself whenever the host lets it).
+func (p *pooled) willRelogin(in *hostd.RestartInfo) bool {
+	return in.Relogin || in.Pairable
 }
 
 // handleRestartInfo answers the console's question before it asks the
@@ -93,12 +118,12 @@ func (s *Server) handleRestartInfo(w http.ResponseWriter, r *http.Request, ws *w
 		writeErr(w, restartErr(err))
 		return
 	}
-	v := restartView{Supported: in.Supported, Unattended: in.Unattended}
+	v := restartView{Supported: in.Supported, Unattended: in.Unattended, Force: in.Force, Relogin: p.willRelogin(in)}
 	if !in.Supported {
-		v.Code, v.Message = "restart_"+in.Code, cli.Sanitize(in.Error)
+		v.Code, v.Message = restartCode(in.Code, in.Hint), cli.Sanitize(in.Error)
 	}
 	if p.relogin == nil {
-		v.Supported, v.Code, v.Message = false, "restart_no_relogin", "this session cannot log in again by itself"
+		v.Supported, v.Code, v.Message = false, "restart_cannot_relogin", "this session cannot log in again by itself"
 	}
 	writeJSON(w, http.StatusOK, v)
 }
@@ -108,6 +133,9 @@ func (s *Server) handleRestartInfo(w http.ResponseWriter, r *http.Request, ws *w
 func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request, ws *webSession) {
 	var req struct {
 		C string `json:"c"`
+		// Force: the user agreed that open applications may close
+		// without saving (the dialog said so).
+		Force bool `json:"force"`
 	}
 	if aerr := readJSON(w, r, &req, 4096); aerr != nil {
 		writeErr(w, aerr)
@@ -119,31 +147,72 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request, ws *webSe
 	}
 	defer release()
 	if p.relogin == nil {
-		writeErr(w, &apiError{Status: http.StatusConflict, Code: "restart_no_relogin",
+		writeErr(w, &apiError{Status: http.StatusConflict, Code: "restart_cannot_relogin",
 			Message: "this session cannot log in again by itself, so it would not come back after a restart"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	// Not cancelled with the request: once the host has accepted, the
+	// session must wait for it even if the browser went away meanwhile.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
 	conn := p.current()
-	in, err := hostd.Restart(ctx, conn)
+	q, err := hostd.QueryRestart(ctx, conn)
 	if err != nil {
 		writeErr(w, restartErr(err))
 		return
 	}
-	p.beginRestart(time.Now())
+	relogin := q.Relogin
+	if !relogin && q.Pairable {
+		// The temporary password the session logged in with is replaced
+		// when the host starts: pair now, in memory only, and log in
+		// with the pairing afterwards. The host does not ask its owner
+		// for this: the session already may control it.
+		relogin = p.pairForRestart(ctx, conn, s)
+	}
+	in, err := hostd.Restart(ctx, conn, req.Force)
+	if err != nil {
+		writeErr(w, restartErr(err))
+		return
+	}
+	p.beginRestart(time.Now(), in, relogin)
 	s.log.Info("web: the host is restarting its computer; waiting for it to come back", "target", p.key)
 	// The host goes in a few seconds; waiting for QUIC to notice would
 	// only delay the first attempt. keep() sees the state and waits.
 	conn.CloseWithReason("the host is restarting")
-	writeJSON(w, http.StatusOK, restartView{OK: true, Supported: true, Unattended: in.Unattended, DelayMS: in.DelayMS})
+	writeJSON(w, http.StatusOK, restartView{OK: true, Supported: true, Unattended: in.Unattended, Relogin: relogin,
+		Force: in.Force, DelayMS: in.DelayMS})
+}
+
+// pairForRestart asks the host for a pairing and keeps it, in memory, as
+// how the session logs in from now on; false when it could not.
+func (p *pooled) pairForRestart(ctx context.Context, conn *peer.Conn, s *Server) bool {
+	if p.kept == nil {
+		return true // the apps' Redial paired already where the host allows it
+	}
+	name, _ := os.Hostname()
+	pairing, err := hostd.Pair(ctx, conn, hostd.PairRequest{Name: "web gateway " + name + " (restart)"})
+	if err != nil {
+		s.log.Info("web: the host did not pair for the restart; its new password will be needed", "target", p.key, "err", err)
+		return false
+	}
+	p.kept.usePairing(pairing)
+	return true
+}
+
+// restartWait is what the session waits for after its restart: the boot
+// the host was on, the restart's ID (in the host's outcome), and whether
+// it can log in again by itself.
+type restartWait struct {
+	boot, id string
+	relogin  bool
 }
 
 // beginRestart puts the session into the restarting state.
-func (p *pooled) beginRestart(now time.Time) {
+func (p *pooled) beginRestart(now time.Time, in *hostd.RestartInfo, relogin bool) {
 	p.cmu.Lock()
 	defer p.cmu.Unlock()
 	p.restartStart, p.restarted = now, true
+	p.restartFor = restartWait{boot: in.Boot, id: in.ID, relogin: relogin}
 	p.info.State, p.info.Error, p.info.Retries = stateRestarting, nil, 0
 }
 
@@ -160,6 +229,9 @@ func (p *pooled) restarting() time.Time {
 // the session was ended meanwhile.
 func (s *Server) awaitRestart(p *pooled) bool {
 	start := p.restarting()
+	p.cmu.Lock()
+	want := p.restartFor
+	p.cmu.Unlock()
 	sched := s.restartTiming()
 	deadline := start.Add(sched.limit)
 	oldKey := p.snapshot().Fingerprint
@@ -246,6 +318,19 @@ func (s *Server) awaitRestart(p *pooled) bool {
 				return fail(&apiError{Status: http.StatusConflict, Code: "host_key_changed",
 					Message: "the host came back with a different identity (" + got + ", was " + oldKey + ")"}, try)
 			}
+			// Back means restarted: the same boot is the host before its
+			// restart (still under way, held up, or failed).
+			back, ae := s.restartedOn(conn, want)
+			if ae != nil {
+				conn.Close()
+				return fail(ae, try)
+			}
+			if !back {
+				conn.Close()
+				p.setState(stateRestarting, &apiError{Code: "restart_pending", Message: "the host answered, but has not restarted yet"}, try)
+				next = time.Now().Add(sched.every + rand.N(sched.jitter+1))
+				continue
+			}
 			p.install(conn)
 			p.cmu.Lock()
 			p.restartStart = time.Time{}
@@ -255,6 +340,11 @@ func (s *Server) awaitRestart(p *pooled) bool {
 			return true
 		}
 		ae := classify(err)
+		if !want.relogin && (ae.Code == "bad_password" || ae.Code == "password_required" || ae.Code == "saved_password_rejected") {
+			// The host is back, with a new temporary password.
+			return fail(&apiError{Status: http.StatusUnauthorized, Code: "restart_no_relogin",
+				Message: "the host is back, but it has a new password since it restarted; connect with the new one"}, try)
+		}
 		if permanent(err, ae) {
 			return fail(ae, try)
 		}
@@ -265,4 +355,28 @@ func (s *Server) awaitRestart(p *pooled) bool {
 		}
 		next = time.Now().Add(wait)
 	}
+}
+
+// restartedOn reports whether the host behind conn restarted since the
+// restart want describes: its boot ID changed. On the same boot, the
+// host's outcome for this restart, if it failed, ends the wait with its
+// reason.
+func (s *Server) restartedOn(conn *peer.Conn, want restartWait) (bool, *apiError) {
+	if want.boot == "" {
+		return true, nil // nothing to compare with
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
+	defer cancel()
+	r, err := hostd.Ping(ctx, conn, hostd.PingOptions{Count: 1})
+	if err != nil {
+		return false, nil // asked again at the next attempt
+	}
+	if r.Info.Boot != want.boot {
+		return true, nil
+	}
+	if o := r.Info.Restart; o != nil && want.id != "" && o.ID == want.id {
+		return false, &apiError{Status: http.StatusConflict, Code: restartCode(o.Code, o.Hint),
+			Message: "the computer did not restart: " + cli.Sanitize(o.Error)}
+	}
+	return false, nil
 }

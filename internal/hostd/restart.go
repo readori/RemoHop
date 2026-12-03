@@ -2,6 +2,9 @@ package hostd
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,14 +38,25 @@ const (
 	RestartNotPermitted = "not_permitted" // the host's account may not restart the computer
 	RestartUnsupported  = "unsupported"   // not on this system, or an older host
 	RestartBusy         = "busy"          // a restart is already scheduled
+	RestartChanged      = "changed"       // the computer locked or unlocked since the controller confirmed
 	RestartFailed       = "failed"        // anything else
 )
 
+// Hints name what an owner can do about not_permitted, so that the page can
+// say it in its own words (RestartError.Hint).
+const (
+	HintPolkit     = "polkit"     // Linux: a polkit rule must allow this user to reboot
+	HintAutomation = "automation" // macOS: allow RemoHop to control System Events
+	HintPrivilege  = "privilege"  // Windows: the account lacks the shutdown privilege
+)
+
 // RestartError is a refused or failed restart: Code is one of the Restart*
-// codes, Message the host's own words (English, cleaned).
+// codes, Message the host's own words (English, cleaned), Hint one of the
+// Hint* names or empty.
 type RestartError struct {
 	Code    string
 	Message string
+	Hint    string
 }
 
 func (e *RestartError) Error() string {
@@ -57,13 +71,34 @@ func (e *RestartError) Error() string {
 // no test can restart a machine.
 type Restarter interface {
 	// Check reports whether Restart can work here, as far as can be known
-	// before trying: nil, or a *RestartError (not_permitted, unsupported).
-	Check() error
+	// before trying, and how it would go: a *RestartError (not_permitted,
+	// unsupported) when it cannot. ctx bounds what it asks the system.
+	Check(ctx context.Context) (RestartPlan, error)
 	// Unattended reports whether the host starts again with the computer,
 	// without anyone logging in: it runs as a system service.
 	Unattended() bool
-	// Restart asks the system to restart the computer now.
-	Restart() error
+	// Restart asks the system to restart the computer now, as plan (from
+	// Check, confirmed by the controller) says. ctx bounds a program that
+	// may wait for a person (a macOS permission prompt); the restart
+	// itself is not cancelled with it.
+	Restart(ctx context.Context, plan RestartPlan) error
+}
+
+// RestartPlan is how a restart would go, for the controller to confirm.
+type RestartPlan struct {
+	// Force: open applications are closed without saving (Windows, when
+	// the session is locked: nobody can answer them, and Windows refuses
+	// a gentle restart then).
+	Force bool
+}
+
+// RestartOutcome is how the host's last restart went when it did not
+// happen: the controller, logged in again to the same boot, learns why.
+type RestartOutcome struct {
+	ID    string `json:"id"`
+	Code  string `json:"code"`
+	Error string `json:"error,omitempty"`
+	Hint  string `json:"hint,omitempty"`
 }
 
 // RestartNotice is what Config.OnRestart learns of a restart the host has
@@ -84,13 +119,31 @@ type RestartInfo struct {
 	Supported bool `json:"supported"`
 	// Unattended: the host comes back with the computer by itself (a
 	// system service). False: someone must log in and start the app.
-	Unattended bool   `json:"unattended"`
-	Code       string `json:"code,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Unattended bool `json:"unattended"`
+	// Force: open applications will be closed without saving.
+	Force bool `json:"force,omitempty"`
+	// Relogin: this session's login still works after the restart (a
+	// pairing, a key, a fixed password). False for the temporary or
+	// one-time password, which the host replaces when it starts.
+	// Pairable: the host would pair this session now (hostd.Pair), so that
+	// it can log in again with the pairing instead.
+	Relogin  bool `json:"relogin"`
+	Pairable bool `json:"pairable,omitempty"`
+	// Boot names the computer's current boot: it changes when the computer
+	// has restarted (PingInfo.Boot). ID names this restart, as the host's
+	// last restart outcome does (PingInfo.Restart).
+	Boot  string `json:"boot,omitempty"`
+	ID    string `json:"id,omitempty"`
+	Code  string `json:"code,omitempty"`
+	Error string `json:"error,omitempty"`
+	Hint  string `json:"hint,omitempty"`
 }
 
 type restartRequest struct {
 	Op string `json:"op"` // query | restart
+	// Force: the controller agreed that open applications may be closed
+	// without saving (it saw RestartInfo.Force).
+	Force bool `json:"force,omitempty"`
 }
 
 // restarts is a Host's restart machinery: what restarts the computer, how
@@ -107,6 +160,7 @@ type restarts struct {
 	ctx     context.Context // Run's, while it runs
 	cancel  context.CancelFunc
 	pending bool
+	last    *RestartOutcome // the last restart that did not happen
 	wg      sync.WaitGroup
 }
 
@@ -149,17 +203,44 @@ func (rs *restarts) end() {
 	rs.mu.Unlock()
 }
 
-// info answers a query.
-func (rs *restarts) info() RestartInfo {
-	in := RestartInfo{Supported: true, Unattended: rs.r.Unattended()}
-	if err := rs.r.Check(); err != nil {
+// info answers a query from session s.
+func (rs *restarts) info(ctx context.Context, s *Session) RestartInfo {
+	in := RestartInfo{Supported: true, Unattended: rs.r.Unattended(), Boot: s.host.bootID,
+		Relogin: s.Auth.Kind != auth.KindPassword || s.Auth.PasswordGen == 0}
+	in.Pairable = !in.Relogin && !s.host.cfg.NoPairing && s.grant == "" && s.Auth.Scope == ""
+	plan, err := rs.r.Check(ctx)
+	if err != nil {
 		in.Supported = false
-		in.Code, in.Error = codeOf(err), err.Error()
+		in.Code, in.Error, in.Hint = codeOf(err), err.Error(), ""
 		if e, ok := errors.AsType[*RestartError](err); ok {
-			in.Error = e.Message
+			in.Error, in.Hint = e.Message, e.Hint
 		}
+		return in
 	}
+	in.Force = plan.Force
 	return in
+}
+
+// outcome records a restart that did not happen, for PingInfo.
+func (rs *restarts) outcome(id string, err error) {
+	o := &RestartOutcome{ID: id, Code: codeOf(err), Error: err.Error()}
+	if e, ok := errors.AsType[*RestartError](err); ok {
+		o.Error, o.Hint = e.Message, e.Hint
+	}
+	rs.mu.Lock()
+	rs.last = o
+	rs.mu.Unlock()
+}
+
+// lastOutcome is the last restart that did not happen, if any.
+func (rs *restarts) lastOutcome() *RestartOutcome {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.last == nil {
+		return nil
+	}
+	o := *rs.last
+	return &o
 }
 
 func codeOf(err error) string {
@@ -192,18 +273,20 @@ func (rs *restarts) unreserve() {
 }
 
 // schedule restarts the computer after the delay, unless ctx ends first.
-// done gets Restart's result; it is not called when ctx ends first.
-func (rs *restarts) schedule(ctx context.Context, done func(error)) {
+// done gets Restart's result; canceled is called instead when ctx ends
+// first.
+func (rs *restarts) schedule(ctx context.Context, plan RestartPlan, done func(error), canceled func()) {
 	go func() {
 		defer rs.unreserve()
 		t := time.NewTimer(rs.delay)
 		defer t.Stop()
 		select {
 		case <-ctx.Done():
+			canceled()
 			return
 		case <-t.C:
 		}
-		done(rs.r.Restart())
+		done(rs.r.Restart(ctx, plan))
 	}()
 }
 
@@ -212,16 +295,47 @@ type refusingRestarter struct{}
 
 func (refusingRestarter) Unattended() bool { return false }
 
-func (refusingRestarter) Check() error {
-	return &RestartError{Code: RestartUnsupported, Message: "a test binary never restarts the computer (set Config.Restarter)"}
+var errTestBinary = &RestartError{Code: RestartUnsupported, Message: "a test binary never restarts the computer (set Config.Restarter)"}
+
+func (refusingRestarter) Check(context.Context) (RestartPlan, error) {
+	return RestartPlan{}, errTestBinary
 }
 
-func (refusingRestarter) Restart() error { return refusingRestarter{}.Check() }
+func (refusingRestarter) Restart(context.Context, RestartPlan) error { return errTestBinary }
 
-func serveRestart(_ context.Context, c *peer.Conn, s peer.Stream, raw json.RawMessage) error {
+// newBootID names the computer's current boot for clients, without
+// telling them when it was: a hash of the system's boot time (when this
+// system says it) with the host's key. Elsewhere it names this run of the
+// host process, which a restart of the computer replaces too.
+func newBootID(hostKey []byte) string {
+	h := sha256.New()
+	h.Write([]byte("remohop boot\x00"))
+	h.Write(hostKey)
+	if b, ok := systemBoot(); ok {
+		fmt.Fprintf(h, "boot %d", b.Unix()/bootGrain)
+	} else {
+		var nonce [16]byte
+		rand.Read(nonce[:])
+		fmt.Fprintf(h, "run %d %x", time.Now().UnixNano(), nonce)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:12])
+}
+
+// bootGrain (seconds) absorbs the jitter of a boot time worked out from
+// the uptime (Windows), so that two host processes of one boot agree.
+const bootGrain = 30
+
+// randomID names one restart.
+func randomID() string {
+	var b [9]byte
+	rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func serveRestart(sctx context.Context, c *peer.Conn, s peer.Stream, raw json.RawMessage) error {
 	sess := SessionOf(c)
 	refuse := func(code, msg string) error {
-		wire.WriteJSON(s, RestartInfo{Code: code, Error: msg})
+		wire.WriteJSON(s, RestartInfo{Code: code, Error: msg, Relogin: true})
 		return errors.New(msg)
 	}
 	var req restartRequest
@@ -240,45 +354,57 @@ func serveRestart(_ context.Context, c *peer.Conn, s peer.Stream, raw json.RawMe
 	rs := sess.host.restarts
 	switch req.Op {
 	case "query":
-		return wire.WriteJSON(s, rs.info())
+		return wire.WriteJSON(s, rs.info(sctx, sess))
 	case "restart":
 	default:
 		return refuse(RestartFailed, "unknown request")
 	}
-	in := rs.info()
+	in := rs.info(sctx, sess)
 	if !in.Supported {
 		sess.host.audit.add("restart-refused", sess.fields("code", in.Code)...)
 		return wire.WriteJSON(s, in)
+	}
+	if in.Force && !req.Force {
+		// The computer locked since the controller confirmed a gentle
+		// restart: closing its applications needs their say.
+		sess.host.audit.add("restart-refused", sess.fields("code", RestartChanged)...)
+		return refuse(RestartChanged, "the computer is locked now, so a restart would close its applications without saving; ask again")
 	}
 	ctx, ok := rs.reserve()
 	if !ok {
 		return refuse(RestartBusy, "a restart is already under way")
 	}
+	h := sess.host
 	at := time.Now().Add(rs.delay)
 	who := sess.who()
-	sess.host.audit.add("restart", sess.fields("delay", rs.delay.String())...)
-	sess.host.log.Info("restart requested; restarting the computer shortly", "client", who,
-		"identity", auth.Fingerprint(sess.Auth.ClientKey), "from", sess.Remote, "in", rs.delay)
+	in.ID = randomID()
+	fields := sess.fields("restart", in.ID)
+	h.audit.add("restart", append(fields, "delay", rs.delay.String(), "force", fmt.Sprint(in.Force))...)
+	h.log.Info("restart requested; restarting the computer shortly", "client", who,
+		"identity", auth.Fingerprint(sess.Auth.ClientKey), "from", sess.Remote, "in", rs.delay, "force", in.Force)
 	in.OK, in.DelayMS = true, int(rs.delay/time.Millisecond)
 	// Answer first: the restart is scheduled only once the answer is on
 	// its way, and not at all when it could not be sent.
 	if err := wire.WriteJSON(s, in); err != nil {
 		rs.unreserve()
-		sess.host.log.Warn("restart: the answer could not be sent; not restarting", "err", err)
+		h.log.Warn("restart: the answer could not be sent; not restarting", "err", err)
+		h.audit.add("restart-canceled", append(fields, "reason", "the answer could not be sent")...)
 		return err
 	}
 	if rs.onNotice != nil {
 		rs.onNotice(RestartNotice{Who: who, At: at})
 	}
-	h := sess.host
-	fields := sess.fields()
-	rs.schedule(ctx, func(err error) {
+	rs.schedule(ctx, RestartPlan{Force: in.Force}, func(err error) {
 		if err != nil {
 			h.log.Error("restart failed", "err", err)
 			h.audit.add("restart-failed", append(fields, "code", codeOf(err), "error", err.Error())...)
+			rs.outcome(in.ID, err)
 			return
 		}
 		h.log.Info("restarting the computer")
+	}, func() {
+		h.log.Info("restart: the host stopped before the restart was due; not restarting")
+		h.audit.add("restart-canceled", append(fields, "reason", "the host stopped")...)
 	})
 	return nil
 }
@@ -298,13 +424,16 @@ func (s *Session) who() string {
 // QueryRestart asks the host on c whether it can restart its computer, and
 // whether it would come back by itself.
 func QueryRestart(ctx context.Context, c *peer.Conn) (*RestartInfo, error) {
-	return restartCall(ctx, c, "query")
+	return restartCall(ctx, c, restartRequest{Op: "query"})
 }
 
-// Restart asks the host on c to restart its computer. On success the host
-// restarts it DelayMS after answering. A refusal is a *RestartError.
-func Restart(ctx context.Context, c *peer.Conn) (*RestartInfo, error) {
-	in, err := restartCall(ctx, c, "restart")
+// Restart asks the host on c to restart its computer. allowForce says the
+// user agreed that open applications may be closed without saving (the
+// query said Force); without it a host that would force refuses with
+// RestartChanged. On success the host restarts DelayMS after answering. A
+// refusal is a *RestartError.
+func Restart(ctx context.Context, c *peer.Conn, allowForce bool) (*RestartInfo, error) {
+	in, err := restartCall(ctx, c, restartRequest{Op: "restart", Force: allowForce})
 	if err != nil {
 		return in, err
 	}
@@ -314,8 +443,9 @@ func Restart(ctx context.Context, c *peer.Conn) (*RestartInfo, error) {
 	return in, nil
 }
 
-func restartCall(ctx context.Context, c *peer.Conn, op string) (*RestartInfo, error) {
-	s, err := c.Open(ctx, ServiceRestart, restartRequest{Op: op})
+func restartCall(ctx context.Context, c *peer.Conn, req restartRequest) (*RestartInfo, error) {
+	op := req.Op
+	s, err := c.Open(ctx, ServiceRestart, req)
 	if err != nil {
 		if e, ok := errors.AsType[*peer.RemoteError](err); ok {
 			if e.Message == peer.ErrUnknownService {
@@ -337,15 +467,29 @@ func restartCall(ctx context.Context, c *peer.Conn, op string) (*RestartInfo, er
 		return nil, fmt.Errorf("restart: %w", err)
 	}
 	in.Error = auth.CleanText(in.Error, 300)
+	in.Hint = cleanHint(in.Hint)
 	if in.Code != "" && !in.OK {
-		switch in.Code {
-		case RestartNoControl, RestartNotPermitted, RestartUnsupported, RestartBusy:
-		default:
-			in.Code = RestartFailed
-		}
+		in.Code = cleanCode(in.Code)
 		if op == "restart" || in.Code == RestartNoControl {
-			return &in, &RestartError{Code: in.Code, Message: in.Error}
+			return &in, &RestartError{Code: in.Code, Message: in.Error, Hint: in.Hint}
 		}
 	}
 	return &in, nil
+}
+
+// cleanCode and cleanHint hold what the host sends to the known names.
+func cleanCode(c string) string {
+	switch c {
+	case RestartNoControl, RestartNotPermitted, RestartUnsupported, RestartBusy, RestartChanged:
+		return c
+	}
+	return RestartFailed
+}
+
+func cleanHint(h string) string {
+	switch h {
+	case HintPolkit, HintAutomation, HintPrivilege:
+		return h
+	}
+	return ""
 }

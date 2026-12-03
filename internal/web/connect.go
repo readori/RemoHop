@@ -30,6 +30,9 @@ type DialRequest struct {
 	Password string
 	// Notify receives progress notices ("waiting for approval ...").
 	Notify func(string)
+	// Pairing, if set, is a pairing held in memory to log in with (the
+	// gateway makes one before a restart, restart.go).
+	Pairing *hostd.Pairing
 }
 
 // DialFunc connects to a host. The default calls dial.Dial.
@@ -56,6 +59,7 @@ type PeerInfo struct {
 func (s *Server) defaultDial(ctx context.Context, req DialRequest) (*peer.Conn, error) {
 	return dial.Dial(ctx, req.Target, dial.Options{
 		Password: req.Password,
+		Pairing:  req.Pairing,
 		Notify:   req.Notify,
 		Dir:      s.cfg.ConfigDir,
 		// Never prompt: there is no terminal, the page is the prompt.

@@ -112,6 +112,16 @@ func (k *keptLogin) redial(ctx context.Context, notify func(string)) (*peer.Conn
 	return k.dial(ctx, r)
 }
 
+// usePairing makes the session log in with a pairing from now on, in
+// place of its password (which goes).
+func (k *keptLogin) usePairing(p *hostd.Pairing) {
+	k.mu.Lock()
+	if !k.forgotten {
+		k.req.Pairing, k.req.Password = p, ""
+	}
+	k.mu.Unlock()
+}
+
 // forget drops the request, and the password with it.
 func (k *keptLogin) forget() {
 	k.mu.Lock()
