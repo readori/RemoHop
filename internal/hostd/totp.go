@@ -185,11 +185,11 @@ func runTOTPOn(ctx context.Context, env *cli.Env, dir string, printSecret bool) 
 	if f, ok := env.Stdout.(*os.File); ok {
 		qrcode.EnableColors(f)
 	}
-	// The text first and short, the QR code last: in a 24-line window the
-	// code and the prompt under it must be on screen together.
+	// The text first and short, the QR code last, right above the prompt,
+	// so that the code and the prompt are on screen together (26 lines for
+	// a usual setup URI; a 24-line window needs a scroll).
 	w := env.Stdout
-	fmt.Fprintln(w, "Scan the QR code below with an authenticator app, then type the code it shows.")
-	fmt.Fprintln(w, "Keep it to yourself: it makes the codes, and it is not shown again.")
+	fmt.Fprintln(w, "Scan the QR code below with an authenticator app (keep it private: shown once).")
 	fmt.Fprintf(w, "Without a camera, add this key by hand: %s\n", s.Secret)
 	fmt.Fprintf(w, "URI: %s\n", s.URI)
 	fmt.Fprint(w, qr)

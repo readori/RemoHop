@@ -54,9 +54,11 @@ on:
 - the secret in base32, for apps where it has to be typed;
 - last, right above the prompt for the code, the same URI as a QR code
   drawn with half-block characters, black on bright white whatever the
-  terminal's theme. Error correction L and a two-module margin keep it at
-  23 lines for a usual setup URI, so that the code and the prompt are on
-  screen together in a 24-line window; the text before it is two lines.
+  terminal's theme, with the standard's 4-module margin (a 2-module one
+  stopped decoding right under text in short windows). Error correction L
+  keeps it at 25 lines for a usual setup URI, so the code and the prompt
+  are on screen together from 26 lines up; a 24-line window needs a scroll
+  back of two lines. Before it come one line of text, the key and the URI.
 
 It then asks for the code the app shows. Only when that code is correct is
 the secret saved and the setting on. Three wrong codes, Ctrl+C or end of

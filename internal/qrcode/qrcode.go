@@ -9,12 +9,12 @@ import (
 	"rsc.io/qr"
 )
 
-// quiet is the margin in modules around the code on a terminal. The
-// standard asks for 4; 2 is what phone cameras need off a screen, and it
-// keeps the code of a setup URI (41 modules) at 23 lines, so that it and
-// the prompt under it fit in a 24-line terminal. Terminal paints it bright
-// white whatever the terminal's own colours.
-const quiet = 2
+// quiet is the margin in modules around the code on a terminal, painted
+// bright white whatever the terminal's own colours. It is the 4 the
+// standard asks for: with 2, a code right under text stopped decoding in
+// short windows (macOS Terminal, 24 to 30 rows). The code of a usual setup
+// URI (41 modules) then takes 25 lines.
+const quiet = 4
 
 // Rows encodes text at error correction level L and returns the modules as
 // rows of '1' (dark) and '0' (light), without the quiet zone. L (7 %) is
