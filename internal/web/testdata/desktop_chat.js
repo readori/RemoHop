@@ -29,11 +29,26 @@ function fakeChat() {
   };
   g.host = (c, text) => { g.hosts[c].msgs.push({n: ++g.n, from: 'host', text, at: Date.now()}); };
   const install = () => {
-    window.SD.json = async (method, path, body, params) => {
+    // A long poll waits up to 25 s, as the gateway's; it ends early when
+    // aborted. inflight counts the polls open now, maxInflight the most
+    // at once, aborted those the page gave up on.
+    g.inflight = 0; g.maxInflight = 0; g.aborted = 0;
+    window.SD.json = async (method, path, body, params, opts) => {
       if (method !== 'GET' || path !== 'chat') throw new Error('unexpected ' + method + ' ' + path);
-      const after = Number(params.after);
-      for (let i = 0; params.wait === '1' && i < 20 && !g.page(params.c, after).messages.length; i++) await new Promise(r => setTimeout(r, 25));
-      return g.page(params.c, after);
+      const after = Number(params.after), signal = opts && opts.signal;
+      if (signal && signal.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; throw e; }
+      // An aborted request is closed at once, as a browser does.
+      g.inflight++; g.maxInflight = Math.max(g.maxInflight, g.inflight);
+      let open = true;
+      const release = () => { if (open) { open = false; g.inflight--; } };
+      if (signal) signal.addEventListener('abort', () => { if (open) g.aborted++; release(); }, {once: true});
+      try {
+        for (let i = 0; params.wait === '1' && i < 1000 && !g.page(params.c, after).messages.length; i++) {
+          if (signal && signal.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; throw e; }
+          await new Promise(r => setTimeout(r, 25));
+        }
+        return g.page(params.c, after);
+      } finally { release(); }
     };
     window.SD.api = async (method, path, body) => {
       g.sent.push({method, path, body});
@@ -111,10 +126,36 @@ function fakeChat() {
     await page.tap('#d-chatin');
     out.tapped = await look();
 
-    // Another tab and back: the conversation stays and is not news.
-    await page.evaluate(() => { window.SD.tabs.desktop.hide(); window.SD.tabs.desktop.show('P'); });
-    await sleep(200);
+    // Another tab and back, several times: the conversation stays and is
+    // not news, and never more than one poll is open.
+    await page.evaluate(() => { window.__chat.maxInflight = window.__chat.inflight; });
+    for (let i = 0; i < 6; i++) {
+      await page.evaluate(() => { window.SD.tabs.desktop.hide(); window.SD.tabs.desktop.show('P'); });
+      await sleep(80);
+    }
+    // show() again without hide() (app.js does that on every tab click).
+    await page.evaluate(() => { window.SD.tabs.desktop.show('P'); window.SD.tabs.desktop.show('P'); });
+    await sleep(300);
     out.back = await look();
+    out.polls = await page.evaluate(() => ({inflight: window.__chat.inflight, max: window.__chat.maxInflight, aborted: window.__chat.aborted}));
+    // Hidden: nothing left open.
+    await page.evaluate(() => window.SD.tabs.desktop.hide());
+    await sleep(100);
+    out.pollsHidden = await page.evaluate(() => window.__chat.inflight);
+    await page.evaluate(() => window.SD.tabs.desktop.show('P'));
+    await page.click('#d-chat');
+    // A file dropped on the chat panel is not sent to the host.
+    out.chatDrop = await page.evaluate(() => {
+      const r = document.getElementById('d-chatlist').getBoundingClientRect();
+      const dt = new DataTransfer();
+      dt.items.add(new File(['x'], 'x.txt'));
+      const opts = {bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 10, clientY: r.top + 10};
+      const target = document.getElementById('d-chatlist');
+      target.dispatchEvent(new DragEvent('dragover', opts));
+      const hint = !document.getElementById('d-drop').hidden;
+      target.dispatchEvent(new DragEvent('drop', opts));
+      return {hint, panel: !document.getElementById('d-xfer').hidden};
+    });
 
     // Another host, with chat off: nothing carries over, no button.
     await page.evaluate(() => { window.SD.tabs.desktop.hide(); window.SD.tabs.desktop.show('Q'); });

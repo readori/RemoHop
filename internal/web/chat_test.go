@@ -156,6 +156,9 @@ func TestDesktopTabChat(t *testing.T) {
 		Multiline, Sent, TooLong, TooFast look
 		ClosedUnread, Tapped, Back, Other look
 		XSS                               bool
+		Polls                             struct{ Inflight, Max, Aborted int }
+		PollsHidden                       int
+		ChatDrop                          struct{ Hint, Panel bool }
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
 		t.Fatalf("result %s: %v", j, err)
@@ -196,6 +199,12 @@ func TestDesktopTabChat(t *testing.T) {
 	}
 	if l := res.Back; len(l.Items) != 4 || l.Badge != "" || !l.Button {
 		t.Errorf("back from another tab: %+v", l)
+	}
+	if p := res.Polls; p.Inflight > 1 || p.Max > 1 || p.Aborted < 1 || res.PollsHidden != 0 {
+		t.Errorf("polls in flight across tab switches: %+v, %d after hiding", p, res.PollsHidden)
+	}
+	if d := res.ChatDrop; d.Hint || d.Panel {
+		t.Errorf("a file dropped on the chat panel: %+v", d)
 	}
 	if l := res.Other; l.Button || len(l.Items) != 0 || l.Badge != "" || l.Open {
 		t.Errorf("another host with chat off: %+v", l)

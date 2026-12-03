@@ -21,6 +21,8 @@
       case 'chat_off': return 'd.chat.off';
       case 'no_chat': return 'd.chat.none';
       case 'closed': return 'd.chat.closed';
+      case 'chat_refused': return 'd.chat.refused';
+      case 'not_connected': return 'd.chat.notconn';
       case 'open': case '': return null;
     }
     return 'd.chat.unavailable';
@@ -75,27 +77,44 @@
     primed = true;
     setState(pg.state || '');
   }
-  async function poll(g) {
+  // The poll loop: at most one, for conn. Hiding the tab or another host
+  // aborts it, its request in flight included: a long poll left hanging
+  // holds one of the browser's few connections to the gateway.
+  let loop = null; // {conn, ctrl}
+  function startPoll() {
+    if (loop && loop.conn === conn) return;
+    stopPoll();
+    const lp = loop = {conn, ctrl: new AbortController()};
+    poll(lp);
+  }
+  function stopPoll() {
+    if (loop) { loop.ctrl.abort(); loop = null; }
+  }
+  async function poll(lp) {
+    const signal = lp.ctrl.signal;
     let wait = false, fails = 0;
-    while (g === gen) {
+    while (!signal.aborted) {
       try {
-        const pg = await SD.json('GET', 'chat', undefined, {c: conn, after: String(last), wait: wait ? '1' : '0'});
-        if (g !== gen) return;
+        const pg = await SD.json('GET', 'chat', undefined, {c: lp.conn, after: String(last), wait: wait ? '1' : '0'}, {signal});
+        if (signal.aborted) return;
         take(pg);
         fails = 0;
         // A host without chat, or with it off, is asked again now and then
         // (the owner may switch it on), not held in a long poll.
-        if (pg.state !== 'open' && pg.state !== 'closed') { await sleep(30000); wait = false; continue; }
+        if (pg.state !== 'open' && pg.state !== 'closed') { await sleep(30000, signal); wait = false; continue; }
         wait = true;
       } catch (e) {
-        if (g !== gen) return;
+        if (signal.aborted) return;
         fails++;
-        await sleep(Math.min(30000, 1000 * 2 ** Math.min(fails, 5)));
+        await sleep(Math.min(30000, 1000 * 2 ** Math.min(fails, 5)), signal);
         wait = false;
       }
     }
   }
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const sleep = (ms, signal) => new Promise(r => {
+    const tm = setTimeout(r, ms);
+    signal.addEventListener('abort', () => { clearTimeout(tm); r(); }, {once: true});
+  });
 
   function openBox(on) {
     box.hidden = !on;
@@ -124,7 +143,8 @@
     } catch (e) {
       if (c !== conn) return;
       const k = {chat_too_long: 'd.chat.toolong', chat_too_fast: 'd.chat.toofast', chat_off: 'd.chat.off', no_chat: 'd.chat.none',
-        chat_closed: 'd.chat.closed', chat_bad_utf8: 'd.chat.bad', chat_empty: null}[e.code];
+        chat_closed: 'd.chat.closed', chat_bad_utf8: 'd.chat.bad', chat_refused: 'd.chat.refused', chat_failed: 'd.chat.unavailable',
+        not_connected: 'd.chat.notconn', chat_empty: null}[e.code];
       if (k) SD.say($('d-chaterr'), k, {n: max});
       else if (k !== null) SD.say($('d-chaterr'), 'd.chat.failed', {msg: SD.errVar(e)});
     } finally {
@@ -145,13 +165,14 @@
   // keeps the conversation; the gateway keeps it too, so nothing is lost.
   chat.show = c => {
     if (c !== conn) {
+      stopPoll();
       gen++; conn = c; last = 0; seen = 0; state = ''; primed = false;
       list.textContent = ''; input.value = '';
       setUnread(0); openBox(false); btn.hidden = true;
       SD.say($('d-chaterr'), null);
     }
-    poll(++gen);
+    startPoll();
   };
-  chat.hide = () => { gen++; openBox(false); };
+  chat.hide = () => { stopPoll(); openBox(false); };
   SD.chat = chat;
 })();

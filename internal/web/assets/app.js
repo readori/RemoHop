@@ -125,8 +125,10 @@
     }
   }
 
-  SD.api = async function (method, path, body, params) {
+  // opts.signal aborts the request (a long poll the page no longer needs).
+  SD.api = async function (method, path, body, params, opts) {
     const init = {method, headers: SD.headers(body === undefined ? {} : {'Content-Type': 'application/json'}), credentials: 'same-origin'};
+    if (opts && opts.signal) init.signal = opts.signal;
     if (body !== undefined) init.body = JSON.stringify(body);
     const r = await gwFetch(SD.url(path, params), init);
     if (!r.ok) {
@@ -136,7 +138,7 @@
     }
     return r;
   };
-  SD.json = async (method, path, body, params) => (await SD.api(method, path, body, params)).json();
+  SD.json = async (method, path, body, params, opts) => (await SD.api(method, path, body, params, opts)).json();
   SD.ticket = async purpose => (await SD.json('POST', 'ticket', {purpose})).ticket;
   SD.wsURL = (path, params) => {
     const u = SD.url(path, params);
