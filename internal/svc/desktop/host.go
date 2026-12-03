@@ -3045,7 +3045,7 @@ func (h *hostSession) hostControl(c Control) error {
 			h.heard.Store(time.Now().UnixNano())
 			if !h.privacyWatching {
 				h.privacyWatching = true
-				go h.privacyWatch()
+				go h.privacyWatch(privacyTick, privacyQuiet)
 			}
 		}
 		h.injMu.Unlock()
