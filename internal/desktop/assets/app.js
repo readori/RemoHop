@@ -521,7 +521,10 @@
   // threads; the list is redrawn only when its messages change, so what
   // is being typed stays. What a viewer wrote is marked read once it shows
   // in a visible window.
-  const chatUI = {id: 0, shownN: -1, readN: 0, sending: false, max: 2000};
+  // The state carries summaries only; the shown thread's messages are
+  // fetched (chat/messages) when its summary's last number moves past
+  // what the page has. pickKey: the picker as last built.
+  const chatUI = {id: 0, readN: 0, sending: false, max: 2000, session: 0, msgs: [], have: 0, fetching: false, pickKey: ''};
   function chatThread(c) {
     const ts = (c && c.threads) || [];
     let th = ts.find(x => x.session === chatUI.id);
@@ -538,53 +541,86 @@
     $('chat-card').hidden = !ts.length;
     const unread = ts.reduce((n, x) => n + (x.unread || 0), 0);
     $('nav-chat').hidden = !unread; $('nav-chat').textContent = unread;
-    if (!ts.length) { chatUI.id = 0; chatUI.shownN = -1; return; }
+    if (!ts.length) { chatUI.id = 0; chatSwitch(0); return; }
     const th = chatThread(c);
-    if (th.session !== chatUI.id) { chatUI.id = th.session; chatUI.shownN = -1; }
-    // The picker: one entry per conversation, with its unread count.
+    chatUI.id = th.session;
+    if (th.session !== chatUI.session) chatSwitch(th.session);
+    // The picker: one entry per conversation, with its unread count. Built
+    // again only when one of those changes: the state comes every second,
+    // and rebuilding would close a picker the user has open.
     const sel = $('chat-who');
     sel.hidden = ts.length < 2;
-    sel.textContent = '';
-    for (const x of ts) {
-      const o = document.createElement('option'); o.value = String(x.session);
-      o.textContent = x.name + (x.ended ? ' · ' + t('chat.ended') : '') + (x.unread ? ' (' + x.unread + ')' : '');
-      o.selected = x.session === th.session;
-      sel.append(o);
+    const key = lang + '|' + th.session + '|' + ts.map(x => [x.session, x.name, x.ended, x.unread].join('\x1f')).join('\x1e');
+    if (key !== chatUI.pickKey) {
+      chatUI.pickKey = key;
+      sel.textContent = '';
+      for (const x of ts) {
+        const o = document.createElement('option'); o.value = String(x.session);
+        o.textContent = x.name + (x.ended ? ' · ' + t('chat.ended') : '') + (x.unread ? ' (' + x.unread + ')' : '');
+        o.selected = x.session === th.session;
+        sel.append(o);
+      }
     }
     $('chat-with').textContent = ts.length < 2 ? th.name : '';
-    const msgs = th.messages || [];
-    const lastN = msgs.length ? msgs[msgs.length - 1].n : 0;
-    if (lastN !== chatUI.shownN) {
-      chatUI.shownN = lastN;
-      const ol = $('chat-list'); ol.textContent = '';
-      for (const m of msgs) {
-        const li = document.createElement('li'); li.className = m.from === 'host' ? 'cmine' : 'ctheirs';
-        const who = document.createElement('span'); who.className = 'who';
-        who.textContent = m.from === 'host' ? t('chat.me') : th.name;
-        const when = document.createElement('span'); when.className = 'muted small';
-        when.textContent = ' ' + new Date(m.at).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en', {hour: '2-digit', minute: '2-digit'});
-        const tx = document.createElement('div'); tx.className = 'ctext'; tx.textContent = m.text;
-        li.append(who, when, tx); ol.append(li);
-      }
-      ol.scrollTop = ol.scrollHeight;
-    }
+    if ((th.last || 0) > chatUI.have) chatFetch(th);
     const canSend = th.open && !th.ended;
     $('chat-note').hidden = canSend;
     $('chat-note').textContent = th.ended ? t('chat.gone') : t('chat.closed');
     $('chat-in').disabled = !canSend; $('chat-send').disabled = !canSend || chatUI.sending;
     chatSeen(th);
   }
+  // chatSwitch starts over for another thread.
+  function chatSwitch(session) {
+    chatUI.msgs = []; chatUI.have = 0; chatUI.readN = 0;
+    $('chat-list').textContent = '';
+    chatUI.session = session;
+  }
+  // chatFetch fetches the shown thread's messages after those the page has,
+  // and draws them.
+  async function chatFetch(th) {
+    if (chatUI.fetching) return;
+    chatUI.fetching = true;
+    const session = th.session;
+    try {
+      const r = await api('chat/messages', {id: session, after: chatUI.have});
+      if (session !== chatUI.session) return;
+      const ms = (r.messages || []).filter(m => m.n > chatUI.have);
+      if (!ms.length) return;
+      chatUI.have = ms[ms.length - 1].n;
+      chatUI.msgs = chatUI.msgs.concat(ms).slice(-100);
+      chatDraw(th.name);
+    } catch (e) {
+      /* the thread went: the next state says so */
+    } finally {
+      chatUI.fetching = false;
+      // More may have come meanwhile; and mark read now that they show.
+      if (S) { const cur = chatThread(S.chat); if (cur && cur.session === session && (cur.last || 0) > chatUI.have) chatFetch(cur); else chatSeen(cur); }
+    }
+  }
+  function chatDraw(name) {
+    const ol = $('chat-list'); ol.textContent = '';
+    for (const m of chatUI.msgs) {
+      const li = document.createElement('li'); li.className = m.from === 'host' ? 'cmine' : 'ctheirs';
+      const who = document.createElement('span'); who.className = 'who';
+      who.textContent = m.from === 'host' ? t('chat.me') : name;
+      const when = document.createElement('span'); when.className = 'muted small';
+      when.textContent = ' ' + new Date(m.at).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en', {hour: '2-digit', minute: '2-digit'});
+      const tx = document.createElement('div'); tx.className = 'ctext'; tx.textContent = m.text;
+      li.append(who, when, tx); ol.append(li);
+    }
+    ol.scrollTop = ol.scrollHeight;
+  }
   // chatSeen marks th read when its messages are in front of the user.
   function chatSeen(th) {
     if (!th || !th.unread || view !== 'sessions' || document.hidden) return;
-    const n = th.messages.length ? th.messages[th.messages.length - 1].n : 0;
-    if (chatUI.readN === n) return;
+    const n = th.last || 0;
+    if (chatUI.have < n || chatUI.readN === n) return;
     chatUI.readN = n;
     api('chat/read', {id: th.session}).catch(() => { chatUI.readN = 0; });
   }
   document.addEventListener('visibilitychange', () => { if (S) chatSeen(chatThread(S.chat)); });
   $('chat-who').addEventListener('change', () => {
-    chatUI.id = Number($('chat-who').value); chatUI.shownN = -1;
+    chatUI.id = Number($('chat-who').value);
     if (S) renderChat(S.chat);
   });
   async function chatSend() {

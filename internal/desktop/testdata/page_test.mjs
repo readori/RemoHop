@@ -289,6 +289,10 @@ try {
   check(await p.eval(`document.querySelector('#chat-list .ctext').textContent === 'Hello <b>there</b>\\nsecond line' && !document.querySelector('#chat-list b')`), 'the message shows as text');
   check(await p.eval(`document.getElementById('chat-with').textContent === 'Alex-Laptop'`), 'it names who wrote');
   check(await p.waitFor(`document.getElementById('nav-chat').hidden`), 'shown in Sessions, the message counts as read');
+  check(await p.eval(`!!window.__last && window.__last.includes('"chat"') && !window.__last.includes('second line')`), 'the pushed state carries no message text');
+  await p.eval(`window.__opt = document.querySelector('#chat-who option')`);
+  await sleep(2200); // two state pushes (the session's seconds)
+  check(await p.eval(`window.__opt === document.querySelector('#chat-who option')`), 'the conversation picker is not rebuilt by each state');
   await p.eval(`(() => { const i = document.getElementById('chat-in'); i.value = 'Hi Alex'; i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); })()`);
   { const r = await control('/chat/recv'); check(r === 'Hi Alex', 'the reply reaches the helper', r); }
   check(await p.waitFor(`document.querySelectorAll('#chat-list li.cmine').length === 1 && document.getElementById('chat-in').value === ''`), 'the reply shows, the box is cleared');
