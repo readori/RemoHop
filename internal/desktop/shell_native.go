@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/readori/RemoHop/internal/config"
+	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/nativeui"
 )
 
@@ -74,6 +75,7 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 		app.SetHooks(Hooks{
 			Request:  sh.request,
 			Sessions: sh.setBanner,
+			Restart:  sh.restart,
 			Lang:     func(string) { ui.Dispatch(sh.refreshTray) },
 		})
 		log.Info("window open", "engine", info.Engine, "version", info.Version, "tray", sh.tray)
@@ -161,6 +163,18 @@ func (sh *nativeShell) request(r Request) {
 	}
 	text := requestNote(sh.app, r)
 	sh.ui.Dispatch(func() { n.Notify("RemoHop", text) })
+}
+
+// restart tells the person at the computer that a controller is
+// restarting it, from the tray: the window may be hidden, and the
+// computer goes away in a few seconds.
+func (sh *nativeShell) restart(n hostd.RestartNotice) {
+	nt, ok := sh.ui.(nativeui.Notifier)
+	if !ok || !sh.tray {
+		return
+	}
+	text := restartNote(sh.app, n)
+	sh.ui.Dispatch(func() { nt.Notify("RemoHop", text) })
 }
 
 func (sh *nativeShell) Show() {

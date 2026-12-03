@@ -129,6 +129,14 @@ type Config struct {
 	// REMOHOP_LAN_DISCOVERY=0 do. A host on a PacketConn, or bound to a
 	// loopback or IPv6 address, never answers.
 	NoLANDiscovery bool
+	// Restarter restarts the computer when a controller asks (restart.go);
+	// nil means the system's. RestartDelay is how long after its answer
+	// (default DefaultRestartDelay). OnRestart, if set, is called once a
+	// restart is accepted, before the delay runs: the desktop app shows a
+	// notice with it.
+	Restarter    Restarter
+	RestartDelay time.Duration
+	OnRestart    func(RestartNotice)
 
 	// PacketConn, if set, is used instead of opening a socket on Listen,
 	// and Locals replaces interface enumeration. Tests on a virtual
@@ -160,6 +168,7 @@ type Host struct {
 	fixed    atomic.Pointer[string] // fixed password given for this run (SetFixedPassword), normalised; nil or "" for none
 	policies policyCache
 	audit    *auditLog
+	restarts *restarts
 	// The router port mapping, while Run runs (see startPortmap), and the
 	// public address the rendezvous server last saw the socket at. Read
 	// by the socket's Mapped hook, which must not take mu.
@@ -307,6 +316,7 @@ func New(cfg Config) (*Host, error) {
 		natType:    nat.TypeUnknown,
 		sessions:   map[*Session]struct{}{},
 		gate:       newGate(),
+		restarts:   newRestarts(cfg),
 	}
 	var err error
 	if h.identity, err = auth.LoadIdentity(dir); err != nil {
@@ -576,6 +586,10 @@ func (h *Host) Run(ctx context.Context) error {
 	if pm := h.startPortmap(); pm != nil {
 		defer pm.Close() // deletes the mapping
 	}
+	// A restart a controller asked for runs on ctx: stopping the host drops
+	// it, and Run returns only once its goroutine has.
+	h.restarts.begin(ctx)
+	defer h.restarts.end()
 	var wg sync.WaitGroup
 	if h.lanCapable() {
 		wg.Go(func() { lan.Serve(ctx, h.lanInfo, h.log) })

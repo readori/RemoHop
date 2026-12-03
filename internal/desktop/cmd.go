@@ -15,6 +15,7 @@ import (
 
 	"github.com/readori/RemoHop/internal/cli"
 	"github.com/readori/RemoHop/internal/config"
+	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/localui"
 	"github.com/readori/RemoHop/internal/quick"
 )
@@ -268,12 +269,25 @@ func uiLang(a *App) string {
 
 var shellText = map[string]map[string]string{
 	"en": {"show": "Show RemoHop", "quit": "Quit RemoHop", "tip": "RemoHop", "controlled": "RemoHop: %s is connected to this computer", "banner": "RemoHop: being controlled",
-		"ask": "%s asks to connect to this computer.", "askmore": "%s asks for more access.", "unnamed": "Unnamed device %s"},
+		"ask": "%s asks to connect to this computer.", "askmore": "%s asks for more access.", "unnamed": "Unnamed device %s",
+		"restart": "%s is restarting this computer. It restarts in %d seconds; save your work."},
 	"zh": {"show": "显示 RemoHop", "quit": "退出 RemoHop", "tip": "RemoHop", "controlled": "RemoHop：%s 正连接到这台电脑", "banner": "RemoHop：正在被控制",
-		"ask": "%s 请求连接这台电脑。", "askmore": "%s 请求更多权限。", "unnamed": "未命名设备 %s"},
+		"ask": "%s 请求连接这台电脑。", "askmore": "%s 请求更多权限。", "unnamed": "未命名设备 %s",
+		"restart": "%s 正在重启这台电脑，将在 %d 秒后重启，请保存你的工作。"},
 }
 
 func st(a *App, key string) string { return shellText[uiLang(a)][key] }
+
+// restartNote is the notification that a controller is restarting this
+// computer: who, and in how many seconds.
+func restartNote(a *App, n hostd.RestartNotice) string {
+	secs := max(int(time.Until(n.At).Round(time.Second)/time.Second), 1)
+	who := n.Who
+	if who == "" {
+		who = "?"
+	}
+	return fmt.Sprintf(st(a, "restart"), clean(who), secs)
+}
 
 // requestNote is the notification for a connection request: who asks
 // (the name it gave itself, or else the start of its key, as the page

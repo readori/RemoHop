@@ -126,7 +126,7 @@ func (s *Server) restore() {
 			break
 		}
 		p := newPooled(o.Key, nil, connInfo{Key: o.Key, Target: o.Target, Path: "unknown", State: stateReconnect})
-		p.redial = redial
+		p.redial, p.relogin = redial, redial
 		s.mu.Lock()
 		if s.ctx.Err() != nil {
 			s.mu.Unlock()

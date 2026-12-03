@@ -180,6 +180,9 @@ type Config struct {
 	// desktopOpen bounds the wait for a desktop's first hello; 0 means
 	// desktopOpenTimeout. For tests.
 	desktopOpen time.Duration
+	// restartTiming shortens the logins after a restart (restart.go). For
+	// tests.
+	restartTiming restartTiming
 
 	Now    func() time.Time
 	Logger *slog.Logger
@@ -580,6 +583,8 @@ func (s *Server) routes() *http.ServeMux {
 	api("POST /api/v1/clip/get", s.handleClipGet)
 	api("POST /api/v1/clip/set", s.handleClipSet)
 	api("POST /api/v1/access", s.handleAccess)
+	api("GET /api/v1/restart", s.handleRestartInfo)
+	api("POST /api/v1/restart", s.handleRestart)
 	api("GET /api/v1/info", s.handleInfo)
 	api("GET /api/v1/screenshot", s.handleScreenshot)
 	api("GET /api/v1/term/sessions", s.handleTermSessions)

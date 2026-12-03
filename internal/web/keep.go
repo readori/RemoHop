@@ -142,13 +142,29 @@ func (s *Server) keep(ws *webSession, p *pooled, release func()) {
 		case <-s.ctx.Done():
 			return
 		}
-		if p.redial == nil || s.ctx.Err() != nil {
-			return
-		}
 		select {
 		case <-p.stopped:
 			return
 		default:
+		}
+		if s.ctx.Err() != nil {
+			return
+		}
+		if !p.restarting().IsZero() {
+			// The user had the host restart: wait for it to come back,
+			// in persistent mode or not (restart.go).
+			if !s.awaitRestart(p) {
+				s.saveOpen()
+				select {
+				case <-p.stopped:
+				case <-s.ctx.Done():
+				}
+				return
+			}
+			continue
+		}
+		if p.redial == nil {
+			return
 		}
 		if reason, ok := peer.ClosedByPeer(conn); ok && hostd.OwnerEnded(reason) {
 			// Someone at the host pressed Disconnect: logging straight back
@@ -212,21 +228,7 @@ func (s *Server) reconnect(p *pooled) bool {
 			return false
 		}
 		if err == nil {
-			ci := describe(conn, p.key)
-			p.cmu.Lock()
-			old := p.info
-			ci.Key, ci.Target = old.Key, old.Target // the page's handle stays
-			ci.Paired = old.Paired
-			ci.NewHost = false
-			ci.Reconnects = old.Reconnects + 1
-			p.conn, p.info = conn, ci
-			p.cmu.Unlock()
-			p.fsMu.Lock()
-			if p.fsc != nil {
-				p.fsc.Close()
-				p.fsc = nil
-			}
-			p.fsMu.Unlock()
+			p.install(conn)
 			s.log.Info("web: host session re-established", "target", p.key, "attempts", try)
 			return true
 		}
@@ -251,6 +253,27 @@ func (s *Server) reconnect(p *pooled) bool {
 		}
 		wait = min(wait*2, reconnectMax)
 	}
+}
+
+// install makes conn the session's connection after a reconnection: the
+// page's handle stays, the state is connected, and the file client of the
+// old connection goes.
+func (p *pooled) install(conn *peer.Conn) {
+	ci := describe(conn, p.key)
+	p.cmu.Lock()
+	old := p.info
+	ci.Key, ci.Target = old.Key, old.Target // the page's handle stays
+	ci.Paired = old.Paired
+	ci.NewHost = false
+	ci.Reconnects = old.Reconnects + 1
+	p.conn, p.info = conn, ci
+	p.cmu.Unlock()
+	p.fsMu.Lock()
+	if p.fsc != nil {
+		p.fsc.Close()
+		p.fsc = nil
+	}
+	p.fsMu.Unlock()
 }
 
 func (p *pooled) setState(state string, err *apiError, retries int) {
@@ -406,7 +429,7 @@ func (s *Server) DropSessionsForTest() {
 func (s *Server) Sessions() []connInfo {
 	out := []connInfo{}
 	for _, p := range s.allPooled() {
-		if p.redial != nil || !dead(p.current()) {
+		if p.listed() {
 			out = append(out, p.snapshot())
 		}
 	}

@@ -118,6 +118,10 @@ type connInfo struct {
 	// sees it change re-opens what it showed.
 	Retries    int `json:"retries,omitempty"`
 	Reconnects int `json:"reconnects,omitempty"`
+	// RestartElapsed is the seconds since the user had the host restart,
+	// while the state is "restarting" (or "waiting_approval" on the way
+	// back): the page counts from it.
+	RestartElapsed int `json:"restart_elapsed,omitempty"`
 }
 
 func describe(conn *peer.Conn, typed string) connInfo {
@@ -411,9 +415,6 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 		// remember the login.
 		typed := password
 		defer func() { typed = "" }()
-		if !s.cfg.Persistent {
-			password = ""
-		}
 		if err != nil {
 			release()
 			if ctx.Err() == context.Canceled {
@@ -453,8 +454,13 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 			}
 		}
 		p := newPooled(ci.Key, conn, ci)
+		// How to log in again: in persistent mode after any drop, in
+		// every mode after the user had the host restart (restart.go).
+		// The typed password, if it is still needed, stays in memory
+		// with it for the session's life.
+		p.relogin = s.redialer(ctx, conn, DialRequest{Target: target, Password: password}, ci.Paired)
 		if s.cfg.Persistent {
-			p.redial = s.redialer(ctx, conn, DialRequest{Target: target, Password: password}, ci.Paired)
+			p.redial = p.relogin
 		}
 		password = ""
 		got, mine := s.adopt(ws, p, release)

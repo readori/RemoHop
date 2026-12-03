@@ -101,6 +101,9 @@ type Hooks struct {
 	Sessions func(names []string)
 	// Lang: the user picked a language.
 	Lang func(lang string)
+	// Restart: a controller had this computer restart, which happens in
+	// a few seconds (the shell says so from the tray).
+	Restart func(n hostd.RestartNotice)
 }
 
 // App is the desktop app's state and logic: this computer's host, the
@@ -413,6 +416,7 @@ func (a *App) startHost() {
 		Control:    true,
 		Logger:     a.log,
 		OnApproval: a.onApproval,
+		OnRestart:  a.onRestart,
 		Overrides:  &hostd.Overrides{AskAll: true, TempPasswordOnly: true},
 	}
 	a.mu.Lock()
@@ -551,6 +555,18 @@ func (a *App) onApproval(p hostd.Approval) {
 	a.wake()
 	if hook != nil {
 		hook(a.requestOf(p, now))
+	}
+}
+
+// onRestart runs when a controller's restart of this computer was
+// accepted: the shell shows a notice for the seconds before it happens.
+func (a *App) onRestart(n hostd.RestartNotice) {
+	a.mu.Lock()
+	hook := a.hooks.Restart
+	a.mu.Unlock()
+	a.log.Info("a controller is restarting this computer", "client", n.Who, "at", n.At)
+	if hook != nil {
+		hook(n)
 	}
 }
 
