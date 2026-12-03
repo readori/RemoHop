@@ -58,6 +58,12 @@ func TestTOTPSettings(t *testing.T) {
 	if e, ok := errors.AsType[*localui.Error](a.ConfirmTOTP(right)); !ok || e.Code != "totp_no_setup" {
 		t.Fatalf("second confirm: %v", e)
 	}
+	// While it is on, a new setup is refused rather than replacing it.
+	if _, err := a.StartTOTP(); err == nil {
+		t.Fatal("a new setup started while the check is on")
+	} else if e, ok := errors.AsType[*localui.Error](err); !ok || e.Code != "totp_already_on" {
+		t.Fatalf("setup while on: %v", err)
+	}
 	if err := a.SetIncoming(true); err != nil {
 		t.Fatal(err)
 	}

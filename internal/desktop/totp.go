@@ -18,8 +18,13 @@ type TOTPSetup struct {
 }
 
 // StartTOTP makes a new secret to set up, replacing one being set up.
-// Nothing changes until ConfirmTOTP.
+// Nothing changes until ConfirmTOTP. It refuses while the check is on, as
+// `remohop config totp on` does: a new phone means switching it off first,
+// so that the phone in use is not replaced by accident.
 func (a *App) StartTOTP() (*TOTPSetup, error) {
+	if a.totpState() == "on" {
+		return nil, Errorf("totp_already_on", "the two-step check is already on; turn it off first to set up a new phone")
+	}
 	s, err := hostd.NewTOTPSetup(a.dir)
 	if err != nil {
 		return nil, err
