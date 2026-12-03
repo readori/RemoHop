@@ -137,6 +137,9 @@ type App struct {
 	// hidden (chat.go).
 	chatNoticed map[int]bool
 	lastNames   string
+	// totpSetup is a two-step secret shown for setup, not yet confirmed
+	// (totp.go).
+	totpSetup *hostd.TOTPSetup
 
 	gw        *web.Server
 	gwDone    chan error
@@ -939,14 +942,17 @@ type Incoming struct {
 	Password  string `json:"password,omitempty"`
 	// PasswordMode: "temporary" (new at every start, "New" replaces it)
 	// or "fixed" (the user's own, SetOwnPassword).
-	PasswordMode string    `json:"password_mode"`
-	Online       bool      `json:"online"`
-	Transport    string    `json:"transport,omitempty"`
-	Addresses    []string  `json:"addresses,omitempty"`
-	Waited       int       `json:"waited,omitempty"`
-	Device       string    `json:"device,omitempty"`
-	Requests     []Request `json:"requests"`
-	Sessions     []Session `json:"sessions"`
+	PasswordMode string `json:"password_mode"`
+	// TOTP is the two-step check of password logins: "on", "off" or
+	// "broken" (totp.go).
+	TOTP      string    `json:"totp"`
+	Online    bool      `json:"online"`
+	Transport string    `json:"transport,omitempty"`
+	Addresses []string  `json:"addresses,omitempty"`
+	Waited    int       `json:"waited,omitempty"`
+	Device    string    `json:"device,omitempty"`
+	Requests  []Request `json:"requests"`
+	Sessions  []Session `json:"sessions"`
 }
 
 // State is everything the page shows.
@@ -1031,6 +1037,7 @@ func (a *App) State() State {
 		trusted[t.Identity] = true
 	}
 	a.mu.Unlock()
+	in.TOTP = a.totpState() // a file read: outside a.mu
 	if h != nil {
 		now := a.cfg.Now()
 		hs := h.Status()
