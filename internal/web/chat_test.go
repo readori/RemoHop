@@ -137,3 +137,67 @@ func TestChatOffAndAbsent(t *testing.T) {
 		t.Fatalf("send to a host without chat: %d %s", code, ec)
 	}
 }
+
+// The console's chat panel (chat.js) in a real browser: see
+// testdata/desktop_chat.js.
+func TestDesktopTabChat(t *testing.T) {
+	j := runDesktopScript(t, "desktop_chat.js")
+	type item struct{ Cls, Text string }
+	type look struct {
+		Button, Expanded, Open, Markup, InputDisabled bool
+		Label, Badge, State, Err, Input, Focus        string
+		Items                                         []item
+		Sent                                          []struct{ C, Text string }
+	}
+	var res struct {
+		Fatal                             string
+		Errors                            []string
+		Shown, Unread, Unread2, Opened    look
+		Multiline, Sent, TooLong, TooFast look
+		ClosedUnread, Tapped, Back, Other look
+		XSS                               bool
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
+		t.Fatalf("result %s: %v", j, err)
+	}
+	if res.Fatal != "" || len(res.Errors) > 0 {
+		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
+	}
+	if l := res.Shown; !l.Button || l.Badge != "" || l.Open {
+		t.Errorf("a host with chat: %+v", l)
+	}
+	if l := res.Unread; l.Badge != "1" || !strings.HasPrefix(l.Label, "d.chat.unread") || l.Open {
+		t.Errorf("one unread: %+v", l)
+	}
+	if l := res.Opened; !l.Open || !l.Expanded || l.Badge != "" || l.Focus != "d-chatin" || len(l.Items) != 2 {
+		t.Errorf("opened: %+v", l)
+	}
+	if l := res.Opened; l.Markup || res.XSS || l.Items[1].Text != `<img src=x onerror="window.__xss=1"><b>bold</b>` || l.Items[0].Cls != "ctheirs" {
+		t.Errorf("the host's text is not shown as text: %+v (script ran: %v)", l.Items, res.XSS)
+	}
+	if l := res.Multiline; l.Input != "first line\nsecond line" || len(l.Sent) != 0 {
+		t.Errorf("Shift+Enter: %+v", l)
+	}
+	if l := res.Sent; len(l.Sent) != 1 || l.Sent[0].C != "P" || l.Sent[0].Text != "first line\nsecond line" || l.Input != "" ||
+		l.Items[2].Cls != "cmine" || l.Items[2].Text != "first line\nsecond line" {
+		t.Errorf("sent: %+v", l)
+	}
+	if l := res.TooLong; len(l.Sent) != 1 || !strings.HasPrefix(l.Err, "d.chat.toolong") {
+		t.Errorf("too long: %+v", l)
+	}
+	if l := res.TooFast; len(l.Sent) != 2 || !strings.HasPrefix(l.Err, "d.chat.toofast") || l.Input != "again" {
+		t.Errorf("too fast: %+v", l)
+	}
+	if l := res.ClosedUnread; l.Open || l.Badge != "1" {
+		t.Errorf("a message with the panel closed: %+v", l)
+	}
+	if l := res.Tapped; !l.Open || l.Focus != "d-chatin" || l.Badge != "" {
+		t.Errorf("a tap on the text box: %+v", l)
+	}
+	if l := res.Back; len(l.Items) != 4 || l.Badge != "" || !l.Button {
+		t.Errorf("back from another tab: %+v", l)
+	}
+	if l := res.Other; l.Button || len(l.Items) != 0 || l.Badge != "" || l.Open {
+		t.Errorf("another host with chat off: %+v", l)
+	}
+}

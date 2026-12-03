@@ -103,6 +103,7 @@
         <button type="button" id="d-stats" aria-pressed="false" data-i18n="d.stats">Stats</button>
         <button type="button" id="d-hostfiles" hidden aria-expanded="false" aria-controls="d-hf" title="Files copied on the host: download them here" data-i18n-title="d.hf.tip"></button>
         <button type="button" id="d-reconnect" hidden data-i18n="d.reconnect">Reconnect</button>
+        <button type="button" id="d-chat" hidden aria-expanded="false" aria-controls="d-chatbox" aria-label="Chat" data-i18n-aria-label="d.chat" title="Chat with the person at the host" data-i18n-title="d.chat.tip"><span data-i18n="d.chat">Chat</span><span id="d-chatbadge" class="cbadge" aria-hidden="true" hidden></span></button>
       </div>
       <div id="d-stage" class="stage">
         <canvas id="d-canvas" tabindex="0" width="16" height="9" aria-label="Remote desktop. Keyboard and mouse go to the remote machine while this has focus." data-i18n-aria-label="d.canvas"></canvas>
@@ -125,6 +126,17 @@
           <ul id="d-hflist" class="hflist"></ul>
           <p id="d-hferr" class="err" role="alert"></p>
           <div class="xact"><button type="button" id="d-hfall" class="primary" data-i18n="d.hf.all">Download all</button><button type="button" id="d-hfdismiss" data-i18n="d.hf.dismiss">Dismiss</button></div>
+        </div>
+        <div id="d-chatbox" class="xferbox chatbox" role="region" aria-label="Chat with the host" data-i18n-aria-label="d.chat.title" hidden>
+          <div class="xhead"><strong data-i18n="d.chat.title">Chat with the host</strong><button type="button" id="d-chatclose" class="xclose" aria-label="Close" data-i18n-aria-label="d.x.close" title="Close" data-i18n-title="d.x.close">×</button></div>
+          <ol id="d-chatlist" class="chatlist" aria-live="polite"></ol>
+          <p id="d-chatstate" class="hint" role="status" hidden></p>
+          <form id="d-chatform" class="chatform">
+            <label class="vh" for="d-chatin" data-i18n="d.chat.label">Message to the host</label>
+            <textarea id="d-chatin" rows="2" placeholder="Message (Enter sends, Shift+Enter: new line)" data-i18n-placeholder="d.chat.ph"></textarea>
+            <button type="submit" id="d-chatsend" class="primary" data-i18n="d.chat.send">Send</button>
+          </form>
+          <p id="d-chaterr" class="err" role="alert"></p>
         </div>
         <button type="button" id="d-exitfs" class="exitfs" aria-label="Exit full screen" data-i18n-aria-label="d.exitfs" title="Exit full screen" data-i18n-title="d.exitfs"></button>
       </div>
@@ -240,6 +252,7 @@
 <script src="assets/audio.js"></script>
 <script src="assets/xfer.js"></script>
 <script src="assets/desktop.js"></script>
+<script src="assets/chat.js"></script>
 <script src="assets/files.js"></script>
 </body>
 </html>

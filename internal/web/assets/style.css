@@ -250,6 +250,18 @@ html.pseudo-fs, html.pseudo-fs body { overflow: hidden; }
 .xferbox { position: absolute; z-index: 4; right: 10px; bottom: 10px; width: min(380px, calc(100% - 20px)); max-height: calc(100% - 20px); overflow: auto; padding: 8px 12px 10px; border-radius: 8px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 4px 18px rgba(0, 0, 0, .35); font-size: .9rem; }
 .xferbox[hidden] { display: none; }
 .xferbox.hfbox { top: 10px; bottom: auto; }
+/* Chat with the host (chat.js): a panel on the picture, and an unread
+   count on the toolbar button. */
+.xferbox.chatbox { display: flex; flex-direction: column; gap: 6px; height: min(420px, calc(100% - 20px)); }
+.xferbox.chatbox[hidden] { display: none; }
+.chatlist { flex: 1; min-height: 60px; overflow-y: auto; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.chatlist li { max-width: 85%; padding: 4px 8px; border-radius: 8px; background: var(--panel2); }
+.chatlist li.cmine { align-self: flex-end; background: var(--accent-soft); }
+.chatlist .who { font-weight: 650; font-size: .82rem; }
+.chatlist .ctext { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chatform { display: flex; gap: 6px; align-items: flex-end; }
+.chatform textarea { flex: 1; min-width: 0; resize: none; font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--field); background: var(--panel); color: var(--fg); }
+.cbadge { display: inline-block; min-width: 1.4em; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: var(--danger-fg); font-size: .75rem; font-weight: 700; line-height: 1.4; text-align: center; }
 .xferbox .xhead { display: flex; align-items: center; gap: 8px; justify-content: space-between; overflow-wrap: anywhere; }
 .xferbox .xclose { min-width: 32px; padding: 0 6px; }
 .xferbox .uploads { margin-top: 6px; }

@@ -1322,7 +1322,8 @@
   const onStage = (type, fn) => stage.addEventListener(type, e => {
     if (e.pointerType !== 'touch') return;
     // The message's own controls (Retry, Cancel, ⓘ, Details) take taps.
-    if (e.target.closest && e.target.closest('#d-msg :is(button, summary)')) return;
+    // So does the chat panel (its text box and buttons).
+    if (e.target.closest && e.target.closest('#d-msg :is(button, summary), #d-chatbox')) return;
     e.stopPropagation();
     if (e.cancelable) e.preventDefault();
     fn(e);
@@ -1909,6 +1910,7 @@
       // shows, its own connecting starts on an empty stage.
       if (c !== shownConn) { wipe(); shownConn = c; }
       $('d-viewonly').checked = viewOnly; $('d-viewonly').disabled = false; layout(); open();
+      if (SD.chat) SD.chat.show(c);
     },
     // ended: the host session of c is over (app.js): the host ended it
     // (host_disconnected) or it could not be re-established. The tab says
@@ -1929,6 +1931,7 @@
     },
     hide() {
       gen++; close(true); hello = null; hostInput = false; lost = false; lockButtons(); viewBar(); restartButton();
+      if (SD.chat) SD.chat.hide();
       au.wanted = false; audioButtons(); // another host: its sound only if asked for
       const ds = $('d-display'); ds.textContent = ''; ds.hidden = true;
       $('d-paused').hidden = true;
