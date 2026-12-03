@@ -340,7 +340,11 @@ func (s *Server) awaitRestart(p *pooled) bool {
 		}
 		ae := classify(err)
 		if !want.relogin && (ae.Code == "bad_password" || ae.Code == "password_required" || ae.Code == "saved_password_rejected") {
-			// The host is back, with a new temporary password.
+			// The host is back, with a new temporary password. A
+			// password saved for it on this device ("remember this
+			// computer" on a host that does not pair) was that old
+			// one: drop it, so the host list says a password is needed.
+			s.forgetSavedPassword(p.snapshot().Target)
 			return fail(&apiError{Status: http.StatusUnauthorized, Code: "restart_no_relogin",
 				Message: "the host is back, but it has a new password since it restarted; connect with the new one"}, try)
 		}
@@ -378,4 +382,20 @@ func (s *Server) restartedOn(conn *peer.Conn, want restartWait) (bool, *apiError
 			Message: "the computer did not restart: " + cli.Sanitize(o.Error)}
 	}
 	return false, nil
+}
+
+// forgetSavedPassword removes the password saved on this device for
+// target, if there is one: the host has a new one since it restarted.
+func (s *Server) forgetSavedPassword(target string) {
+	if s.cfg.NoSaved || target == "" {
+		return
+	}
+	if pw, err := s.cfg.Password(target); err != nil || pw == "" {
+		return
+	}
+	if err := s.cfg.SavePassword(target, ""); err != nil {
+		s.log.Warn("web: could not remove the saved password of a host that restarted", "target", target, "err", err)
+		return
+	}
+	s.log.Info("web: removed the saved password of a host that has a new one since it restarted", "target", target)
 }

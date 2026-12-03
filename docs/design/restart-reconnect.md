@@ -248,7 +248,9 @@ ways out, the gateway and the CLI take the first where the host allows it:
    computer's new password will be needed. After the restart the wait ends
    when the host answers with a refused password: state `failed` with code
    `restart_no_relogin`, "the computer is back, but it has a new password",
-   not `bad_password`.
+   not `bad_password`. A password this device saved for the host ("remember this
+   computer" on a host that does not pair) was that old one: it is removed
+   then, so that the host list says a password is needed.
 
 A pairing, a key login and a fixed password log in again as they are. (The
 phone apps' gateway has its own Redial, which makes an ordinary pairing at

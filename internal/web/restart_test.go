@@ -167,10 +167,17 @@ var quickRestart = restartTiming{first: 400 * time.Millisecond, every: 150 * tim
 
 func newRestartRig(t *testing.T, persistent bool, timing restartTiming) *restartRig {
 	t.Helper()
+	return newRestartRigConfig(t, Config{Persistent: persistent, restartTiming: timing})
+}
+
+// newRestartRigConfig is newRestartRig with more of the gateway's Config.
+func newRestartRigConfig(t *testing.T, cfg Config) *restartRig {
+	t.Helper()
 	testEnv(t)
 	rh := &restartHost{}
 	d := &downDialer{dialer: &dialer{t: t, services: rh.services()}}
-	s := startServer(t, Config{Dial: d.dial, Persistent: persistent, restartTiming: timing})
+	cfg.Dial = d.dial
+	s := startServer(t, cfg)
 	c := newLoopbackClient(t, s)
 	c.newSession()
 	key := c.connect("host.test:21118", "hostpw")
@@ -539,5 +546,61 @@ func TestRestartForceConsent(t *testing.T) {
 	}
 	if code, rv, aerr := r.restartWith(t, true); code != http.StatusOK || !rv.Force || !r.rh.forced.Load() {
 		t.Fatalf("restart with consent: %d %+v %v (forced %v)", code, rv, aerr, r.rh.forced.Load())
+	}
+}
+
+// savedPasswords is a stand-in for the gateway's saved passwords.
+type savedPasswords struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
+func (sp *savedPasswords) save(target, pw string) error {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	if pw == "" {
+		delete(sp.m, target)
+	} else {
+		sp.m[target] = pw
+	}
+	return nil
+}
+
+func (sp *savedPasswords) get(target string) (string, error) {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	return sp.m[target], nil
+}
+
+// A password this device saved for a host that does not pair ("remember
+// this computer") is the temporary one: when the host comes back from a
+// restart with a new one, it goes, so that the host list no longer says no
+// password is needed. One that still works stays.
+func TestRestartNoReloginForgetsSavedPassword(t *testing.T) {
+	sp := &savedPasswords{m: map[string]string{"host.test:21118": "hostpw"}}
+	r := newRestartRigConfig(t, Config{restartTiming: quickRestart, SavePassword: sp.save, Password: sp.get})
+	r.rh.temporary.Store(true)
+	r.rh.noPairing.Store(true)
+	if code, _, aerr := r.restart(t); code != http.StatusOK {
+		t.Fatalf("restart: %d %v", code, aerr)
+	}
+	r.d.newPassword.Store(true)
+	ci := r.waitView(t, "failed", func(ci connInfo) bool { return ci.State == stateFailed })
+	if ci.Error == nil || ci.Error.Code != "restart_no_relogin" {
+		t.Fatalf("after the host came back with a new password: %+v", ci)
+	}
+	if pw, _ := sp.get("host.test:21118"); pw != "" {
+		t.Fatal("the stale saved password is still saved")
+	}
+
+	// A host whose login lasts: back, and the saved password stays.
+	sp2 := &savedPasswords{m: map[string]string{"host.test:21118": "hostpw"}}
+	r = newRestartRigConfig(t, Config{restartTiming: quickRestart, SavePassword: sp2.save, Password: sp2.get})
+	if code, _, aerr := r.restart(t); code != http.StatusOK {
+		t.Fatalf("restart: %d %v", code, aerr)
+	}
+	r.waitView(t, "connected", func(ci connInfo) bool { return ci.State == stateConnected })
+	if pw, _ := sp2.get("host.test:21118"); pw != "hostpw" {
+		t.Fatal("a saved password that still works was removed")
 	}
 }
