@@ -783,7 +783,48 @@
   $('cancelconn').addEventListener('click', async () => {
     if (attemptId) { try { await SD.api('DELETE', 'connect/' + attemptId); } catch (e) { /* ignore */ } }
   });
+  // ---- two-step code ----
+  // A host with the two-step check asks for the code from an authenticator
+  // app after the password: the attempt waits in totp_required, and the
+  // form under the connect form sends the code. The code is not kept.
+  let totpFor = 0; // which ask of the attempt the form was opened for
+  function askCode(t) {
+    const n = (t && t.n) || 1;
+    I.say($('connstatus'), 'connect.totp.wait');
+    if (!$('totpform').hidden && totpFor === n) return;
+    totpFor = n;
+    $('totpform').hidden = false;
+    $('totpbtn').disabled = false;
+    $('totpcode').value = '';
+    I.plain($('connerr'), '');
+    $('totpcode').focus();
+  }
+  function hideCode() {
+    totpFor = 0;
+    $('totpform').hidden = true;
+    $('totpcode').value = '';
+  }
+  $('totpform').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (!attemptId) return;
+    const code = $('totpcode').value.replace(/[\s-]/g, '');
+    if (!/^[0-9]{6}$/.test(code)) { I.say($('connerr'), 'connect.totp.bad'); $('totpcode').focus(); return; }
+    I.plain($('connerr'), '');
+    $('totpbtn').disabled = true;
+    try {
+      await SD.json('POST', 'connect/' + attemptId + '/totp', {code});
+      $('totpform').hidden = true;
+      $('totpcode').value = '';
+      I.say($('connstatus'), 'connect.connecting');
+    } catch (e) {
+      $('totpbtn').disabled = false;
+      // not_waiting: the attempt moved on (cancelled, timed out); the poll says how.
+      if (e && e.code !== 'not_waiting') showConnErr(e);
+    }
+  });
+
   function endAttempt() {
+    hideCode();
     attemptId = null; polling = false;
     $('connectbtn').disabled = false; $('cancelconn').hidden = true; I.say($('connstatus'), null);
   }
@@ -813,6 +854,8 @@
     while (attemptId && polling) {
       let j;
       try { j = await SD.json('GET', 'connect/' + attemptId); } catch (e) { endAttempt(); showConnErr(e); return; }
+      if (j.state === 'totp_required') askCode(j.totp);
+      else if (!$('totpform').hidden) hideCode();
       if (j.state === 'waiting_approval') I.say($('connstatus'), 'connect.waiting');
       else if (j.state === 'dialing') {
         if (j.notices && j.notices.length) I.say($('connstatus'), 'connect.dialing', {notice: j.notices[j.notices.length - 1]});

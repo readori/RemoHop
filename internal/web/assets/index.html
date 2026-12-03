@@ -54,6 +54,14 @@
         <button type="button" id="cancelconn" hidden data-i18n="cancel">Cancel</button>
       </div>
     </form>
+    <form id="totpform" class="totpform" autocomplete="off" hidden>
+      <label for="totpcode" data-i18n="connect.totp.label">Code from the authenticator app</label>
+      <input id="totpcode" type="text" inputmode="numeric" pattern="[0-9 \-]*" maxlength="9" autocomplete="one-time-code" enterkeyhint="go" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="123 456" aria-describedby="totphint">
+      <p class="fieldhint" id="totphint" data-i18n="connect.totp.hint">This computer asks for the 6-digit code that your authenticator app shows for it, after its password.</p>
+      <div class="formbuttons">
+        <button type="submit" class="primary" id="totpbtn" data-i18n="connect.totp.btn">Continue</button>
+      </div>
+    </form>
     <div id="connstatus" class="status" role="status" aria-live="polite"></div>
     <div id="connerr" class="err" role="alert"></div>
     <div id="peerrow" class="peers" hidden>
