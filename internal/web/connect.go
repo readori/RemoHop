@@ -261,10 +261,17 @@ type attempt struct {
 	// totp_required; code receives the page's answer (connect/{id}/totp).
 	totp *totpAsk
 	code chan string
-	err  *apiError
-	conn *connInfo
-	pair *pairOutcome
-	done time.Time
+	// The dial's time budget (Config.DialTimeout) runs on timer, which
+	// fires at deadline; it stands still while the page is asked for a
+	// code (left is then what remains), since each wait for a code has
+	// its own bound (totpWait).
+	timer    *time.Timer
+	deadline time.Time
+	left     time.Duration
+	err      *apiError
+	conn     *connInfo
+	pair     *pairOutcome
+	done     time.Time
 }
 
 // pairOutcome is a pairing that did not work on a connection that did:
@@ -304,8 +311,30 @@ type totpAsk struct {
 }
 
 // totpWait bounds how long a dial waits for the page to send a code; the
-// host waits as long.
+// host waits as long. A dial asks for up to three codes, so a connect can
+// take DialTimeout for the network and the owner's approval, plus three
+// such waits.
 const totpWait = auth.DefaultTOTPWait
+
+// pauseBudget stops the dial's time budget while the person types a code;
+// resumeBudget lets it run on with what was left.
+func (a *attempt) pauseBudget() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.timer != nil && a.left == 0 && a.timer.Stop() {
+		a.left = max(time.Until(a.deadline), time.Millisecond)
+	}
+}
+
+func (a *attempt) resumeBudget() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.timer != nil && a.left > 0 {
+		a.deadline = time.Now().Add(a.left)
+		a.timer.Reset(a.left)
+		a.left = 0
+	}
+}
 
 // askTOTP is the dial's two-step prompt (dial.WithTOTPPrompt): the attempt
 // says totp_required until the page posts the code, the attempt is
@@ -319,6 +348,8 @@ func (a *attempt) askTOTP(ctx context.Context, req dial.TOTPRequest) (string, er
 	prev := a.state
 	a.state, a.totp = "totp_required", &totpAsk{N: req.Attempt, Retry: req.Reason != ""}
 	a.mu.Unlock()
+	a.pauseBudget()
+	defer a.resumeBudget()
 	defer func() {
 		a.mu.Lock()
 		if a.state == "totp_required" {
@@ -469,8 +500,13 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 		s.wg.Done()
 		return nil, &apiError{Status: http.StatusTooManyRequests, Code: "busy", Message: "too many connections in progress"}
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, s.cfg.DialTimeout)
-	a := &attempt{id: randToken(9), cancel: cancel, state: "dialing", target: target, code: make(chan string, 1)}
+	// The budget is a timer rather than a context deadline, so that it can
+	// stand still while the page is asked for a code (pauseBudget).
+	ctx, cancelCause := context.WithCancelCause(s.ctx)
+	cancel := func() { cancelCause(context.Canceled) }
+	a := &attempt{id: randToken(9), cancel: cancel, state: "dialing", target: target, code: make(chan string, 1),
+		deadline: time.Now().Add(s.cfg.DialTimeout)}
+	a.timer = time.AfterFunc(s.cfg.DialTimeout, func() { cancelCause(context.DeadlineExceeded) })
 	ws.attempts[a.id] = a
 	ws.mu.Unlock()
 	for _, old := range superseded {
@@ -483,6 +519,7 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 	go func() {
 		defer s.wg.Done()
 		defer cancel()
+		defer a.timer.Stop()
 		// A host that asks for a two-step code gets it from the page. Only
 		// this dial asks: a reconnection later has nobody to ask.
 		dctx := dial.WithTOTPPrompt(ctx, a.askTOTP)
@@ -494,9 +531,13 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 		defer func() { typed = "" }()
 		if err != nil {
 			release()
-			if ctx.Err() == context.Canceled {
+			switch context.Cause(ctx) {
+			case context.Canceled:
 				a.finish("canceled", &apiError{Status: 499, Code: "canceled", Message: "canceled"}, nil, s.now())
 				return
+			case context.DeadlineExceeded:
+				// The dial saw a cancelled context; say it ran out of time.
+				err = context.DeadlineExceeded
 			}
 			a.finish("failed", classify(err), nil, s.now())
 			return
