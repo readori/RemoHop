@@ -69,23 +69,61 @@ type Redialer func(ctx context.Context, notify func(string)) (*peer.Conn, error)
 type RedialFunc func(ctx context.Context, conn *peer.Conn, req DialRequest) (Redialer, error)
 
 // redialer returns how to reconnect a session that was just established.
-func (s *Server) redialer(ctx context.Context, conn *peer.Conn, req DialRequest, paired bool) Redialer {
+// The default logs in with the request that made the session, which may
+// hold the password typed for it: that is kept in a keptLogin, in memory
+// only, which the session forgets when it ends or its restart wait gives
+// up (pooled.forgetLogin).
+func (s *Server) redialer(ctx context.Context, conn *peer.Conn, req DialRequest, paired bool) (Redialer, *keptLogin) {
 	if s.cfg.Redial != nil {
 		r, err := s.cfg.Redial(ctx, conn, req)
 		if err != nil {
 			s.log.Warn("web: this session will not reconnect by itself", "err", err)
-			return nil
+			return nil, nil
 		}
-		return r
+		return r, nil
 	}
 	if paired {
 		req.Password = "" // the pairing saved just now logs in from here on
 	}
-	return func(ctx context.Context, notify func(string)) (*peer.Conn, error) {
-		r := req
-		r.Notify = notify
-		return s.cfg.Dial(ctx, r)
+	k := &keptLogin{dial: s.cfg.Dial, req: req}
+	return k.redial, k
+}
+
+// keptLogin is how a session logs in again: the request that made it,
+// with the password typed for it if any. It never leaves memory: it is not
+// logged, saved or shown to the page.
+type keptLogin struct {
+	dial      DialFunc
+	mu        sync.Mutex
+	req       DialRequest
+	forgotten bool
+}
+
+var errLoginForgotten = errors.New("this session no longer logs in by itself (it ended)")
+
+func (k *keptLogin) redial(ctx context.Context, notify func(string)) (*peer.Conn, error) {
+	k.mu.Lock()
+	r, gone := k.req, k.forgotten
+	k.mu.Unlock()
+	if gone {
+		return nil, errLoginForgotten
 	}
+	r.Notify = notify
+	return k.dial(ctx, r)
+}
+
+// forget drops the request, and the password with it.
+func (k *keptLogin) forget() {
+	k.mu.Lock()
+	k.req, k.forgotten = DialRequest{}, true
+	k.mu.Unlock()
+}
+
+// holdsPassword reports whether a password is still kept. For tests.
+func (k *keptLogin) holdsPassword() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.req.Password != ""
 }
 
 // permanent reports whether a failed reconnection is not worth repeating:

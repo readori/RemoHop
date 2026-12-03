@@ -43,6 +43,10 @@ type pooled struct {
 	// (restart.go), in every mode; in persistent mode it is redial. It
 	// holds the password typed for the session, if any, in memory only.
 	relogin Redialer
+	// kept holds what relogin logs in with when it is the gateway's own
+	// (nil for the apps' Redial and a restored session); forgetLogin
+	// drops it.
+	kept    *keptLogin
 	stopped chan struct{} // closed when the user (or the gateway) ends the session
 	stop1   sync.Once
 	kick    chan struct{} // try to reconnect now
@@ -137,8 +141,18 @@ func (p *pooled) fsClient(ctx context.Context) (*fs.Client, error) {
 	return c, nil
 }
 
+// forgetLogin drops the credential the session would log in again with
+// (the password typed for it, if any): when the session ends, and when
+// the wait after a restart gives up.
+func (p *pooled) forgetLogin() {
+	if p.kept != nil {
+		p.kept.forget()
+	}
+}
+
 func (p *pooled) close() {
 	p.stop()
+	p.forgetLogin()
 	p.fsMu.Lock()
 	if p.fsc != nil {
 		p.fsc.Close()

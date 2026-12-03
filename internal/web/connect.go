@@ -458,7 +458,7 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 		// every mode after the user had the host restart (restart.go).
 		// The typed password, if it is still needed, stays in memory
 		// with it for the session's life.
-		p.relogin = s.redialer(ctx, conn, DialRequest{Target: target, Password: password}, ci.Paired)
+		p.relogin, p.kept = s.redialer(ctx, conn, DialRequest{Target: target, Password: password}, ci.Paired)
 		if s.cfg.Persistent {
 			p.redial = p.relogin
 		}

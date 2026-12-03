@@ -297,3 +297,63 @@ func TestRestartInfo(t *testing.T) {
 		t.Fatalf("info without control: %d %+v", code, j.Error)
 	}
 }
+
+// pooledOf is the gateway's session behind key.
+func (r *restartRig) pooledOf(t *testing.T) *pooled {
+	t.Helper()
+	for _, p := range r.s.allPooled() {
+		if p.key == r.key {
+			return p
+		}
+	}
+	t.Fatalf("no session %s", r.key)
+	return nil
+}
+
+// The password typed for a session stays in the gateway's memory only
+// while the session can still use it: it goes when the user ends the
+// session, and when the wait after a restart gives up. It never reaches
+// the page.
+func TestKeptPasswordForgotten(t *testing.T) {
+	for _, persistent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("disconnect/persistent=%v", persistent), func(t *testing.T) {
+			r := newRestartRig(t, persistent, quickRestart)
+			p := r.pooledOf(t)
+			if p.kept == nil || !p.kept.holdsPassword() {
+				t.Fatal("a live session keeps no way to log in again with its password")
+			}
+			code, body := r.c.do("GET", "api/v1/connections", nil, nil)
+			if code != 200 || contains(string(body), "hostpw") {
+				t.Fatalf("connections: %d, the password in the page's list: %v", code, contains(string(body), "hostpw"))
+			}
+			r.c.jsonCall("POST", "api/v1/disconnect", map[string]any{"c": r.key}, nil)
+			if p.kept.holdsPassword() {
+				t.Fatal("the password is still kept after Disconnect")
+			}
+			if _, err := p.kept.redial(context.Background(), nil); !errors.Is(err, errLoginForgotten) {
+				t.Fatalf("a forgotten login dialled: %v", err)
+			}
+		})
+	}
+	t.Run("restart timeout", func(t *testing.T) {
+		timing := restartTiming{first: 100 * time.Millisecond, every: 100 * time.Millisecond, jitter: 10 * time.Millisecond, limit: 500 * time.Millisecond}
+		r := newRestartRig(t, false, timing)
+		p := r.pooledOf(t)
+		r.d.down.Store(1 << 20)
+		if code, _, aerr := r.restart(t); code != http.StatusOK {
+			t.Fatalf("restart: %d %v", code, aerr)
+		}
+		v := r.waitView(t, "failed", func(ci connInfo) bool { return ci.State == stateFailed })
+		if v.Error == nil || v.Error.Code != "restart_timeout" {
+			t.Fatalf("after the limit: %+v", v)
+		}
+		// Still listed (the user has not closed it), but its password is gone.
+		if p.kept.holdsPassword() {
+			t.Fatal("the password is still kept after the restart wait gave up")
+		}
+		code, body := r.c.do("GET", "api/v1/connections", nil, nil)
+		if code != 200 || contains(string(body), "hostpw") {
+			t.Fatalf("connections after the timeout: %d", code)
+		}
+	})
+}

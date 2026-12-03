@@ -165,6 +165,9 @@ func (s *Server) awaitRestart(p *pooled) bool {
 	oldKey := p.snapshot().Fingerprint
 	next := start.Add(sched.first)
 	fail := func(ae *apiError, try int) bool {
+		// The session will not log in again by itself: its password, if
+		// it kept one, goes now, not only when the user closes it.
+		p.forgetLogin()
 		p.cmu.Lock()
 		p.restartStart = time.Time{}
 		p.info.State, p.info.Error, p.info.Retries = stateFailed, ae, try

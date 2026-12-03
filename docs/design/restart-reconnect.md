@@ -162,13 +162,27 @@ connection's host key with the old one and treats a difference as
 `host_key_changed`.
 
 Outside persistent mode (the desktop app's and `remohop web`'s gateway)
-sessions do not reconnect, and the typed password is dropped right after
-the dial. For restart, every session keeps a way to log in again
-(`pooled.relogin`, the same Redialer persistent mode builds), held in
-memory only for the session's life and used only after that session asked
-for a restart: the loop runs for it alone and the session then goes back
-to ending with its connection. A restarting session is not closed for
-being idle. Nothing is written to disk that was not before.
+sessions do not reconnect, and the typed password used to be dropped right
+after the dial. For restart, every session keeps a way to log in again
+(`pooled.relogin`, the same Redialer persistent mode builds), used only
+after that session asked for a restart: the loop runs for it alone and the
+session then goes back to ending with its connection. A restarting session
+is not closed for being idle.
+
+The password typed for the session, when one is needed (a pairing logs in
+without it), is held in that Redialer's `keptLogin`:
+
+- in the gateway's memory only: it is never written to disk, logged, put
+  in a URL or sent to the page;
+- for the session's life only: it is cleared when the session ends (the
+  user's Disconnect, the gateway closing it, its connection ending outside
+  persistent mode) and when the wait after a restart gives up
+  (`restart_timeout`, `host_key_changed`, a refused login). A cleared
+  login refuses to dial.
+
+`TestKeptPasswordForgotten` (internal/web) checks both clearings, in
+persistent mode and not, and that the connection list never carries the
+password.
 
 ## Console and CLI
 
