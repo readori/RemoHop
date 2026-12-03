@@ -123,13 +123,13 @@ All characteristics below require an encrypted link with a bonded peer
 (iOS requires this for HID anyway).
 
 **Generic Access, Generic Attribute** (standard): device name
-`RemoHop Dongle XXXX` (last two bytes of the address), appearance
-0x03C0 (generic HID).
+`RemoHop XXXX` (the last two bytes of the address; short enough to fit
+the advertisement), appearance 0x03C0 (generic HID).
 
 **Device Information (0x180A)**: manufacturer name, model number, firmware
-revision and PnP ID (vendor ID source USB-IF, a placeholder vendor and
-product ID until we have our own; **verify** that iOS does not treat the
-placeholder specially).
+revision and PnP ID (vendor ID source USB-IF, 1209:0001, a pid.codes test
+ID, as a placeholder until we have our own; **verify** that iOS does not
+treat it specially).
 
 **Battery (0x180F)**: battery level, fixed at 100 for a USB-powered dongle.
 HOGP requires the battery service.
@@ -274,11 +274,13 @@ Three layers:
 
 1. **Bonding with LE Secure Connections.** The dongle has no display or
    keypad, so pairing is "Just Works" (ECDH key agreement, no MITM
-   protection during pairing). Every characteristic needs an encrypted link
-   with a bonded peer.
+   protection during pairing). Every characteristic needs an encrypted link,
+   and a peer that encrypts without bonding is dropped.
 2. **Pairing only in pairing mode.** The dongle accepts a new bond only in
-   pairing mode: on first boot (no bonds), or for 2 minutes after a short
-   press of its button. Outside pairing mode, a new bond is deleted and the
+   pairing mode: while it has no bonds at all (first boot, after a reset),
+   and for 2 minutes after a short press of its button. A bond made in
+   pairing mode restarts the 2 minutes, so the claim and a second device can
+   follow. Outside pairing mode, a new bond is deleted and the
    link dropped as soon as it completes, and an attempt to re-pair under the
    address of a known bond is refused (NimBLE's repeat-pairing event), so a
    stranger cannot overwrite a bond by spoofing an address.
@@ -308,6 +310,10 @@ What this does not cover, and why it is acceptable for a prototype:
   USB cable, unless flash encryption and secure boot are on. Both are
   production settings for ESP32-S3; they are off in the prototype so that
   boards can be reflashed freely.
+- **A development build can drop link encryption** for the control service
+  (`CONFIG_REMOHOP_DEV_OPEN_CONTROL`, off by default), in case a test
+  computer cannot bond. The app-level key is still required, but typed text
+  then crosses the air in the clear. It exists for bring-up only.
 
 **Reset and re-pairing.** The dongle has one button (BOOT, GPIO0 on the
 recommended boards):
@@ -564,7 +570,9 @@ nRF52840](https://www.seeedstudio.com/Seeed-XIAO-BLE-nRF52840-p-5201.html)
 
 ## Prototype in this repository
 
-- `hardware/hid-dongle/`: ESP-IDF project (ESP-IDF v5.4, NimBLE). The
+- `hardware/hid-dongle/`: ESP-IDF project (ESP-IDF v5.4, NimBLE), with
+  [a README](../../hardware/hid-dongle/README.md) on building, flashing and
+  the first test with an iPhone. The
   protocol, key and text mapping, pointer maths and authentication are plain
   C files with no ESP-IDF dependency, and `hardware/hid-dongle/test` builds
   and runs their tests on any computer with a C compiler. CI builds the
@@ -575,7 +583,8 @@ nRF52840](https://www.seeedstudio.com/Seeed-XIAO-BLE-nRF52840-p-5201.html)
 - `tools/hiddongle/`: a separate Go module (so its Bluetooth dependency stays
   out of the `remohop` binary): the frame encoder and decoder, the key code
   table, and `cmd/hiddongle`, a command-line test tool that connects to the
-  dongle from macOS or Linux and sends moves, clicks, text and key combos.
+  dongle from macOS or Linux and sends moves, clicks, text and key combos,
+  measures round trips and calibrates the pointer.
   With it, the owner can test the dongle with an iPhone before any iOS app
   work.
 
