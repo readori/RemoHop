@@ -99,9 +99,18 @@ func TestChatViewOnly(t *testing.T) {
 		t.Fatalf("notice text %q", note)
 	}
 
+	// Hidden, the page cannot mark it read, whatever it thinks.
+	if err := a.ReadChat(th.Session); err == nil || !strings.Contains(err.Error(), "hidden") {
+		t.Fatalf("read while hidden: %v", err)
+	}
+	if u := a.State().Chat.Threads[0].Unread; u == 0 {
+		t.Fatal("marked read while the window is hidden")
+	}
+	hidden.Store(false)
 	if err := a.ReadChat(th.Session); err != nil {
 		t.Fatal(err)
 	}
+	hidden.Store(true)
 	if u := a.State().Chat.Threads[0].Unread; u != 0 {
 		t.Fatalf("unread after reading: %d", u)
 	}

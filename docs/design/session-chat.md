@@ -141,7 +141,9 @@ threads (built again only when a thread's summary changes, so an open
 picker stays open). New API calls: `/api/chat/messages` (`{id, after}`:
 the thread's messages after a number, fetched when its summary shows a
 newer one), `/api/chat/send` (`{id, text}`) and `/api/chat/read` (`{id}`:
-mark the thread read). They are POST calls with the page's CSRF token,
+mark the thread read; refused while the window is hidden, whatever the
+page believes, and on Windows the WebView is told when its window is
+hidden, so that the page knows). They are POST calls with the page's CSRF token,
 like the app's other calls. Nothing is stored in the app's settings.
 
 When a message arrives and the window is hidden in the tray, the app shows

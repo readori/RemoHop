@@ -122,8 +122,13 @@ func (a *App) SendChat(session int, text string) error {
 	return err
 }
 
-// ReadChat marks what session's viewer wrote so far as read.
+// ReadChat marks what session's viewer wrote so far as read. Not while
+// the window is hidden: a page cannot always tell that it is (a WebView
+// that was not told), and a message nobody saw is not read.
 func (a *App) ReadChat(session int) error {
+	if a.hidden != nil && a.hidden() {
+		return Errorf("not_visible", "the window is hidden")
+	}
 	if err := a.chatHub().MarkRead(session); err != nil {
 		return Errorf("gone", "no such conversation")
 	}
