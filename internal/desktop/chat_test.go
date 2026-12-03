@@ -73,11 +73,22 @@ func TestChatViewOnly(t *testing.T) {
 	}
 	waitFor(t, "the message on the page", func() bool {
 		ts := a.State().Chat.Threads
-		return len(ts) == 1 && len(ts[0].Messages) == 1 && ts[0].Unread == 1
+		return len(ts) == 1 && ts[0].Last != 0 && ts[0].Unread == 1
 	})
 	th := a.State().Chat.Threads[0]
-	if th.Name != "helper" || th.Messages[0].Text != "can you see my screen?" || a.State().Chat.Max != chat.MaxRunes {
-		t.Fatalf("thread: %+v", th)
+	if th.Name != "helper" || th.Messages != nil || a.State().Chat.Max != chat.MaxRunes {
+		t.Fatalf("thread in the page state (no text there): %+v", th)
+	}
+	ms, err := a.ChatMessages(th.Session, 0)
+	if err != nil || len(ms) != 1 || ms[0].Text != "can you see my screen?" || ms[0].N != th.Last {
+		t.Fatalf("messages: %+v %v", ms, err)
+	}
+	if ms, _ := a.ChatMessages(th.Session, th.Last); len(ms) != 0 {
+		t.Fatalf("messages after the last: %+v", ms)
+	}
+	// Another message while still hidden and unread: no second notice.
+	if err := c.Send(ctx, "hello?"); err != nil {
+		t.Fatal(err)
 	}
 	mu.Lock()
 	if len(notes) != 1 || notes[0] != "helper" {
@@ -94,6 +105,17 @@ func TestChatViewOnly(t *testing.T) {
 	if u := a.State().Chat.Threads[0].Unread; u != 0 {
 		t.Fatalf("unread after reading: %d", u)
 	}
+	// Read: the next message, still hidden, is told of again.
+	a.chatForget()
+	if err := c.Send(ctx, "one more"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	if len(notes) != 2 {
+		t.Fatalf("notices after reading: %q", notes)
+	}
+	mu.Unlock()
+	a.ReadChat(th.Session)
 	if err := a.SendChat(th.Session, "yes, go on"); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +140,7 @@ func TestChatViewOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	mu.Lock()
-	if len(notes) != 1 {
+	if len(notes) != 2 {
 		t.Fatalf("notices with the window up: %q", notes)
 	}
 	mu.Unlock()

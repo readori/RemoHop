@@ -109,17 +109,20 @@ script is not.
 
 The host's own replies go through the same checks (length and UTF-8), but
 not the rate limit: the person at the host is not the one to protect
-against.
+against. A reply that no open stream of the viewer takes (each stream
+queues at most 64 messages; one that does not read is dropped) is
+reported as not sent and is not kept.
 
 ## Host
 
 `internal/svc/chat` holds the service and a hub (`chat.Default`), one per
 process, as a host process runs one host. The hub keeps a thread per
 viewer session: the session's ID and name, whether it has ended, and its
-last 100 messages, each with who sent it, the text and the time. Ended
-sessions' threads stay, so the person can still read what was said, until
-there are more than 16 threads (the oldest ended one goes first) or the
-process exits. The hub notifies subscribers (the desktop app, the control
+last 100 messages, each with who sent it, the text and the time. All
+threads together keep at most 1 MiB of text; past it, the oldest messages
+go first, whatever thread they are in. Ended sessions' threads stay, so
+the person can still read what was said, until there are more than 16
+threads (the oldest ended one goes first) or the process exits. The hub notifies subscribers (the desktop app, the control
 socket's readers) on every change.
 
 The host logs `chat: message from a viewer` with the session ID and nothing
@@ -128,16 +131,23 @@ content.
 
 ### Desktop app
 
-The app subscribes to the hub. Its page state gains `chat`: the threads,
-with an unread count each. The page shows a Chat card while a thread
+The app subscribes to the hub. Its page state gains `chat`: a summary of
+each thread (session, name, open, ended, unread count, the newest
+message's number and time), never the messages themselves, because the
+app sends its whole state to the page on every change, every second
+while someone is connected. The page shows a Chat card while a thread
 exists: messages, a text box and Send, and a picker when there are several
-threads. New API calls: `/api/chat/send` (`{id, text}`) and
-`/api/chat/read` (`{id}`: mark the thread read). Nothing is stored in the
-app's settings.
+threads (built again only when a thread's summary changes, so an open
+picker stays open). New API calls: `/api/chat/messages` (`{id, after}`:
+the thread's messages after a number, fetched when its summary shows a
+newer one), `/api/chat/send` (`{id, text}`) and `/api/chat/read` (`{id}`:
+mark the thread read). They are POST calls with the page's CSRF token,
+like the app's other calls. Nothing is stored in the app's settings.
 
 When a message arrives and the window is hidden in the tray, the app shows
 the same kind of tray notice it shows for a connection request: "NAME sent
-a message." with no text. The system's notification centre may keep
+a message." with no text. One notice per thread: further messages of that
+thread bring none until the thread is read or the window is shown. The system's notification centre may keep
 notices (Windows keeps them in a database), so the text stays out of it
 (rule 2). The window is not brought up on its own: a message is not as
 urgent as a connection request, and stealing focus while someone types
@@ -156,7 +166,10 @@ is the conversation:
 - it prints each message as `[N name] text`, N being the session ID,
   through the terminal sanitiser;
 - a typed line goes to the session that wrote last, or to the one picked
-  with `/to N`; `/list` lists the threads.
+  with `/to N`; `/list` lists the threads, `/quit` leaves. Commands match
+  whole words, and a line that starts with `//` is sent with one `/`;
+- a line is checked (`chat.Clean`) before it is sent, and a line longer
+  than a message may be ends the command with an error, not silently.
 
 The control socket is already limited to the user the host runs as. Its
 request size limit grows from 4 KiB to 16 KiB to fit a full message.
@@ -191,10 +204,15 @@ Two new calls:
   chat is not available.
 - `POST /api/v1/chat` with `{c, text}`: send. Errors carry the codes above
   (`chat_too_long`, `chat_too_fast`, `chat_bad_utf8`, `chat_empty`,
-  `chat_off`, `no_chat`).
+  `chat_off`, `no_chat`, `chat_closed`, `chat_refused`, `chat_failed`,
+  `not_connected`), each with English and Chinese words in the console.
 
 The console starts the long poll when a desktop view opens, so messages
-are counted while the panel is closed. A Chat button in the toolbar opens
+are counted while the panel is closed. It runs at most one poll per host
+session and aborts it (the request in flight included) when the view
+closes or another host is shown: a poll left hanging would hold one of
+the few connections a browser opens to the gateway's origin. A file
+dropped on the chat panel is not sent to the host. A Chat button in the toolbar opens
 the panel and shows an unread badge. The panel renders text as text
 (`textContent`), never as markup.
 

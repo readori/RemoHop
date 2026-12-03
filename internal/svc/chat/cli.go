@@ -43,6 +43,7 @@ Lines starting with "/" are commands:
   /to N    answer session N from now on
   /list    list the conversations
   /quit    leave (Ctrl-D does the same)
+Start a line with "//" to send it with a single "/" in front.
 
 Messages are kept in the host's memory only, never on disk or in its log.`
 
@@ -124,18 +125,50 @@ func printText(w io.Writer, prefix, text string) {
 	}
 }
 
-// lines reads stdin into a channel, closed at end of input.
-func lines(r io.Reader) <-chan string {
-	ch := make(chan string)
+// lines reads stdin into a channel, closed at end of input or on an error,
+// which errf then reports (nil at end of input).
+func lines(r io.Reader) (ch <-chan string, errf func() error) {
+	c := make(chan string)
+	var err error
 	go func() {
-		defer close(ch)
+		defer close(c)
 		sc := bufio.NewScanner(r)
-		sc.Buffer(make([]byte, 64<<10), MaxMessage)
+		sc.Buffer(make([]byte, 4096), MaxMessage)
 		for sc.Scan() {
-			ch <- sc.Text()
+			c <- sc.Text()
+		}
+		err = sc.Err()
+		if errors.Is(err, bufio.ErrTooLong) {
+			err = fmt.Errorf("a line of input is longer than a message may be (%d characters)", MaxRunes)
 		}
 	}()
-	return ch
+	// err is written before c is closed, and read only after.
+	return c, func() error { return err }
+}
+
+// inputEnded is the exit code at the end of input: an error reading it
+// is reported.
+func inputEnded(env *cli.Env, what string, errf func() error) int {
+	if err := errf(); err != nil {
+		env.Errorf("%s: %v", what, err)
+		return cli.ExitError
+	}
+	return cli.ExitOK
+}
+
+// hostCommand splits a line typed into `remohop host chat`: a command
+// ("/to", "/list", "/quit" and their arguments), or text to send. "//"
+// at the start sends the rest of the line with one "/".
+func hostCommand(line string) (cmd string, args []string, text string) {
+	trimmed := strings.TrimSpace(line)
+	switch {
+	case strings.HasPrefix(trimmed, "//"):
+		return "", nil, strings.TrimPrefix(strings.TrimLeft(line, " \t"), "/")
+	case strings.HasPrefix(trimmed, "/"):
+		f := strings.Fields(trimmed)
+		return f[0], f[1:], ""
+	}
+	return "", nil, line
 }
 
 func runChat(ctx context.Context, env *cli.Env, args []string) int {
@@ -162,7 +195,7 @@ func runChat(ctx context.Context, env *cli.Env, args []string) int {
 	}
 	defer c.Close()
 	fmt.Fprintf(env.Stderr, "chat with %s: type a message and press Enter; Ctrl-D ends.\n", cli.Sanitize(env.Target))
-	in := lines(env.Stdin)
+	in, inErr := lines(env.Stdin)
 	for {
 		select {
 		case <-ctx.Done():
@@ -179,7 +212,7 @@ func runChat(ctx context.Context, env *cli.Env, args []string) int {
 			printText(env.Stdout, m.At.Format("15:04")+" host> ", m.Text)
 		case line, ok := <-in:
 			if !ok {
-				return cli.ExitOK
+				return inputEnded(env, "chat", inErr)
 			}
 			if strings.TrimSpace(line) == "" {
 				continue
@@ -262,7 +295,7 @@ func hostChat(ctx context.Context, env *cli.Env, to int, every time.Duration, ca
 		return cli.ExitError
 	}
 	fmt.Fprintln(env.Stderr, "-- type a line to answer; /to N picks the viewer, /list lists them, Ctrl-D ends")
-	in := lines(env.Stdin)
+	in, inErr := lines(env.Stdin)
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -276,15 +309,15 @@ func hostChat(ctx context.Context, env *cli.Env, to int, every time.Duration, ca
 			}
 		case line, ok := <-in:
 			if !ok {
-				return cli.ExitOK
+				return inputEnded(env, "host chat", inErr)
 			}
-			cmd := strings.TrimSpace(line)
+			cmd, args, text := hostCommand(line)
 			switch {
-			case cmd == "":
+			case cmd == "" && strings.TrimSpace(text) == "":
 				continue
-			case cmd == "/quit":
+			case cmd == "/quit" && len(args) == 0:
 				return cli.ExitOK
-			case cmd == "/list":
+			case cmd == "/list" && len(args) == 0:
 				for id, k := range known {
 					state := "chat open"
 					switch {
@@ -296,17 +329,25 @@ func hostChat(ctx context.Context, env *cli.Env, to int, every time.Duration, ca
 					fmt.Fprintf(env.Stderr, "-- %d: %s\n", id, state)
 				}
 				continue
-			case strings.HasPrefix(cmd, "/to"):
-				n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(cmd, "/to")))
-				if err != nil || n <= 0 {
+			case cmd == "/to":
+				n := 0
+				if len(args) == 1 {
+					n, _ = strconv.Atoi(args[0])
+				}
+				if n <= 0 {
 					env.Errorf("host chat: /to takes a session number")
 					continue
 				}
 				to = n
 				fmt.Fprintf(env.Stderr, "-- answering session %d\n", to)
 				continue
-			case strings.HasPrefix(cmd, "/"):
-				env.Errorf("host chat: unknown command %q (/to N, /list, /quit)", cli.Sanitize(cmd))
+			case cmd != "":
+				env.Errorf("host chat: unknown command %q (/to N, /list, /quit; start a line with // to send one that starts with /)", cli.Sanitize(strings.TrimSpace(line)))
+				continue
+			}
+			text, err := Clean(text)
+			if err != nil {
+				env.Errorf("host chat: %v", err)
 				continue
 			}
 			target := to
@@ -318,7 +359,7 @@ func hostChat(ctx context.Context, env *cli.Env, to int, every time.Duration, ca
 				continue
 			}
 			var m Message
-			if err := call("chat-send", sendArgs{Session: target, Text: line}, &m); err != nil {
+			if err := call("chat-send", sendArgs{Session: target, Text: text}, &m); err != nil {
 				env.Errorf("host chat: %v", err)
 				continue
 			}

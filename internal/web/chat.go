@@ -277,6 +277,8 @@ func chatStateError(code string) *apiError {
 		return &apiError{Status: http.StatusConflict, Code: code, Message: "this host does not offer chat"}
 	case "not_connected":
 		return &apiError{Status: http.StatusConflict, Code: code, Message: "not connected to the host"}
+	case "chat_refused":
+		return &apiError{Status: http.StatusForbidden, Code: code, Message: "the host refused chat"}
 	}
 	return &apiError{Status: http.StatusBadGateway, Code: "chat_failed", Message: "chat with the host is not available right now"}
 }
@@ -298,6 +300,9 @@ func chatSendError(err error) *apiError {
 		return chatStateError("chat_off")
 	case errors.Is(err, chat.ErrClosed):
 		return mk(http.StatusConflict, "chat_closed", "the host ended the chat")
+	}
+	if _, ok := errors.AsType[*chat.RefusedError](err); ok {
+		return chatStateError("chat_refused")
 	}
 	return classify(err)
 }

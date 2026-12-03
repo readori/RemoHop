@@ -133,7 +133,10 @@ type App struct {
 	started   time.Time
 	server    string
 	firstSeen map[int]bool // approval N -> the device never asked before
-	lastNames string
+	// chatNoticed: chat threads the tray told of while the window was
+	// hidden (chat.go).
+	chatNoticed map[int]bool
+	lastNames   string
 
 	gw        *web.Server
 	gwDone    chan error
@@ -191,7 +194,7 @@ func NewApp(cfg Config) (*App, error) {
 		cfg.Logger.Warn("the app's settings could not be read; starting with defaults", "err", err)
 	}
 	a := &App{cfg: cfg, log: cfg.Logger, dir: dir, settings: st, phase: PhaseOff,
-		subs: map[chan struct{}]struct{}{}, firstSeen: map[int]bool{}, upd: newUpdateInfo(cli.Version)}
+		subs: map[chan struct{}]struct{}{}, firstSeen: map[int]bool{}, chatNoticed: map[int]bool{}, upd: newUpdateInfo(cli.Version)}
 	if cfg.UpdatePlan != nil {
 		a.upd.method, a.upd.plan, a.upd.planOK = update.Method{Kind: update.KindDownload}, *cfg.UpdatePlan, true
 	}

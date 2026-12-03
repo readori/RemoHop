@@ -30,6 +30,9 @@ const (
 	// outQueue is how many messages may wait for a slow viewer before its
 	// stream is dropped.
 	outQueue = 64
+	// keepBytes bounds the text the hub keeps in all; past it, the oldest
+	// messages go, whatever thread they are in.
+	keepBytes = 1 << 20
 )
 
 // From says who wrote a message.
@@ -59,8 +62,13 @@ type Thread struct {
 	Ended bool `json:"ended"`
 	// Unread counts the viewer's messages the person at the host has not
 	// marked read (MarkRead).
-	Unread   int       `json:"unread"`
-	Messages []Message `json:"messages"`
+	Unread int `json:"unread"`
+	// Last and LastAt are the number and time of the newest message kept
+	// (0 when there is none).
+	Last   uint64 `json:"last"`
+	LastAt int64  `json:"last_at"`
+	// Messages is left out of Summaries (see Hub.Messages).
+	Messages []Message `json:"messages,omitempty"`
 }
 
 // Errors of Hub.Send.
@@ -75,6 +83,7 @@ type Hub struct {
 
 	mu      sync.Mutex
 	seq     uint64
+	bytes   int // the text kept, in bytes
 	nextID  int
 	threads []*thread
 	subs    map[chan struct{}]struct{}
@@ -146,7 +155,35 @@ func (h *Hub) wakeLocked() {
 	}
 }
 
-// Threads returns a copy of the threads, oldest first.
+// Summaries returns the threads, oldest first, without their messages.
+func (h *Hub) Summaries() []Thread {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]Thread, 0, len(h.threads))
+	for _, t := range h.threads {
+		out = append(out, t.snapshot(false))
+	}
+	return out
+}
+
+// Messages returns the messages of session's thread numbered after after.
+func (h *Hub) Messages(session int, after uint64) ([]Message, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	t := h.findLocked(session)
+	if t == nil {
+		return nil, ErrNoThread
+	}
+	out := []Message{}
+	for _, m := range t.Messages {
+		if m.N > after {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+// Threads returns a copy of the threads, oldest first, with their messages.
 func (h *Hub) Threads() []Thread {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -167,13 +204,16 @@ func (t *thread) snapshot(messages bool) Thread {
 			c.Unread++
 		}
 	}
+	c.Last, c.LastAt = 0, 0
+	if n := len(t.Messages); n > 0 {
+		c.Last, c.LastAt = t.Messages[n-1].N, t.Messages[n-1].At
+	}
+	c.Messages = nil
 	if messages {
 		c.Messages = slices.Clone(t.Messages)
-	} else {
-		c.Messages = nil
-	}
-	if c.Messages == nil {
-		c.Messages = []Message{}
+		if c.Messages == nil {
+			c.Messages = []Message{}
+		}
 	}
 	return c
 }
@@ -217,17 +257,24 @@ func (h *Hub) Send(session int, text string) (Message, error) {
 	case t.Ended || len(t.streams) == 0:
 		return Message{}, ErrNotListening
 	}
-	m := h.addLocked(t, FromHost, text)
-	out := message{Msg: &wireMsg{Text: m.Text, At: m.At}}
+	at := h.now()
+	out := message{Msg: &wireMsg{Text: text, At: at.UnixMilli()}}
+	took := 0
 	for st := range t.streams {
 		select {
 		case st.out <- out:
+			took++
 		default:
 			// A viewer that does not read: drop its stream rather
 			// than queue without bound.
 			st.stop()
 		}
 	}
+	if took == 0 {
+		// Not recorded: the viewer never got it.
+		return Message{}, ErrNotListening
+	}
+	m := h.addLocked(t, FromHost, text)
 	// What the host wrote counts as read with it.
 	t.read = m.N
 	h.wakeLocked()
@@ -239,10 +286,39 @@ func (h *Hub) addLocked(t *thread, from, text string) Message {
 	h.seq++
 	m := Message{N: h.seq, From: from, Text: text, At: h.now().UnixMilli()}
 	t.Messages = append(t.Messages, m)
+	h.bytes += len(text)
 	if len(t.Messages) > keepMessages {
-		t.Messages = slices.Delete(t.Messages, 0, len(t.Messages)-keepMessages)
+		h.bytes -= len(t.Messages[0].Text)
+		t.Messages = slices.Delete(t.Messages, 0, 1)
+	}
+	for h.bytes > keepBytes {
+		h.dropOldestLocked()
 	}
 	return m
+}
+
+// forgetLocked takes the text of a thread that goes off the hub's count.
+// h.mu is held.
+func (h *Hub) forgetLocked(t *thread) {
+	for _, m := range t.Messages {
+		h.bytes -= len(m.Text)
+	}
+}
+
+// dropOldestLocked removes the oldest message the hub keeps. h.mu is held.
+func (h *Hub) dropOldestLocked() {
+	var oldest *thread
+	for _, t := range h.threads {
+		if len(t.Messages) > 0 && (oldest == nil || t.Messages[0].N < oldest.Messages[0].N) {
+			oldest = t
+		}
+	}
+	if oldest == nil {
+		h.bytes = 0
+		return
+	}
+	h.bytes -= len(oldest.Messages[0].Text)
+	oldest.Messages = slices.Delete(oldest.Messages, 0, 1)
 }
 
 // join finds or makes c's thread and adds st to it.
@@ -266,11 +342,18 @@ func (h *Hub) join(c *peer.Conn, st *hostStream) *thread {
 	// A restarted host numbers its sessions from 1 again: an ended
 	// thread with this number is from an earlier run, and would be
 	// mistaken for this one.
-	h.threads = slices.DeleteFunc(h.threads, func(o *thread) bool { return o.Ended && o.Session == id })
+	h.threads = slices.DeleteFunc(h.threads, func(o *thread) bool {
+		if o.Ended && o.Session == id {
+			h.forgetLocked(o)
+			return true
+		}
+		return false
+	})
 	h.threads = append(h.threads, t)
 	if len(h.threads) > keepThreads {
 		for i, o := range h.threads {
 			if o.Ended {
+				h.forgetLocked(o)
 				h.threads = slices.Delete(h.threads, i, i+1)
 				break
 			}
@@ -394,6 +477,12 @@ func (h *Hub) Handler() peer.Handler {
 					rerr <- fmt.Errorf("chat: malformed message from the viewer")
 					return
 				}
+				if ctx.Err() != nil {
+					// Chat was switched off (or the stream is ending)
+					// while this message was on its way: not taken.
+					rerr <- nil
+					return
+				}
 				code, _ := h.take(t, *m.Text, bad)
 				if code == "" {
 					slog.Debug("chat: message from a viewer", "session", t.Session)
@@ -408,8 +497,17 @@ func (h *Hub) Handler() peer.Handler {
 		}()
 		select {
 		case err := <-rerr:
+			withdrawn := false
+			if _, ok := perm.Withdrawn(context.Cause(ctx)); ok {
+				withdrawn = true
+			}
 			cancel()
 			<-werr
+			if withdrawn {
+				s.SetWriteDeadline(time.Now().Add(time.Second))
+				wire.WriteJSON(s, message{Error: CodeOff})
+				return nil
+			}
 			return ignoreEOF(err)
 		case err := <-werr:
 			if err == nil {

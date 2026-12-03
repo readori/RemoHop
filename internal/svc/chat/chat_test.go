@@ -440,3 +440,108 @@ func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(
 func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
 func ioPipe() (*io.PipeReader, *io.PipeWriter) { return io.Pipe() }
+
+// TestSummariesAndMessages: summaries carry no text; messages are fetched
+// per thread after a number.
+func TestSummariesAndMessages(t *testing.T) {
+	r := newRig(t, peertest.Options{})
+	c := r.open(t)
+	for _, s := range []string{"one", "two", "three"} {
+		if err := c.Send(ctx(t), s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	th := r.thread(t, func(th Thread) bool { return len(th.Messages) == 3 })
+	sum := r.hub.Summaries()
+	if len(sum) != 1 || sum[0].Messages != nil || sum[0].Last != th.Messages[2].N || sum[0].LastAt == 0 || sum[0].Unread != 3 {
+		t.Fatalf("summary: %+v", sum)
+	}
+	ms, err := r.hub.Messages(th.Session, th.Messages[0].N)
+	if err != nil || len(ms) != 2 || ms[0].Text != "two" {
+		t.Fatalf("messages after the first: %+v %v", ms, err)
+	}
+	if _, err := r.hub.Messages(th.Session+1, 0); !errors.Is(err, ErrNoThread) {
+		t.Fatalf("no thread: %v", err)
+	}
+}
+
+// TestByteCap: the hub keeps at most keepBytes of text, dropping the
+// oldest messages first, across threads.
+func TestByteCap(t *testing.T) {
+	h := NewHub()
+	a := &thread{Thread: Thread{Session: 1}, streams: map[*hostStream]struct{}{}}
+	b := &thread{Thread: Thread{Session: 2}, streams: map[*hostStream]struct{}{}}
+	h.threads = []*thread{a, b}
+	big := strings.Repeat("x", 6000)
+	h.mu.Lock()
+	for i := range 400 {
+		th := a
+		if i%2 == 1 {
+			th = b
+		}
+		h.addLocked(th, FromViewer, big)
+	}
+	total := 0
+	for _, th := range h.threads {
+		for _, m := range th.Messages {
+			total += len(m.Text)
+		}
+	}
+	bytes, first := h.bytes, min(a.Messages[0].N, b.Messages[0].N)
+	h.mu.Unlock()
+	if total != bytes || total > keepBytes || total < keepBytes-6000 {
+		t.Fatalf("kept %d bytes (counted %d), cap %d", total, bytes, keepBytes)
+	}
+	if want := uint64(400 - keepBytes/6000 + 1); first != want {
+		t.Fatalf("oldest kept is %d, want %d", first, want)
+	}
+}
+
+// TestSendToStalledViewer: a viewer whose queue is full is dropped, and the
+// host's message is neither reported sent nor kept.
+func TestSendToStalledViewer(t *testing.T) {
+	h := NewHub()
+	stopped := false
+	st := &hostStream{out: make(chan message), stop: func() { stopped = true }} // never read
+	th := &thread{Thread: Thread{Session: 7}, streams: map[*hostStream]struct{}{st: {}}}
+	h.threads = []*thread{th}
+	if _, err := h.Send(7, "hello?"); !errors.Is(err, ErrNotListening) {
+		t.Fatalf("send to a stalled viewer: %v", err)
+	}
+	if !stopped || len(th.Messages) != 0 {
+		t.Fatalf("stopped %v, kept %d", stopped, len(th.Messages))
+	}
+}
+
+func TestHostCommand(t *testing.T) {
+	for _, c := range []struct {
+		line, cmd, args, text string
+	}{
+		{"/to 3", "/to", "3", ""},
+		{"  /list ", "/list", "", ""},
+		{"/today is fine", "/today", "is fine", ""},
+		{"//etc/hosts is the file", "", "", "/etc/hosts is the file"},
+		{"hello /to 3", "", "", "hello /to 3"},
+	} {
+		cmd, args, text := hostCommand(c.line)
+		if cmd != c.cmd || strings.Join(args, " ") != c.args || text != c.text {
+			t.Errorf("%q: %q %q %q", c.line, cmd, args, text)
+		}
+	}
+}
+
+// TestInputTooLong: a line longer than a message ends the chat with a
+// message, not silently.
+func TestInputTooLong(t *testing.T) {
+	var stderr syncBuf
+	env := &cli.Env{Stdin: strings.NewReader(strings.Repeat("x", MaxMessage+10) + "\n"), Stdout: io.Discard, Stderr: &stderr}
+	call := func(op string, args, out any) error {
+		if op == "chat-read" {
+			*out.(*readResult) = readResult{}
+		}
+		return nil
+	}
+	if code := hostChat(context.Background(), env, 0, time.Hour, call); code != cli.ExitError || !strings.Contains(stderr.String(), "longer than a message") {
+		t.Fatalf("exit %d, stderr %q", code, stderr.String())
+	}
+}
