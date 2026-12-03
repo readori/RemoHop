@@ -56,13 +56,19 @@ func rendezvousFirst(target string, opts Options) error {
 // --signal and --password flags (or REMOHOP_SIGNAL / REMOHOP_PASSWORD), and an
 // interactive password prompt only when stdin is a terminal.
 func OptionsFromEnv(env *cli.Env) Options {
-	opts := Options{Signal: env.Globals.Signal, Password: env.Globals.Password}
+	opts := Options{Signal: env.Globals.Signal, Password: env.Globals.Password, TOTPCode: env.Globals.TOTP}
 	if os.Getenv("REMOHOP_QUIET") == "" {
 		opts.Notify = func(msg string) { env.Errorf("%s", msg) }
 	}
 	if f, ok := env.Stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
 		opts.Prompt = func(ctx context.Context, req PromptRequest) (string, error) {
 			return promptPassword(ctx, env, f, req)
+		}
+		opts.TOTP = func(ctx context.Context, req TOTPRequest) (string, error) {
+			if req.Reason != "" {
+				fmt.Fprintf(env.Stderr, "remohop: %s\n", req.Reason)
+			}
+			return readHidden(ctx, env, f, fmt.Sprintf("Code from the authenticator app for %s: ", req.Target))
 		}
 	}
 	return opts
@@ -74,7 +80,12 @@ func promptPassword(ctx context.Context, env *cli.Env, tty *os.File, req PromptR
 	if req.Reason != "" {
 		fmt.Fprintf(env.Stderr, "remohop: %s\n", req.Reason)
 	}
-	fmt.Fprintf(env.Stderr, "Password for %s: ", req.Target)
+	return readHidden(ctx, env, tty, fmt.Sprintf("Password for %s: ", req.Target))
+}
+
+// readHidden asks for a line on the terminal without echo.
+func readHidden(ctx context.Context, env *cli.Env, tty *os.File, prompt string) (string, error) {
+	fmt.Fprint(env.Stderr, prompt)
 	fd := int(tty.Fd())
 	state, err := term.GetState(fd)
 	if err != nil {

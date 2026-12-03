@@ -1,5 +1,7 @@
 package hostd
 
+import "github.com/readori/RemoHop/internal/cli"
+
 // Test hooks for the external test package.
 
 // SilenceNotifications stops approval requests from showing desktop
@@ -18,3 +20,13 @@ func SetSessionBuiltHook(f func()) (restore func()) {
 
 // ApprovalAnswer applies a line typed at the host's terminal (cmd.go).
 func ApprovalAnswer(h *Host, text string, shown int) string { return approvalAnswer(h, text, shown) }
+
+// SetTOTPSetupHooks makes `config totp on` treat stdin as a terminal and
+// set up secret instead of a random one, and returns a function that undoes
+// both.
+func SetTOTPSetupHooks(secret []byte) (restore func()) {
+	oldSecret, oldInteractive := newTOTPSecret, interactive
+	newTOTPSecret = func() ([]byte, error) { return secret, nil }
+	interactive = func(*cli.Env) bool { return true }
+	return func() { newTOTPSecret, interactive = oldSecret, oldInteractive }
+}

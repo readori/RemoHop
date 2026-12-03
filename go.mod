@@ -29,6 +29,9 @@ require (
 	github.com/godbus/dbus/v5 v5.1.0
 	github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808
 	golang.org/x/crypto v0.59.0
+	// QR codes for the two-step check's setup (internal/qrcode): BSD
+	// 3-clause, pure Go, no dependencies outside the standard library.
+	rsc.io/qr v0.2.0
 )
 
 require (

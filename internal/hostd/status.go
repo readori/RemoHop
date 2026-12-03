@@ -53,6 +53,9 @@ type Status struct {
 	FeaturesOff []string `json:"features_off,omitempty"`
 	// Ask is "off", "on" (password logins need approval) or "all"
 	// (paired clients too).
+	// TOTP is true when password logins need a code from an
+	// authenticator app as well (`remohop config totp`).
+	TOTP     bool            `json:"totp,omitempty"`
 	Ask      string          `json:"ask"`
 	Pending  int             `json:"pending_approvals"`
 	Sessions int             `json:"sessions"`
@@ -102,6 +105,7 @@ func (h *Host) Status() Status {
 	pol := h.policy()
 	password, mode := h.TempPassword()
 	pm := h.portMapStatus() // before taking h.mu: Mapping takes its own lock
+	totp := h.auth.TOTP != nil && h.auth.TOTP.Required()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	st := Status{
@@ -119,6 +123,7 @@ func (h *Host) Status() Status {
 		NAT:          string(h.natType),
 		PortMap:      pm,
 		Ask:          "off",
+		TOTP:         totp,
 		Pending:      len(h.approvals),
 		Sessions:     len(h.sessions),
 		Started:      h.started,

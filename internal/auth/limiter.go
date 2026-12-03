@@ -301,3 +301,23 @@ func (a *Attempt) Success() { a.finish(true) }
 
 // Fail records a failed (or abandoned) guess.
 func (a *Attempt) Fail() { a.finish(false) }
+
+// Abandon ends the attempt without counting it either way: the client
+// proved the password but could not go on (it had nobody to ask for a
+// two-step code). The source's failures are neither reset nor increased;
+// a charge to the global budget stays spent.
+func (a *Attempt) Abandon() {
+	l := a.l
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if a.done {
+		return
+	}
+	a.done = true
+	close(l.changed)
+	l.changed = make(chan struct{})
+	if s := l.sources[a.key]; s != nil {
+		s.pending--
+		s.last = l.cfg.Now()
+	}
+}

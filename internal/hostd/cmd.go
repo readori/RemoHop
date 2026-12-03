@@ -516,6 +516,9 @@ func printReady(env *cli.Env, h *Host, cfg Config) {
 	if len(st.FeaturesOff) > 0 {
 		fmt.Fprintf(w, "  Not allowed: %s\n", strings.Join(st.FeaturesOff, ", "))
 	}
+	if st.TOTP {
+		fmt.Fprintln(w, "  Password logins need a code from an authenticator app (totp: on)")
+	}
 	if st.Ask != "off" {
 		fmt.Fprintf(w, "  Connections need your approval here (ask: %s)\n", st.Ask)
 	}

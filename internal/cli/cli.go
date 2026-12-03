@@ -41,6 +41,9 @@ type Globals struct {
 	Verbose  bool
 	Signal   string // rendezvous server address override
 	Password string // password for the target, overriding saved credentials
+	// TOTP is the two-step code for a host that asks for one after the
+	// password (docs/design/host-totp.md); sent only if asked for.
+	TOTP string
 }
 
 // Env is what a command runs with.
@@ -243,6 +246,7 @@ func Main(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io
 	env := &Env{Stdin: stdin, Stdout: stdout, Stderr: stderr, DialFunc: Dialer}
 	env.Globals.Signal = os.Getenv("REMOHOP_SIGNAL")
 	env.Globals.Password = os.Getenv("REMOHOP_PASSWORD")
+	env.Globals.TOTP = os.Getenv("REMOHOP_TOTP")
 	if os.Getenv("REMOHOP_DEBUG") != "" {
 		env.Globals.Verbose = true
 	}
@@ -375,9 +379,12 @@ func stripGlobals(g *Globals, cmd string, args []string) ([]string, error) {
 			i++
 			val = args[i]
 		}
-		if name == "--signal" {
+		switch name {
+		case "--signal":
 			g.Signal = val
-		} else {
+		case "--totp":
+			g.TOTP = val
+		default:
 			g.Password = val
 		}
 	}
@@ -386,7 +393,7 @@ func stripGlobals(g *Globals, cmd string, args []string) ([]string, error) {
 
 func isGlobal(name string) bool {
 	switch name {
-	case "-v", "--verbose", "--signal", "--password":
+	case "-v", "--verbose", "--signal", "--password", "--totp":
 		return true
 	}
 	return false
@@ -514,6 +521,8 @@ func parseGlobals(g *Globals, args []string) ([]string, error) {
 			g.Signal, err = takeVal()
 		case "--password":
 			g.Password, err = takeVal()
+		case "--totp":
+			g.TOTP, err = takeVal()
 		default:
 			return args, nil
 		}
@@ -659,6 +668,8 @@ Flags (also accepted after <ID> and after the command):
   -v, --verbose        debug logging on stderr (or REMOHOP_DEBUG=1)
       --signal ADDR    rendezvous server (or REMOHOP_SIGNAL)
       --password PW    password for <ID> (or REMOHOP_PASSWORD)
+      --totp CODE      code from the authenticator app, for a host that asks
+                       for one after the password (or REMOHOP_TOTP)
 
 `)
 	section := func(title string, remote bool) {
