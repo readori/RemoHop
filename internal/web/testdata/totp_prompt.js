@@ -7,7 +7,8 @@
 // that the code field appears with the right keyboard hints and the page's
 // own words, that a malformed code is caught in the page, that the code
 // goes to connect/{id}/totp without spaces and the session opens, that
-// the field fits the screen, and that a wrong code ends in the page's
+// the field fits the screen, that a wrong code the dial asks again for is
+// said to be wrong, and that a code refused for good ends in the page's
 // explanation. Prints "RESULT <json>" with the problems found; none is a
 // pass.
 'use strict';
@@ -53,7 +54,9 @@ const {chromium} = require('playwright');
             else if (p === 'connect' && req.method() === 'POST') body = {attempt: 'a1', state: 'dialing', notices: []};
             else if (p === 'connect/a1/totp' && req.method() === 'POST') {
               gw.codes.push(JSON.parse(req.postData() || '{}').code);
-              if (outcome === 'right') gw.connected = true; else gw.failed = true;
+              // A wrong code is asked again once (as the dial does), then
+              // the attempt fails.
+              if (outcome === 'right') gw.connected = true; else if (gw.codes.length >= 2) gw.failed = true;
               body = {attempt: 'a1', state: 'dialing', notices: []};
             } else if (p === 'connect/a1') {
               gw.polls++;
@@ -61,6 +64,7 @@ const {chromium} = require('playwright');
               else if (gw.failed) body = {attempt: 'a1', state: 'failed', notices: [],
                 error: {code: 'totp_failed', message: 'login to 123456789 failed: the password was right, but the code from the authenticator app was wrong or already used'}};
               else if (gw.polls < 2) body = {attempt: 'a1', state: 'dialing', notices: []};
+              else if (gw.codes.length === 1) body = {attempt: 'a1', state: 'totp_required', totp: {n: 2, retry: true}, notices: []};
               else body = {attempt: 'a1', state: 'totp_required', totp: {n: 1}, notices: []};
             } else body = {};
             await route.fulfill({status, contentType: 'application/json', body: JSON.stringify(body)});
@@ -122,10 +126,19 @@ const {chromium} = require('playwright');
             check(await page.isHidden('#totpform'), where, 'code form left open after connecting');
             check(await page.evaluate(() => document.getElementById('totpcode').value === ''), where, 'code kept in the field');
           } else {
+            // Asked again, saying the last code was wrong, with an empty field.
+            await page.waitForFunction(() => !document.getElementById('totpform').hidden &&
+              document.getElementById('connstatus').getAttribute('data-i18n') === 'connect.totp.retry', null, {timeout: 10000}).catch(() => {});
+            const again = await page.evaluate(() => ({status: document.getElementById('connstatus').textContent,
+              open: !document.getElementById('totpform').hidden, value: document.getElementById('totpcode').value}));
+            check(again.open && again.value === '', where, 'the form is not open again for the next code', again);
+            check(lang === 'zh' ? /错误或已用过/.test(again.status) && !english(again.status) : /Wrong or already used/.test(again.status), where, 'the retry is not said', again.status);
+            await page.fill('#totpcode', '654321');
+            await page.press('#totpcode', 'Enter');
             await page.waitForFunction(() => document.getElementById('connerr').textContent.trim() !== '' &&
               document.getElementById('totpform').hidden, null, {timeout: 10000});
             const err = await page.evaluate(() => document.querySelector('#connerr .errmain').textContent);
-            check(gw.codes.length === 1, where, 'code not sent once', gw.codes);
+            check(gw.codes.length === 2 && gw.codes[1] === '654321', where, 'codes sent', gw.codes);
             if (lang === 'zh') check(!english(err) && /验证码/.test(err), where, 'wrong-code message', err);
             else check(/code was wrong or already used/.test(err), where, 'wrong-code message', err);
             check(!(await page.isDisabled('#connectbtn')), where, 'cannot connect again after a wrong code');

@@ -790,7 +790,8 @@
   let totpFor = 0; // which ask of the attempt the form was opened for
   function askCode(t) {
     const n = (t && t.n) || 1;
-    I.say($('connstatus'), 'connect.totp.wait');
+    // The host refused the last code and the dial asks for the next one.
+    I.say($('connstatus'), t && t.retry ? 'connect.totp.retry' : 'connect.totp.wait');
     if (!$('totpform').hidden && totpFor === n) return;
     totpFor = n;
     $('totpform').hidden = false;
