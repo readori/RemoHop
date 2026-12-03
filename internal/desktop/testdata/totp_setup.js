@@ -76,8 +76,19 @@ const {chromium} = require('playwright');
       const st = await (await fetch(process.env.CODE_URL + '?state=1')).json();
       check(st.on, where, 'the app did not switch it on', st);
 
-      // Off.
+      // Off is asked first: cancelled, it stays on.
       await page.click('#totp-row .switch');
+      await page.waitForSelector('#dlg-totpoff[open]');
+      const q = await page.textContent('#totpoff-title');
+      if (lang === 'zh') check(!english(q), where, 'English in the Chinese question', q);
+      await page.click('#dlg-totpoff button[value=cancel]');
+      await page.waitForSelector('#dlg-totpoff:not([open])', {state: 'attached'});
+      const kept = await (await fetch(process.env.CODE_URL + '?state=1')).json();
+      check(kept.on && await page.isChecked('#totp-sw'), where, 'off without asking, or cancel switched it off', kept);
+      // Then confirmed: off.
+      await page.click('#totp-row .switch');
+      await page.waitForSelector('#dlg-totpoff[open]');
+      await page.click('#totpoff-ok');
       await page.waitForFunction(() => !document.getElementById('totp-sw').checked, null, {timeout: 5000}).catch(() => {});
       const st2 = await (await fetch(process.env.CODE_URL + '?state=1')).json();
       check(!st2.on && !(await page.isChecked('#totp-sw')), where, 'not off again', st2);

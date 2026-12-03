@@ -134,6 +134,9 @@
       'totp.on': 'Turn on', 'totp.bad': 'A code is 6 digits.', 'totp.ond': 'Two-step check on', 'totp.offd': 'Two-step check off',
       'err.totp_bad_code': 'That code is not right. Check that the phone\'s clock is right, and type the code the app shows now.',
       'err.totp_no_setup': 'The setup has expired. Start again.',
+      'err.totp_already_on': 'The two-step check is already on. To set up a new phone, turn it off first.',
+      'totp.offq': 'Turn off the two-step check?', 'totp.off': 'Turn off',
+      'totp.offwhy': 'Logins with this computer\'s password will need only the password again. The key in your authenticator app stops working; turning the check on again means scanning a new code.',
       'err.weak_password': 'Use at least 12 characters with three of: lower case, upper case, digits, symbols.', 'err.weak_own_password': 'Use at least 8 characters, with at least two of: letters, digits, other characters.', 'in.show': 'Show', 'in.hide': 'Hide',
       'err.elevation_cancelled': 'The administrator prompt was cancelled.', 'err.bad_target': 'That is not an ID or an address.',
       'err.wake_name': 'Give this computer a short name first.', 'err.bad_mac': 'That is not a MAC address.',
@@ -263,6 +266,9 @@
       'totp.on': '开启', 'totp.bad': '验证码是 6 位数字。', 'totp.ond': '两步验证已开启', 'totp.offd': '两步验证已关闭',
       'err.totp_bad_code': '验证码不正确。请确认手机时间准确，并输入应用当前显示的验证码。',
       'err.totp_no_setup': '设置已过期，请重新开始。',
+      'err.totp_already_on': '两步验证已经开启。要设置新手机，请先关闭它。',
+      'totp.offq': '关闭两步验证？', 'totp.off': '关闭',
+      'totp.offwhy': '用这台电脑的密码登录时将只需要密码。身份验证器应用中的密钥将失效；重新开启时需要扫描新的二维码。',
       'err.weak_password': '至少 12 个字符，并包含小写、大写、数字、符号中的三种。', 'err.weak_own_password': '至少 8 位，且包含字母、数字、其他字符中的两种。', 'in.show': '显示', 'in.hide': '隐藏',
       'err.elevation_cancelled': '管理员授权已取消。', 'err.bad_target': '这不是 ID 或地址。',
       'err.wake_name': '请先给这台电脑起个短名称。', 'err.bad_mac': '这不是 MAC 地址。',
@@ -1589,7 +1595,9 @@
   }
   $('totp-sw').addEventListener('change', async ev => {
     if (!ev.target.checked) {
-      try { await api('totp/off'); snack(t('totp.offd')); } catch (e) { ev.target.checked = true; snack(errText(e)); }
+      // Asked first: it removes the protection, and the key in the app.
+      ev.target.checked = true;
+      const d = $('dlg-totpoff'); d.returnValue = ''; d.showModal();
       return;
     }
     ev.target.checked = false; // on once a code from the app is right
@@ -1601,6 +1609,10 @@
       $('dlg-totp').returnValue = '';
       $('dlg-totp').showModal(); $('totp-code').focus();
     } catch (e) { snack(errText(e)); }
+  });
+  $('dlg-totpoff').addEventListener('close', async () => {
+    if ($('dlg-totpoff').returnValue !== 'ok') return;
+    try { await api('totp/off'); $('totp-sw').checked = false; snack(t('totp.offd')); } catch (e) { snack(errText(e)); }
   });
   $('totp-cancel').addEventListener('click', () => $('dlg-totp').close('cancel'));
   $('totp-form').addEventListener('submit', async ev => {

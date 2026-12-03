@@ -489,6 +489,15 @@
   </form>
 </dialog>
 
+<!-- switching the two-step check off: asked first (Settings) -->
+<dialog id="dlg-totpoff" aria-labelledby="totpoff-title">
+  <form method="dialog" class="dlg">
+    <h2 id="totpoff-title" data-t="totp.offq">Turn off the two-step check?</h2>
+    <p class="muted small" data-t="totp.offwhy">Logins with this computer's password will need only the password again. The key in your authenticator app stops working; turning the check on again means scanning a new code.</p>
+    <div class="acts"><button class="btn text" value="cancel" data-t="cancel">Cancel</button><button class="btn danger" value="ok" id="totpoff-ok" data-t="totp.off">Turn off</button></div>
+  </form>
+</dialog>
+
 <!-- the unattended-access service's ID and password (Settings) -->
 <dialog id="dlg-uncreds" aria-labelledby="uncreds-title">
   <form method="dialog" class="dlg">
