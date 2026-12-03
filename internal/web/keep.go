@@ -138,18 +138,20 @@ func (k *keptLogin) holdsPassword() bool {
 
 // permanent reports whether a failed reconnection is not worth repeating:
 // the host refused the credential or the owner said no, rather than the
-// network being in the way. A lockout (host_locked_out) is not: it ends by
+// network being in the way. A host that asks for a two-step code
+// (totp_required, totp_failed) is one too: a reconnection has nobody to
+// type the code, and every try would cost a full login at the host. A lockout (host_locked_out) is not: it ends by
 // itself, and a phone that shares its address with someone guessing
 // passwords must not end up disconnected for good.
 func permanent(err error, ae *apiError) bool {
 	switch ae.Code {
 	case "bad_password", "denied", "pairing_rejected", "key_rejected", "password_login_disabled",
 		"host_key_changed", "password_required", "host_refused", "feature_off", "unknown_id",
-		"signal_is_host", "signal_wrong_protocol":
+		"signal_is_host", "signal_wrong_protocol", "totp_required", "totp_failed":
 		return true
 	}
 	switch auth.CodeOf(err) {
-	case auth.CodeWrongHost, auth.CodeBadVersion:
+	case auth.CodeWrongHost, auth.CodeBadVersion, auth.CodeTOTPRequired, auth.CodeTOTPFailed:
 		return true // the same answer every time, until someone changes something
 	}
 	return errors.Is(err, dial.ErrNoCredential)
