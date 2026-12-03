@@ -305,6 +305,7 @@ func (s *Server) routes() {
 		go s.shell().Quit()
 		return nil, nil
 	})
+	s.chatRoutes()
 	s.Post("/api/", false, func(*http.Request, json.RawMessage) (any, error) {
 		return nil, &localui.Error{Status: http.StatusNotFound, Code: "not_found", Message: "no such API call"}
 	})
