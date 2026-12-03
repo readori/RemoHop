@@ -766,7 +766,7 @@ func featureAlias(name string) string {
 	return name
 }
 
-func runConfig(_ context.Context, env *cli.Env, args []string) int {
+func runConfig(ctx context.Context, env *cli.Env, args []string) int {
 	sub := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		sub, args = args[0], args[1:]
@@ -822,7 +822,7 @@ func runConfig(_ context.Context, env *cli.Env, args []string) int {
 		}
 		return onOff(hostd.FeatureSetting(perm.Feature(args[0])), args[1:], "feature "+args[0])
 	case "totp":
-		return hostd.RunTOTPConfig(env, args)
+		return hostd.RunTOTPConfig(ctx, env, args)
 	case hostd.SettingAsk, hostd.SettingAskPaired, hostd.SettingOTP, signal.SettingRelay, portmap.Setting, lan.Setting, SettingOutcomes, account.SettingTrust:
 		return onOff(sub, args, sub)
 	case "":

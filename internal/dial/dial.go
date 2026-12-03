@@ -71,9 +71,13 @@ func init() {
 	}
 }
 
+// authTimeout bounds each step of the login handshake that waits on the
+// host (the person's own waits, for a code or for approval, have theirs);
+// a variable so that tests can shorten it.
+var authTimeout = 15 * time.Second
+
 const (
 	signalTimeout = 10 * time.Second
-	authTimeout   = 15 * time.Second
 	// maxPrompts is how many times an interactive user may mistype.
 	maxPrompts = 3
 	// approvalWait is how long a login waits once the host has said it is
@@ -1496,7 +1500,10 @@ func (d *dialer) login(ctx context.Context, q *quic.Conn, t *target, cred auth.C
 		// The host has proven it knows the password: it asks for the
 		// code and waits while the person types it.
 		st.SetDeadline(time.Now().Add(auth.DefaultTOTPWait))
-		defer st.SetDeadline(time.Now().Add(authTimeout))
+		// Once the code is typed, the host has authTimeout from then to
+		// answer: time.Now() in a closure, evaluated on return (a plain
+		// deferred call would take it now, before the person typed).
+		defer func() { st.SetDeadline(time.Now().Add(authTimeout)) }()
 		return d.totpCode(ctx, t)
 	}}
 	if err := auth.ClientHandshakeWith(st, binding, cred, t.id, hopts); err != nil {
@@ -1643,6 +1650,11 @@ func (d *dialer) canAskTOTP(ctx context.Context) bool {
 func (d *dialer) loginError(t *target, cred auth.Credential, err error) error {
 	if errors.Is(err, ErrHostKeyChanged) {
 		return err
+	}
+	if errors.Is(err, context.Canceled) {
+		// Ctrl+C at a prompt, or the caller gave up: plain words, not
+		// "context canceled".
+		return explain(err, "login to %s canceled", t.display)
 	}
 	switch auth.CodeOf(err) {
 	case auth.CodeAuthFailed:

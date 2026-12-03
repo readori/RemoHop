@@ -2,6 +2,7 @@ package hostd
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -113,8 +114,9 @@ var (
 
 const totpUsage = "usage: remohop config totp on [--print-secret] | off | status"
 
-// RunTOTPConfig is `remohop config totp on|off|status`.
-func RunTOTPConfig(env *cli.Env, args []string) int {
+// RunTOTPConfig is `remohop config totp on|off|status`. Cancelling ctx (an
+// interrupt) ends the wait for the setup code.
+func RunTOTPConfig(ctx context.Context, env *cli.Env, args []string) int {
 	printSecret := false
 	if len(args) == 2 && args[0] == "on" && args[1] == "--print-secret" {
 		args, printSecret = args[:1], true
@@ -148,13 +150,13 @@ func RunTOTPConfig(env *cli.Env, args []string) int {
 		fmt.Fprintln(env.Stdout, "totp: off (password logins need only the password; the secret is deleted)")
 		return cli.ExitOK
 	case "on":
-		return runTOTPOn(env, dir, printSecret)
+		return runTOTPOn(ctx, env, dir, printSecret)
 	}
 	env.Errorf("%s", totpUsage)
 	return cli.ExitUsage
 }
 
-func runTOTPOn(env *cli.Env, dir string, printSecret bool) int {
+func runTOTPOn(ctx context.Context, env *cli.Env, dir string, printSecret bool) int {
 	if on, _, err := TOTPStatus(dir); on && err == nil {
 		fmt.Fprintln(env.Stdout, "totp: already on. For a new secret (a new phone), run `remohop config totp off` and then `on` again.")
 		return cli.ExitOK
@@ -194,16 +196,46 @@ func runTOTPOn(env *cli.Env, dir string, printSecret bool) int {
 	fmt.Fprintf(w, "  key:  %s\n", s.Secret)
 	fmt.Fprintf(w, "  URI:  %s\n", s.URI)
 	fmt.Fprintln(w)
-	in := bufio.NewReader(env.Stdin)
+	// The lines are read apart, so that an interrupt (Ctrl+C, SIGTERM:
+	// they cancel ctx) ends the wait; the reader stays parked on stdin
+	// until the process exits, which is what follows.
+	type input struct {
+		line string
+		err  error
+	}
+	lines := make(chan input)
+	go func() {
+		in := bufio.NewReader(env.Stdin)
+		for {
+			line, err := in.ReadString('\n')
+			select {
+			case lines <- input{line, err}:
+			case <-ctx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
 	for try := 0; try < 3; try++ {
 		fmt.Fprint(env.Stderr, "Code from the app (to switch the check on): ")
-		line, err := in.ReadString('\n')
-		if err != nil && line == "" {
+		var got input
+		select {
+		case got = <-lines:
+		case <-ctx.Done():
+			// Nothing was saved: the secret is written only once a
+			// code is confirmed.
+			fmt.Fprintln(env.Stderr)
+			env.Errorf("config: canceled; the check stays off")
+			return cli.ExitError
+		}
+		if got.err != nil && got.line == "" {
 			fmt.Fprintln(env.Stderr)
 			env.Errorf("config: no code given; the check stays off")
 			return cli.ExitError
 		}
-		ok, err := s.Confirm(dir, line)
+		ok, err := s.Confirm(dir, got.line)
 		if err != nil {
 			env.Errorf("config: %v", err)
 			return cli.ExitError

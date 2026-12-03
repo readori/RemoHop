@@ -18,6 +18,7 @@ import (
 
 	"github.com/quic-go/quic-go"
 	"github.com/readori/RemoHop/internal/auth"
+	"github.com/readori/RemoHop/internal/cli"
 	"github.com/readori/RemoHop/internal/dial"
 	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/peer"
@@ -317,4 +318,45 @@ func TestTOTPOldClientsDoNotHoldSlots(t *testing.T) {
 		t.Fatalf("a real login while old clients linger: %v", err)
 	}
 	c.Close()
+}
+
+// Ctrl+C (which cancels the command's context) at the setup's code prompt
+// ends it at once, with the check still off and no secret left behind;
+// Ctrl+D (end of input) does too.
+func TestTOTPSetupInterrupted(t *testing.T) {
+	_, dir := ownedHost(t, hostd.Config{})
+	secret := bytes.Repeat([]byte{0x42}, 20)
+	defer hostd.SetTOTPSetupHooks(secret, true)()
+	pr, pw := io.Pipe() // a terminal nobody types into
+	defer pw.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	var out, errb syncBuffer
+	done := make(chan int, 1)
+	go func() {
+		done <- cli.Lookup("config").Run(ctx, &cli.Env{Stdin: pr, Stdout: &out, Stderr: &errb}, []string{"totp", "on"})
+	}()
+	for end := time.Now().Add(5 * time.Second); !strings.Contains(errb.String(), "Code from the app"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("no prompt: %q", errb.String())
+		}
+	}
+	cancel()
+	select {
+	case code := <-done:
+		if code == 0 || !strings.Contains(errb.String(), "canceled; the check stays off") {
+			t.Fatalf("interrupted setup: %d %q", code, errb.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the prompt ignored the interrupt")
+	}
+	if _, err := os.Stat(filepath.Join(dir, auth.TOTPFile)); !os.IsNotExist(err) {
+		t.Fatalf("a secret was left behind: %v", err)
+	}
+	// End of input.
+	if c, _, errs := runCmd("config", "", "totp", "on"); c == 0 || !strings.Contains(errs, "no code given") {
+		t.Fatalf("setup at end of input: %d %q", c, errs)
+	}
+	if _, err := os.Stat(filepath.Join(dir, auth.TOTPFile)); !os.IsNotExist(err) {
+		t.Fatalf("a secret was left behind: %v", err)
+	}
 }
