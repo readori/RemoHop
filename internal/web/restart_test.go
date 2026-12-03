@@ -25,18 +25,19 @@ import (
 // never restart anything here. A restart moves the host to a new boot
 // (unless stuck), as a computer that restarted.
 type restartHost struct {
-	refuse     atomic.Value // string: the code to refuse with, "" to accept
-	unattended atomic.Bool
-	temporary  atomic.Bool // the session logged in with the temporary password
-	noPairing  atomic.Bool
-	force      atomic.Bool
-	stuck      atomic.Bool // a restart leaves the boot as it was
-	outcome    atomic.Pointer[hostd.RestartOutcome]
-	restarts   atomic.Int32
-	pairs      atomic.Int32
-	forced     atomic.Bool // the last restart request agreed to force
-	boot       atomic.Value
-	id         atomic.Value
+	refuse       atomic.Value // string: the code to refuse with, "" to accept
+	unattended   atomic.Bool
+	temporary    atomic.Bool // the session logged in with the temporary password
+	noPairing    atomic.Bool
+	force        atomic.Bool
+	stuck        atomic.Bool // a restart leaves the boot as it was
+	outcome      atomic.Pointer[hostd.RestartOutcome]
+	restarts     atomic.Int32
+	pairs        atomic.Int32 // restart pairings
+	lastingPairs atomic.Int32
+	forced       atomic.Bool // the last restart request agreed to force
+	boot         atomic.Value
+	id           atomic.Value
 }
 
 func (rh *restartHost) services() *peer.Registry {
@@ -55,6 +56,11 @@ func (rh *restartHost) services() *peer.Registry {
 		in := hostd.RestartInfo{Supported: true, Unattended: rh.unattended.Load(), Force: rh.force.Load(),
 			Relogin: !rh.temporary.Load(), Boot: rh.boot.Load().(string)}
 		in.Pairable = !in.Relogin && !rh.noPairing.Load()
+		if req.Op == "pair" {
+			// A restart pairing (hostd.PairForRestart).
+			rh.pairs.Add(1)
+			return wire.WriteJSON(s, hostd.Pairing{TokenID: "ab12", Token: testPairToken})
+		}
 		if req.Op == "restart" {
 			rh.restarts.Add(1)
 			rh.forced.Store(req.Force)
@@ -69,8 +75,9 @@ func (rh *restartHost) services() *peer.Registry {
 		return wire.WriteJSON(s, in)
 	})
 	r.Handle(hostd.ServicePair, func(_ context.Context, _ *peer.Conn, s peer.Stream, _ json.RawMessage) error {
-		rh.pairs.Add(1)
-		return wire.WriteJSON(s, hostd.Pairing{TokenID: "ab12", Token: testPairToken})
+		// The gateway must not make a lasting pairing for a restart.
+		rh.lastingPairs.Add(1)
+		return wire.WriteJSON(s, map[string]string{"error": "not in these tests"})
 	})
 	r.Handle(hostd.ServicePing, func(_ context.Context, _ *peer.Conn, s peer.Stream, _ json.RawMessage) error {
 		info := hostd.PingInfo{Boot: rh.boot.Load().(string), Restart: rh.outcome.Load()}
@@ -451,8 +458,8 @@ func TestRestartPairsForTemporaryPassword(t *testing.T) {
 		t.Fatalf("restart: %d %+v %v", code, rv, aerr)
 	}
 	r.d.newPassword.Store(true)
-	if r.rh.pairs.Load() != 1 {
-		t.Fatalf("paired %d times before the restart, want 1", r.rh.pairs.Load())
+	if r.rh.pairs.Load() != 1 || r.rh.lastingPairs.Load() != 0 {
+		t.Fatalf("%d restart pairings and %d lasting ones before the restart, want 1 and 0", r.rh.pairs.Load(), r.rh.lastingPairs.Load())
 	}
 	if r.pooledOf(t).kept.holdsPassword() {
 		t.Fatal("the temporary password is still kept beside the pairing")

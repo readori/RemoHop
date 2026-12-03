@@ -65,6 +65,11 @@ func servePair(_ context.Context, c *peer.Conn, s peer.Stream, req json.RawMessa
 		// A pairing would outlive the grant and carry none of its limits.
 		return refuse("pairing is not allowed by grant " + sess.grant)
 	}
+	if sess.restartPairing {
+		// It came back once after a restart; it does not turn that into
+		// lasting access.
+		return refuse("pairing is not allowed on a login with a restart pairing")
+	}
 	var r PairRequest
 	if err := peer.DecodeReq(req, &r); err != nil {
 		return refuse("malformed request")

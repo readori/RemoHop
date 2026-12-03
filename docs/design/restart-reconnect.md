@@ -209,17 +209,39 @@ The temporary password, and in one-time mode any generated password, does
 not survive the restart: `hostd.New` makes a new one each start, and the
 desktop app's host accepts only that (`TempPasswordOnly`). A session that
 logged in with it would get `bad_password` after the restart. Of the two
-ways out, the gateway and the CLI take the first where they can:
+ways out, the gateway and the CLI take the first where the host allows it:
 
-1. **Pair first (chosen where the host allows it).** When the host answers
-   `relogin: false, pairable: true`, the gateway (or `remohop restart
-   --wait`) asks for a pairing on the session before the restart
-   (`hostd.Pair`, as internal/mobile's redial does) and logs in with it
-   afterwards. The pairing is held in memory only, beside where the typed
-   password was (which goes). This needs no new approval from the owner:
-   `servePair` asks nobody, and the session already may control the host.
-   It is preferred because the session then comes back as promised, with a
-   credential the owner can see and revoke (`remohop host paired`).
+1. **A restart pairing.** When the host answers `relogin: false,
+   pairable: true`, the gateway (or `remohop restart --wait`) asks for a
+   restart pairing before the restart (`{"op": "pair"}` on the restart
+   service, `hostd.PairForRestart`) and logs in with it afterwards, keeping
+   it in memory only, in place of the typed password (which goes).
+
+   An ordinary pairing (`hostd.Pair`) would not do: `servePair` mints a
+   lasting token (`TokenStore.MintFrom`, stored in paired.json) for any
+   session without a grant, scope or `NoPairing`, with only a log line on
+   the host. Using it here would quietly turn a temporary-password session
+   into lasting access the owner never agreed to. A restart pairing is
+   instead:
+   - marked on the host (`Token.Restart`) and stored in the same file, so
+     it survives the reboot;
+   - bound to the client key that asked, and valid for
+     `RestartPairingLife` (11 minutes: the 10-minute wait, the delay and a
+     margin);
+   - used once: the host deletes it when it admits the login with it
+     (`TokenStore.Use`, under the store's lock, so of logins racing with
+     it exactly one gets in), and expired ones are deleted when the host
+     starts and on its 5-second revocation tick;
+   - not a paired device: `TokenStore.List` (`remohop host paired`, the
+     grant views) leaves it out;
+   - given only to a session with input that logged in with the temporary
+     or one-time password, on a host that pairs, without a grant or scope;
+     a session that logged in with a restart pairing gets none (no chain)
+     and may not pair (`servePair` refuses it);
+   - audited: `restart-pairing-created` and `restart-pairing-used`;
+   - safe with an older version: its parent is an ID no entry has, so an
+     older host takes it for an orphan and drops it rather than accept it
+     as a lasting pairing.
 2. **Say so.** A host that does not pair (`NoPairing`, as the desktop app's
    host; a granted or scoped login) answers `pairable: false`. The dialog
    (and the CLI, which then asks for confirmation) says plainly that the
@@ -228,14 +250,17 @@ ways out, the gateway and the CLI take the first where they can:
    `restart_no_relogin`, "the computer is back, but it has a new password",
    not `bad_password`.
 
-A pairing, a key login and a fixed password log in again as they are.
+A pairing, a key login and a fixed password log in again as they are. (The
+phone apps' gateway has its own Redial, which makes an ordinary pairing at
+connect time where the host allows it; that is existing behaviour and not
+changed here.)
 
 ## Gateway
 
 `GET /api/v1/restart?c=` returns the host's answer for the dialog, with
 `relogin` already saying whether the gateway can pair. `POST
 /api/v1/restart {c, force}` asks the host again (to know what it must do
-first), pairs if needed, then asks for the restart. The request's context
+first), gets a restart pairing if needed, then asks for the restart. The request's context
 is not cancelled with the browser's (`context.WithoutCancel` with a 30 s
 timeout): once the host has accepted, the session must wait for it even if
 the browser went away. On success the session's state becomes `restarting`,
@@ -311,7 +336,7 @@ privilege), so a Chinese page never shows the host's English.
 asks the host and says what will happen, as the dialog does. When the host
 is not unattended, will force, or the new password will be needed, it asks
 for confirmation on a terminal; without one it needs `--yes`. With `--wait`
-it pairs first where needed and the host allows it, then waits as the
+it gets a restart pairing first where needed and the host allows it, then waits as the
 gateway does (20 s, then every 10 to 15 s, at most 10 minutes), accepting
 only a login to a new boot with the same host key, and stops at once on a
 failed outcome for its restart.
@@ -325,8 +350,6 @@ failed outcome for its restart.
   the controller keeps waiting and gives up after 10 minutes
   (`restart_timeout`); each login meanwhile may ask the desktop app's
   owner for approval again.
-- A pairing made for a restart stays on the host after the session ends
-  (like the phone apps' redial pairings); the owner can revoke it.
 - Wake-on-LAN after a shutdown is a separate feature (`remohop wake`).
 - Real hardware must confirm the per-OS calls: the Windows service
   (locked and unlocked console) and a Windows user host, macOS as user

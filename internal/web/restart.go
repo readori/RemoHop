@@ -5,7 +5,6 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -183,14 +182,14 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request, ws *webSe
 		Force: in.Force, DelayMS: in.DelayMS})
 }
 
-// pairForRestart asks the host for a pairing and keeps it, in memory, as
-// how the session logs in from now on; false when it could not.
+// pairForRestart asks the host for a restart pairing (one login after the
+// restart, not a paired device) and keeps it, in memory, as how the
+// session logs in from now on; false when it could not.
 func (p *pooled) pairForRestart(ctx context.Context, conn *peer.Conn, s *Server) bool {
 	if p.kept == nil {
 		return true // the apps' Redial paired already where the host allows it
 	}
-	name, _ := os.Hostname()
-	pairing, err := hostd.Pair(ctx, conn, hostd.PairRequest{Name: "web gateway " + name + " (restart)"})
+	pairing, err := hostd.PairForRestart(ctx, conn)
 	if err != nil {
 		s.log.Info("web: the host did not pair for the restart; its new password will be needed", "target", p.key, "err", err)
 		return false

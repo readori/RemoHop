@@ -204,8 +204,7 @@ func restartWith(ctx context.Context, env *cli.Env, rl *relogin, o restartOpts, 
 	if o.wait && !in.Relogin && in.Pairable {
 		// Log in again with a pairing, kept in memory for this run: the
 		// temporary password goes with the restart.
-		name, _ := os.Hostname()
-		if p, err := hostd.Pair(ctx, conn, hostd.PairRequest{Name: "remohop restart " + name}); err == nil {
+		if p, err := hostd.PairForRestart(ctx, conn); err == nil {
 			rl.pairing = p
 		} else {
 			newPassword = true

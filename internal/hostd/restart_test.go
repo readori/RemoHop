@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/readori/RemoHop/internal/auth"
 	"github.com/readori/RemoHop/internal/dial"
 	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/peer"
@@ -300,6 +301,9 @@ func TestRestartRelogin(t *testing.T) {
 	if in, err := hostd.QueryRestart(testCtx(t), paired); err != nil || !in.Relogin || in.Pairable {
 		t.Fatalf("pairing: %+v, %v", in, err)
 	}
+	if _, err := hostd.PairForRestart(testCtx(t), paired); restartCode(err) != hostd.RestartUnsupported {
+		t.Fatalf("a restart pairing for a login that lasts: %v", err)
+	}
 
 	noPair, _ := runHost(t, hostd.Config{Restarter: newFakeRestarter(), NoPairing: true})
 	if in, err := hostd.QueryRestart(testCtx(t), dialPassword(t, noPair, t.TempDir())); err != nil || in.Relogin || in.Pairable {
@@ -362,5 +366,88 @@ func TestRestartBootAndOutcome(t *testing.T) {
 	}
 	if after.Info.Boot != before.Info.Boot {
 		t.Fatal("the boot ID changed without a restart")
+	}
+}
+
+// A restart pairing: it lets the client that had the host restart log in
+// once after the restart, with its own key, within its life; it is never a
+// paired device; the session it opens cannot pair nor get another one;
+// both ends are audited.
+func TestRestartPairing(t *testing.T) {
+	h, _, dir := runHostDir(t, hostd.Config{Restarter: newFakeRestarter(), RestartDelay: time.Hour})
+	clientDir := t.TempDir()
+	conn := dialPassword(t, h, clientDir)
+	p, err := hostd.PairForRestart(testCtx(t), conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := auth.OpenTokenStore(filepath.Join(dir, auth.TokensFile))
+	if toks, err := store.List(); err != nil || len(toks) != 0 {
+		t.Fatalf("the restart pairing is listed as a paired device: %+v, %v", toks, err)
+	}
+	// Another client key cannot use it.
+	if _, err := dial.Dial(testCtx(t), h.Addr().String(), dial.Options{Dir: t.TempDir(), Pairing: p, Locals: noLocals}); err == nil {
+		t.Fatal("another client logged in with the restart pairing")
+	}
+	back, err := dial.Dial(testCtx(t), h.Addr().String(), dial.Options{Dir: clientDir, Pairing: p, Locals: noLocals})
+	if err != nil {
+		t.Fatalf("logging in with the restart pairing: %v", err)
+	}
+	defer back.Close()
+	// Once only.
+	if _, err := dial.Dial(testCtx(t), h.Addr().String(), dial.Options{Dir: clientDir, Pairing: p, Locals: noLocals}); err == nil {
+		t.Fatalf("a second login with the restart pairing: %v", err)
+	}
+	// The session it opened lives on (the revocation check must not end
+	// it for its token being gone) ...
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case <-back.Done():
+		t.Fatal("the session of a used restart pairing was closed")
+	default:
+	}
+	// ... and cannot turn it into lasting access, nor chain another.
+	if _, err := hostd.Pair(testCtx(t), back, hostd.PairRequest{Name: "x"}); err == nil {
+		t.Fatal("a login with a restart pairing paired")
+	}
+	if in, err := hostd.QueryRestart(testCtx(t), back); err != nil || in.Relogin || in.Pairable {
+		t.Fatalf("query on a restart pairing's session: %+v, %v", in, err)
+	}
+	if _, err := hostd.PairForRestart(testCtx(t), back); err == nil {
+		t.Fatal("a login with a restart pairing got another one")
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, hostd.AuditFile))
+	for _, ev := range []string{`"restart-pairing-created"`, `"restart-pairing-used"`} {
+		if !bytes.Contains(raw, []byte(ev)) {
+			t.Errorf("no %s in the audit log", ev)
+		}
+	}
+	if bytes.Contains(raw, p.Token) {
+		t.Fatal("the restart pairing's secret is in the audit log")
+	}
+}
+
+// A restart pairing that expired while the host was down goes when the
+// host starts.
+func TestRestartPairingExpiresAtStart(t *testing.T) {
+	dir := t.TempDir()
+	store := auth.OpenTokenStore(filepath.Join(dir, auth.TokensFile))
+	key := make([]byte, 32)
+	if _, err := store.MintRestart(key, 30*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, auth.TokensFile)); !bytes.Contains(raw, []byte(`"restart": true`)) {
+		t.Fatalf("no restart pairing stored:\n%s", raw)
+	}
+	time.Sleep(60 * time.Millisecond)
+	h, err := hostd.New(hostd.Config{Dir: dir, Listen: "127.0.0.1:0", Locals: noLocals, Restarter: newFakeRestarter()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	h.Run(ctx) // returns at once; closes the socket
+	if raw, _ := os.ReadFile(filepath.Join(dir, auth.TokensFile)); bytes.Contains(raw, []byte(`"restart"`)) {
+		t.Fatalf("an expired restart pairing survived the host's start:\n%s", raw)
 	}
 }

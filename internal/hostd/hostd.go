@@ -221,8 +221,12 @@ type Session struct {
 	conn *peer.Conn
 	id   int // see Session.ID
 	// tokenID is the pairing token the session depends on ("" for a
-	// password login); guarded by host.mu.
+	// password login and for a restart pairing, which its login used up);
+	// guarded by host.mu.
 	tokenID string
+	// restartPairing: the session logged in with a restart pairing
+	// (restart.go). It may not pair, nor get another restart pairing.
+	restartPairing bool
 	// used records the features the session has opened streams for;
 	// guarded by host.mu.
 	used map[perm.Feature]bool
@@ -332,6 +336,11 @@ func New(cfg Config) (*Host, error) {
 		h.bootID = newBootID(h.identity.Public())
 	}
 	h.audit = &auditLog{path: filepath.Join(dir, AuditFile)}
+	// Restart pairings that expired while the host was down (the computer
+	// restarted, and nobody came back) go before anyone can log in.
+	if err := h.tokens.PruneExpired(); err != nil {
+		h.log.Warn("could not remove expired restart pairings", "err", err)
+	}
 	if cfg.Password != "" {
 		fixed := auth.NormalizePassword(cfg.Password)
 		if err := auth.CheckPassword(fixed); err != nil {
@@ -1139,8 +1148,15 @@ func (h *Host) admit(q *quic.Conn, remote netip.AddrPort, res *auth.Result, limi
 		maxSessions = e.g.MaxSessions
 	}
 	if res.Kind == auth.KindToken {
-		if ok, err := h.tokens.Exists(res.TokenID); err != nil || !ok {
+		// A restart pairing is used up here: of logins racing with it,
+		// exactly one gets in, and nothing of it is left to depend on.
+		restart, err := h.tokens.Use(res.TokenID, res.ClientKey)
+		if err != nil {
 			return nil, &auth.Error{Code: auth.CodeUnknownToken}
+		}
+		if restart {
+			sess.tokenID, sess.restartPairing = "", true
+			h.audit.add("restart-pairing-used", sess.fields()...)
 		}
 	}
 	otp := h.policy().otp
@@ -1400,6 +1416,10 @@ func (h *Host) revocationLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+		// Restart pairings that were never used go when they expire.
+		if err := h.tokens.PruneExpired(); err != nil {
+			h.log.Warn("could not remove expired restart pairings", "err", err)
 		}
 		for _, s := range h.Sessions() {
 			id := s.currentTokenID()
