@@ -1584,7 +1584,9 @@ func (h *hostSession) run() error {
 		case <-h.inputChanged:
 			h.onInputChanged(time.Now())
 		case <-h.privacyLost:
-			h.restartFor(time.Now(), "the host ended privacy mode")
+			// Said at once, in a stats frame: not with a Hello,
+			// which waits for a key frame (see HostStats).
+			h.sendStats(time.Now())
 		case fatal := <-h.cursorFailed:
 			h.onCursorFailed(time.Now(), fatal)
 		case f := <-h.frames:
@@ -2778,6 +2780,9 @@ func (h *hostSession) captureMode() string {
 
 func (h *hostSession) sendStats(now time.Time) {
 	dt := now.Sub(h.lastStatsAt).Seconds()
+	// A stats frame sent out of turn (privacy mode ended) can follow the
+	// last one closely: keep the rates finite and sane.
+	dt = max(dt, 0.25)
 	st := HostStats{
 		FPS:        float64(h.sentFrames) / dt,
 		Bitrate:    h.bitrate,
@@ -2813,7 +2818,12 @@ func (h *hostSession) sendStats(now time.Time) {
 	}
 	h.rtStats(&st)
 	h.sentFrames, h.sentBytes, h.lastStatsAt = 0, 0, now
-	h.enqueueJSON(frameStats, st, true)
+	// Why the host ended privacy mode goes once, and is not dropped.
+	droppable := true
+	if why := h.privacyWhy.Swap(nil); why != nil {
+		st.PrivacyEnded, droppable = *why, false
+	}
+	h.enqueueJSON(frameStats, st, droppable)
 }
 
 func (h *hostSession) enqueueJSON(typ byte, v any, droppable bool) bool {

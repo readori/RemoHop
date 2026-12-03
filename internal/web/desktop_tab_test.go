@@ -862,6 +862,8 @@ func TestDesktopTabPrivacy(t *testing.T) {
 		Errors                                                                  []string
 		Older, Offered, Asking, On, ViewOnlyOn, ViewOnlyOff, FromHello, Refused look
 		NoInput, Locked                                                         look
+		EndedByStats, RefusedLocked, RefusedSecure                              look
+		RefusedZh                                                               []string
 		Paused, PausedOther, PausedZh                                           string
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
@@ -896,6 +898,18 @@ func TestDesktopTabPrivacy(t *testing.T) {
 	}
 	if l := res.Locked; !l.Shown || l.Pressed || !strings.Contains(l.Toast, "d.privacy.ended.locked") {
 		t.Errorf("after the host locked: %+v", l)
+	}
+	if e := res.EndedByStats; e.Pressed || !strings.Contains(e.Toast, "d.privacy.ended.secure") {
+		t.Errorf("ended in a stats message: %+v", e)
+	}
+	if r := res.RefusedLocked; r.Pressed || r.Disabled || r.Toast != "d.privacy.refused.locked" {
+		t.Errorf("refused while locked: %+v", r)
+	}
+	if r := res.RefusedSecure; r.Pressed || r.Toast != "d.privacy.refused.secure" {
+		t.Errorf("refused on a secure screen: %+v", r)
+	}
+	if strings.Join(res.RefusedZh, "|") != "被控端已锁屏，解锁后才能开启隐私模式|被控端正在显示安全界面，结束后才能开启隐私模式" {
+		t.Errorf("zh refusals: %q", res.RefusedZh)
 	}
 	if res.Paused != "d.paused.secure" || !strings.Contains(res.PausedOther, "something else") {
 		t.Errorf("paused banner: secure %q, other %q", res.Paused, res.PausedOther)

@@ -587,6 +587,13 @@ type HostStats struct {
 	// On Windows: the secure desktop of a UAC prompt, the lock screen or
 	// Ctrl+Alt+Del, which only the unattended service can capture.
 	Paused string `json:"paused,omitempty"`
+	// PrivacyEnded, once, says the host ended this session's privacy
+	// mode on its own and why (as Hello.PrivacyEnded, which a host that
+	// sends it here leaves out of the next Hello). It comes in a stats
+	// frame sent at once, not with the next Hello: a Hello waits for the
+	// next key frame, which a capture restarting on Windows' secure
+	// desktop can hold up for seconds.
+	PrivacyEnded string `json:"privacy_ended,omitempty"`
 	// WaitingOwner is set with Paused when the screen waits for someone
 	// at the host to allow it (a phone whose owner has not yet accepted
 	// the system's screen recording prompt). Older clients ignore it.

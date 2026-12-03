@@ -415,6 +415,7 @@
     else if (m.type === 'host_files') onHostFiles(m);
     else if (m.type === 'stats') {
       stats.host = m.host; stats.rtt = m.rtt_ms; stats.rt = m.realtime || null;
+      if (m.host && m.host.privacy_ended) privacyEnded(m.host.privacy_ended);
       // The host cannot capture its screen right now (Windows' secure
       // desktop: a UAC prompt, the lock screen); the session goes on.
       const p = $('d-paused'), why = m.host && m.host.paused;
@@ -494,9 +495,7 @@
     if (cur.locked && (!inputOK() || !h.relative)) document.exitPointerLock();
     lockButtons();
     privacy.on = !!h.privacy_on; privacyButton();
-    // The host ended privacy mode on its own (its screen locked, a secure
-    // screen, nothing heard from here): say why, once.
-    if (h.privacy_ended) toast(PRIVACY_ENDED[h.privacy_ended] || 'd.privacy.ended');
+    if (h.privacy_ended) privacyEnded(h.privacy_ended);
     scheduleCursor();
     if (au.wanted && !sound.on && !au.requesting) setAudio(true);
     // The monitor menu is rebuilt from every hello: another host has other
@@ -1431,9 +1430,26 @@
     b.setAttribute('aria-pressed', String(privacy.on));
     SD.say(b, privacy.on ? 'd.privacy.on' : 'd.privacy');
   }
+  // privacyEnded: the host ended privacy mode on its own (its screen
+  // locked, a secure screen, nothing heard from here). It says so in a
+  // stats message at once (a hello would wait for the next key frame),
+  // or, from an older host of this kind, in the next hello.
+  function privacyEnded(code) {
+    privacy.on = false; privacy.busy = false; privacyButton();
+    toast(PRIVACY_ENDED[code] || 'd.privacy.ended');
+  }
+  // The host's refusals that have the page's own words.
+  function privacyRefusal(err) {
+    const e = String(err || '');
+    if (e.includes("the host's screen is locked")) return 'd.privacy.refused.locked';
+    if (e.includes('shows a secure screen')) return 'd.privacy.refused.secure';
+    return '';
+  }
   function onPrivacy(m) {
     privacy.busy = false;
-    if (m.error) toast('d.privacy.fail', {err: m.error});
+    const refused = m.error && privacyRefusal(m.error);
+    if (refused) toast(refused);
+    else if (m.error) toast('d.privacy.fail', {err: m.error});
     else { privacy.on = !!m.on; toast(privacy.on ? 'd.privacy.covered' : 'd.privacy.uncovered'); }
     privacyButton();
   }

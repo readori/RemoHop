@@ -79,6 +79,24 @@ function fakeDecoder() {
     await deliver(hello({privacy: false, input: false, input_error: 'switched off'}));
     await sleep(100);
     out.noInput = await look();
+    // Ended by the host in a stats message (sent at once, not waiting
+    // for a key frame): off, with the reason.
+    await deliver(hello({privacy: true, privacy_on: true}));
+    await sleep(100);
+    await deliver({type: 'stats', host: {fps: 0, privacy_ended: 'secure'}, rtt_ms: 1});
+    await sleep(100);
+    out.endedByStats = await look();
+    // Refused while locked or on a secure screen: the page's own words.
+    await deliver(hello({privacy: true}));
+    await page.click('#d-privacy');
+    await deliver({type: 'privacy', on: true, error: "desktop: host: the host's screen is locked; privacy mode can be switched on once it is unlocked"});
+    await sleep(100);
+    out.refusedLocked = await look();
+    await page.click('#d-privacy');
+    await deliver({type: 'privacy', on: true, error: 'desktop: host: the host shows a secure screen (sign-in, Ctrl+Alt+Del, UAC); privacy mode can be switched on once its desktop is back'});
+    await sleep(100);
+    out.refusedSecure = await look();
+    out.refusedZh = await page.evaluate(() => { const l = window.SDI18n.lang(); window.SDI18n.set('zh'); const s = [window.SDI18n.t('d.privacy.refused.locked'), window.SDI18n.t('d.privacy.refused.secure')]; window.SDI18n.set(l); return s; });
     // Windows' secure screen pauses the picture: the page's own words.
     await deliver({type: 'stats', host: {paused: 'Windows is showing a secure screen (a UAC prompt, the lock or sign-in screen, or Ctrl+Alt+Del), which only the RemoHop service with unattended access can capture; the picture comes back when it closes'}});
     await sleep(100);

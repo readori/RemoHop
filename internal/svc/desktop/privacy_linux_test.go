@@ -103,9 +103,10 @@ func TestPrivacyViewOnlyXvfb(t *testing.T) {
 }
 
 // The host ends privacy mode on its own (its session locked): the client
-// gets a Hello with privacy_on false and the reason, and the session goes
-// on with the picture.
-func TestPrivacyEndedHelloXvfb(t *testing.T) {
+// is told at once in a stats message (not with the next Hello, which waits
+// for a key frame that a capture restarting on the secure desktop holds
+// up), the encoder is not restarted for it, and the picture goes on.
+func TestPrivacyEndedStatsXvfb(t *testing.T) {
 	startXvfb(t, 320, 240)
 	f := useFakeCover(t)
 	client, _ := peertest.Pair(t)
@@ -119,28 +120,47 @@ func TestPrivacyEndedHelloXvfb(t *testing.T) {
 	if err := sess.Privacy(ctx, true); err != nil {
 		t.Fatal(err)
 	}
+	gen := sess.Hello().Generation
+	// Let a regular stats frame go first, so that the next one is not
+	// simply the periodic one.
+	for {
+		ev, err := sess.Next(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.Stats != nil {
+			break
+		}
+	}
+	ended := time.Now()
 	f.end(PrivacyEndedLocked)
+	for {
+		ev, err := sess.Next(ctx)
+		if err != nil {
+			t.Fatalf("no stats saying privacy ended: %v", err)
+		}
+		if ev.Hello != nil && ev.Hello.Generation != gen {
+			t.Fatalf("the encoder was restarted for the end of privacy mode (generation %d -> %d)", gen, ev.Hello.Generation)
+		}
+		if ev.Stats == nil || ev.Stats.PrivacyEnded == "" {
+			continue
+		}
+		if ev.Stats.PrivacyEnded != PrivacyEndedLocked {
+			t.Fatalf("privacy ended %q", ev.Stats.PrivacyEnded)
+		}
+		if d := time.Since(ended); d > 700*time.Millisecond {
+			t.Fatalf("told after %v, not at once (stats go every %v)", d, statsEvery)
+		}
+		break
+	}
 	waitDown(t, f, "after the session locked")
 	for {
 		ev, err := sess.Next(ctx)
 		if err != nil {
-			t.Fatalf("no Hello saying privacy ended: %v", err)
-		}
-		if ev.Hello == nil {
-			continue
-		}
-		if ev.Hello.PrivacyEnded != "" {
-			if ev.Hello.PrivacyEnded != PrivacyEndedLocked || ev.Hello.PrivacyOn || !ev.Hello.Privacy {
-				t.Fatalf("hello: ended %q, on %v, offered %v", ev.Hello.PrivacyEnded, ev.Hello.PrivacyOn, ev.Hello.Privacy)
-			}
-			break
-		}
-	}
-	// The session goes on: a frame follows.
-	for {
-		ev, err := sess.Next(ctx)
-		if err != nil {
 			t.Fatalf("no picture after privacy ended: %v", err)
+		}
+		if ev.Stats != nil && ev.Stats.PrivacyEnded != "" {
+			t.Fatal("told twice")
 		}
 		if ev.Frame != nil {
 			break

@@ -58,6 +58,13 @@ Reply like the other host controls. The Hello gains three fields:
   logged off or lost the console), `secure` (a secure screen: the lock or
   sign-in screen, Ctrl+Alt+Del, a UAC prompt) or `quiet` (the watchdog).
   The console says so; an unknown value gets a general message.
+  The host sends it at once in a stats frame (`HostStats.privacy_ended`,
+  not dropped under congestion), not with the next Hello: a Hello waits for
+  the next key frame, and on Windows the capture restarts when the desktop
+  switches to the lock or secure screen, which held the message up by
+  seconds in one hardware run (logged at +1.2 s, shown at +7 s). The
+  encoder is not restarted for it. Whichever of the two goes first carries
+  the reason; later Hellos just say `privacy_on: false`.
 
 The existing `block_input` and `blackout` controls stay unimplemented:
 privacy mode is the one switch for both, because a cover without blocked
@@ -105,7 +112,7 @@ host's session locks, privacy mode ends, for every session that holds it:
   local input is back at once, before anything else is taken down;
 - the hub lets every holder go, takes the cover down, logs
   `desktop: privacy mode ended: the host's session was locked`, and each
-  session sends a Hello with `privacy_on` false and `privacy_ended`;
+  session tells its client at once (`privacy_ended`, above);
 - nothing switches it back on after unlocking; the viewer can.
 
 The same goes for any secure screen: Ctrl+Alt+Del and UAC prompts switch
