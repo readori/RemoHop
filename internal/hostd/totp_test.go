@@ -72,6 +72,19 @@ func TestTOTPLogins(t *testing.T) {
 	if c != 0 || !strings.Contains(out, "otpauth://totp/RemoHop:") || !strings.Contains(out, "totp: on") {
 		t.Fatalf("setup: %d %q %q", c, out, errs)
 	}
+	// The text first, the QR code last before the prompt (so that they are
+	// on screen together): nothing but the code between the first QR line
+	// and the end of what was printed before the code was typed.
+	q, u := strings.Index(out, "\x1b[30;107m"), strings.Index(out, "otpauth://")
+	if q < 0 || u > q {
+		t.Fatalf("the QR code is not after the text: %q", out)
+	}
+	before, _, _ := strings.Cut(out[q:], "totp: on")
+	for _, line := range strings.Split(strings.TrimSuffix(before, "\n"), "\n") {
+		if !strings.HasPrefix(line, "\x1b[30;107m") || !strings.HasSuffix(line, "\x1b[0m") {
+			t.Fatalf("text between the QR code and the prompt: %q", line)
+		}
+	}
 	if fi, err := os.Stat(filepath.Join(dir, auth.TOTPFile)); err != nil || (fi.Mode().Perm()&0o077 != 0 && os.PathSeparator == '/') {
 		t.Fatalf("secret file: %v %v", fi, err)
 	}

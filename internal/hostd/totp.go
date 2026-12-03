@@ -185,17 +185,14 @@ func runTOTPOn(ctx context.Context, env *cli.Env, dir string, printSecret bool) 
 	if f, ok := env.Stdout.(*os.File); ok {
 		qrcode.EnableColors(f)
 	}
+	// The text first and short, the QR code last: in a 24-line window the
+	// code and the prompt under it must be on screen together.
 	w := env.Stdout
-	fmt.Fprintln(w, "Scan this QR code with an authenticator app (Google Authenticator, Microsoft")
-	fmt.Fprintln(w, "Authenticator, 1Password, Aegis, ...). Keep it to yourself: whoever has it can")
-	fmt.Fprintln(w, "make the codes. It is not shown again.")
-	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Scan the QR code below with an authenticator app, then type the code it shows.")
+	fmt.Fprintln(w, "Keep it to yourself: it makes the codes, and it is not shown again.")
+	fmt.Fprintf(w, "Without a camera, add this key by hand: %s\n", s.Secret)
+	fmt.Fprintf(w, "URI: %s\n", s.URI)
 	fmt.Fprint(w, qr)
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Or add it by hand:")
-	fmt.Fprintf(w, "  key:  %s\n", s.Secret)
-	fmt.Fprintf(w, "  URI:  %s\n", s.URI)
-	fmt.Fprintln(w)
 	// The lines are read apart, so that an interrupt (Ctrl+C, SIGTERM:
 	// they cancel ctx) ends the wait; the reader stays parked on stdin
 	// until the process exits, which is what follows.

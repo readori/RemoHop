@@ -9,13 +9,19 @@ import (
 	"rsc.io/qr"
 )
 
-// quiet is the margin in modules around the code; the standard asks for 4.
-const quiet = 4
+// quiet is the margin in modules around the code on a terminal. The
+// standard asks for 4; 2 is what phone cameras need off a screen, and it
+// keeps the code of a setup URI (41 modules) at 23 lines, so that it and
+// the prompt under it fit in a 24-line terminal. Terminal paints it bright
+// white whatever the terminal's own colours.
+const quiet = 2
 
-// Rows encodes text at error correction level M and returns the modules as
-// rows of '1' (dark) and '0' (light), without the quiet zone.
+// Rows encodes text at error correction level L and returns the modules as
+// rows of '1' (dark) and '0' (light), without the quiet zone. L (7 %) is
+// enough for a code shown on a screen, which nothing smudges, and keeps
+// the code small: 41 modules for a setup URI where M needs 45.
 func Rows(text string) ([]string, error) {
-	c, err := qr.Encode(text, qr.M)
+	c, err := qr.Encode(text, qr.L)
 	if err != nil {
 		return nil, err
 	}

@@ -33,7 +33,20 @@ func TestRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Count(term, "\n"); lines != (n+8+1)/2 {
+	if lines := strings.Count(term, "\n"); lines != (n+2*quiet+1)/2 {
 		t.Fatalf("%d lines for %d modules", lines, n)
+	}
+}
+
+// The code of a setup URI and the prompt under it fit in a 24-line
+// terminal.
+func TestTerminalFits24Lines(t *testing.T) {
+	uri := "otpauth://totp/RemoHop:Mikes-MacBook-Pro?algorithm=SHA1&digits=6&issuer=RemoHop&period=30&secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+	term, err := Terminal(uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Count(term, "\n"); lines+1 > 24 {
+		t.Fatalf("the code takes %d lines; with the prompt that is more than 24", lines)
 	}
 }
