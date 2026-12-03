@@ -582,6 +582,8 @@ func (s *Server) routes() *http.ServeMux {
 	api("POST /api/v1/files/clip/set", s.handleClipSetFiles)
 	api("POST /api/v1/clip/get", s.handleClipGet)
 	api("POST /api/v1/clip/set", s.handleClipSet)
+	api("GET /api/v1/chat", s.handleChatPoll)
+	api("POST /api/v1/chat", s.handleChatSend)
 	api("POST /api/v1/access", s.handleAccess)
 	api("GET /api/v1/restart", s.handleRestartInfo)
 	api("POST /api/v1/restart", s.handleRestart)
