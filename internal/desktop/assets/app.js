@@ -72,6 +72,12 @@
       'ff.linux': "Install it with your system's package manager, for example: sudo apt install ffmpeg",
       'help.incoming': 'While this is on, someone with this ID and password can ask to connect. You decide each time what they may do.',
       's.view': 'View', 's.control': 'Control', 's.files': 'Files', 's.disc': 'Disconnect', 's.remembered': 'Remembered',
+      'chat.title': 'Chat', 'chat.who': 'Conversation', 'chat.label': 'Message to the viewer', 'chat.send': 'Send',
+      'chat.ph': 'Reply (Enter sends, Shift+Enter: new line)', 'chat.me': 'You', 'chat.ended': 'ended',
+      'chat.closed': 'This viewer has no chat open right now.', 'chat.gone': 'This session has ended.',
+      'chat.help': 'Messages from the people connected to this computer. They are kept only while the app runs, never saved.',
+      'err.chat_closed': 'This viewer has no chat open right now.', 'err.chat_too_long': 'A message can be at most {n} characters.',
+      'err.chat_empty': 'The message is empty.', 'err.chat_bad_utf8': 'The message is not valid text.',
       'un.title': 'Unattended access', 'un.creds': 'Unattended ID and password', 'un.credsoff': 'Unattended access is off. Turn it on from Home.', 'un.runok': 'Running', 'un.idl': 'Unattended ID', 'un.pwl': 'Unattended password', 'un.getid': 'Show ID', 'un.nopw': 'The service has no password set.', 'un.off': 'Off', 'un.on': 'On', 'un.running': 'Running · ID {id}', 'un.stopped': 'Installed, not running',
       'un.setup': 'Set up', 'un.disable': 'Turn off', 'un.busy': 'Working…', 'un.wait': 'Turning on… Windows asks for administrator permission first; then it takes a few seconds.', 'un.enable': 'Turn on',
       'un.lead': 'Choose a strong password. Anyone with this ID and password can connect without asking.',
@@ -187,6 +193,12 @@
       'ff.linux': '请用系统的包管理器安装，例如：sudo apt install ffmpeg',
       'help.incoming': '打开后，知道这个 ID 和密码的人可以请求连接。每次由你决定对方能做什么。',
       's.view': '查看', 's.control': '控制', 's.files': '文件', 's.disc': '断开', 's.remembered': '已记住',
+      'chat.title': '聊天', 'chat.who': '对话', 'chat.label': '发给观看者的消息', 'chat.send': '发送',
+      'chat.ph': '回复（Enter 发送，Shift+Enter 换行）', 'chat.me': '你', 'chat.ended': '已结束',
+      'chat.closed': '这位观看者现在没有打开聊天。', 'chat.gone': '这个会话已结束。',
+      'chat.help': '连接到这台电脑的人发来的消息。只在应用运行期间保留，从不保存。',
+      'err.chat_closed': '这位观看者现在没有打开聊天。', 'err.chat_too_long': '一条消息最多 {n} 个字符。',
+      'err.chat_empty': '消息是空的。', 'err.chat_bad_utf8': '消息不是有效的文本。',
       'un.title': '无人值守访问', 'un.creds': '无人值守 ID 与密码', 'un.credsoff': '无人值守访问未开启，请先在“首页”打开开关。', 'un.runok': '运行中', 'un.idl': '无人值守 ID', 'un.pwl': '无人值守密码', 'un.getid': '查看 ID', 'un.nopw': '服务还没有设置密码。', 'un.off': '未开启', 'un.on': '已开启', 'un.running': '运行中 · ID {id}', 'un.stopped': '已安装，未运行',
       'un.setup': '设置', 'un.disable': '关闭', 'un.busy': '处理中…', 'un.wait': '正在开启… Windows 会先请求管理员权限，确认后几秒内完成。', 'un.enable': '开启',
       'un.lead': '请设一个强密码。知道这个 ID 和密码的人无需你同意即可连接。',
@@ -464,6 +476,7 @@
     if (v === 'connect' || v === 'computer') loadPeers(false);
     if (v === 'connect') loadLAN();
     if (v === 'guide' && guide.lang !== lang) loadGuide();
+    if (v === 'sessions' && S) chatSeen(chatThread(S.chat));
     const h = v.startsWith('host:') && hosts.get(v.slice(5));
     if (h) h.tab.scrollIntoView({block: 'nearest', inline: 'nearest'});
     else { const el = $('v-' + v); if (el) el.scrollTop = 0; }
@@ -501,6 +514,101 @@
   // reportLater reports an error like an uncaught one, without stopping
   // the caller.
   const reportLater = e => { if (window.reportError) window.reportError(e); else setTimeout(() => { throw e; }); };
+
+  // ---- chat with the viewers (docs/design/session-chat.md) ----
+  // A card in Sessions: the conversation with one viewer at a time (a
+  // picker when there are several), and a text box. The state carries the
+  // threads; the list is redrawn only when its messages change, so what
+  // is being typed stays. What a viewer wrote is marked read once it shows
+  // in a visible window.
+  const chatUI = {id: 0, shownN: -1, readN: 0, sending: false, max: 2000};
+  function chatThread(c) {
+    const ts = (c && c.threads) || [];
+    let th = ts.find(x => x.session === chatUI.id);
+    if (!th) {
+      // The newest conversation that is still going, else the newest.
+      const live = ts.filter(x => !x.ended);
+      th = (live.length ? live : ts)[(live.length ? live : ts).length - 1];
+    }
+    return th || null;
+  }
+  function renderChat(c) {
+    const ts = (c && c.threads) || [];
+    chatUI.max = (c && c.max) || 2000;
+    $('chat-card').hidden = !ts.length;
+    const unread = ts.reduce((n, x) => n + (x.unread || 0), 0);
+    $('nav-chat').hidden = !unread; $('nav-chat').textContent = unread;
+    if (!ts.length) { chatUI.id = 0; chatUI.shownN = -1; return; }
+    const th = chatThread(c);
+    if (th.session !== chatUI.id) { chatUI.id = th.session; chatUI.shownN = -1; }
+    // The picker: one entry per conversation, with its unread count.
+    const sel = $('chat-who');
+    sel.hidden = ts.length < 2;
+    sel.textContent = '';
+    for (const x of ts) {
+      const o = document.createElement('option'); o.value = String(x.session);
+      o.textContent = x.name + (x.ended ? ' · ' + t('chat.ended') : '') + (x.unread ? ' (' + x.unread + ')' : '');
+      o.selected = x.session === th.session;
+      sel.append(o);
+    }
+    $('chat-with').textContent = ts.length < 2 ? th.name : '';
+    const msgs = th.messages || [];
+    const lastN = msgs.length ? msgs[msgs.length - 1].n : 0;
+    if (lastN !== chatUI.shownN) {
+      chatUI.shownN = lastN;
+      const ol = $('chat-list'); ol.textContent = '';
+      for (const m of msgs) {
+        const li = document.createElement('li'); li.className = m.from === 'host' ? 'cmine' : 'ctheirs';
+        const who = document.createElement('span'); who.className = 'who';
+        who.textContent = m.from === 'host' ? t('chat.me') : th.name;
+        const when = document.createElement('span'); when.className = 'muted small';
+        when.textContent = ' ' + new Date(m.at).toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en', {hour: '2-digit', minute: '2-digit'});
+        const tx = document.createElement('div'); tx.className = 'ctext'; tx.textContent = m.text;
+        li.append(who, when, tx); ol.append(li);
+      }
+      ol.scrollTop = ol.scrollHeight;
+    }
+    const canSend = th.open && !th.ended;
+    $('chat-note').hidden = canSend;
+    $('chat-note').textContent = th.ended ? t('chat.gone') : t('chat.closed');
+    $('chat-in').disabled = !canSend; $('chat-send').disabled = !canSend || chatUI.sending;
+    chatSeen(th);
+  }
+  // chatSeen marks th read when its messages are in front of the user.
+  function chatSeen(th) {
+    if (!th || !th.unread || view !== 'sessions' || document.hidden) return;
+    const n = th.messages.length ? th.messages[th.messages.length - 1].n : 0;
+    if (chatUI.readN === n) return;
+    chatUI.readN = n;
+    api('chat/read', {id: th.session}).catch(() => { chatUI.readN = 0; });
+  }
+  document.addEventListener('visibilitychange', () => { if (S) chatSeen(chatThread(S.chat)); });
+  $('chat-who').addEventListener('change', () => {
+    chatUI.id = Number($('chat-who').value); chatUI.shownN = -1;
+    if (S) renderChat(S.chat);
+  });
+  async function chatSend() {
+    const text = $('chat-in').value.trim();
+    if (!text || chatUI.sending || !chatUI.id) return;
+    if ([...text].length > chatUI.max) { snack(t('err.chat_too_long', {n: chatUI.max})); return; }
+    chatUI.sending = true; $('chat-send').disabled = true;
+    try {
+      await api('chat/send', {id: chatUI.id, text});
+      $('chat-in').value = '';
+    } catch (e) {
+      snack(errText(e));
+    } finally {
+      chatUI.sending = false;
+      if (S) renderChat(S.chat);
+      $('chat-in').focus();
+    }
+  }
+  $('chat-form').addEventListener('submit', ev => { ev.preventDefault(); chatSend(); });
+  // Enter sends, Shift+Enter is a new line; not while an input method is
+  // composing.
+  $('chat-in').addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229) { ev.preventDefault(); chatSend(); }
+  });
 
   // ---- state ----
   let S = null, S0theme;
@@ -1021,6 +1129,7 @@
       d.addEventListener('click', () => api('disconnect', {id: x.id}).catch(e => snack(errText(e))));
       el.append(g, chips, d); box.append(el);
     }
+    renderChat(s.chat);
     // unattended
     const u = s.unattended;
     let us = t('un.off'), sub = '', ucls = 'bad';

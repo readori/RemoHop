@@ -63,7 +63,7 @@
     <div class="nav-sec mono" data-t="nav.main">Main menu</div>
     <button class="tab" id="tab-computer" data-view="computer"><svg class="i ic"><use href="#i-home"/></svg><span class="lbl" data-t="tab.home">Home</span></button>
     <button class="tab" id="tab-connect" data-view="connect"><svg class="i ic"><use href="#i-connect"/></svg><span class="lbl" data-t="tab.connect">Connect</span><span class="count" id="nav-peers" hidden></span></button>
-    <button class="tab" id="tab-sessions" data-view="sessions"><svg class="i ic"><use href="#i-sessions"/></svg><span class="lbl" data-t="tab.sessions">Sessions</span><span class="count warn" id="nav-queue" hidden></span><span class="badge" id="badge" hidden></span></button>
+    <button class="tab" id="tab-sessions" data-view="sessions"><svg class="i ic"><use href="#i-sessions"/></svg><span class="lbl" data-t="tab.sessions">Sessions</span><span class="count warn" id="nav-queue" hidden></span><span class="count warn" id="nav-chat" hidden></span><span class="badge" id="badge" hidden></span></button>
     <div class="nav-sec mono" id="host-sec" hidden data-t="nav.open">Open computers</div>
     <div class="host-tabs" id="host-tabs"></div>
   </nav>
@@ -281,6 +281,19 @@
             <div class="empty-t" data-t="sess.none">Nobody is connected to this computer.</div></div>
           <div class="svc-row" id="svc-row" hidden><svg class="i"><use href="#i-key"/></svg><span class="grow" data-t="un.title">Unattended access</span>
             <button class="btn tonal sm" id="un-sess2" data-t="un.sessions">Connections</button></div>
+        </section>
+
+        <section class="card chat" id="chat-card" aria-labelledby="chat-h" hidden>
+          <div class="card-h"><h2 class="ct grow" id="chat-h"><span data-t="chat.title">Chat</span> <span class="muted" id="chat-with"></span></h2>
+            <label class="vh" for="chat-who" data-t="chat.who">Conversation</label><select id="chat-who" hidden></select></div>
+          <p class="muted small" data-t="chat.help">Messages from the people connected to this computer. They are kept only while the app runs, never saved.</p>
+          <ol class="chatlist" id="chat-list" aria-live="polite"></ol>
+          <p class="muted small" id="chat-note" role="status" hidden></p>
+          <form class="chatform" id="chat-form" autocomplete="off">
+            <label class="vh" for="chat-in" data-t="chat.label">Message to the viewer</label>
+            <textarea id="chat-in" rows="2" data-tp="chat.ph"></textarea>
+            <button class="btn primary sm" id="chat-send" type="submit" data-t="chat.send">Send</button>
+          </form>
         </section>
 
         <section class="card out" aria-labelledby="out-h">

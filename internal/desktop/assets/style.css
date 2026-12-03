@@ -410,6 +410,15 @@ svg.dm g:hover rect:not(.nd) { stroke: var(--text); stroke-width: 1; }
 .tr-acts { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-left: auto; }
 .tr-acts .chips { margin-right: 4px; }
 .queue .empty, .trust .empty, .out .empty, .live .empty { padding: 16px 12px 8px; }
+/* Chat with the viewers (app.js renderChat). */
+.chat .card-h select { max-width: 50%; }
+.chatlist { list-style: none; margin: 8px 0; padding: 0; max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.chatlist li { max-width: 85%; padding: 6px 10px; border-radius: 10px; background: var(--card-2); border: 1px solid var(--line); }
+.chatlist li.cmine { align-self: flex-end; background: var(--acc-soft); border-color: var(--acc-line); }
+.chatlist .who { font-weight: 600; }
+.chatlist .ctext { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chatform { display: flex; gap: 8px; align-items: flex-end; }
+.chatform textarea { flex: 1; min-width: 0; resize: vertical; font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--card); color: var(--text); }
 
 /* ---- settings: grouped lists ---- */
 .set-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; max-width: 1000px; }
