@@ -921,3 +921,113 @@ func TestDesktopTabPrivacy(t *testing.T) {
 		t.Errorf("without input: %+v", n)
 	}
 }
+
+// "Restart this computer…" (docs/design/restart-reconnect.md): offered only
+// to a session that may control the host; the confirmation warns when the
+// host runs as an app under a user account (it comes back only after a
+// login); nothing is sent until the user confirms; then the stage shows
+// the waiting state, counting up, until the session is back. A refusal is
+// in the page's words, in Chinese too.
+func TestDesktopTabRestart(t *testing.T) {
+	j := runDesktopScript(t, "desktop_restart.js")
+	type call struct {
+		Method, Path string
+		Body         map[string]any
+		Params       map[string]any
+	}
+	type look struct {
+		Shown, Disabled bool
+		Text, Toast     string
+		Msg             string
+		Asked           *struct {
+			Title, Message, Ok string
+			Destructive        bool
+		}
+		API []call
+	}
+	var res struct {
+		Fatal                                                    string
+		Errors                                                   []string
+		BeforeHello, Offered, NoInput, ViewOnly                  look
+		AppCancelled, Confirmed, Counting, Resumed, Back, Forced look
+		NotPermitted                                             look
+		Zh                                                       map[string]string
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
+		t.Fatalf("result %s: %v", j, err)
+	}
+	if res.Fatal != "" || len(res.Errors) > 0 {
+		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
+	}
+	if res.BeforeHello.Shown {
+		t.Errorf("offered before the host said what this session may do: %+v", res.BeforeHello)
+	}
+	if o := res.Offered; !o.Shown || o.Disabled || o.Text != "Restart this computer…" {
+		t.Errorf("offered: %+v", o)
+	}
+	if res.NoInput.Shown || res.ViewOnly.Shown {
+		t.Errorf("offered without control: input off %+v, view only %+v", res.NoInput, res.ViewOnly)
+	}
+	a := res.AppCancelled
+	if a.Asked == nil || a.Asked.Message != "d.restart.msg.app" || !a.Asked.Destructive || a.Asked.Ok != "d.restart.ok" {
+		t.Errorf("dialog for a host under a user account: %+v", a.Asked)
+	}
+	if len(a.API) != 1 || a.API[0].Method != "GET" || a.API[0].Path != "restart" || a.API[0].Params["c"] != "P" {
+		t.Errorf("cancelled: the page asked %+v, want only the host's query", a.API)
+	}
+	if a.Msg != "" {
+		t.Errorf("cancelled, yet the stage says %q", a.Msg)
+	}
+	c := res.Confirmed
+	if c.Asked == nil || c.Asked.Message != "d.restart.msg" {
+		t.Errorf("dialog for an unattended host: %+v", c.Asked)
+	}
+	if len(c.API) != 2 || c.API[1].Method != "POST" || c.API[1].Path != "restart" || c.API[1].Body["c"] != "P" {
+		t.Errorf("confirmed: the page sent %+v", c.API)
+	}
+	if !strings.HasPrefix(c.Msg, "d.restarting") || !strings.Contains(c.Msg, `"0:00"`) {
+		t.Errorf("waiting state right after the restart: %q", c.Msg)
+	}
+	if !strings.Contains(res.Counting.Msg, `"0:01"`) {
+		t.Errorf("the waiting state does not count: %q", res.Counting.Msg)
+	}
+	if !strings.Contains(res.Resumed.Msg, `"1:05"`) {
+		t.Errorf("waiting state 65 s in: %q", res.Resumed.Msg)
+	}
+	if strings.Contains(res.Back.Msg, "d.restarting") {
+		t.Errorf("still counting after the session came back: %q", res.Back.Msg)
+	}
+	f := res.Forced
+	if f.Asked == nil || f.Asked.Message != "d.restart.msg d.restart.msg.force d.restart.msg.newpw" {
+		t.Errorf("dialog for a locked host and a password that will change: %+v", f.Asked)
+	}
+	if len(f.API) != 2 || f.API[1].Body["force"] != true {
+		t.Errorf("forced restart: the page sent %+v, want force", f.API)
+	}
+	if c.API[1].Body["force"] != false {
+		t.Errorf("a gentle restart asked for force: %+v", c.API[1].Body)
+	}
+	n := res.NotPermitted
+	if n.Asked != nil || len(n.API) != 1 || !strings.Contains(n.Toast, "d.restart.fail") {
+		t.Errorf("a host that may not restart: %+v", n)
+	}
+	want := map[string]string{
+		"item":         "重启这台电脑…",
+		"waiting":      "正在重启…等待电脑重新上线（1:05）",
+		"notPermitted": "被控端运行所用的账户无权重启这台电脑。",
+		"timeout":      "重启后 10 分钟内电脑没有重新上线。",
+	}
+	for k, v := range want {
+		if res.Zh[k] != v {
+			t.Errorf("zh %s: %q, want %q", k, res.Zh[k], v)
+		}
+	}
+	for k, want := range map[string]string{"polkit": "polkit", "automation": "自动化", "privilege": "关机", "force": "不保存", "newpw": "新密码", "noRelogin": "新密码"} {
+		if !strings.Contains(res.Zh[k], want) {
+			t.Errorf("zh %s lacks %q: %q", k, want, res.Zh[k])
+		}
+	}
+	if !strings.Contains(res.Zh["app"], "无人值守") {
+		t.Errorf("zh warning lacks unattended access: %q", res.Zh["app"])
+	}
+}
