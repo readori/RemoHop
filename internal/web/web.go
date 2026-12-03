@@ -48,6 +48,7 @@
 //	POST   peers/forget       {target} forget a saved host (and end its sessions)
 //	POST   connect            {target, password, pair, pair_name} -> {attempt}
 //	GET    connect/{id}       attempt state: dialing, waiting_approval, connected, failed
+//	POST   connect/{id}/totp  {code}: the two-step code a totp_required attempt waits for
 //	DELETE connect/{id}       cancel
 //	POST   disconnect         {c}
 //	POST   ticket             {purpose: ws|dl} -> {ticket}
@@ -85,6 +86,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/readori/RemoHop/internal/auth"
 	"github.com/readori/RemoHop/internal/svc/desktop"
 )
 
@@ -570,6 +572,7 @@ func (s *Server) routes() *http.ServeMux {
 	api("POST /api/v1/connect", s.handleConnect)
 	api("GET /api/v1/connect/{id}", s.handleAttempt)
 	api("DELETE /api/v1/connect/{id}", s.handleAttemptCancel)
+	api("POST /api/v1/connect/{id}/totp", s.handleAttemptTOTP)
 	api("POST /api/v1/disconnect", s.handleDisconnect)
 	api("POST /api/v1/ticket", s.handleTicket)
 	api("GET /api/v1/files/list", s.handleList)
@@ -852,6 +855,35 @@ func (s *Server) handleAttemptCancel(w http.ResponseWriter, r *http.Request, ws 
 		a.cancel()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleAttemptTOTP passes the code the user typed to a dial whose host
+// asked for one. The code is never logged.
+func (s *Server) handleAttemptTOTP(w http.ResponseWriter, r *http.Request, ws *webSession) {
+	var req struct {
+		Code string `json:"code"`
+	}
+	if aerr := readJSON(w, r, &req, 1024); aerr != nil {
+		writeErr(w, aerr)
+		return
+	}
+	code := auth.NormalizeTOTPCode(req.Code)
+	if code == "" {
+		writeErr(w, &apiError{Status: http.StatusBadRequest, Code: "bad_code", Message: "a code is 6 digits"})
+		return
+	}
+	ws.mu.Lock()
+	a := ws.attempts[r.PathValue("id")]
+	ws.mu.Unlock()
+	if a == nil {
+		writeErr(w, &apiError{Status: http.StatusNotFound, Code: "not_found", Message: "no such connection attempt"})
+		return
+	}
+	if !a.answerTOTP(code) {
+		writeErr(w, &apiError{Status: http.StatusConflict, Code: "not_waiting", Message: "this connection attempt is not waiting for a code"})
+		return
+	}
+	writeJSON(w, http.StatusOK, a.snapshot())
 }
 
 func (s *Server) handleDisconnect(w http.ResponseWriter, r *http.Request, ws *webSession) {

@@ -198,6 +198,10 @@ func classify(err error) *apiError {
 		return mk(http.StatusUnauthorized, "key_rejected")
 	case auth.CodeNoPassword:
 		return mk(http.StatusForbidden, "password_login_disabled")
+	case auth.CodeTOTPFailed:
+		return mk(http.StatusUnauthorized, "totp_failed")
+	case auth.CodeTOTPRequired:
+		return mk(http.StatusUnauthorized, "totp_required")
 	}
 	switch signal.CodeOf(err) {
 	case signal.CodeUnknownID:
@@ -251,12 +255,16 @@ type attempt struct {
 	target string // as normalized; see startConnect
 
 	mu      sync.Mutex
-	state   string // dialing, waiting_approval, connected, failed, canceled
+	state   string // dialing, waiting_approval, totp_required, connected, failed, canceled
 	notices []string
-	err     *apiError
-	conn    *connInfo
-	pair    *pairOutcome
-	done    time.Time
+	// totp is the host's request for a two-step code while state is
+	// totp_required; code receives the page's answer (connect/{id}/totp).
+	totp *totpAsk
+	code chan string
+	err  *apiError
+	conn *connInfo
+	pair *pairOutcome
+	done time.Time
 }
 
 // pairOutcome is a pairing that did not work on a connection that did:
@@ -288,6 +296,65 @@ func pairFailure(err error) *pairOutcome {
 	return p
 }
 
+// totpAsk is what the page is told while the dial waits for a two-step
+// code: which code of the dial this is, and whether one was refused.
+type totpAsk struct {
+	N     int  `json:"n"`
+	Retry bool `json:"retry,omitempty"`
+}
+
+// totpWait bounds how long a dial waits for the page to send a code; the
+// host waits as long.
+const totpWait = auth.DefaultTOTPWait
+
+// askTOTP is the dial's two-step prompt (dial.WithTOTPPrompt): the attempt
+// says totp_required until the page posts the code, the attempt is
+// cancelled or totpWait passes.
+func (a *attempt) askTOTP(ctx context.Context, req dial.TOTPRequest) (string, error) {
+	a.mu.Lock()
+	if !a.done.IsZero() {
+		a.mu.Unlock()
+		return "", nil
+	}
+	prev := a.state
+	a.state, a.totp = "totp_required", &totpAsk{N: req.Attempt, Retry: req.Reason != ""}
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		if a.state == "totp_required" {
+			a.state = prev
+		}
+		a.totp = nil
+		a.mu.Unlock()
+	}()
+	t := time.NewTimer(totpWait)
+	defer t.Stop()
+	select {
+	case c := <-a.code:
+		return c, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-t.C:
+		return "", nil
+	}
+}
+
+// answerTOTP hands the page's code to a dial that waits for one.
+func (a *attempt) answerTOTP(code string) bool {
+	a.mu.Lock()
+	waiting := a.state == "totp_required"
+	a.mu.Unlock()
+	if !waiting {
+		return false
+	}
+	select {
+	case a.code <- code:
+		return true
+	default:
+		return false
+	}
+}
+
 func (a *attempt) finished() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -312,6 +379,9 @@ func (a *attempt) snapshot() map[string]any {
 	}
 	if a.pair != nil {
 		m["pair"] = a.pair
+	}
+	if a.totp != nil {
+		m["totp"] = *a.totp
 	}
 	return m
 }
@@ -400,7 +470,7 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 		return nil, &apiError{Status: http.StatusTooManyRequests, Code: "busy", Message: "too many connections in progress"}
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, s.cfg.DialTimeout)
-	a := &attempt{id: randToken(9), cancel: cancel, state: "dialing", target: target}
+	a := &attempt{id: randToken(9), cancel: cancel, state: "dialing", target: target, code: make(chan string, 1)}
 	ws.attempts[a.id] = a
 	ws.mu.Unlock()
 	for _, old := range superseded {
@@ -413,7 +483,10 @@ func (s *Server) startConnect(ws *webSession, req connectReq) (*attempt, *apiErr
 	go func() {
 		defer s.wg.Done()
 		defer cancel()
-		conn, err := s.cfg.Dial(ctx, DialRequest{Target: target, Password: password, Notify: a.notice})
+		// A host that asks for a two-step code gets it from the page. Only
+		// this dial asks: a reconnection later has nobody to ask.
+		dctx := dial.WithTOTPPrompt(ctx, a.askTOTP)
+		conn, err := s.cfg.Dial(dctx, DialRequest{Target: target, Password: password, Notify: a.notice})
 		// typed is kept until the pairing step: a host that refuses to
 		// pair gets its password saved instead, when the user asked to
 		// remember the login.
