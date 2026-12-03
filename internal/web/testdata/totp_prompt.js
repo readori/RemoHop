@@ -40,14 +40,18 @@ const {chromium} = require('playwright');
             userAgent: layout.userAgent});
           // The gateway: no session yet; a connect dials, then asks for a
           // code, then connects (or fails with totp_failed).
-          const gw = {polls: 0, codes: [], connected: false, failed: false};
+          const gw = {polls: 0, codes: [], connected: false, failed: false, lost: false};
           const conn = {key: 'c1', target: '123456789', path: 'lan', auth: 'password', state: 'connected'};
+          // Later the session drops and its reconnection meets the host's
+          // two-step check, which nobody is there to answer.
+          const lost = () => Object.assign({}, conn, {state: 'failed',
+            error: {code: 'totp_required', message: 'login to 123456789 needs a 6-digit code from the authenticator app after the password'}});
           await ctx.route('**/api/v1/**', async route => {
             const req = route.request();
             const p = new URL(req.url()).pathname.replace(/^\/api\/v1\//, '');
             let body, status = 200;
             if (p === 'session') body = {csrf: 'x', mode: 'loopback', version: 'v0.0.0-test', sid: 'sidsidsidsidsidsid', conns: [], saved_peers: true};
-            else if (p === 'connections') body = {conns: gw.connected ? [conn] : []};
+            else if (p === 'connections') body = {conns: gw.lost ? [lost()] : gw.connected ? [conn] : []};
             else if (p === 'peers') body = {peers: []};
             else if (p === 'ticket') body = {ticket: 'tk'};
             else if (p === 'info') body = {info: {hostname: 'studio', os: 'linux', display: true}, conn};
@@ -125,6 +129,15 @@ const {chromium} = require('playwright');
             check(gw.codes.length === 1 && gw.codes[0] === '123456', where, 'code sent', gw.codes);
             check(await page.isHidden('#totpform'), where, 'code form left open after connecting');
             check(await page.evaluate(() => document.getElementById('totpcode').value === ''), where, 'code kept in the field');
+            // The reconnection stops at the code: said once, plainly.
+            gw.lost = true;
+            await page.evaluate(() => window.SD.heartbeat()); // the next poll now, not in 15 s
+            await page.waitForFunction(() => document.getElementById('banner').getAttribute('data-i18n') === 'sess.lost.totp', null, {timeout: 20000}).catch(() => {});
+            const b = await page.evaluate(() => ({key: document.getElementById('banner').getAttribute('data-i18n'), text: document.getElementById('banner').textContent}));
+            check(b.key === 'sess.lost.totp', where, 'the reconnect banner', b);
+            const again = (b.text.match(lang === 'zh' ? /重新连接/g : /connect again/gi) || []).length;
+            check(again === 1, where, '"connect again" said ' + again + ' times', b.text);
+            if (lang === 'zh') check(!english(b.text), where, 'English in the Chinese banner', b.text);
           } else {
             // Asked again, saying the last code was wrong, with an empty field.
             await page.waitForFunction(() => !document.getElementById('totpform').hidden &&

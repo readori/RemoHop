@@ -681,13 +681,17 @@
 
   // endBanner says that session c is over, and why.
   function endBanner(c, why) {
-    if (c.error && c.error.code === 'host_disconnected') banner('sess.hostended', {target: c.target}, true, c.key);
+    const code = c.error && c.error.code;
+    if (code === 'host_disconnected') banner('sess.hostended', {target: c.target}, true, c.key);
+    // A reconnection stopped by the host's two-step check: one sentence
+    // that says what to do, not the reason plus "connect again" twice.
+    else if (code === 'totp_required' || code === 'totp_failed') banner('sess.lost.totp', {target: c.target}, true, c.key);
     else banner('sess.lost', {target: c.target, msg: why === undefined ? (c.error ? endVar(c.error) : '') : why}, true, c.key);
   }
   // Banners that say a session ended: a new connection attempt is newer
   // news, and how it ends shows under the form (a refusal was hidden
   // behind "the other side disconnected"; phone test).
-  const endNotices = new Set(['sess.bgended', 'sess.ended', 'sess.hostended', 'sess.lost']);
+  const endNotices = new Set(['sess.bgended', 'sess.ended', 'sess.hostended', 'sess.lost', 'sess.lost.totp']);
 
   // ---- connecting ----
   let attemptId = null, polling = false;
