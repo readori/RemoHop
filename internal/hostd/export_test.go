@@ -21,12 +21,13 @@ func SetSessionBuiltHook(f func()) (restore func()) {
 // ApprovalAnswer applies a line typed at the host's terminal (cmd.go).
 func ApprovalAnswer(h *Host, text string, shown int) string { return approvalAnswer(h, text, shown) }
 
-// SetTOTPSetupHooks makes `config totp on` treat stdin as a terminal and
-// set up secret instead of a random one, and returns a function that undoes
-// both.
-func SetTOTPSetupHooks(secret []byte) (restore func()) {
-	oldSecret, oldInteractive := newTOTPSecret, interactive
+// SetTOTPSetupHooks makes `config totp on` treat stdin as a terminal, and
+// stdout as one if stdoutTerminal, and set up secret instead of a random
+// one; it returns a function that undoes all three.
+func SetTOTPSetupHooks(secret []byte, stdoutTerminal bool) (restore func()) {
+	oldSecret, oldInteractive, oldTerminal := newTOTPSecret, interactive, toTerminal
 	newTOTPSecret = func() ([]byte, error) { return secret, nil }
 	interactive = func(*cli.Env) bool { return true }
-	return func() { newTOTPSecret, interactive = oldSecret, oldInteractive }
+	toTerminal = func(*cli.Env) bool { return stdoutTerminal }
+	return func() { newTOTPSecret, interactive, toTerminal = oldSecret, oldInteractive, oldTerminal }
 }

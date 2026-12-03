@@ -886,9 +886,17 @@ func (s *Server) askTOTP(rw io.ReadWriter, attempt *Attempt) error {
 	}
 	var ans totpAnswer
 	if err := readMsg(rw, &ans); err != nil {
-		// Hung up while asked (or said something malformed): an
-		// abandoned guess, counted as failed.
-		return &Error{Code: CodeTOTPFailed, Detail: "no code"}
+		// Hung up while asked (the person cancelled, or the wait ran
+		// out): no code was tried, so nothing is counted either way,
+		// as for a client with nobody to ask. A malformed answer is
+		// the client's fault and counts as a wrong code.
+		if _, malformed := errors.AsType[*Error](err); malformed {
+			return &Error{Code: CodeTOTPFailed, Detail: "malformed code message"}
+		}
+		if attempt != nil {
+			attempt.Abandon()
+		}
+		return &Error{Code: CodeTOTPRequired, Detail: "no code"}
 	}
 	if ans.Code == "" {
 		if attempt != nil {

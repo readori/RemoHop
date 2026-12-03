@@ -98,16 +98,27 @@ func TOTPStatus(dir string) (on bool, since time.Time, err error) {
 // DisableTOTP switches the check off in dir and deletes the secret.
 func DisableTOTP(dir string) error { return auth.OpenTOTPStore(dir).Disable() }
 
-// interactive reports whether env's stdin is a terminal; tests replace it.
-var interactive = func(env *cli.Env) bool {
-	f, ok := env.Stdin.(*os.File)
-	return ok && term.IsTerminal(int(f.Fd()))
-}
+// interactive reports whether env's stdin is a terminal, and toTerminal
+// whether its stdout is; tests replace them.
+var (
+	interactive = func(env *cli.Env) bool {
+		f, ok := env.Stdin.(*os.File)
+		return ok && term.IsTerminal(int(f.Fd()))
+	}
+	toTerminal = func(env *cli.Env) bool {
+		f, ok := env.Stdout.(*os.File)
+		return ok && term.IsTerminal(int(f.Fd()))
+	}
+)
 
-const totpUsage = "usage: remohop config totp on|off|status"
+const totpUsage = "usage: remohop config totp on [--print-secret] | off | status"
 
 // RunTOTPConfig is `remohop config totp on|off|status`.
 func RunTOTPConfig(env *cli.Env, args []string) int {
+	printSecret := false
+	if len(args) == 2 && args[0] == "on" && args[1] == "--print-secret" {
+		args, printSecret = args[:1], true
+	}
 	if len(args) != 1 {
 		env.Errorf("%s", totpUsage)
 		return cli.ExitUsage
@@ -137,19 +148,26 @@ func RunTOTPConfig(env *cli.Env, args []string) int {
 		fmt.Fprintln(env.Stdout, "totp: off (password logins need only the password; the secret is deleted)")
 		return cli.ExitOK
 	case "on":
-		return runTOTPOn(env, dir)
+		return runTOTPOn(env, dir, printSecret)
 	}
 	env.Errorf("%s", totpUsage)
 	return cli.ExitUsage
 }
 
-func runTOTPOn(env *cli.Env, dir string) int {
+func runTOTPOn(env *cli.Env, dir string, printSecret bool) int {
 	if on, _, err := TOTPStatus(dir); on && err == nil {
 		fmt.Fprintln(env.Stdout, "totp: already on. For a new secret (a new phone), run `remohop config totp off` and then `on` again.")
 		return cli.ExitOK
 	}
 	if !interactive(env) {
 		env.Errorf("config: `totp on` shows a QR code to scan and asks for a code from the app: run it in a terminal")
+		return cli.ExitUsage
+	}
+	if !toTerminal(env) && !printSecret {
+		// Redirected to a file or a pipe, the secret would outlive the
+		// setup somewhere nobody chose to keep it.
+		env.Errorf("config: the output is not a terminal, and `totp on` prints the secret; " +
+			"run it in a terminal, or pass --print-secret to print it there anyway")
 		return cli.ExitUsage
 	}
 	s, err := NewTOTPSetup(dir)

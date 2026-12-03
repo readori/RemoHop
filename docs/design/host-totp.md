@@ -40,6 +40,7 @@ locally.
 
 ```
 remohop config totp on       # create a secret, show it, switch on after one code
+                             # (--print-secret: even when stdout is not a terminal)
 remohop config totp off      # switch off and delete the secret
 remohop config totp status   # on or off (never the secret)
 ```
@@ -50,14 +51,21 @@ on:
 - the `otpauth://totp/...` URI, with issuer `RemoHop` and the label
   `RemoHop:<name>`, where `<name>` is the host's device name (the `name`
   setting, else the computer's name) or, failing both, its 9-digit ID;
-- the same URI as a QR code drawn with half-block characters, which every
-  authenticator app can scan off the screen;
+- the same URI as a QR code drawn with half-block characters, black on
+  bright white whatever the terminal's theme, which every authenticator app
+  can scan off the screen;
 - the secret in base32, for apps where it has to be typed.
 
 It then asks for the code the app shows. Only when that code is correct is
 the secret saved and the setting on. Three wrong codes, Ctrl+C or end of
 input leave the host as it was. Without a terminal (stdin is not one) `on`
-refuses: a setup whose QR code nobody sees would only lock people out.
+refuses: a setup whose QR code nobody sees would only lock people out. When
+stdout is not a terminal (redirected to a file or a pipe) it refuses too,
+unless the owner passes `--print-secret`: the secret would otherwise outlive
+the setup somewhere nobody chose to keep it.
+
+In the URI's label, a colon is escaped (`%3A`) like everything else, so
+that apps that split `issuer:label` at the first colon get both right.
 
 `on` when it is already on says so and changes nothing; to get a new
 secret (a new phone), the owner switches it off and on again.
@@ -67,12 +75,13 @@ when turned on, opens a dialog with the QR code (drawn on a canvas, black on
 white in both themes) and the secret, with a field for the first code, and
 turns on only when that code is correct. The secret is only in the answer to
 the request that starts the setup, never in the state the app broadcasts to
-its page, and it leaves the page with the dialog. The switch shows whether
-the check is on and turns it off; a secret file that cannot be read is said
-under it.
+its page, and it leaves the page with the dialog. Turning it on while it is
+on is refused, as on the command line. The switch shows whether the check
+is on; turning it off asks first (the key in the phone's app stops
+working). A secret file that cannot be read is said under the switch.
 
 The QR code is encoded with `rsc.io/qr` (BSD 3-clause, pure Go, no cgo, a
-few hundred lines). The terminal drawing and the page's SVG are written here
+few hundred lines). The terminal drawing and the page's canvas are drawn here
 from its module matrix. Release archives list the module and its licence in
 THIRD_PARTY_LICENSES.txt, which `packaging/third_party_licenses.sh` builds
 from the linked modules, so it needs no hand edit.
@@ -118,14 +127,16 @@ an approval that is then refused, but it is still recorded as used.
 
 ## The secret
 
-`totp.json` in the host's config directory, mode 0600 (the directory is
-0700, and private on Windows through `config.MakePrivate`), written
-atomically. It holds the secret in base32 and the time it was created. It is
+`totp.json` in the host's config directory, mode 0600, written atomically.
+The directory is 0700, and private on Windows through `config.MakePrivate`
+(where mode bits mean nothing): if it cannot be made private, the secret is
+not written and the check stays off. Switching off deletes the file, retrying
+for a moment on Windows when another process has it open. It holds the secret in base32 and the time it was created. It is
 not in `config.json` because `remohop config` prints that file's settings,
 and because the config file is read by every part of the program.
 
-The host reads the file when it changes (by size and modification time, like
-the config file), so switching on and off applies to a running host at once,
+The host reads the file at every password login (and for its status), so
+switching on and off applies to a running host at once,
 including the desktop app's host and the service. Sessions already open
 stay open.
 
@@ -151,9 +162,15 @@ minutes from one address succeeds by chance about once in 600 years; a
 distributed attack held to the global budget (one failure every 5 seconds)
 about once in a year. It must have the password first.
 
-A client that has no way to ask for a code (see below) gives up on the
-login: that is neither a success nor a failure for the limiter, so it
-neither resets anything nor costs anything.
+A client that has no way to ask for a code (see below), or that hangs up
+while it is asked (the person cancelled, or the wait ran out), gives up on
+the login without trying a code: that is neither a success nor a failure
+for the limiter, so it neither resets anything nor costs anything. Nothing
+is learnt that way that being asked did not already say. A malformed answer
+counts as a wrong code.
+
+An accepted login with a code is recorded in the audit log with
+`"totp": "yes"`, never the code.
 
 ## Wire protocol
 
@@ -199,7 +216,11 @@ waiting for a welcome that never comes.
 The close frame of a refused connection carries only the code, not the
 detail, and a client that sees it before the refusal on the stream would say
 just "incompatible handshake version". So for this refusal the host waits up
-to 2 seconds for the client to hang up before it closes the connection.
+to 2 seconds for the client to hang up before it closes the connection. The
+refusal comes before any guess, so it costs its sender nothing: the waiting
+connection gives back its login slot first (the gate's share of password
+logins must not be held by it), and at most 8 connections wait at a time;
+past that the host closes at once.
 
 This tells an unauthenticated client that the host uses a second step. It
 reveals nothing about the password or the secret, and it is what any login
@@ -212,23 +233,33 @@ page with a second step shows.
   it up front, for scripts; it is only sent if the host asks. Without a
   terminal and without `--totp`, the client answers that it cannot ask and
   says "the host asks for a 6-digit code: pass --totp CODE". A wrong code
-  from the prompt is asked again (up to three codes, the same password); an
-  entry that is not 6 digits is asked again without being sent.
+  from the prompt is asked again (up to three codes, the same password,
+  each a new connection); an entry that is not 6 digits is asked again
+  without being sent, and three of them end the dial with "a code is 6
+  digits". A `--totp` value that is not 6 digits is refused before
+  anything is dialled.
 - **Web console** (the browser, the desktop app's console, and the phone
   apps, which load the same page). The connect attempt the page polls gets a
   new state, `totp_required`: the page shows a code field (numeric keyboard
   on phones, `autocomplete="one-time-code"`) and posts the code to
-  `POST /api/v1/connect/{id}/totp`. The dial waits for it for up to 3
-  minutes; cancelling the attempt ends the wait. A wrong code ends the
-  attempt with `totp_failed`, and the page offers to try again (with the
-  same password and a fresh code). The prompt is plumbed through the dial's
-  context, so gateways that build their own dial options (the phone apps')
-  get it without changes.
+  `POST /api/v1/connect/{id}/totp`. The dial waits for each code for up to
+  3 minutes; cancelling the attempt ends the wait, and is not counted as a
+  wrong code. A wrong code is asked again, as on the command line (the
+  attempt's `totp.retry` is then set, and the page says "Wrong or already
+  used: enter the next code"); after the third the attempt ends with
+  `totp_failed`. The connect's own time budget (`DialTimeout`, 4 minutes:
+  the network and the owner's approval) stands still while the page waits
+  for a code, so a connect can take that plus three code waits. The prompt
+  is plumbed through the dial's context, so gateways that build their own
+  dial options (the phone apps') get it without changes.
 - **Reconnects** of a session that logged in with a password need a new
   code, which nobody is there to type: the web console's automatic reconnect
-  of such a session fails with `totp_required`, and the page says so. The
-  phone apps pair right after a password login and reconnect with the
-  pairing, which needs no code; so does any viewer that paired.
+  of such a session fails with `totp_required` once and for good (it is not
+  retried: every try would be a full login at the host), and the page says
+  so. The same holds for a session restored at start with a saved password,
+  and for the phone apps' reconnection with the password when they could
+  not pair. The phone apps pair right after a password login and reconnect
+  with the pairing, which needs no code; so does any viewer that paired.
 
 ## The unattended service
 

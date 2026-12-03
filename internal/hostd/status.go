@@ -51,11 +51,11 @@ type Status struct {
 	PortMap *PortMapStatus `json:"port_map,omitempty"`
 	// FeaturesOff lists the features the owner has switched off.
 	FeaturesOff []string `json:"features_off,omitempty"`
-	// Ask is "off", "on" (password logins need approval) or "all"
-	// (paired clients too).
 	// TOTP is true when password logins need a code from an
 	// authenticator app as well (`remohop config totp`).
-	TOTP     bool            `json:"totp,omitempty"`
+	TOTP bool `json:"totp,omitempty"`
+	// Ask is "off", "on" (password logins need approval) or "all"
+	// (paired clients too).
 	Ask      string          `json:"ask"`
 	Pending  int             `json:"pending_approvals"`
 	Sessions int             `json:"sessions"`

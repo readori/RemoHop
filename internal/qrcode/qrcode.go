@@ -36,8 +36,9 @@ func Rows(text string) ([]string, error) {
 }
 
 // Terminal draws text's QR code for a terminal, two modules per character
-// cell with half blocks. Colours are set explicitly (black on white), so
-// the code reads the right way round on dark and light terminals alike.
+// cell with half blocks. Colours are set explicitly, black on bright white
+// (plain white is grey in many terminal themes), so the code reads the
+// right way round, with enough contrast, on dark and light terminals.
 func Terminal(text string) (string, error) {
 	rows, err := Rows(text)
 	if err != nil {
@@ -50,7 +51,7 @@ func Terminal(text string) (string, error) {
 	}
 	var b strings.Builder
 	for y := 0; y < n; y += 2 {
-		b.WriteString("\x1b[30;47m")
+		b.WriteString("\x1b[30;107m")
 		for x := 0; x < n; x++ {
 			top, bottom := dark(x, y), y+1 < n && dark(x, y+1)
 			switch {

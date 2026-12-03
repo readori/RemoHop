@@ -150,7 +150,7 @@ const configUsage = `Usage: remohop config [--json]
        remohop config unset KEY
        remohop config feature NAME on|off
        remohop config ask|ask-paired|otp|relay|portmap|lan-discovery|outcomes|account-trust on|off
-       remohop config totp on|off|status
+       remohop config totp on [--print-secret] | off | status
 
 Read and change settings in the remohop config file (config.json in the config
 directory, $REMOHOP_CONFIG_DIR or the platform default). Without arguments all

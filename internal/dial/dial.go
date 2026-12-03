@@ -326,6 +326,11 @@ func explain(err error, format string, args ...any) error {
 	return &explained{msg: fmt.Sprintf(format, args...), err: err}
 }
 
+// ErrBadTOTPCode is returned for a two-step code that is not 6 digits:
+// given up front (Options.TOTPCode, --totp), or typed at the prompt until
+// it gave up. Nothing was sent to the host for it.
+var ErrBadTOTPCode = errors.New("a code from the authenticator app is 6 digits, like 123 456")
+
 // ErrNoCredential is returned when Dial has no password, no saved pairing
 // and no way to ask.
 var ErrNoCredential = errors.New("no credential for this host")
@@ -468,6 +473,15 @@ func (d *dialer) mayRetryPunch(local, remote nat.Type) bool {
 }
 
 func newDialer(opts Options) (*dialer, error) {
+	if opts.TOTPCode != "" {
+		code := auth.NormalizeTOTPCode(opts.TOTPCode)
+		if code == "" {
+			// Said now, not after a login that could only end in
+			// "pass --totp CODE".
+			return nil, fmt.Errorf("--totp: %w", ErrBadTOTPCode)
+		}
+		opts.TOTPCode = code
+	}
 	d := &dialer{opts: opts, log: opts.Logger, dir: opts.Dir, send: sendOutcome}
 	if d.log == nil {
 		d.log = slog.Default()
@@ -1603,6 +1617,7 @@ func (d *dialer) totpCode(ctx context.Context, t *target) (string, error) {
 	if prompt == nil {
 		prompt = totpPromptOf(ctx)
 	}
+	typos := 0
 	for prompt != nil && d.totpAsked < maxPrompts {
 		d.totpAsked++
 		code, err := prompt(ctx, TOTPRequest{Target: t.display, Attempt: d.totpAsked, Reason: d.totpReason})
@@ -1610,7 +1625,11 @@ func (d *dialer) totpCode(ctx context.Context, t *target) (string, error) {
 			return code, err
 		}
 		// A typo is not worth a guess at the host: ask again.
+		typos++
 		d.totpReason = "a code is 6 digits"
+	}
+	if typos > 0 {
+		return "", ErrBadTOTPCode
 	}
 	return "", nil
 }

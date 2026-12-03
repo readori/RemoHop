@@ -83,9 +83,11 @@ func TOTPURI(secret []byte, label string) string {
 	if label == "" {
 		label = "host"
 	}
-	// The path is "issuer:label", each part escaped on its own so that a
-	// colon in the label does not split it.
-	path := url.PathEscape(TOTPIssuer) + ":" + url.PathEscape(label)
+	// The path is "issuer:label". Each part is escaped on its own, and a
+	// colon in the label as well (PathEscape leaves colons alone), so that
+	// apps that split at the first colon find the issuer and the whole
+	// label.
+	path := url.PathEscape(TOTPIssuer) + ":" + strings.ReplaceAll(url.PathEscape(label), ":", "%3A")
 	q := url.Values{}
 	q.Set("secret", EncodeTOTPSecret(secret))
 	q.Set("issuer", TOTPIssuer)
@@ -284,12 +286,18 @@ func (s *TOTPStore) Enable(secret []byte) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
 	}
+	// Mode 0600 means nothing on Windows: there the directory's access
+	// list keeps the secret private, so refuse to write it where that
+	// cannot be made so.
+	if err := config.MakePrivate(s.dir); err != nil {
+		return fmt.Errorf("cannot make %s private to this user: %w", s.dir, err)
+	}
 	return config.WriteFileAtomic(s.path(), append(b, '\n'), 0o600)
 }
 
 // Disable switches the check off and deletes the secret.
 func (s *TOTPStore) Disable() error {
-	err := os.Remove(s.path())
+	err := config.Remove(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

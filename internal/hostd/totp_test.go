@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -51,7 +52,13 @@ func TestTOTPLogins(t *testing.T) {
 	if c, out, errs := runCmd("config", "", "totp", "on"); c == 0 || !strings.Contains(errs, "terminal") {
 		t.Fatalf("totp on without a terminal: %d %q %q", c, out, errs)
 	}
-	restore := hostd.SetTOTPSetupHooks(secret)
+	// Nor does it print the secret into a file or a pipe, unless asked.
+	restore := hostd.SetTOTPSetupHooks(secret, false)
+	if c, out, errs := runCmd("config", code(0)+"\n", "totp", "on"); c == 0 || !strings.Contains(errs, "--print-secret") || strings.Contains(out, "otpauth") {
+		t.Fatalf("totp on into a pipe: %d %q %q", c, out, errs)
+	}
+	restore()
+	restore = hostd.SetTOTPSetupHooks(secret, true)
 	defer restore()
 	// Three wrong codes leave it off.
 	if c, out, errs := runCmd("config", "000001\n000002\n000003\n", "totp", "on"); c == 0 || !strings.Contains(errs, "stays off") {
@@ -86,6 +93,20 @@ func TestTOTPLogins(t *testing.T) {
 		return dial.Dial(ctx, h.Addr().String(), o)
 	}
 
+	// A code that is not one is refused before anything is dialled.
+	o0 := opts()
+	o0.TOTPCode = "12345"
+	if _, err := try(testCtx(t), o0); !errors.Is(err, dial.ErrBadTOTPCode) || !strings.Contains(err.Error(), "--totp") {
+		t.Fatalf("malformed --totp: %v", err)
+	}
+	// Three typos at the prompt end with the same clear error, and no code
+	// reaches the host.
+	o0 = opts()
+	typos := 0
+	o0.TOTP = func(context.Context, dial.TOTPRequest) (string, error) { typos++; return "12a456", nil }
+	if _, err := try(testCtx(t), o0); !errors.Is(err, dial.ErrBadTOTPCode) || typos != 3 {
+		t.Fatalf("three typos: %v (asked %d times)", err, typos)
+	}
 	// Nobody to ask: refused, and the error says what to do.
 	if _, err := try(testCtx(t), opts()); auth.CodeOf(err) != auth.CodeTOTPRequired || !strings.Contains(err.Error(), "--totp") {
 		t.Fatalf("no code: %v", err)
@@ -174,7 +195,15 @@ func TestTOTPLogins(t *testing.T) {
 	// Nothing logged the secret or a code: not the host's log, not the
 	// client's, not the audit log, not what status printed.
 	audit, _ := os.ReadFile(filepath.Join(dir, hostd.AuditFile))
-	all := logs.String() + string(audit) + output.String()
+	refused, _ := os.ReadFile(filepath.Join(dir, hostd.AuditRefusedFile))
+	all := logs.String() + string(audit) + string(refused) + output.String()
+	// The audit says a code was given, and that wrong ones were refused.
+	if !strings.Contains(string(audit), `"totp":"yes"`) {
+		t.Fatalf("no login with a code in the audit log:\n%s", audit)
+	}
+	if !strings.Contains(string(refused), "totp_failed") {
+		t.Fatalf("no refused code in the audit log:\n%s", refused)
+	}
 	if !strings.Contains(logs.String(), "totp_") {
 		t.Fatalf("the refusals were not logged at all:\n%s", logs.String())
 	}
@@ -250,4 +279,42 @@ func rawOldLogin(t *testing.T, h *hostd.Host, pw string) (*quic.Conn, error) {
 		t.Fatalf("reply %s: %v", rep, err)
 	}
 	return q, &auth.Error{Code: r.Code, Detail: r.Detail}
+}
+
+// Connections refused for not knowing the two-step check wait a moment for
+// their client to read why, but neither hold login slots while they wait
+// nor wait in unbounded numbers: a flood of them (they cost nothing to
+// send) from one address does not keep real logins out.
+func TestTOTPOldClientsDoNotHoldSlots(t *testing.T) {
+	h, dir := ownedHost(t, hostd.Config{})
+	secret, _ := auth.NewTOTPSecret()
+	if err := auth.OpenTOTPStore(dir).Enable(secret); err != nil {
+		t.Fatal(err)
+	}
+	// More than a source's share of active password logins (32), all
+	// refused and none hanging up.
+	const n = 40
+	errs := make(chan error, n)
+	for range n {
+		go func() {
+			_, err := rawOldLogin(t, h, h.Password())
+			errs <- err
+		}()
+	}
+	refused := 0
+	for range n {
+		if err := <-errs; auth.CodeOf(err) == auth.CodeBadVersion {
+			refused++
+		}
+	}
+	if refused == 0 {
+		t.Fatal("no old client was refused for its version")
+	}
+	// The real login gets in at once.
+	o := dial.Options{Dir: t.TempDir(), Password: h.Password(), Locals: noLocals, TOTPCode: auth.TOTPCode(secret, time.Now())}
+	c, err := dial.Dial(testCtx(t), h.Addr().String(), o)
+	if err != nil {
+		t.Fatalf("a real login while old clients linger: %v", err)
+	}
+	c.Close()
 }

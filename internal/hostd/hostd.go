@@ -58,6 +58,10 @@ const (
 	// that does not know the two-step check) has to read the refusal
 	// before the host closes the connection.
 	versionLinger = 2 * time.Second
+	// maxLingers bounds the connections lingering that way at once; past
+	// it, a refused connection is closed at once (its client may then say
+	// only "incompatible version").
+	maxLingers = 8
 	// preAuthStreamWindow and preAuthConnWindow are the flow-control
 	// windows a connection starts with. Until a client has logged in,
 	// nothing reads its streams except the login handshake, so this is
@@ -203,9 +207,12 @@ type Host struct {
 	natType      nat.Type
 	sessions     map[*Session]struct{}
 	gate         *gate
-	onChange     func()
-	record       func() // set by StartExclusive: rewrites the status file
-	nextSession  int
+	// lingers bounds the connections refused for an old version that wait
+	// for their client to read why (serveConn).
+	lingers     chan struct{}
+	onChange    func()
+	record      func() // set by StartExclusive: rewrites the status file
+	nextSession int
 	// Grants (see grants.go).
 	grants        grantCache
 	authorized    rulesCache // authorizer grants (authorizer.go)
@@ -330,6 +337,7 @@ func New(cfg Config) (*Host, error) {
 		sessions:   map[*Session]struct{}{},
 		gate:       newGate(),
 		restarts:   newRestarts(cfg),
+		lingers:    make(chan struct{}, maxLingers),
 	}
 	var err error
 	if h.identity, err = auth.LoadIdentity(dir); err != nil {
@@ -1063,11 +1071,20 @@ func (h *Host) serveConn(ctx context.Context, q *quic.Conn) {
 				// sees the close before the refusal on the stream would
 				// say only "incompatible version". Give it a moment to
 				// read the refusal (it says why: an update is needed for
-				// the two-step check) and hang up itself.
+				// the two-step check) and hang up itself. The refusal
+				// costs its sender nothing (it comes before any guess),
+				// so the wait must not hold a login slot, and only a few
+				// connections wait at a time.
 				select {
-				case <-q.Context().Done():
-				case <-time.After(versionLinger):
-				case <-ctx.Done():
+				case h.lingers <- struct{}{}:
+					h.gate.leave(slot)
+					select {
+					case <-q.Context().Done():
+					case <-time.After(versionLinger):
+					case <-ctx.Done():
+					}
+					<-h.lingers
+				default:
 				}
 			}
 			q.CloseWithError(closeAuth, closeReason(e))
@@ -1087,7 +1104,12 @@ func (h *Host) serveConn(ctx context.Context, q *quic.Conn) {
 	res, conn, label := sess.Auth, sess.conn, sess.conn.RemoteID()
 	path := sess.Path()
 	h.log.Info("session opened", "client", label, "identity", auth.Fingerprint(res.ClientKey), "from", remote, "auth", res.Kind, "path", path)
-	h.audit.add("login", sess.fields("result", "accepted", "path", path)...)
+	loginFields := []string{"result", "accepted", "path", path}
+	if res.TOTP {
+		// That a two-step code was given, never the code.
+		loginFields = append(loginFields, "totp", "yes")
+	}
+	h.audit.add("login", sess.fields(loginFields...)...)
 	if testHookSessionBuilt != nil {
 		testHookSessionBuilt()
 	}

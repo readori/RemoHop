@@ -92,6 +92,10 @@ func TestTOTPURI(t *testing.T) {
 	if u.Path != "/RemoHop:Mike's PC: office" {
 		t.Errorf("label %q", u.Path)
 	}
+	// The label's own colon is escaped: only the first one separates.
+	if raw := strings.TrimPrefix(uri, "otpauth://totp/"); !strings.HasPrefix(raw, "RemoHop:Mike%27s%20PC%3A%20office?") {
+		t.Errorf("raw path %q", raw)
+	}
 	q := u.Query()
 	if q.Get("issuer") != "RemoHop" || q.Get("algorithm") != "SHA1" || q.Get("digits") != "6" || q.Get("period") != "30" {
 		t.Errorf("parameters %v", q)
@@ -446,5 +450,41 @@ func TestHandshakeTOTPNewClientOldHost(t *testing.T) {
 	})
 	if serr != nil || cerr != nil {
 		t.Fatalf("server=%v client=%v", serr, cerr)
+	}
+}
+
+// A client that hangs up while asked for a code (the person cancelled)
+// tried no code: that is not counted as a failed guess.
+func TestHandshakeTOTPHangUpNotCounted(t *testing.T) {
+	clock := newClock()
+	st, secret := newTOTPStore(t, clock)
+	srv := totpServer(st, clock)
+	cb, hb := testBinding(t)
+	errCancel := errors.New("cancelled")
+	for i := 0; i < 6; i++ {
+		cc, hc := net.Pipe()
+		done := make(chan error, 1)
+		go func() {
+			_, err := srv.Handshake(bg, hc, hb, testSrc)
+			hc.Close()
+			done <- err
+		}()
+		err := ClientHandshakeWith(cc, cb, PasswordCredential("abcdefgh"), "", ClientOptions{TOTP: func() (string, error) {
+			cc.Close() // what cancelling a dial does to its stream
+			return "", errCancel
+		}})
+		if !errors.Is(err, errCancel) && err == nil {
+			t.Fatalf("hang-up %d: %v", i, err)
+		}
+		if serr := <-done; CodeOf(serr) != CodeTOTPRequired {
+			t.Fatalf("hang-up %d: host says %v", i, serr)
+		}
+	}
+	_, _, cerr := exchange(t, srv, hb, testSrc, func(rw io.ReadWriter) error {
+		return ClientHandshakeWith(rw, cb, PasswordCredential("abcdefgh"), "", ClientOptions{
+			TOTP: func() (string, error) { return TOTPCode(secret, clock.now()), nil }})
+	})
+	if cerr != nil {
+		t.Fatalf("login after hang-ups: %v", cerr)
 	}
 }
