@@ -208,9 +208,12 @@ var (
 )
 
 // privacyWatch runs while h holds the cover (started by hostControl, under
-// injMu, at most once at a time).
-func (h *hostSession) privacyWatch() {
-	t := time.NewTicker(privacyTick)
+// injMu, at most once at a time). hostControl reads privacyTick and
+// privacyQuiet and passes them in, so the watchdog never reads the
+// package variables a later test changes (a watchdog of an earlier test
+// can outlive it by a tick).
+func (h *hostSession) privacyWatch(tick, quietLimit time.Duration) {
+	t := time.NewTicker(tick)
 	defer t.Stop()
 	for {
 		select {
@@ -226,7 +229,7 @@ func (h *hostSession) privacyWatch() {
 			return
 		}
 		quiet := time.Since(time.Unix(0, h.heard.Load()))
-		if quiet < privacyQuiet || h.ctlBusy.Load() {
+		if quiet < quietLimit || h.ctlBusy.Load() {
 			h.injMu.Unlock()
 			continue
 		}
