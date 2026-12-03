@@ -215,6 +215,10 @@ func ddagrabProblem(ffmpeg string, idx int) string {
 	p := ddaProbe{at: time.Now()}
 	if err != nil {
 		p.problem = ddaReason(string(out), err)
+		// Once per probe (the result is cached for the sessions
+		// that follow): say why the host captures with GDI.
+		slog.Info("desktop: Desktop Duplication (ddagrab) failed its start-up probe; capturing with GDI (gdigrab)",
+			"monitor", idx+1, "reason", p.problem, "retry_after", failedProbeLife)
 	}
 	ddaCache[k] = p
 	return p.problem
