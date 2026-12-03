@@ -154,6 +154,8 @@ function fakeChat() {
       target.dispatchEvent(new DragEvent('dragover', opts));
       const hint = !document.getElementById('d-drop').hidden;
       target.dispatchEvent(new DragEvent('drop', opts));
+      // A drop with no position (0, 0) on the panel's own element.
+      target.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: dt}));
       return {hint, panel: !document.getElementById('d-xfer').hidden};
     });
 

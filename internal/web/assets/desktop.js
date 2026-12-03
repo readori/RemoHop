@@ -1707,10 +1707,12 @@
   // some engines (relatedTarget is null in WebKit), so hiding at once made
   // the hint flicker.
   // Over the chat panel (chat.js) a drop is not for the host's Downloads.
-  // Tested by position: the hint, once shown, covers the panel.
+  // Tested by the target and by position: the hint, once shown, covers the
+  // panel, and a drop's position is not always given.
   const overChat = e => {
     const b = $('d-chatbox');
     if (!b || b.hidden) return false;
+    if (e.target && e.target.closest && e.target.closest('#d-chatbox')) return true;
     const r = b.getBoundingClientRect();
     return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
   };
