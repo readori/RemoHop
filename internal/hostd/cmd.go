@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"text/tabwriter"
 	"time"
@@ -41,6 +42,7 @@ const hostUsage = `Usage: remohop host [--signal ADDR] [--password PW] [--listen
        remohop host revoke NAME|ID|IDENTITY...
        remohop host grant NAME --allow LIST [--for DUR] ...   (see remohop host grant --help)
        remohop host grants | panic | resume | audit
+       remohop host chat [--to N]
 
 Make this machine controllable. ` + "`remohop host`" + ` runs in the foreground: it
 registers with the rendezvous server, prints the machine's 9-digit ID and a
@@ -95,6 +97,8 @@ Subcommands (they talk to the running host; same user only):
              recording. ` + "`remohop host grant --help`" + ` explains; docs/agents.md too
   grants     list grants; ` + "`panic`" + ` suspends them all and ends their sessions,
              ` + "`resume`" + ` lifts that; ` + "`audit --grant NAME`" + ` shows what one did
+  chat       read and answer viewers' chat messages in this terminal
+             (` + "`remohop host chat --help`" + `)
 
 Examples:
   remohop host
@@ -177,11 +181,25 @@ func init() {
 	})
 }
 
+var subcommands sync.Map // name -> func(ctx, env, args) int
+
+// RegisterSubcommand adds `remohop host NAME ...`, for a feature built on top
+// of the host that cannot be imported here (`remohop host chat`). Call it
+// from init().
+func RegisterSubcommand(name string, run func(ctx context.Context, env *cli.Env, args []string) int) {
+	if _, dup := subcommands.LoadOrStore(name, run); dup {
+		panic("hostd: host subcommand " + name + " registered twice")
+	}
+}
+
 func runHost(ctx context.Context, env *cli.Env, args []string) int {
 	if code, ok := runGrantCmd(env, args); ok {
 		return code
 	}
 	if len(args) > 0 {
+		if run, ok := subcommands.Load(args[0]); ok {
+			return run.(func(context.Context, *cli.Env, []string) int)(ctx, env, args[1:])
+		}
 		switch args[0] {
 		case "status":
 			return runStatus(env, args[1:], true)
@@ -211,7 +229,7 @@ func runHost(ctx context.Context, env *cli.Env, args []string) int {
 		return cli.FlagExit(err)
 	}
 	if fs.NArg() != 0 {
-		env.Errorf("host: unexpected argument %q (subcommands: status, sessions, approve, deny, otp, passwd, authorize, paired, revoke, grant, grants, panic, resume, audit)", fs.Arg(0))
+		env.Errorf("host: unexpected argument %q (subcommands: status, sessions, approve, deny, otp, passwd, authorize, paired, revoke, grant, grants, panic, resume, audit, chat)", fs.Arg(0))
 		return cli.ExitUsage
 	}
 
@@ -664,6 +682,8 @@ func featureHelp(f perm.Feature) string {
 		return "this machine's serial ports"
 	case perm.USB:
 		return "this machine's USB devices over USB/IP (each must also be allowed with remohop usb allow)"
+	case perm.Chat:
+		return "text chat with the person at this machine (remohop host chat)"
 	}
 	return "the " + string(f) + " feature"
 }
