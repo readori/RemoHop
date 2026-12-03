@@ -18,3 +18,9 @@ var platformUnsupported = map[string]string{
 func lockScreen(context.Context, captureSpec) error {
 	return errors.New("not supported on this host's operating system")
 }
+
+func platformPrivacy() (privacyStart, string) {
+	return nil, "not supported on this host's operating system"
+}
+
+func platformPrivacyBlocked() (code, why string) { return "", "" }

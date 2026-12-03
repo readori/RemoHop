@@ -32,8 +32,8 @@ import (
 //	  'E' JSON {"error"}   fatal error; the host closes the stream after it
 //	client -> host: wire JSON messages (Control)
 //	  ack, keyframe, behind, config, ping, cursor, decode_error, roi,
-//	  input events, and the host controls type, lock, block_input and
-//	  blackout
+//	  input events, and the host controls type, lock, block_input,
+//	  blackout and privacy (only to a host whose Hello sets Privacy)
 //
 // A request with Probe set is answered with one 'I' frame (JSON HostInfo)
 // and nothing is captured.
@@ -376,6 +376,10 @@ const (
 	ControlBlockInput = "block_input"  // disable the physical keyboard and mouse
 	ControlBlackout   = "blackout"     // hide the physical screen
 	ControlCtrlAltDel = "ctrl_alt_del" // the secure attention sequence
+	// ControlPrivacy is privacy mode: a cover on the physical screen that
+	// the capture does not see, with local input blocked where the host
+	// can (docs/design/privacy-mode.md).
+	ControlPrivacy = "privacy"
 	// ControlAllMonitors is the all-monitors view (DisplayAll).
 	ControlAllMonitors = "all_monitors"
 )
@@ -474,6 +478,18 @@ type Hello struct {
 	// or CaptureCompatible. Such a host takes Config.Capture; older hosts
 	// and hosts without a choice leave it empty.
 	CaptureMode string `json:"capture_mode,omitempty"`
+	// Privacy says the host takes the "privacy" control on this session
+	// (privacy mode; it is false whenever Unsupported names it). Older
+	// hosts never set it. PrivacyOn says the cover is up for this session;
+	// a host that drops it on its own (the owner switched input off) says
+	// so in the Hello that follows.
+	Privacy   bool `json:"privacy,omitempty"`
+	PrivacyOn bool `json:"privacy_on,omitempty"`
+	// PrivacyEnded, in the first Hello after the host ended this
+	// session's privacy mode on its own, says why: PrivacyEndedLocked,
+	// PrivacyEndedSecure or PrivacyEndedQuiet (others may come; show a
+	// general message for those).
+	PrivacyEnded string `json:"privacy_ended,omitempty"`
 	// Region, when set, is the part of the screen the frames after this
 	// Hello show, in host screen pixels: that part scaled to Width x
 	// Height. nil means the whole screen.
@@ -571,6 +587,13 @@ type HostStats struct {
 	// On Windows: the secure desktop of a UAC prompt, the lock screen or
 	// Ctrl+Alt+Del, which only the unattended service can capture.
 	Paused string `json:"paused,omitempty"`
+	// PrivacyEnded, once, says the host ended this session's privacy
+	// mode on its own and why (as Hello.PrivacyEnded, which a host that
+	// sends it here leaves out of the next Hello). It comes in a stats
+	// frame sent at once, not with the next Hello: a Hello waits for the
+	// next key frame, which a capture restarting on Windows' secure
+	// desktop can hold up for seconds.
+	PrivacyEnded string `json:"privacy_ended,omitempty"`
 	// WaitingOwner is set with Paused when the screen waits for someone
 	// at the host to allow it (a phone whose owner has not yet accepted
 	// the system's screen recording prompt). Older clients ignore it.
@@ -662,7 +685,7 @@ type Control struct {
 
 	// host controls
 	Text string `json:"text,omitempty"` // type
-	On   bool   `json:"on,omitempty"`   // block_input, blackout
+	On   bool   `json:"on,omitempty"`   // block_input, blackout, privacy
 
 	// input; see InputEvent
 	X      float64 `json:"x,omitempty"`
@@ -705,6 +728,7 @@ const (
 	ctlLock       = ControlLock
 	ctlBlockInput = ControlBlockInput
 	ctlBlackout   = ControlBlackout
+	ctlPrivacy    = ControlPrivacy
 )
 
 // maxTypeText bounds the text of one "type" control, in bytes.

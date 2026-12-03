@@ -158,7 +158,8 @@ func TestDesktopTabBrowser(t *testing.T) {
 	if strings.Join(got, ", ") != want {
 		t.Errorf("input sent\n%s\nwant\n%s", strings.Join(got, ", "), want)
 	}
-	if res.Paused.Hidden || !strings.Contains(res.Paused.Text, "secure screen") || !res.Unpaused {
+	// Windows' secure screen is said in the page's own words (d.paused.secure).
+	if res.Paused.Hidden || res.Paused.Text != "d.paused.secure" || !res.Unpaused {
 		t.Errorf("paused banner %+v, hidden again %v", res.Paused, res.Unpaused)
 	}
 	if res.Actual != "320px" {
@@ -839,5 +840,84 @@ func TestDesktopTabViewOnlyBar(t *testing.T) {
 	}
 	if c := res.Chosen; c.Bar || c.ToolbarAsk {
 		t.Errorf("view only by the user's choice: %+v", c)
+	}
+}
+
+// The Privacy button (docs/design/privacy-mode.md): offered only by a host
+// whose hello sets privacy, to a session with input; it sends the switch,
+// follows the answer and each hello's privacy_on, stays while privacy mode
+// is on even in view only, and says why when the host refuses.
+func TestDesktopTabPrivacy(t *testing.T) {
+	j := runDesktopScript(t, "desktop_privacy.js")
+	type look struct {
+		Shown, Pressed, Disabled bool
+		Text, Toast              string
+		Sent                     []struct {
+			Type string
+			On   bool
+		}
+	}
+	var res struct {
+		Fatal                                                                   string
+		Errors                                                                  []string
+		Older, Offered, Asking, On, ViewOnlyOn, ViewOnlyOff, FromHello, Refused look
+		NoInput, Locked                                                         look
+		EndedByStats, RefusedLocked, RefusedSecure                              look
+		RefusedZh                                                               []string
+		Paused, PausedOther, PausedZh                                           string
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
+		t.Fatalf("result %s: %v", j, err)
+	}
+	if res.Fatal != "" || len(res.Errors) > 0 {
+		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
+	}
+	if res.Older.Shown {
+		t.Errorf("offered by a host that did not say it can: %+v", res.Older)
+	}
+	if o := res.Offered; !o.Shown || o.Pressed || o.Disabled || o.Text != "d.privacy" {
+		t.Errorf("offered: %+v", o)
+	}
+	if a := res.Asking; len(a.Sent) != 1 || !a.Sent[0].On || !a.Disabled {
+		t.Errorf("switching on: %+v", a)
+	}
+	if o := res.On; !o.Shown || !o.Pressed || o.Disabled || o.Text != "d.privacy.on" || !strings.Contains(o.Toast, "d.privacy.covered") {
+		t.Errorf("on: %+v", o)
+	}
+	if v := res.ViewOnlyOn; !v.Shown || !v.Pressed {
+		t.Errorf("view only with privacy on: the switch must stay to take it down: %+v", v)
+	}
+	if v := res.ViewOnlyOff; v.Shown || v.Pressed || len(v.Sent) != 2 || v.Sent[1].On {
+		t.Errorf("switched off in view only: %+v", v)
+	}
+	if f := res.FromHello; !f.Shown || !f.Pressed {
+		t.Errorf("hello with privacy_on: %+v", f)
+	}
+	if r := res.Refused; r.Pressed || r.Disabled || !strings.Contains(r.Toast, "d.privacy.fail") || !strings.Contains(r.Toast, "cannot hide the cover") {
+		t.Errorf("refused: %+v", r)
+	}
+	if l := res.Locked; !l.Shown || l.Pressed || !strings.Contains(l.Toast, "d.privacy.ended.locked") {
+		t.Errorf("after the host locked: %+v", l)
+	}
+	if e := res.EndedByStats; e.Pressed || !strings.Contains(e.Toast, "d.privacy.ended.secure") {
+		t.Errorf("ended in a stats message: %+v", e)
+	}
+	if r := res.RefusedLocked; r.Pressed || r.Disabled || r.Toast != "d.privacy.refused.locked" {
+		t.Errorf("refused while locked: %+v", r)
+	}
+	if r := res.RefusedSecure; r.Pressed || r.Toast != "d.privacy.refused.secure" {
+		t.Errorf("refused on a secure screen: %+v", r)
+	}
+	if strings.Join(res.RefusedZh, "|") != "被控端已锁屏，解锁后才能开启隐私模式|被控端正在显示安全界面，结束后才能开启隐私模式" {
+		t.Errorf("zh refusals: %q", res.RefusedZh)
+	}
+	if res.Paused != "d.paused.secure" || !strings.Contains(res.PausedOther, "something else") {
+		t.Errorf("paused banner: secure %q, other %q", res.Paused, res.PausedOther)
+	}
+	if res.PausedZh != "被控端正在显示安全界面（锁屏、登录、Ctrl+Alt+Del 或 UAC），结束后画面会恢复。" {
+		t.Errorf("zh secure-screen line: %q", res.PausedZh)
+	}
+	if n := res.NoInput; n.Shown || n.Pressed {
+		t.Errorf("without input: %+v", n)
 	}
 }

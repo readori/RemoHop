@@ -11,8 +11,8 @@ import (
 var platformUnsupported = map[string]string{
 	ControlCtrlAltDel: "Windows accepts Ctrl+Alt+Del only from the keyboard driver or from a system service (SendSAS); " +
 		"remohop runs in the user's session and cannot send it (the RemoHop service with unattended access can: remohop service install --unattended)",
-	ControlBlockInput: "not implemented on Windows hosts",
-	ControlBlackout:   "not implemented on Windows hosts",
+	ControlBlockInput: "not offered on its own on Windows hosts: privacy mode covers the screen and blocks local input together",
+	ControlBlackout:   "not offered on its own on Windows hosts: privacy mode covers the screen and blocks local input together",
 }
 
 func init() {

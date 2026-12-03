@@ -61,7 +61,10 @@ import (
 //	    the page cannot decode the stream, answered with
 //	    {"type":"decode_error","codec","error"} (no error: a new hello follows);
 //	    transport{transport}: switch the video's transport, answered with
-//	    {"type":"transport","transport","error"}; host_files{on}: tell the
+//	    {"type":"transport","transport","error"}; privacy{on}: privacy mode
+//	    (docs/design/privacy-mode.md; only to a host whose hello sets
+//	    privacy), answered with {"type":"privacy","on","error"}, where on is
+//	    the state asked for when there is no error; host_files{on}: tell the
 //	    page about files copied on the host while on, answered with
 //	    {"type":"host_files","files":[{name,path,size,dir}]} at each change
 //	    or {"type":"host_files","error","code"} once (see clipfiles.go)
@@ -289,6 +292,17 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 					defer tcancel()
 					msg := map[string]any{"type": "transport", "transport": tr}
 					if err := sess.SetTransport(tctx, tr); err != nil {
+						msg["error"] = cli.Sanitize(err.Error())
+					}
+					c.sendJSON(msg)
+				}()
+			case "privacy":
+				on := m.On
+				go func() {
+					pctx, pcancel := context.WithTimeout(ctx, 15*time.Second)
+					defer pcancel()
+					msg := map[string]any{"type": "privacy", "on": on}
+					if err := sess.Privacy(pctx, on); err != nil {
 						msg["error"] = cli.Sanitize(err.Error())
 					}
 					c.sendJSON(msg)

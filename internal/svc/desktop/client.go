@@ -386,6 +386,31 @@ func (s *Session) Blackout(ctx context.Context, on bool) error {
 	return s.hostControl(ctx, Control{Type: ctlBlackout, On: on})
 }
 
+// Privacy switches privacy mode on or off: the host's physical screen is
+// covered (the stream still shows the desktop) and its local keyboard and
+// mouse are blocked where the host can. Only a host whose Hello sets
+// Privacy offers it; others return an error saying why. Switching it off
+// is allowed even in view-only mode, and the host switches it off by
+// itself when the session ends.
+func (s *Session) Privacy(ctx context.Context, on bool) error {
+	h := s.Hello()
+	if !on {
+		if !h.Privacy && !h.PrivacyOn {
+			// An older host never had it on, and a host that no
+			// longer offers it has already taken the cover down.
+			return nil
+		}
+		return s.call(ctx, Control{Type: ctlPrivacy})
+	}
+	if !h.Privacy {
+		if why := h.Unsupported[ControlPrivacy]; why != "" {
+			return errors.New("desktop: privacy mode: " + why)
+		}
+		return errors.New("desktop: the host does not offer privacy mode")
+	}
+	return s.hostControl(ctx, Control{Type: ctlPrivacy, On: true})
+}
+
 func (s *Session) hostControl(ctx context.Context, c Control) error {
 	if s.ViewOnly() {
 		return ErrViewOnly
@@ -605,6 +630,7 @@ func validateHello(h *Hello) error {
 	h.InputError = sanitize(h.InputError, 300)
 	h.Warning = sanitize(h.Warning, 600)
 	h.Unsupported = sanitizeReasons(h.Unsupported)
+	h.PrivacyEnded = sanitize(h.PrivacyEnded, 40)
 	if h.Cursor && (h.ScreenWidth <= 0 || h.ScreenHeight <= 0 || h.ScreenWidth > 1<<16 || h.ScreenHeight > 1<<16) {
 		return errors.New("desktop: host sent a pointer without the screen size")
 	}
@@ -646,7 +672,7 @@ func sanitizeReasons(m map[string]string) map[string]string {
 		return nil
 	}
 	out := map[string]string{}
-	for _, k := range []string{ControlType, ControlLock, ControlBlockInput, ControlBlackout, ControlCtrlAltDel, ControlAllMonitors} {
+	for _, k := range []string{ControlType, ControlLock, ControlBlockInput, ControlBlackout, ControlPrivacy, ControlCtrlAltDel, ControlAllMonitors} {
 		if v, ok := m[k]; ok {
 			if v = sanitize(v, 300); v == "" {
 				v = "not supported"

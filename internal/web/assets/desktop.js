@@ -112,6 +112,12 @@
     }
   };
   const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+  // Privacy mode (docs/design/privacy-mode.md): on, the host's own screen
+  // is covered and its local input blocked; busy while the host has not
+  // answered. A session that ends takes the cover down on the host, so a
+  // closed socket means off here too.
+  const privacy = {on: false, busy: false};
+  const PRIVACY_ENDED = {locked: 'd.privacy.ended.locked', secure: 'd.privacy.ended.secure', quiet: 'd.privacy.ended.quiet'};
   // toast shows key (with vars) for a few seconds: hints, never fine
   // print under the controls.
   let toastTimer = 0;
@@ -387,6 +393,7 @@
   function close(clear) {
     stopWaiting();
     if (ws) { try { ws.close(); } catch (e) { /* ignore */ } ws = null; }
+    privacy.on = false; privacy.busy = false; privacyButton();
     roi.sent = null; clearTimeout(roi.timer);
     resetDecoder(); cfg = null; resetCursor(); stopSound();
     if (clear) msg(null);
@@ -404,13 +411,18 @@
       audioButtons();
     }
     else if (m.type === 'transport') { if (m.error) toast('d.transport.fail', {err: m.error}); }
+    else if (m.type === 'privacy') onPrivacy(m);
     else if (m.type === 'host_files') onHostFiles(m);
     else if (m.type === 'stats') {
       stats.host = m.host; stats.rtt = m.rtt_ms; stats.rt = m.realtime || null;
+      if (m.host && m.host.privacy_ended) privacyEnded(m.host.privacy_ended);
       // The host cannot capture its screen right now (Windows' secure
       // desktop: a UAC prompt, the lock screen); the session goes on.
       const p = $('d-paused'), why = m.host && m.host.paused;
-      if (why) SD.say(p, 'd.paused', {s: why});
+      // Windows' secure screen (secure_windows.go's reason) in the page's
+      // own words; other reasons as the host gives them.
+      if (why && why.startsWith('Windows is showing a secure screen')) SD.say(p, 'd.paused.secure');
+      else if (why) SD.say(p, 'd.paused', {s: why});
       p.hidden = !why;
     } else if (m.type === 'end') {
       // code (from newer gateways): conn_lost, the connection to the host
@@ -482,6 +494,8 @@
     viewBar();
     if (cur.locked && (!inputOK() || !h.relative)) document.exitPointerLock();
     lockButtons();
+    privacy.on = !!h.privacy_on; privacyButton();
+    if (h.privacy_ended) privacyEnded(h.privacy_ended);
     scheduleCursor();
     if (au.wanted && !sound.on && !au.requesting) setAudio(true);
     // The monitor menu is rebuilt from every hello: another host has other
@@ -1401,8 +1415,51 @@
     if (viewOnly) releaseAll();
     send({type: 'view_only', on: viewOnly});
     if (viewOnly && cur.locked) document.exitPointerLock();
-    lockButtons();
+    lockButtons(); privacyButton();
     scheduleCursor();
+  });
+  // Privacy mode: offered only by a host whose hello sets privacy (it can
+  // hide its cover from the capture, and this session may control it).
+  // Switching it off is always offered while it is on, view only or not.
+  function privacyButton() {
+    const b = $('d-privacy');
+    if (!b) return;
+    const can = !!(hello && hello.privacy) && hostInput && !viewOnly;
+    b.hidden = !(can || privacy.on);
+    b.disabled = privacy.busy;
+    b.setAttribute('aria-pressed', String(privacy.on));
+    SD.say(b, privacy.on ? 'd.privacy.on' : 'd.privacy');
+  }
+  // privacyEnded: the host ended privacy mode on its own (its screen
+  // locked, a secure screen, nothing heard from here). It says so in a
+  // stats message at once (a hello would wait for the next key frame),
+  // or, from an older host of this kind, in the next hello.
+  function privacyEnded(code) {
+    privacy.on = false; privacy.busy = false; privacyButton();
+    toast(PRIVACY_ENDED[code] || 'd.privacy.ended');
+  }
+  // The host's refusals that have the page's own words.
+  function privacyRefusal(err) {
+    const e = String(err || '');
+    if (e.includes("the host's screen is locked")) return 'd.privacy.refused.locked';
+    if (e.includes('shows a secure screen')) return 'd.privacy.refused.secure';
+    return '';
+  }
+  function onPrivacy(m) {
+    privacy.busy = false;
+    const refused = m.error && privacyRefusal(m.error);
+    if (refused) toast(refused);
+    else if (m.error) toast('d.privacy.fail', {err: m.error});
+    else { privacy.on = !!m.on; toast(privacy.on ? 'd.privacy.covered' : 'd.privacy.uncovered'); }
+    privacyButton();
+  }
+  $('d-privacy').addEventListener('click', () => {
+    if (privacy.busy) return;
+    const on = !privacy.on;
+    if (on && !(hello && hello.privacy && hostInput && !viewOnly)) return;
+    privacy.busy = true; privacyButton();
+    send({type: 'privacy', on});
+    canvas.focus();
   });
   // Zoomed in, Fit shows the whole picture again.
   $('d-fit').addEventListener('click', () => { if (fit && view.z > 1.001) { resetZoom(); return; } fit = !fit; $('d-fit').setAttribute('aria-pressed', String(fit)); SD.say($('d-fit'), fit ? 'd.fit' : 'd.actual'); layout(); });

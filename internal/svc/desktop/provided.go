@@ -741,7 +741,7 @@ func (sc *Screen) inputRefusal(opts Options, hostOff bool) string {
 // offer: all but typing, and typing too when the session has no input.
 func providedUnsupported(inputErr string) map[string]string {
 	const na = "not available on this device"
-	out := map[string]string{ControlLock: na, ControlBlockInput: na, ControlBlackout: na, ControlCtrlAltDel: na, ControlAllMonitors: na}
+	out := map[string]string{ControlLock: na, ControlBlockInput: na, ControlBlackout: na, ControlPrivacy: na, ControlCtrlAltDel: na, ControlAllMonitors: na}
 	if inputErr != "" {
 		out[ControlType] = "input is off for this session: " + inputErr
 	}
@@ -1395,7 +1395,7 @@ func (p *providedSession) readControl() {
 			p.inject(c.input())
 		case c.Type == ctlType:
 			p.reply(c, p.typeText(c.Text))
-		case c.Type == ctlLock || c.Type == ctlBlockInput || c.Type == ctlBlackout:
+		case c.Type == ctlLock || c.Type == ctlBlockInput || c.Type == ctlBlackout || c.Type == ctlPrivacy:
 			p.reply(c, errors.New("not available on this device"))
 		default:
 			select {

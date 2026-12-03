@@ -505,6 +505,24 @@ type hostSession struct {
 	hostOff bool   // the owner switched input off
 	// viewOnly is what the client asked for when it opened the session.
 	viewOnly bool
+	// privacyEnded is set, under injMu, once the session's teardown has
+	// released its privacy cover: a "privacy" control that readControl
+	// still delivers after that must not put it up again.
+	privacyEnded bool
+	// privacyWatching says privacyWatch runs (under injMu); heard is
+	// when the last message from the client arrived (Unix nanoseconds),
+	// which the watchdog reads; privacyLost tells run that the watchdog
+	// took the cover down, so that a Hello says so.
+	privacyWatching bool
+	heard           atomic.Int64
+	// ctlBusy is set while readControl runs a host control inline
+	// (typing a long text, locking): it reads nothing meanwhile, which
+	// the watchdog must not take for a client gone quiet.
+	ctlBusy     atomic.Bool
+	privacyLost chan struct{}
+	// privacyWhy is why the host ended privacy mode on its own, for the
+	// next Hello (PrivacyEnded); taken by sendHello.
+	privacyWhy atomic.Pointer[string]
 	// inputOff mirrors hostOff without the lock, so that text being
 	// typed stops between characters when input is switched off.
 	inputOff atomic.Bool
@@ -751,6 +769,7 @@ func newHostSession(ctx context.Context, s peer.Stream, opts Options, hostOff bo
 		viewOnly:     opts.ViewOnly,
 		hostOff:      hostOff,
 		inputChanged: make(chan struct{}, 1),
+		privacyLost:  make(chan struct{}, 1),
 		cursorFailed: make(chan bool, 1),
 		cursorWant:   opts.Cursor,
 		decode:       opts.decodable(),
@@ -863,6 +882,9 @@ func (h *hostSession) setHostInput(allowed bool) {
 		if h.inErr == "" || changed {
 			h.inErr = inputRefusal(h.opts0(), true)
 		}
+		// Privacy mode needs control of the host: without input it
+		// ends, and the Hello that announces the change says so.
+		privacy.release(h)
 	}
 	h.injMu.Unlock()
 	if changed {
@@ -1513,6 +1535,9 @@ func (h *hostSession) run() error {
 			h.inj.close()
 			h.inj = nil
 		}
+		// However the session ends, a cover it put up comes down.
+		h.privacyEnded = true
+		privacy.release(h)
 		h.injMu.Unlock()
 	}()
 	if err := h.startEncoder(); err != nil {
@@ -1558,6 +1583,10 @@ func (h *hostSession) run() error {
 			return h.werr
 		case <-h.inputChanged:
 			h.onInputChanged(time.Now())
+		case <-h.privacyLost:
+			// Said at once, in a stats frame: not with a Hello,
+			// which waits for a key frame (see HostStats).
+			h.sendStats(time.Now())
 		case fatal := <-h.cursorFailed:
 			h.onCursorFailed(time.Now(), fatal)
 		case f := <-h.frames:
@@ -1930,12 +1959,13 @@ func (h *hostSession) sendHello() bool {
 	h.injMu.Lock()
 	input, inErr := h.inj != nil, h.inErr
 	h.injMu.Unlock()
+	unsupported := unsupportedControls(inErr)
 	hello := Hello{
 		FPS: h.fps, Bitrate: h.bitrate, Encoder: h.enc.name, Hardware: h.enc.hw,
 		ScreenWidth: h.spec.width, ScreenHeight: h.spec.height,
 		Input: input, InputError: inErr, Warning: joinWarnings(h.spec.warning, h.enc.warning, h.encWarn, h.limitWarn, h.stallWarn),
 		Display: h.opts.Display, Displays: h.spec.displays, AllDisplays: h.spec.all,
-		Unsupported: unsupportedControls(inErr),
+		Unsupported: unsupported,
 		Generation:  h.wireGen(),
 		Relative:    true,
 		Cursor:      h.proc != nil && h.proc.noCursor,
@@ -1945,6 +1975,11 @@ func (h *hostSession) sendHello() bool {
 		Transport:       h.transport(),
 		ROI:             h.roiOffered(),
 		CaptureMode:     h.captureMode(),
+		Privacy:         unsupported[ControlPrivacy] == "",
+		PrivacyOn:       privacy.holds(h),
+	}
+	if why := h.privacyWhy.Swap(nil); why != nil {
+		hello.PrivacyEnded = *why
 	}
 	var region Region
 	if h.proc != nil {
@@ -2745,6 +2780,9 @@ func (h *hostSession) captureMode() string {
 
 func (h *hostSession) sendStats(now time.Time) {
 	dt := now.Sub(h.lastStatsAt).Seconds()
+	// A stats frame sent out of turn (privacy mode ended) can follow the
+	// last one closely: keep the rates finite and sane.
+	dt = max(dt, 0.25)
 	st := HostStats{
 		FPS:        float64(h.sentFrames) / dt,
 		Bitrate:    h.bitrate,
@@ -2780,7 +2818,12 @@ func (h *hostSession) sendStats(now time.Time) {
 	}
 	h.rtStats(&st)
 	h.sentFrames, h.sentBytes, h.lastStatsAt = 0, 0, now
-	h.enqueueJSON(frameStats, st, true)
+	// Why the host ended privacy mode goes once, and is not dropped.
+	droppable := true
+	if why := h.privacyWhy.Swap(nil); why != nil {
+		st.PrivacyEnded, droppable = *why, false
+	}
+	h.enqueueJSON(frameStats, st, droppable)
 }
 
 func (h *hostSession) enqueueJSON(typ byte, v any, droppable bool) bool {
@@ -2875,6 +2918,7 @@ func (h *hostSession) readControl() {
 		if err := wire.ReadJSON(h.s, &c); err != nil {
 			return
 		}
+		h.heard.Store(time.Now().UnixNano())
 		switch {
 		case c.Type == ctlPing:
 			h.enqueueJSON(framePong, pong{T: c.T, Host: time.Now().UnixMicro()}, true)
@@ -2886,8 +2930,12 @@ func (h *hostSession) readControl() {
 				}
 			}
 			h.injMu.Unlock()
-		case c.Type == ctlType || c.Type == ctlLock || c.Type == ctlBlockInput || c.Type == ctlBlackout:
-			h.reply(c, h.hostControl(c))
+		case c.Type == ctlType || c.Type == ctlLock || c.Type == ctlBlockInput || c.Type == ctlBlackout || c.Type == ctlPrivacy:
+			h.ctlBusy.Store(true)
+			err := h.hostControl(c)
+			h.heard.Store(time.Now().UnixNano())
+			h.ctlBusy.Store(false)
+			h.reply(c, err)
 		default:
 			select {
 			case h.ctl <- c:
@@ -2976,8 +3024,33 @@ func (h *hostSession) reply(c Control, err error) {
 // pointer and key events. All of them need the session to be allowed input:
 // a view-only client, or a host whose owner switched input off, gets none.
 func (h *hostSession) hostControl(c Control) error {
+	if c.Type == ctlPrivacy && !c.On {
+		// Taking the cover down is always allowed, whatever happened
+		// to the session's input meanwhile.
+		return privacy.set(h, false, nil)
+	}
 	h.injMu.Lock()
 	reason := unsupportedControls(h.inErr)[c.Type]
+	if reason == "" && c.Type == ctlPrivacy {
+		// Under injMu, so that neither the owner switching input off
+		// (setHostInput) nor the session's teardown can slip between
+		// this check and the cover going up: both release the cover
+		// under the lock.
+		var err error
+		if h.privacyEnded {
+			err = errors.New("the session has ended")
+		} else if err = privacy.set(h, true, h.privacyEnd); err == nil {
+			// The "on" itself counts as heard: the watchdog
+			// measures quiet from here at the latest.
+			h.heard.Store(time.Now().UnixNano())
+			if !h.privacyWatching {
+				h.privacyWatching = true
+				go h.privacyWatch()
+			}
+		}
+		h.injMu.Unlock()
+		return err
+	}
 	h.injMu.Unlock()
 	if reason != "" {
 		return errors.New(reason)
@@ -3024,8 +3097,11 @@ func unsupportedControls(inputErr string) map[string]string {
 	if adjustControls != nil {
 		adjustControls(out)
 	}
+	if why := privacyUnsupported(); why != "" {
+		out[ControlPrivacy] = why
+	}
 	if inputErr != "" {
-		for _, k := range []string{ControlType, ControlLock, ControlCtrlAltDel, ControlBlockInput, ControlBlackout} {
+		for _, k := range []string{ControlType, ControlLock, ControlCtrlAltDel, ControlBlockInput, ControlBlackout, ControlPrivacy} {
 			if out[k] == "" {
 				out[k] = "input is off for this session: " + inputErr
 			}

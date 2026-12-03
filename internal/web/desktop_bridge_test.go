@@ -83,6 +83,12 @@ func (f *fakeDesktop) serve(ctx context.Context, c *peer.Conn, s peer.Stream, re
 			f.input <- ctl
 		case "config", "roi":
 			f.ctl <- ctl
+		case "privacy":
+			f.ctl <- ctl
+			b, _ := json.Marshal(desktop.Reply{ID: ctl.ID, Type: ctl.Type})
+			if err := wire.WriteFrame(s, 'R', b); err != nil {
+				return err
+			}
 		case "decode_error":
 			f.ctl <- ctl
 			f.mu.Lock()
@@ -214,6 +220,41 @@ func TestDesktopBridgeCodecs(t *testing.T) {
 	}
 	if o := old.asked(); len(o) != 1 || len(o[0].Codecs) != 1 || strings.Join(o[0].Decode, ",") != "av1" {
 		t.Fatalf("asked %+v", o)
+	}
+}
+
+// Privacy mode: the page's switch reaches a host that offers it, and the
+// answer comes back with the state; to an older host nothing is sent and
+// the page is told why.
+func TestDesktopBridgePrivacy(t *testing.T) {
+	f, reg := newFakeDesktop(t, desktop.Hello{Input: true, Privacy: true})
+	r := newRigServing(t, peertest.Options{}, reg)
+	ws := openDesk(t, r)
+	if m := readControl(t, ws, "hello"); m["privacy"] != true {
+		t.Fatalf("hello %v", m)
+	}
+	for _, on := range []bool{true, false} {
+		sendTerm(t, ws, map[string]any{"type": "privacy", "on": on})
+		if m := readControl(t, ws, "privacy"); m["on"] != on || m["error"] != nil {
+			t.Fatalf("answer %v", m)
+		}
+		if c := <-f.ctl; c.Type != "privacy" || c.On != on {
+			t.Fatalf("host got %+v", c)
+		}
+	}
+
+	old, reg2 := newFakeDesktop(t, desktop.Hello{Input: true})
+	r2 := newRigServing(t, peertest.Options{}, reg2)
+	ws2 := openDesk(t, r2)
+	readControl(t, ws2, "hello")
+	sendTerm(t, ws2, map[string]any{"type": "privacy", "on": true})
+	if m := readControl(t, ws2, "privacy"); m["error"] == nil || !strings.Contains(m["error"].(string), "privacy") {
+		t.Fatalf("older host: %v", m)
+	}
+	select {
+	case c := <-old.ctl:
+		t.Fatalf("an older host was sent %+v", c)
+	case <-time.After(200 * time.Millisecond):
 	}
 }
 
