@@ -272,6 +272,7 @@
       'err.restart_no_relogin': 'The computer is back, but it has a new temporary password since it restarted. Connect again with the new one.',
       'err.restart_changed': 'The computer locked or unlocked meanwhile. Ask again to see what a restart would do now.',
       'err.restart_timeout': 'The computer did not come back within 10 minutes of the restart.',
+      'err.restart_timeout_attended': 'The computer did not come back within 10 minutes of the restart. RemoHop runs there as an app under a user account, so it may be waiting for someone to sign in on the computer. With unattended access (RemoHop installed as a service), it comes back by itself after a restart.',
       'err.restarting': 'The computer is restarting; the session comes back when it is up again.',
       'd.askctl': 'Request control',
       'd.viewwhy': 'Why view only',
@@ -1075,6 +1076,7 @@
       'err.restart_changed': '电脑在此期间锁屏或解锁了。请重新操作，查看现在重启会怎样。',
       'err.restart_pending': '被控端有响应，但还没有重启。',
       'err.restart_timeout': '重启后 10 分钟内电脑没有重新上线。',
+      'err.restart_timeout_attended': '重启后 10 分钟内电脑没有重新上线。RemoHop 在那台电脑上是以用户账户下的应用运行的，可能正在等待有人登录这台电脑。开启无人值守访问（把 RemoHop 安装为系统服务）后，电脑重启后它会自动恢复。',
       'err.restarting': '电脑正在重启，重新启动后会话会自动恢复。',
     },
   };

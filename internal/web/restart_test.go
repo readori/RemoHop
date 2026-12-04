@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -292,17 +293,34 @@ func TestRestartComesBack(t *testing.T) {
 	}
 }
 
+// A host that never answers after its restart: restart_timeout for a
+// service, restart_timeout_attended (someone must sign in) for a host that
+// runs in a user's session.
 func TestRestartTimeout(t *testing.T) {
+	for _, unattended := range []bool{false, true} {
+		want := "restart_timeout"
+		if !unattended {
+			want = "restart_timeout_attended"
+		}
+		t.Run(want, func(t *testing.T) { testRestartTimeout(t, unattended, want) })
+	}
+}
+
+func testRestartTimeout(t *testing.T, unattended bool, want string) {
 	timing := restartTiming{first: 100 * time.Millisecond, every: 100 * time.Millisecond, jitter: 10 * time.Millisecond, limit: 700 * time.Millisecond}
 	r := newRestartRig(t, false, timing)
+	r.rh.unattended.Store(unattended)
 	r.d.down.Store(1 << 20) // never back
 	asked := time.Now()
 	if code, _, aerr := r.restart(t); code != http.StatusOK {
 		t.Fatalf("restart: %d %v", code, aerr)
 	}
 	v := r.waitView(t, "failed", func(ci connInfo) bool { return ci.State == stateFailed })
-	if v.Error == nil || v.Error.Code != "restart_timeout" {
+	if v.Error == nil || v.Error.Code != want {
 		t.Fatalf("after the limit: %+v", v)
+	}
+	if !unattended && !strings.Contains(v.Error.Message, "signs in") {
+		t.Fatalf("message %q does not say someone must sign in", v.Error.Message)
 	}
 	if took := time.Since(asked); took < timing.limit {
 		t.Fatalf("gave up after %v, before the %v limit", took, timing.limit)
@@ -430,6 +448,7 @@ func TestKeptPasswordForgotten(t *testing.T) {
 	t.Run("restart timeout", func(t *testing.T) {
 		timing := restartTiming{first: 100 * time.Millisecond, every: 100 * time.Millisecond, jitter: 10 * time.Millisecond, limit: 500 * time.Millisecond}
 		r := newRestartRig(t, false, timing)
+		r.rh.unattended.Store(true)
 		p := r.pooledOf(t)
 		r.d.down.Store(1 << 20)
 		if code, _, aerr := r.restart(t); code != http.StatusOK {

@@ -1022,7 +1022,7 @@ func TestDesktopTabRestart(t *testing.T) {
 			t.Errorf("zh %s: %q, want %q", k, res.Zh[k], v)
 		}
 	}
-	for k, want := range map[string]string{"polkit": "polkit", "automation": "自动化", "privilege": "关机", "force": "不保存", "newpw": "新密码", "noRelogin": "新密码"} {
+	for k, want := range map[string]string{"timeoutAttended": "无人值守", "polkit": "polkit", "automation": "自动化", "privilege": "关机", "force": "不保存", "newpw": "新密码", "noRelogin": "新密码"} {
 		if !strings.Contains(res.Zh[k], want) {
 			t.Errorf("zh %s lacks %q: %q", k, want, res.Zh[k])
 		}

@@ -115,7 +115,7 @@ function fakeDecoder() {
       const I = window.SDI18n, l = I.lang();
       I.set('zh');
       const s = {item: I.t('d.restart'), app: I.t('d.restart.msg.app'), waiting: I.t('d.restarting', {t: '1:05'}),
-        notPermitted: I.t('err.restart_not_permitted'), timeout: I.t('err.restart_timeout'),
+        notPermitted: I.t('err.restart_not_permitted'), timeout: I.t('err.restart_timeout'), timeoutAttended: I.t('err.restart_timeout_attended'),
         polkit: I.t('err.restart_not_permitted_polkit'), automation: I.t('err.restart_not_permitted_automation'),
         privilege: I.t('err.restart_not_permitted_privilege'), force: I.t('d.restart.msg.force'), newpw: I.t('d.restart.msg.newpw'),
         noRelogin: I.t('err.restart_no_relogin')};

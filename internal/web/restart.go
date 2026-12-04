@@ -19,7 +19,8 @@ import (
 // becomes "restarting", the gateway closes the old connection (the host is
 // about to go) and keep() waits for the host to come back: the first login
 // 20 seconds after the request, then every 10 to 15 seconds, for at most 10
-// minutes, then "failed" with code restart_timeout. It logs in with the
+// minutes, then "failed" with code restart_timeout (restart_timeout_attended
+// for a host that runs in a user's session and was not heard from). It logs in with the
 // session's relogin, the same way persistent mode reconnects, and that
 // works outside persistent mode too, for this session only.
 
@@ -204,6 +205,10 @@ func (p *pooled) pairForRestart(ctx context.Context, conn *peer.Conn, s *Server)
 type restartWait struct {
 	boot, id string
 	relogin  bool
+	// unattended: the host said it starts again with the computer (a
+	// system service); otherwise it runs in a user's session and starts
+	// only once someone signs in.
+	unattended bool
 }
 
 // beginRestart puts the session into the restarting state.
@@ -211,7 +216,7 @@ func (p *pooled) beginRestart(now time.Time, in *hostd.RestartInfo, relogin bool
 	p.cmu.Lock()
 	defer p.cmu.Unlock()
 	p.restartStart, p.restarted = now, true
-	p.restartFor = restartWait{boot: in.Boot, id: in.ID, relogin: relogin}
+	p.restartFor = restartWait{boot: in.Boot, id: in.ID, relogin: relogin, unattended: in.Unattended}
 	p.info.State, p.info.Error, p.info.Retries = stateRestarting, nil, 0
 }
 
@@ -235,6 +240,9 @@ func (s *Server) awaitRestart(p *pooled) bool {
 	deadline := start.Add(sched.limit)
 	oldKey := p.snapshot().Fingerprint
 	next := start.Add(sched.first)
+	// answered: the host answered a login since the restart (on its old
+	// boot: it has not restarted yet).
+	answered := false
 	fail := func(ae *apiError, try int) bool {
 		// The session will not log in again by itself: its password, if
 		// it kept one, goes now, not only when the user closes it.
@@ -273,8 +281,7 @@ func (s *Server) awaitRestart(p *pooled) bool {
 			}
 		}
 		if !time.Now().Before(deadline) {
-			return fail(&apiError{Status: http.StatusGatewayTimeout, Code: "restart_timeout",
-				Message: "the host did not come back within " + sched.limit.String() + " of the restart"}, try-1)
+			return fail(restartTimeout(sched.limit, want, answered), try-1)
 		}
 		ctx, cancel := context.WithDeadline(s.ctx, deadline)
 		if s.cfg.DialTimeout > 0 && time.Until(deadline) > s.cfg.DialTimeout {
@@ -325,6 +332,7 @@ func (s *Server) awaitRestart(p *pooled) bool {
 				return fail(ae, try)
 			}
 			if !back {
+				answered = true
 				conn.Close()
 				p.setState(stateRestarting, &apiError{Code: "restart_pending", Message: "the host answered, but has not restarted yet"}, try)
 				next = time.Now().Add(sched.every + rand.N(sched.jitter+1))
@@ -358,6 +366,23 @@ func (s *Server) awaitRestart(p *pooled) bool {
 		}
 		next = time.Now().Add(wait)
 	}
+}
+
+// restartTimeout is the error of a restart the host did not come back
+// from within limit. A host that runs in a user's session (not unattended)
+// and never answered since starts again only once someone signs in on the
+// computer: restart_timeout_attended says so, and that installed as a
+// service it comes back by itself. A host that answered on its old boot
+// did not restart at all, and an unattended one should have come back:
+// restart_timeout.
+func restartTimeout(limit time.Duration, want restartWait, answered bool) *apiError {
+	if !want.unattended && !answered {
+		return &apiError{Status: http.StatusGatewayTimeout, Code: "restart_timeout_attended",
+			Message: "the host did not come back within " + limit.String() + " of the restart: it runs in a user's session, " +
+				"so it starts again only once someone signs in on the computer; installed as a service (unattended access), it comes back by itself"}
+	}
+	return &apiError{Status: http.StatusGatewayTimeout, Code: "restart_timeout",
+		Message: "the host did not come back within " + limit.String() + " of the restart"}
 }
 
 // restartedOn reports whether the host behind conn restarted since the
