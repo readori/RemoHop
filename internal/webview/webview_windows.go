@@ -428,9 +428,14 @@ func (a *winApp) NewWindow(o Options) (Window, error) {
 	// the page's colour.
 	web := edge.NewChromium()
 	web.DataPath = a.cfg.DataDir
+	// Called on every navigation (a reload, a language change); firstPaint
+	// acts only on the first (revealed).
 	web.NavigationCompletedCallback = func(*edge.ICoreWebView2, *edge.ICoreWebView2NavigationCompletedEventArgs) {
 		w.firstPaint()
 	}
+	// On a cold start the fallback can come while Embed still waits for
+	// WebView2: Embed's own message loop dispatches it, and the window then
+	// shows in the page's colour (w.web is still nil; it is set up below).
 	if !o.Hidden {
 		time.AfterFunc(firstPaintWait, func() { a.Dispatch(w.firstPaint) })
 	}
