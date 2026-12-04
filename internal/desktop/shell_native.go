@@ -76,6 +76,7 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 			Request:  sh.request,
 			Sessions: sh.setBanner,
 			Restart:  sh.restart,
+			Chat:     sh.chat,
 			Lang:     func(string) { ui.Dispatch(sh.refreshTray) },
 		})
 		log.Info("window open", "engine", info.Engine, "version", info.Version, "tray", sh.tray)
@@ -175,6 +176,18 @@ func (sh *nativeShell) restart(n hostd.RestartNotice) {
 	}
 	text := restartNote(sh.app, n)
 	sh.ui.Dispatch(func() { nt.Notify("RemoHop", text) })
+}
+
+// chat says from the tray that a viewer wrote, while the window is
+// hidden. The notice names who wrote, never what: the system may keep its
+// notices (docs/design/session-chat.md).
+func (sh *nativeShell) chat(name string) {
+	n, ok := sh.ui.(nativeui.Notifier)
+	if !ok || !sh.tray {
+		return
+	}
+	text := chatNote(sh.app, name)
+	sh.ui.Dispatch(func() { n.Notify("RemoHop", text) })
 }
 
 func (sh *nativeShell) Show() {

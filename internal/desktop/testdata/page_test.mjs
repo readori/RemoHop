@@ -280,6 +280,23 @@ try {
   await p.eval(`[...document.querySelectorAll('#sessions .chip')].find(c => c.textContent === 'Files').click()`);
   check(await p.waitFor(`[...document.querySelectorAll('#sessions .chip')].find(c => c.textContent === 'Files').getAttribute('aria-pressed') === 'true'`), 'files granted on the live session');
   check((await control('/features')).includes('file'), 'the host allows files now');
+
+  // Chat: the helper writes; Sessions shows it as text, marks it read, and
+  // the reply reaches the helper.
+  await p.eval(`document.getElementById('tab-sessions').click()`);
+  check((await control('/chat/open?text=' + encodeURIComponent('Hello <b>there</b>\nsecond line'))) === 'ok', 'the helper opens chat');
+  check(await p.waitFor(`!document.getElementById('chat-card').hidden && document.querySelectorAll('#chat-list li').length === 1`), 'Sessions shows the chat');
+  check(await p.eval(`document.querySelector('#chat-list .ctext').textContent === 'Hello <b>there</b>\\nsecond line' && !document.querySelector('#chat-list b')`), 'the message shows as text');
+  check(await p.eval(`document.getElementById('chat-with').textContent === 'Alex-Laptop'`), 'it names who wrote');
+  check(await p.waitFor(`document.getElementById('nav-chat').hidden`), 'shown in Sessions, the message counts as read');
+  check(await p.eval(`!!window.__last && window.__last.includes('"chat"') && !window.__last.includes('second line')`), 'the pushed state carries no message text');
+  await p.eval(`window.__opt = document.querySelector('#chat-who option')`);
+  await sleep(2200); // two state pushes (the session's seconds)
+  check(await p.eval(`window.__opt === document.querySelector('#chat-who option')`), 'the conversation picker is not rebuilt by each state');
+  await p.eval(`(() => { const i = document.getElementById('chat-in'); i.value = 'Hi Alex'; i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); })()`);
+  { const r = await control('/chat/recv'); check(r === 'Hi Alex', 'the reply reaches the helper', r); }
+  check(await p.waitFor(`document.querySelectorAll('#chat-list li.cmine').length === 1 && document.getElementById('chat-in').value === ''`), 'the reply shows, the box is cleared');
+  await p.shot('chat');
   await p.eval(`document.querySelector('#sessions .btn.danger').click()`);
   check(await p.waitFor(`document.getElementById('sessions-box').hidden`), 'Disconnect ends the session');
 

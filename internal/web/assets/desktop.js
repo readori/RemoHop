@@ -1322,7 +1322,8 @@
   const onStage = (type, fn) => stage.addEventListener(type, e => {
     if (e.pointerType !== 'touch') return;
     // The message's own controls (Retry, Cancel, ⓘ, Details) take taps.
-    if (e.target.closest && e.target.closest('#d-msg :is(button, summary)')) return;
+    // So does the chat panel (its text box and buttons).
+    if (e.target.closest && e.target.closest('#d-msg :is(button, summary), #d-chatbox')) return;
     e.stopPropagation();
     if (e.cancelable) e.preventDefault();
     fn(e);
@@ -1705,6 +1706,16 @@
   // canvas, the pointer drawn over it) and says where it went to only in
   // some engines (relatedTarget is null in WebKit), so hiding at once made
   // the hint flicker.
+  // Over the chat panel (chat.js) a drop is not for the host's Downloads.
+  // Tested by the target and by position: the hint, once shown, covers the
+  // panel, and a drop's position is not always given.
+  const overChat = e => {
+    const b = $('d-chatbox');
+    if (!b || b.hidden) return false;
+    if (e.target && e.target.closest && e.target.closest('#d-chatbox')) return true;
+    const r = b.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  };
   let hintTimer = 0;
   const hideHint = () => { clearTimeout(hintTimer); hintTimer = 0; dropHint.hidden = true; };
   for (const ev of ['dragenter', 'dragover']) {
@@ -1712,7 +1723,7 @@
       if (!hasFiles(e)) return;
       e.preventDefault();
       clearTimeout(hintTimer); hintTimer = 0;
-      const on = stageEl.contains(e.target) && !!conn && !ended;
+      const on = stageEl.contains(e.target) && !overChat(e) && !!conn && !ended;
       e.dataTransfer.dropEffect = on ? 'copy' : 'none';
       if (dropHint.hidden === on) dropHint.hidden = !on;
     });
@@ -1726,7 +1737,7 @@
     if (!hasFiles(e)) return;
     e.preventDefault();
     hideHint();
-    if (!stageEl.contains(e.target) || !conn || ended) return;
+    if (!stageEl.contains(e.target) || overChat(e) || !conn || ended) return;
     sendFiles(SD.xfer.snapshot(e.dataTransfer), 'drop');
   });
 
@@ -1909,6 +1920,7 @@
       // shows, its own connecting starts on an empty stage.
       if (c !== shownConn) { wipe(); shownConn = c; }
       $('d-viewonly').checked = viewOnly; $('d-viewonly').disabled = false; layout(); open();
+      if (SD.chat) SD.chat.show(c);
     },
     // ended: the host session of c is over (app.js): the host ended it
     // (host_disconnected) or it could not be re-established. The tab says
@@ -1929,6 +1941,7 @@
     },
     hide() {
       gen++; close(true); hello = null; hostInput = false; lost = false; lockButtons(); viewBar(); restartButton();
+      if (SD.chat) SD.chat.hide();
       au.wanted = false; audioButtons(); // another host: its sound only if asked for
       const ds = $('d-display'); ds.textContent = ''; ds.hidden = true;
       $('d-paused').hidden = true;

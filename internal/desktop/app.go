@@ -104,6 +104,8 @@ type Hooks struct {
 	// Restart: a controller had this computer restart, which happens in
 	// a few seconds (the shell says so from the tray).
 	Restart func(n hostd.RestartNotice)
+	// Chat: a viewer wrote while the window is hidden; name is who.
+	Chat func(name string)
 }
 
 // App is the desktop app's state and logic: this computer's host, the
@@ -131,7 +133,10 @@ type App struct {
 	started   time.Time
 	server    string
 	firstSeen map[int]bool // approval N -> the device never asked before
-	lastNames string
+	// chatNoticed: chat threads the tray told of while the window was
+	// hidden (chat.go).
+	chatNoticed map[int]bool
+	lastNames   string
 
 	gw        *web.Server
 	gwDone    chan error
@@ -189,7 +194,7 @@ func NewApp(cfg Config) (*App, error) {
 		cfg.Logger.Warn("the app's settings could not be read; starting with defaults", "err", err)
 	}
 	a := &App{cfg: cfg, log: cfg.Logger, dir: dir, settings: st, phase: PhaseOff,
-		subs: map[chan struct{}]struct{}{}, firstSeen: map[int]bool{}, upd: newUpdateInfo(cli.Version)}
+		subs: map[chan struct{}]struct{}{}, firstSeen: map[int]bool{}, chatNoticed: map[int]bool{}, upd: newUpdateInfo(cli.Version)}
 	if cfg.UpdatePlan != nil {
 		a.upd.method, a.upd.plan, a.upd.planOK = update.Method{Kind: update.KindDownload}, *cfg.UpdatePlan, true
 	}
@@ -274,6 +279,7 @@ func (a *App) Start() error {
 		a.startHost()
 	}
 	go a.watchSessions()
+	a.watchChat()
 	a.upgradeFFmpeg()
 	a.cleanupUpdate()
 	if !a.cfg.NoUpdateCheck {
@@ -570,11 +576,11 @@ func (a *App) onRestart(n hostd.RestartNotice) {
 	}
 }
 
-// features is what a login gets: the screen and system information
+// features is what a login gets: the screen, system information and chat
 // always (that is what "view only" means), mouse and keyboard with
 // control, files and the clipboard with files.
 func features(control, files bool) []perm.Feature {
-	f := []perm.Feature{perm.Screen, perm.Info}
+	f := []perm.Feature{perm.Screen, perm.Info, perm.Chat}
 	if control {
 		f = append(f, perm.Input)
 	}
@@ -957,6 +963,8 @@ type State struct {
 	// FFmpeg: whether screen sharing lacks ffmpeg, and its one-click
 	// install (InstallFFmpeg).
 	FFmpeg ffmpeg.UIState `json:"ffmpeg"`
+	// Chat: the conversations with viewers (chat.go).
+	Chat ChatState `json:"chat"`
 }
 
 // ServerState is the rendezvous server choice.
@@ -1066,6 +1074,7 @@ func (a *App) State() State {
 	st.Incoming = in
 	st.Update = a.updateState()
 	st.FFmpeg = a.ffmpeg.State()
+	st.Chat = a.chatState()
 	return st
 }
 

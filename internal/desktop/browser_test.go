@@ -24,6 +24,7 @@ import (
 	"github.com/readori/RemoHop/internal/lan"
 	"github.com/readori/RemoHop/internal/peer"
 	"github.com/readori/RemoHop/internal/signal"
+	"github.com/readori/RemoHop/internal/svc/chat"
 	"github.com/readori/RemoHop/internal/update"
 )
 
@@ -162,6 +163,7 @@ func TestPageInBrowser(t *testing.T) {
 	var mu sync.Mutex
 	result := ""
 	var helper *peer.Conn
+	var helperChat *chat.Client
 	dirs := map[string]string{} // a device keeps its identity
 	ctl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -187,6 +189,44 @@ func TestPageInBrowser(t *testing.T) {
 				}
 				helper, result = c, "connected"
 			}()
+		case "/chat/open":
+			// The helper opens chat and writes; the page should show it.
+			mu.Lock()
+			c := helper
+			mu.Unlock()
+			if c == nil {
+				http.Error(w, "no helper", 500)
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+			defer cancel()
+			cl, err := chat.Open(ctx, c)
+			if err == nil {
+				err = cl.Send(ctx, r.URL.Query().Get("text"))
+			}
+			if err != nil {
+				http.Error(w, err.Error(), 500)
+				return
+			}
+			mu.Lock()
+			helperChat = cl
+			mu.Unlock()
+			fmt.Fprint(w, "ok")
+		case "/chat/recv":
+			// What the person at the computer answered, as the helper got it.
+			mu.Lock()
+			cl := helperChat
+			mu.Unlock()
+			if cl == nil {
+				http.Error(w, "no chat", 500)
+				return
+			}
+			select {
+			case m := <-cl.Messages():
+				fmt.Fprint(w, m.Text)
+			case <-time.After(10 * time.Second):
+				fmt.Fprint(w, "timeout")
+			}
 		case "/ffmpeg/missing":
 			ffMu.Lock()
 			ffHave = false

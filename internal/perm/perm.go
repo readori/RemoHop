@@ -27,6 +27,7 @@ const (
 	VPN     Feature = "vpn"     // IP tunnel to this machine and its networks
 	Serial  Feature = "serial"  // serial ports of this machine
 	USB     Feature = "usb"     // export USB devices of this machine
+	Chat    Feature = "chat"    // text chat with the person at this machine
 	// Always is for services every authenticated client may use (ping,
 	// pairing). It cannot be switched off.
 	Always Feature = "always"
@@ -42,13 +43,14 @@ var (
 		"screenshot": Screen, "desktop": Screen,
 		"input":   Input,
 		"sysinfo": Info,
+		"chat":    Chat,
 		"ping":    Always, "pair": Always,
 	}
 )
 
 // Features lists the features a host owner can switch, in display order.
 func Features() []Feature {
-	return []Feature{Shell, File, Forward, Clip, Screen, Input, Info, VPN, Serial, USB}
+	return []Feature{Shell, File, Forward, Clip, Screen, Input, Info, VPN, Serial, USB, Chat}
 }
 
 // Valid reports whether f is a switchable feature.

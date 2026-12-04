@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/readori/RemoHop/internal/auth"
@@ -26,6 +27,9 @@ type controlRequest struct {
 	Allow bool   `json:"allow,omitempty"`
 	// All, for panic: end every session, not only granted ones.
 	All bool `json:"all,omitempty"`
+	// Args are the arguments of a request served by a registered control
+	// operation (RegisterControl).
+	Args json.RawMessage `json:"args,omitempty"`
 }
 
 type controlReply struct {
@@ -37,6 +41,46 @@ type controlReply struct {
 	Closed int `json:"closed,omitempty"`
 	// Sessions answers a sessions request.
 	Sessions []ControlSession `json:"sessions,omitempty"`
+	// Result answers a request served by a registered control operation.
+	Result json.RawMessage `json:"result,omitempty"`
+}
+
+// controlLimit bounds one control request. A chat message (internal/svc/chat)
+// is the largest: 2000 characters of up to 4 bytes, escaped.
+const controlLimit = 16 << 10
+
+// ControlFunc serves a control operation registered with RegisterControl:
+// args are the request's arguments as the caller sent them, and the
+// result is sent back as JSON.
+type ControlFunc func(h *Host, args json.RawMessage) (any, error)
+
+var controlOps sync.Map // op -> ControlFunc
+
+// RegisterControl adds an operation to the running host's control channel,
+// for a feature built on top of the host (it cannot be imported here) that
+// a local command talks to: see ControlCall. Call it from init(). The
+// channel is open only to the user the host runs as.
+func RegisterControl(op string, fn ControlFunc) {
+	if _, dup := controlOps.LoadOrStore(op, fn); dup {
+		panic("hostd: control operation " + op + " registered twice")
+	}
+}
+
+// ControlCall sends a request for a registered control operation to the
+// host running on dir and decodes its result into out (which may be nil).
+func ControlCall(dir, op string, args, out any) error {
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	rep, err := controlCall(dir, controlRequest{Op: op, Args: raw})
+	if err != nil {
+		return err
+	}
+	if out == nil || len(rep.Result) == 0 {
+		return nil
+	}
+	return json.Unmarshal(rep.Result, out)
 }
 
 // ControlSession is a live session as the control channel reports it (the
@@ -91,7 +135,7 @@ func (h *Host) serveControl(ctx context.Context) {
 			defer c.Close()
 			c.SetDeadline(time.Now().Add(5 * time.Second))
 			var req controlRequest
-			if err := json.NewDecoder(&limitedConn{c, 4096}).Decode(&req); err != nil {
+			if err := json.NewDecoder(&limitedConn{c, controlLimit}).Decode(&req); err != nil {
 				return
 			}
 			json.NewEncoder(c).Encode(h.control(req))
@@ -180,6 +224,17 @@ func (h *Host) control(req controlRequest) controlReply {
 			return controlReply{Error: fmt.Sprintf("no session %d", req.N)}
 		}
 		return controlReply{Closed: n}
+	}
+	if fn, ok := controlOps.Load(req.Op); ok {
+		res, err := fn.(ControlFunc)(h, req.Args)
+		if err != nil {
+			return controlReply{Error: err.Error()}
+		}
+		raw, err := json.Marshal(res)
+		if err != nil {
+			return controlReply{Error: err.Error()}
+		}
+		return controlReply{Result: raw}
 	}
 	return controlReply{Error: "unknown request"}
 }

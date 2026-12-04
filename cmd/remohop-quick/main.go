@@ -31,6 +31,7 @@ import (
 	_ "github.com/readori/RemoHop/internal/quick"
 	_ "github.com/readori/RemoHop/internal/service"
 	_ "github.com/readori/RemoHop/internal/signal"
+	_ "github.com/readori/RemoHop/internal/svc/chat"
 	_ "github.com/readori/RemoHop/internal/svc/clip"
 	_ "github.com/readori/RemoHop/internal/svc/desktop"
 	_ "github.com/readori/RemoHop/internal/svc/forward"

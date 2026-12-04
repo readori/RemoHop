@@ -450,6 +450,7 @@ func (w *winWindow) Show() {
 	} else {
 		pShowWindow.Call(w.hwnd, swShow)
 	}
+	w.webVisible(true)
 	// Windows lets a background process take the foreground only in some
 	// cases; when it refuses, the task bar button flashes instead.
 	pAllowSetForegroundWindow.Call(uintptr(windows.GetCurrentProcessId()))
@@ -471,6 +472,24 @@ func (w *winWindow) Show() {
 func (w *winWindow) Hide() {
 	if !w.closed {
 		pShowWindow.Call(w.hwnd, swHide)
+		w.webVisible(false)
+	}
+}
+
+// webVisible tells WebView2 whether its page shows. Hiding the window
+// alone does not: the page would go on reporting itself visible
+// (document.hidden false), and act as if the user could see it (the chat
+// card marking messages read). Hidden, WebView2 also throttles the page.
+func (w *winWindow) webVisible(on bool) {
+	if w.web == nil || w.web.GetController() == nil {
+		return
+	}
+	// An error leaves the page as it was; the app does not rely on it
+	// (internal/desktop ignores chat/read while the window is hidden).
+	if on {
+		w.web.Show()
+	} else {
+		w.web.Hide()
 	}
 }
 
