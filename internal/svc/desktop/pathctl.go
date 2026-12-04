@@ -366,6 +366,26 @@ func (h *hostSession) pathKey(now time.Time, n int) {
 	h.pathKeyUntil = now.Add(min(hold, pathKeyHold))
 }
 
+// restartGivesMore reports whether an encoder started now would get more
+// bits per frame than the running one. It does not when the frame rate is
+// already at the least it may be held to in place (leastInPlace: half
+// what the viewer asked for, as when the pipeline fell behind its
+// source): startRates then gives the new encoder the running one's
+// bitrate and frame rate, and a restart for "more bits per frame" would
+// only cost a key frame. One was made every pathTopGap for as long as a
+// session lasted.
+func (h *hostSession) restartGivesMore() bool {
+	p := h.proc
+	if p == nil {
+		return false
+	}
+	if h.fps != p.fps {
+		return true // not the same encoder anyway
+	}
+	bitrate, _ := h.startRates(p.rateOK)
+	return bitrate > p.bitrate
+}
+
 // pathStep runs the path's bitrate control (every tick, from adapt).
 func (h *hostSession) pathStep(now time.Time) {
 	c := &h.path
@@ -419,7 +439,7 @@ func (h *hostSession) pathStep(now time.Time) {
 		topHold <<= min(c.ceilMet+1, 3)
 	}
 	switch {
-	case !c.topSince.IsZero() && now.Sub(c.topSince) >= topHold && now.Sub(h.lastRestart) >= pathTopGap && c.level == pathFlow:
+	case !c.topSince.IsZero() && now.Sub(c.topSince) >= topHold && now.Sub(h.lastRestart) >= pathTopGap && c.level == pathFlow && h.restartGivesMore():
 		c.topSince = time.Time{}
 		h.restartFor(now, "the path has room: more bits per frame")
 	case !c.lowSince.IsZero() && now.Sub(c.lowSince) >= pathLowHold && now.Sub(h.lastRestart) >= pathTopGap && c.level == pathFlow && !down:
