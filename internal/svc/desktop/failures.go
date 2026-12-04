@@ -15,6 +15,8 @@ import (
 //
 //   - fast: more than fastFailLimit failures within fastFailWindow end the
 //     session, as they always have (the encoder cannot run here at all);
+//   - a Quick Sync key frame that did not fit the encoder's buffer doubles
+//     that buffer for the next encoder (boostQSV), up to qsvBoostMax;
 //   - slow: slowFailLimit failures within slowFailWindow, however spaced,
 //     move the session off the hardware encoder to a software one, and back
 //     to the hardware one after hwRetryFirst (doubling each time it fails
@@ -193,6 +195,39 @@ func (h *hostSession) switchEncoder(e *encoder, warn string) {
 // exitClock is the time onEncoderExit counts failures at; a variable for
 // tests.
 var exitClock = time.Now
+
+// qsvBoostMax is the most qsvBoost grows to: 4 bits a pixel, a third of
+// the frame uncompressed in NV12.
+const qsvBoostMax = 8
+
+// qsvOverflowExit reports whether err, an exit of a Quick Sync encoder,
+// is the failure of a coded frame that did not fit the bitstream buffer
+// ffmpeg gives the encoder, which is its rate-control buffer (qsvVBV).
+// libavcodec/qsvenc.c does not check the result of
+// MFXVideoCORE_SyncOperation: the frame comes back empty and ffmpeg
+// reports "Invalid FrameType:0.", then "Error encoding a frame: Invalid
+// data found when processing input". The error text kept before exitText
+// held only the second, which is taken as the same failure.
+func qsvOverflowExit(enc *encoder, err error) bool {
+	if enc == nil || !strings.HasSuffix(enc.name, "_qsv") || err == nil {
+		return false
+	}
+	t := err.Error()
+	return strings.Contains(t, "Invalid FrameType") ||
+		strings.Contains(t, "Error encoding a frame: Invalid data found when processing input")
+}
+
+// boostQSV doubles the Quick Sync buffer for the next encoder after e, a
+// frame that did not fit it, and reports whether it could.
+func (h *hostSession) boostQSV(e encExit) bool {
+	if !qsvOverflowExit(h.enc, e.err) || h.qsvBoost >= qsvBoostMax {
+		return false
+	}
+	h.qsvBoost = min(max(2*h.qsvBoost, 2), qsvBoostMax)
+	slog.Info("desktop: a coded frame did not fit Quick Sync's buffer; restarting the encoder with a larger one",
+		"encoder", h.enc.name, "frames", e.frames, "buffer_times", h.qsvBoost, "gpu_chain", e.gpu, "err", e.err)
+	return true
+}
 
 // selectEncoderFn picks an encoder for h; a variable for tests.
 var selectEncoderFn = func(h *hostSession, req encRequest) (*encoder, error) {

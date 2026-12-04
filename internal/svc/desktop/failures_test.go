@@ -43,7 +43,10 @@ func qsvSession() *hostSession {
 	return h
 }
 
-var qsvInvalid = errors.New("Invalid FrameType:0.; Error encoding a frame: Invalid data found when processing input")
+var (
+	qsvInvalid = errors.New("[hevc_qsv @ 0x1] Invalid FrameType:0.; [enc:hevc_qsv] Error encoding a frame: Invalid data found when processing input")
+	qsvFailed  = errors.New("[hevc_qsv @ 0x1] Error during encoding: device failed (-17); [enc:hevc_qsv] Error encoding a frame: Input/output error")
+)
 
 // A Quick Sync encoder that fails every 10 s, as on a PC that has just
 // started: the fast rule (more than 3 in 30 s) never ends the session, but
@@ -57,7 +60,7 @@ func TestEncoderTrickleFallsBackToSoftware(t *testing.T) {
 	exit := func(gen int, gpu bool) {
 		t.Helper()
 		h.restartAt = time.Time{} // the restart it asks for has been made
-		if err := h.onEncoderExit(encExit{gen: gen, gpu: gpu, frames: 600, err: qsvInvalid}); err != nil {
+		if err := h.onEncoderExit(encExit{gen: gen, gpu: gpu, frames: 600, err: qsvFailed}); err != nil {
 			t.Fatalf("exit %d at %v ended the session: %v", gen, now.Format(time.TimeOnly), err)
 		}
 		if h.restartAt.IsZero() {
@@ -132,6 +135,49 @@ func TestEncoderTrickleFallsBackToSoftware(t *testing.T) {
 		if h.enc.name != "libx264" || h.hwFall.backoff != want {
 			t.Fatalf("encoder %s, wait %v, want %v", h.enc.name, h.hwFall.backoff, want)
 		}
+	}
+}
+
+// A Quick Sync key frame that does not fit the encoder's buffer (each
+// encoder of the session died at its first scheduled key frame, 10 s in)
+// doubles the buffer for the next encoder, without giving up the GPU
+// chain; once the buffer is as large as it gets, the slow rule moves the
+// session to software.
+func TestQSVOverflowGrowsBuffer(t *testing.T) {
+	now := exitFakeClock(t)
+	fakeSelect(t, "hevc_qsv", "libx264")
+	h := qsvSession()
+	vbv := func() string {
+		args := h.enc.args(encParams{fps: 10, bitrate: 2_000_000, gop: 100, pixels: 1920 * 1080, qsvBoost: h.qsvBoost})
+		return args[slices.Index(args, "-bufsize")+1]
+	}
+	if got := vbv(); got != "1036800" {
+		t.Fatalf("buffer at the start %s", got)
+	}
+	for i, want := range []string{"2073600", "4147200", "8294400"} {
+		h.restartAt = time.Time{}
+		if err := h.onEncoderExit(encExit{gen: i + 1, gpu: true, frames: 100, err: qsvInvalid}); err != nil {
+			t.Fatal(err)
+		}
+		if got := vbv(); got != want || h.noGPU || h.enc.name != "hevc_qsv" || h.restartAt.IsZero() {
+			t.Fatalf("overflow %d: buffer %s (want %s), noGPU %v, encoder %s", i+1, got, want, h.noGPU, h.enc.name)
+		}
+		*now = now.Add(10 * time.Second)
+	}
+	if err := h.onEncoderExit(encExit{gen: 4, gpu: true, frames: 100, err: qsvInvalid}); err != nil {
+		t.Fatal(err)
+	}
+	if h.enc.name != "libx264" {
+		t.Fatalf("with the largest buffer failing too: encoder %s", h.enc.name)
+	}
+
+	// The error text without the encoder's line (before exitText) is the
+	// same failure; other encoders' failures are not.
+	if !qsvOverflowExit(lookupEncoder("h264_qsv"), errors.New("[enc:h264_qsv] Error encoding a frame: Invalid data found when processing input; Task finished with error code -1094995529; Terminating thread")) {
+		t.Error("the peer's error text is not taken for an overflow")
+	}
+	if qsvOverflowExit(lookupEncoder("libx264"), qsvInvalid) || qsvOverflowExit(lookupEncoder("hevc_qsv"), qsvFailed) {
+		t.Error("other failures taken for an overflow")
 	}
 }
 

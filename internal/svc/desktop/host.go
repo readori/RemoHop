@@ -583,6 +583,9 @@ type hostSession struct {
 	failures       []encFailure
 	captureChanges []time.Time
 	hwFall         *hwFallback
+	// qsvBoost multiplies Quick Sync's buffer after key frames did not
+	// fit it (encParams.qsvBoost).
+	qsvBoost int
 	// ceilBitrate is the bitrate that last caused link congestion, at
 	// ceilAt (see probeBitrate); ceilFails counts probes past it that
 	// failed in a row, each doubling the wait before the next.
@@ -1134,7 +1137,7 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 	if h.argBitrate > 0 {
 		bitrate = h.argBitrate
 	}
-	args = append(args, h.enc.args(encParams{fps: h.fps, bitrate: bitrate, gop: h.gopFrames(h.kfArgs != nil), pixels: h.outputPixels(), fast: h.fast, tenBit: h.tenBitArgs})...)
+	args = append(args, h.enc.args(encParams{fps: h.fps, bitrate: bitrate, gop: h.gopFrames(h.kfArgs != nil), pixels: h.outputPixels(), fast: h.fast, tenBit: h.tenBitArgs, qsvBoost: h.qsvBoost})...)
 	args = append(args, color.encArgs()...)
 	if h.kfArgs != nil {
 		args = append(args, "-force_key_frames", kfExpr)
@@ -2538,6 +2541,14 @@ func (h *hostSession) onEncoderExit(e encExit) error {
 		return nil
 	}
 	fast, slow, gpuBefore := h.countFailure(now, e.gpu)
+	if fast <= fastFailLimit && h.boostQSV(e) {
+		// A key frame that did not fit Quick Sync's buffer: neither the
+		// GPU chain nor the encoder is to blame, the buffer was. The
+		// failure still counts, so that the slow rule takes over once
+		// the buffer is as large as it gets.
+		h.restartFor(now, "a key frame did not fit the encoder's buffer")
+		return nil
+	}
 	if e.gpu && gpuBefore >= 1 && !h.noGPU {
 		// The GPU chain works for a while and then fails, again: use the
 		// default chain for the rest of the session.
