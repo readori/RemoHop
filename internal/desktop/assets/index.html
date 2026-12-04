@@ -341,6 +341,12 @@
           <p class="err" id="srv-err"></p>
           <div class="row end"><button class="btn sm" id="srv-save" data-t="save">Save</button></div>
         </div>
+        <label class="item" id="totp-row"><span class="tile"><svg class="i"><use href="#i-shield"/></svg></span>
+          <span class="lbl" id="totp-l" data-t="totp.row">Two-step check for password logins</span>
+          <button type="button" class="info" data-help="h-totp" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button>
+          <input type="checkbox" class="switch" id="totp-sw" role="switch" aria-labelledby="totp-l"></label>
+        <div class="help in" id="h-totp" hidden><span data-t="totp.help">Logins with this computer's password also need the 6-digit code of an authenticator app on your phone. Paired devices are not asked. If you lose the phone, turn this off here.</span></div>
+        <p class="err in" id="totp-broken" hidden data-t="totp.st.broken">On, but its secret cannot be read: password logins are refused. Turn it off, then on again.</p>
       </div>
 
       <h3 class="gh" id="sg-gen" data-t="set.g.general">General</h3>
@@ -467,6 +473,28 @@
       <span class="field mt8"><span class="lbl-sm" data-t="un.pw2">Repeat</span><input id="pw-2" type="password" autocomplete="new-password"></span></span></label>
     <p class="err" id="pw-err"></p>
     <div class="acts"><button class="btn text" value="cancel" data-t="cancel">Cancel</button><button class="btn" value="ok" id="pw-ok" data-t="save">Save</button></div>
+  </form>
+</dialog>
+
+<!-- the two-step check of password logins: setting it up (Settings) -->
+<dialog id="dlg-totp" aria-labelledby="totp-title">
+  <form method="dialog" class="dlg" id="totp-form">
+    <h2 id="totp-title" data-t="totp.title">Turn on the two-step check</h2>
+    <p class="muted small" data-t="totp.scan">Scan this code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…), then type the 6-digit code it shows. Keep the code to yourself: it is not shown again.</p>
+    <canvas id="totp-qr" class="totp-qr" width="246" height="246" role="img" data-ta="totp.qr"></canvas>
+    <details class="totp-key"><summary data-t="totp.bykey">Cannot scan? Enter this key in the app</summary><code id="totp-secret" class="mono"></code></details>
+    <span class="field mt8"><span class="lbl-sm" id="totp-code-l" data-t="totp.code">Code from the app</span><input id="totp-code" class="mono big" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="9" spellcheck="false" aria-labelledby="totp-code-l"></span>
+    <p class="err" id="totp-err"></p>
+    <div class="acts"><button type="button" class="btn text" id="totp-cancel" data-t="cancel">Cancel</button><button class="btn" value="ok" id="totp-ok" data-t="totp.on">Turn on</button></div>
+  </form>
+</dialog>
+
+<!-- switching the two-step check off: asked first (Settings) -->
+<dialog id="dlg-totpoff" aria-labelledby="totpoff-title">
+  <form method="dialog" class="dlg">
+    <h2 id="totpoff-title" data-t="totp.offq">Turn off the two-step check?</h2>
+    <p class="muted small" data-t="totp.offwhy">Logins with this computer's password will need only the password again. The key in your authenticator app stops working; turning the check on again means scanning a new code.</p>
+    <div class="acts"><button class="btn text" value="cancel" data-t="cancel">Cancel</button><button class="btn danger" value="ok" id="totpoff-ok" data-t="totp.off">Turn off</button></div>
   </form>
 </dialog>
 

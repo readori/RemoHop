@@ -154,6 +154,7 @@ func (s *Server) routes() {
 		Version  string `json:"version"`
 		Count    int    `json:"count"`
 		Service  bool   `json:"service"`
+		Code     string `json:"code"`
 	}
 	post := func(path string, h func(r *http.Request, q req) (any, error)) {
 		s.Post(path, true, func(r *http.Request, b json.RawMessage) (any, error) {
@@ -165,6 +166,10 @@ func (s *Server) routes() {
 		})
 	}
 	post("/api/incoming", func(_ *http.Request, q req) (any, error) { return nil, a.SetIncoming(q.On) })
+	post("/api/totp/start", func(*http.Request, req) (any, error) { return a.StartTOTP() })
+	post("/api/totp/confirm", func(_ *http.Request, q req) (any, error) { return nil, a.ConfirmTOTP(q.Code) })
+	post("/api/totp/cancel", func(*http.Request, req) (any, error) { a.CancelTOTP(); return nil, nil })
+	post("/api/totp/off", func(*http.Request, req) (any, error) { return nil, a.DisableTOTP() })
 	post("/api/regenerate", func(*http.Request, req) (any, error) { return nil, a.Regenerate() })
 	post("/api/own-password", func(_ *http.Request, q req) (any, error) { return nil, a.SetOwnPassword(q.Password) })
 	post("/api/decide", func(_ *http.Request, q req) (any, error) {

@@ -55,6 +55,7 @@ type flakyDialer struct {
 	*dialer
 	fail  atomic.Int32 // dials to fail with a network error
 	deny  atomic.Bool  // fail with a refusal instead
+	totp  atomic.Bool  // fail as a host that asks for a two-step code
 	calls atomic.Int32
 }
 
@@ -62,6 +63,9 @@ func (f *flakyDialer) dial(ctx context.Context, req DialRequest) (*peer.Conn, er
 	f.calls.Add(1)
 	if f.deny.Load() {
 		return nil, &peer.RemoteError{Service: "login", Message: "the owner denied it"}
+	}
+	if f.totp.Load() {
+		return nil, &auth.Error{Code: auth.CodeTOTPRequired}
 	}
 	if f.fail.Load() > 0 {
 		f.fail.Add(-1)
@@ -167,6 +171,25 @@ func TestPersistentStopsOnRefusal(t *testing.T) {
 	c.waitState(key, stateConnected)
 }
 
+// A host that now asks for a two-step code: the reconnection, which has
+// nobody to type it, fails once and for good instead of logging in to the
+// host every few seconds.
+func TestPersistentStopsOnTOTP(t *testing.T) {
+	s, c, f, key := persistentEnv(t)
+	f.totp.Store(true)
+	s.DropSessionsForTest()
+	v := c.waitState(key, stateFailed)
+	if v.Error == nil || v.Error.Code != "totp_required" {
+		t.Fatalf("failed state %+v", v)
+	}
+	n := f.calls.Load()
+	s.ReconnectNow()
+	time.Sleep(300 * time.Millisecond)
+	if f.calls.Load() != n {
+		t.Fatal("a reconnection refused for want of a code is being retried")
+	}
+}
+
 func TestPersistentDisconnectEndsIt(t *testing.T) {
 	s, c, f, key := persistentEnv(t)
 	f.fail.Store(1000)
@@ -248,7 +271,7 @@ func TestReconnectPolicy(t *testing.T) {
 	if len(seen) < 10 {
 		t.Fatal("no jitter")
 	}
-	for _, code := range []auth.Code{auth.CodeWrongHost, auth.CodeBadVersion} {
+	for _, code := range []auth.Code{auth.CodeWrongHost, auth.CodeBadVersion, auth.CodeTOTPRequired, auth.CodeTOTPFailed} {
 		err := &auth.Error{Code: code}
 		if !permanent(err, classify(err)) {
 			t.Errorf("%s is retried forever", code)
@@ -386,5 +409,54 @@ func TestPersistentRestoresOpenSessions(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatalf("after disconnecting: %s", b)
 		}
+	}
+}
+
+// A session restored at start with a saved password, to a host that now
+// asks for a two-step code: the restore fails once, says why, and is not
+// tried again (as the phone apps' redial with a password does, which goes
+// through the same loop).
+func TestRestoreStopsOnTOTP(t *testing.T) {
+	testEnv(t)
+	dir := t.TempDir()
+	f := &flakyDialer{dialer: &dialer{t: t}}
+	var restores atomic.Int32
+	restore := func(target string) Redialer {
+		return func(ctx context.Context, notify func(string)) (*peer.Conn, error) {
+			restores.Add(1)
+			return nil, &auth.Error{Code: auth.CodeTOTPRequired}
+		}
+	}
+	cfg := Config{Dial: f.dial, Persistent: true, ConfigDir: dir, Restore: restore}
+	s1, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := s1.Start()
+	c := newLoopbackClient(t, s1)
+	c.newSession()
+	host := c.connect("host.test:21118", "hostpw")
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if b, _ := os.ReadFile(filepath.Join(dir, openSessionsFile)); strings.Contains(string(b), "host.test") {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the open session was not saved")
+		}
+	}
+	s1.Close()
+	<-done
+
+	s2 := startServer(t, cfg)
+	c2 := newLoopbackClient(t, s2)
+	c2.newSession()
+	v := c2.waitState(host, stateFailed)
+	if v.Error == nil || v.Error.Code != "totp_required" {
+		t.Fatalf("restored session: %+v", v)
+	}
+	s2.ReconnectNow()
+	time.Sleep(300 * time.Millisecond)
+	if n := restores.Load(); n != 1 {
+		t.Fatalf("%d restore attempts, want 1", n)
 	}
 }

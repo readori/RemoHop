@@ -26,6 +26,8 @@ import (
 //	C→H  hello   {v, cred: "password"|"token", token_id?, target?, msg_a}
 //	H→C  reply   {v, ok: true, msg_b, confirm}          (or ok: false, code, ...)
 //	C→H  finish  {confirm, alt?}
+//	H→C  totp    {v, ok: true, totp: true}          (only if the host needs a code)
+//	C→H  code    {code}                             (answer to totp)
 //	H→C  wait    {v, ok: true, wait: true}              (only if the host asks its owner)
 //	H→C  welcome {v, ok: true}                          (or ok: false, code: "denied")
 //
@@ -43,6 +45,15 @@ import (
 // the client in that case is the host's identity key, which the client must
 // already hold (pinned) and checks before it sends the hello. Both ends'
 // keys signed this TLS handshake, so nobody can sit in the middle.
+//
+// Two-step check. A host can ask password logins for a TOTP code as well
+// (docs/design/host-totp.md). It asks only after the client's confirm has
+// proven the password, and the client answers only after the host's confirm
+// has proven the host, so the code never reaches an impostor. A client says
+// in hello.totp that it knows this round; a host that needs a code refuses
+// a client that does not, at once and with CodeBadVersion and a detail,
+// which older clients show as they got it (anything else would leave them
+// waiting for a welcome).
 //
 // The welcome carries no secret. It exists so that the client knows the
 // host has received its confirmation before it does anything else with the
@@ -198,7 +209,24 @@ const (
 	CodeBusy Code = "busy"
 	// CodeProtocol: malformed or unexpected message.
 	CodeProtocol Code = "protocol"
+	// CodeTOTPFailed: the password was right but the two-step code was
+	// wrong or already used.
+	CodeTOTPFailed Code = "totp_failed"
+	// CodeTOTPRequired: the host asks for a two-step code and the client
+	// had nobody to ask for one.
+	CodeTOTPRequired Code = "totp_required"
 )
+
+// NeedsTOTPUpdate reports whether e is the refusal of a client that does
+// not know the two-step check (see totpOldClient).
+func NeedsTOTPUpdate(e *Error) bool {
+	return e != nil && e.Code == CodeBadVersion && e.Detail == totpOldClient
+}
+
+// totpOldClient is what a client that does not know the two-step check is
+// told, as the detail of a CodeBadVersion refusal (older clients print it).
+const totpOldClient = "this host asks for a 6-digit code from an authenticator app at login; " +
+	"update RemoHop to log in with its password (a paired device logs in without it)"
 
 // Error is a handshake failure with a machine-readable cause.
 type Error struct {
@@ -227,6 +255,10 @@ func (e *Error) Error() string {
 		return "the host has not authorised this machine's key"
 	case CodeDenied:
 		return "the connection was not approved at the host"
+	case CodeTOTPFailed:
+		return "wrong or already used code from the authenticator app"
+	case CodeTOTPRequired:
+		return "the host asks for a 6-digit code from an authenticator app at login"
 	}
 	if e.Detail != "" {
 		return "handshake failed: " + e.Detail
@@ -251,6 +283,8 @@ type hello struct {
 	// name`), shown at the host in approval prompts and status. It is a
 	// claim, not an identity: the client's key is what identifies it.
 	Name string `json:"name,omitempty"`
+	// TOTP says the client can answer the two-step code round.
+	TOTP bool   `json:"totp,omitempty"`
 	MsgA []byte `json:"msg_a"`
 }
 
@@ -267,6 +301,14 @@ type reply struct {
 	// Wait announces that the host is asking its owner; the welcome (or
 	// a refusal) follows.
 	Wait bool `json:"wait,omitempty"`
+	// TOTP asks the client for a two-step code (a totpAnswer).
+	TOTP bool `json:"totp,omitempty"`
+}
+
+// totpAnswer is the client's answer to a reply with TOTP set. An empty code
+// means that the client has nobody to ask.
+type totpAnswer struct {
+	Code string `json:"code"`
 }
 
 type altReply struct {
@@ -291,7 +333,8 @@ func (r *reply) failure() *Error {
 		e.RetryAfter = time.Duration(min(max(r.RetryAfterMS, 0), MaxRetryAfter.Milliseconds())) * time.Millisecond
 	case CodeBadVersion:
 		e.Detail = CleanText(r.Detail, maxDetailLen)
-	case CodeAuthFailed, CodeUnknownToken, CodeUnknownKey, CodeDenied, CodeNoPassword, CodeWrongHost, CodeBusy, CodeProtocol:
+	case CodeAuthFailed, CodeUnknownToken, CodeUnknownKey, CodeDenied, CodeNoPassword, CodeWrongHost, CodeBusy, CodeProtocol,
+		CodeTOTPFailed, CodeTOTPRequired:
 	default:
 		e.Code = CodeProtocol
 		e.Detail = "the host refused the login for a reason this version does not know"
@@ -362,6 +405,10 @@ func (h *hello) context(b Binding) (*cpace.ContextInfo, []byte) {
 	if h.Name != "" {
 		put([]byte(h.Name))
 	}
+	// h.TOTP is left out: a host from before the two-step check would
+	// not include it, and a new client could not log in there. Nobody can
+	// change it anyway: a man in the middle has a different exporter on
+	// each leg, and the confirmation fails whatever he relays.
 	ad := d.Sum(nil)
 	return cpace.NewContextInfo("client:"+EncodeKey(b.ClientKey), "host:"+EncodeKey(b.HostKey), ad), ad
 }
@@ -397,11 +444,19 @@ type ClientOptions struct {
 	// approve the connection. The answer can take a while: this is where
 	// the caller tells the user and extends its deadlines.
 	OnWait func()
+	// TOTP is called when the host asks for a two-step code, after it has
+	// proven that it knows the password. It returns the code the user
+	// typed; "" or an error means nobody can be asked, and the login ends
+	// with CodeTOTPRequired (or that error). Asking can take a while: this
+	// is where the caller extends its deadlines. Nil means nobody can be
+	// asked.
+	TOTP func() (string, error)
 }
 
 // ClientHandshakeWith is ClientHandshake with options.
 func ClientHandshakeWith(rw io.ReadWriter, b Binding, cred Credential, target string, opts ClientOptions) error {
-	h := hello{V: Version, Kind: cred.Kind, TokenID: cred.TokenID, Target: target, Name: CleanText(opts.Name, MaxTokenName)}
+	h := hello{V: Version, Kind: cred.Kind, TokenID: cred.TokenID, Target: target, Name: CleanText(opts.Name, MaxTokenName),
+		TOTP: cred.Kind == KindPassword}
 	var fin finish
 	if cred.Kind == KindKey {
 		if err := writeMsg(rw, h); err != nil {
@@ -461,6 +516,7 @@ func ClientHandshakeWith(rw io.ReadWriter, b Binding, cred Credential, target st
 	if err := writeMsg(rw, fin); err != nil {
 		return err
 	}
+	asked := false
 	for {
 		var welcome reply
 		if err := readMsg(rw, &welcome); err != nil {
@@ -468,6 +524,27 @@ func ClientHandshakeWith(rw io.ReadWriter, b Binding, cred Credential, target st
 		}
 		if !welcome.OK {
 			return welcome.failure()
+		}
+		if welcome.TOTP {
+			// Only after the password round, which proved the host, and
+			// only once.
+			if !h.TOTP || asked || welcome.Wait {
+				return &Error{Code: CodeProtocol, Detail: "unexpected request for a code"}
+			}
+			asked = true
+			var code string
+			var err error
+			if opts.TOTP != nil {
+				code, err = opts.TOTP()
+			}
+			code = NormalizeTOTPCode(code)
+			if werr := writeMsg(rw, totpAnswer{Code: code}); werr != nil && err == nil {
+				return werr
+			}
+			if err != nil {
+				return err
+			}
+			continue
 		}
 		if !welcome.Wait {
 			return nil
@@ -502,6 +579,14 @@ type Server struct {
 	Limiter *Limiter
 	// HostID returns the 9-digit ID this host currently holds, or "".
 	HostID func() string
+	// TOTP, if set and Required, makes password logins give a two-step
+	// code as well (docs/design/host-totp.md). Check is called with what
+	// the client typed and spends a code it accepts.
+	TOTP TOTPVerifier
+	// TOTPWait bounds how long the host waits for a code to be typed;
+	// zero means DefaultTOTPWait. It is set as the deadline of rw when rw
+	// has a SetDeadline method.
+	TOTPWait time.Duration
 	// ScopedKey, if set, is asked about a key login whose key Tokens does
 	// not list. It may admit the key for a limited scope (for example
 	// "net": the mesh network only) under a display name; the host
@@ -510,6 +595,17 @@ type Server struct {
 
 	limiterOnce sync.Once
 }
+
+// TOTPVerifier is the host's two-step check; *TOTPStore is one.
+type TOTPVerifier interface {
+	// Required reports whether password logins need a code now.
+	Required() bool
+	// Check reports whether code is right, and spends it if so.
+	Check(code string) bool
+}
+
+// DefaultTOTPWait is how long a host waits for a person to type a code.
+const DefaultTOTPWait = 3 * time.Minute
 
 // Result describes a successfully authenticated client.
 type Result struct {
@@ -533,6 +629,8 @@ type Result struct {
 	// Grant is the grant the token redeems (internal/grant); empty for
 	// full access.
 	Grant string
+	// TOTP is true when the login gave a correct two-step code.
+	TOTP bool
 }
 
 // Approver is called by Complete once the client has proven its credential
@@ -633,7 +731,7 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 	res := &Result{Kind: h.Kind, ClientKey: b.ClientKey, ClientName: CleanText(h.Name, MaxTokenName)}
 	var secret, altSecret string
 	var attempt *Attempt
-	bind := false
+	bind, needTOTP := false, false
 	switch h.Kind {
 	case KindKey:
 		// No shared secret: the TLS handshake proved the client holds
@@ -682,6 +780,10 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 		}
 		if altSecret == secret {
 			altSecret = ""
+		}
+		if needTOTP = s.TOTP != nil && s.TOTP.Required(); needTOTP && !h.TOTP {
+			// Before any guess is taken: this client could not finish.
+			return reject(&Error{Code: CodeBadVersion, Detail: totpOldClient})
 		}
 		var err error
 		if attempt, err = s.limiter().Begin(ctx, src); err != nil {
@@ -743,6 +845,17 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 	if !hmac.Equal(fin.Confirm, confirmTag(key, "client", ad, h.MsgA, msgB)) {
 		return nil, &Error{Code: CodeAuthFailed}
 	}
+	if needTOTP {
+		// The attempt stays counted as failed until the code is right
+		// too: a wrong code is a failed guess like a wrong password.
+		if err := s.askTOTP(rw, attempt); err != nil {
+			if e, ok := errors.AsType[*Error](err); ok {
+				Reject(rw, e)
+			}
+			return nil, err
+		}
+		res.TOTP = true
+	}
 	if attempt != nil {
 		attempt.Success()
 	}
@@ -755,6 +868,46 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 		}
 	}
 	return s.welcome(rw, res, approve)
+}
+
+// askTOTP asks a client whose password checked out for its two-step code
+// and checks it. A client with nobody to ask ends attempt without counting
+// it either way: it proved the password and made no guess at the code.
+func (s *Server) askTOTP(rw io.ReadWriter, attempt *Attempt) error {
+	if d, ok := rw.(interface{ SetDeadline(time.Time) error }); ok {
+		wait := s.TOTPWait
+		if wait <= 0 {
+			wait = DefaultTOTPWait
+		}
+		d.SetDeadline(time.Now().Add(wait))
+	}
+	if err := writeMsg(rw, reply{V: Version, OK: true, TOTP: true}); err != nil {
+		return err
+	}
+	var ans totpAnswer
+	if err := readMsg(rw, &ans); err != nil {
+		// Hung up while asked (the person cancelled, or the wait ran
+		// out): no code was tried, so nothing is counted either way,
+		// as for a client with nobody to ask. A malformed answer is
+		// the client's fault and counts as a wrong code.
+		if _, malformed := errors.AsType[*Error](err); malformed {
+			return &Error{Code: CodeTOTPFailed, Detail: "malformed code message"}
+		}
+		if attempt != nil {
+			attempt.Abandon()
+		}
+		return &Error{Code: CodeTOTPRequired, Detail: "no code"}
+	}
+	if ans.Code == "" {
+		if attempt != nil {
+			attempt.Abandon()
+		}
+		return &Error{Code: CodeTOTPRequired}
+	}
+	if !s.TOTP.Check(ans.Code) {
+		return &Error{Code: CodeTOTPFailed}
+	}
+	return nil
 }
 
 // welcome ends a login whose credential checked out: ask the owner if the

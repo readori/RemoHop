@@ -126,6 +126,17 @@
       'upd.svc.ok': 'The unattended-access service runs this version now', 'err.auto_blocked': 'This copy cannot install updates by itself.',
       'h.closeq': 'Disconnect from {t}?', 'h.popout': 'Open in a window', 'h.close': 'Disconnect and close',
       'err.no_server': 'Enter the server address.', 'err.bad_server': 'That is not a server address (like signal.example.com:21116).',
+      'totp.row': 'Two-step check for password logins', 'totp.st.broken': 'On, but its secret cannot be read: password logins are refused. Turn it off, then on again.',
+      'totp.help': 'Logins with this computer\'s password also need the 6-digit code of an authenticator app on your phone. Paired devices are not asked. If you lose the phone, turn this off here.',
+      'totp.title': 'Turn on the two-step check',
+      'totp.scan': 'Scan this code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…), then type the 6-digit code it shows. Keep the code to yourself: it is not shown again.',
+      'totp.qr': 'QR code for the authenticator app', 'totp.bykey': 'Cannot scan? Enter this key in the app', 'totp.code': 'Code from the app',
+      'totp.on': 'Turn on', 'totp.bad': 'A code is 6 digits.', 'totp.ond': 'Two-step check on', 'totp.offd': 'Two-step check off',
+      'err.totp_bad_code': 'That code is not right. Check that the phone\'s clock is right, and type the code the app shows now.',
+      'err.totp_no_setup': 'The setup has expired. Start again.',
+      'err.totp_already_on': 'The two-step check is already on. To set up a new phone, turn it off first.',
+      'totp.offq': 'Turn off the two-step check?', 'totp.off': 'Turn off',
+      'totp.offwhy': 'Logins with this computer\'s password will need only the password again. The key in your authenticator app stops working; turning the check on again means scanning a new code.',
       'err.weak_password': 'Use at least 12 characters with three of: lower case, upper case, digits, symbols.', 'err.weak_own_password': 'Use at least 8 characters, with at least two of: letters, digits, other characters.', 'in.show': 'Show', 'in.hide': 'Hide',
       'err.elevation_cancelled': 'The administrator prompt was cancelled.', 'err.bad_target': 'That is not an ID or an address.',
       'err.wake_name': 'Give this computer a short name first.', 'err.bad_mac': 'That is not a MAC address.',
@@ -247,6 +258,17 @@
       'upd.svc.ok': '无人值守访问服务已是这个版本', 'err.auto_blocked': '这个版本无法自动安装更新。',
       'h.closeq': '断开与 {t} 的连接？', 'h.popout': '在新窗口中打开', 'h.close': '断开并关闭',
       'err.no_server': '请输入服务器地址。', 'err.bad_server': '这不是服务器地址（例如 signal.example.com:21116）。',
+      'totp.row': '密码登录的两步验证', 'totp.st.broken': '已开启，但无法读取其密钥：密码登录都会被拒绝。请先关闭再重新开启。',
+      'totp.help': '用这台电脑的密码登录时，还需要输入手机上身份验证器应用的 6 位验证码。已配对的设备不受影响。手机丢失时，在这里关闭即可。',
+      'totp.title': '开启两步验证',
+      'totp.scan': '用身份验证器应用（Google Authenticator、Microsoft Authenticator、1Password 等）扫描此二维码，然后输入它显示的 6 位验证码。请勿让他人看到此二维码：它不会再次显示。',
+      'totp.qr': '身份验证器应用的二维码', 'totp.bykey': '无法扫描？在应用中输入此密钥', 'totp.code': '应用中的验证码',
+      'totp.on': '开启', 'totp.bad': '验证码是 6 位数字。', 'totp.ond': '两步验证已开启', 'totp.offd': '两步验证已关闭',
+      'err.totp_bad_code': '验证码不正确。请确认手机时间准确，并输入应用当前显示的验证码。',
+      'err.totp_no_setup': '设置已过期，请重新开始。',
+      'err.totp_already_on': '两步验证已经开启。要设置新手机，请先关闭它。',
+      'totp.offq': '关闭两步验证？', 'totp.off': '关闭',
+      'totp.offwhy': '用这台电脑的密码登录时将只需要密码。身份验证器应用中的密钥将失效；重新开启时需要扫描新的二维码。',
       'err.weak_password': '至少 12 个字符，并包含小写、大写、数字、符号中的三种。', 'err.weak_own_password': '至少 8 位，且包含字母、数字、其他字符中的两种。', 'in.show': '显示', 'in.hide': '隐藏',
       'err.elevation_cancelled': '管理员授权已取消。', 'err.bad_target': '这不是 ID 或地址。',
       'err.wake_name': '请先给这台电脑起个短名称。', 'err.bad_mac': '这不是 MAC 地址。',
@@ -1552,7 +1574,63 @@
     $('autostart').checked = s.autostart.on;
     $('about').textContent = t('about', {v: s.version, e: s.ui.native ? s.ui.engine : t('browser')});
     renderUpdate(s.update);
+    renderTOTP(s);
   }
+
+  // ---- the two-step check of password logins ----
+  // On shows a QR code made by the app and turns on only once a code from
+  // the phone is right; the secret is in the dialog only while it is open.
+  function renderTOTP(s) {
+    const st = (s.incoming && s.incoming.totp) || 'off';
+    if (!$('dlg-totp').open) $('totp-sw').checked = st !== 'off';
+    $('totp-broken').hidden = st !== 'broken';
+  }
+  function drawQR(c, rows) {
+    const n = rows.length, total = n + 8, scale = Math.max(1, Math.floor(246 / total));
+    c.width = c.height = total * scale;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#000';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (rows[y][x] === '1') g.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
+  }
+  $('totp-sw').addEventListener('change', async ev => {
+    if (!ev.target.checked) {
+      // Asked first: it removes the protection, and the key in the app.
+      ev.target.checked = true;
+      const d = $('dlg-totpoff'); d.returnValue = ''; d.showModal();
+      return;
+    }
+    ev.target.checked = false; // on once a code from the app is right
+    try {
+      const s = await api('totp/start');
+      drawQR($('totp-qr'), s.qr);
+      $('totp-secret').textContent = s.secret;
+      $('totp-code').value = ''; $('totp-err').textContent = '';
+      $('dlg-totp').returnValue = '';
+      $('dlg-totp').showModal(); $('totp-code').focus();
+    } catch (e) { snack(errText(e)); }
+  });
+  $('dlg-totpoff').addEventListener('close', async () => {
+    if ($('dlg-totpoff').returnValue !== 'ok') return;
+    try { await api('totp/off'); $('totp-sw').checked = false; snack(t('totp.offd')); } catch (e) { snack(errText(e)); }
+  });
+  $('totp-cancel').addEventListener('click', () => $('dlg-totp').close('cancel'));
+  $('totp-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const code = $('totp-code').value.replace(/[\s-]/g, '');
+    if (!/^[0-9]{6}$/.test(code)) { $('totp-err').textContent = t('totp.bad'); $('totp-code').focus(); return; }
+    $('totp-ok').disabled = true;
+    try { await api('totp/confirm', {code}); $('dlg-totp').close('ok'); snack(t('totp.ond')); }
+    catch (e) { $('totp-err').textContent = errText(e); $('totp-code').select(); }
+    finally { $('totp-ok').disabled = false; }
+  });
+  $('dlg-totp').addEventListener('close', () => {
+    // The secret leaves the page with the dialog.
+    const c = $('totp-qr'); c.getContext('2d').clearRect(0, 0, c.width, c.height);
+    $('totp-secret').textContent = ''; $('totp-code').value = '';
+    if ($('dlg-totp').returnValue !== 'ok') api('totp/cancel').catch(() => {});
+    if (S) renderTOTP(S);
+  });
 
   // ---- updates ----
   let svcDismissed = false; // the service notice, put away for this run

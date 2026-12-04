@@ -71,9 +71,13 @@ func init() {
 	}
 }
 
+// authTimeout bounds each step of the login handshake that waits on the
+// host (the person's own waits, for a code or for approval, have theirs);
+// a variable so that tests can shorten it.
+var authTimeout = 15 * time.Second
+
 const (
 	signalTimeout = 10 * time.Second
-	authTimeout   = 15 * time.Second
 	// maxPrompts is how many times an interactive user may mistype.
 	maxPrompts = 3
 	// approvalWait is how long a login waits once the host has said it is
@@ -116,6 +120,15 @@ type Options struct {
 	// works. Nil means never ask: the dial fails with an explanation
 	// instead, which is what non-interactive callers want.
 	Prompt func(ctx context.Context, req PromptRequest) (string, error)
+	// TOTP asks a human for the code of the host's two-step check, when a
+	// host asks for one after the password (docs/design/host-totp.md).
+	// Nil means the prompt set with WithTOTPPrompt on the dial's context,
+	// if any; with neither, such a host refuses the login
+	// (auth.CodeTOTPRequired).
+	TOTP func(ctx context.Context, req TOTPRequest) (string, error)
+	// TOTPCode is a code given up front (--totp); it is sent only if the
+	// host asks, and only once. Then TOTP is asked, if the code was wrong.
+	TOTPCode string
 	// Notify, if set, receives one-line notices about a dial in progress
 	// that a person would want to see ("waiting for approval on the
 	// host", "connected through a relay").
@@ -147,6 +160,36 @@ type Options struct {
 	PacketConn net.PacketConn
 	Listen     func() (net.PacketConn, error)
 	Locals     func() []netip.Addr
+}
+
+// TOTPRequest describes a prompt for a two-step code.
+type TOTPRequest struct {
+	Target string // the host as the user named it
+	// Attempt counts the codes asked for during this dial, from 1; Reason
+	// says why the previous one did not work.
+	Attempt int
+	Reason  string
+}
+
+type totpPromptKey struct{}
+
+// WithTOTPPrompt returns a context whose dials ask prompt for two-step
+// codes, when their Options have no TOTP of their own. It lets a caller
+// that does not build the Options itself (the web console, under the
+// gateways of the phone apps) still answer a host that asks.
+func WithTOTPPrompt(ctx context.Context, prompt func(ctx context.Context, req TOTPRequest) (string, error)) context.Context {
+	return context.WithValue(ctx, totpPromptKey{}, prompt)
+}
+
+// TOTPPromptFrom returns the prompt WithTOTPPrompt put on ctx, or nil: for
+// a dial seam that stands in for Dial (tests) and must answer the same way.
+func TOTPPromptFrom(ctx context.Context) func(context.Context, TOTPRequest) (string, error) {
+	return totpPromptOf(ctx)
+}
+
+func totpPromptOf(ctx context.Context) func(context.Context, TOTPRequest) (string, error) {
+	p, _ := ctx.Value(totpPromptKey{}).(func(context.Context, TOTPRequest) (string, error))
+	return p
 }
 
 // Path says how the session's packets travel.
@@ -287,6 +330,11 @@ func explain(err error, format string, args ...any) error {
 	return &explained{msg: fmt.Sprintf(format, args...), err: err}
 }
 
+// ErrBadTOTPCode is returned for a two-step code that is not 6 digits:
+// given up front (Options.TOTPCode, --totp), or typed at the prompt until
+// it gave up. Nothing was sent to the host for it.
+var ErrBadTOTPCode = errors.New("a code from the authenticator app is 6 digits, like 123 456")
+
 // ErrNoCredential is returned when Dial has no password, no saved pairing
 // and no way to ask.
 var ErrNoCredential = errors.New("no credential for this host")
@@ -329,6 +377,13 @@ type dialer struct {
 	// still on their way.
 	connectStart time.Time
 	send         func(context.Context, *signal.Client, signal.Outcome) error
+
+	// totpAsked counts the two-step codes asked for during this dial;
+	// usedTOTPCode is set once Options.TOTPCode has been sent, and
+	// totpReason says why the last code did not work.
+	totpAsked    int
+	usedTOTPCode bool
+	totpReason   string
 
 	// hints are the hint files being written (remember).
 	hints     sync.WaitGroup
@@ -422,6 +477,15 @@ func (d *dialer) mayRetryPunch(local, remote nat.Type) bool {
 }
 
 func newDialer(opts Options) (*dialer, error) {
+	if opts.TOTPCode != "" {
+		code := auth.NormalizeTOTPCode(opts.TOTPCode)
+		if code == "" {
+			// Said now, not after a login that could only end in
+			// "pass --totp CODE".
+			return nil, fmt.Errorf("--totp: %w", ErrBadTOTPCode)
+		}
+		opts.TOTPCode = code
+	}
 	d := &dialer{opts: opts, log: opts.Logger, dir: opts.Dir, send: sendOutcome}
 	if d.log == nil {
 		d.log = slog.Default()
@@ -768,6 +832,14 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 			creds.reason = "the host does not accept this machine's key"
 		case prompted && code == auth.CodeAuthFailed:
 			creds.reason = "wrong password"
+		case code == auth.CodeTOTPFailed && d.canAskTOTP(ctx):
+			// The password was right: ask for a new code and log in
+			// with the same password again.
+			d.totpReason = "that code was wrong or already used; wait for the next one"
+			if q, err = d.redial(ctx, sock, t, &rt); err != nil {
+				return nil, err
+			}
+			continue
 		case code == auth.CodeBusy && busy < maxBusyRetries:
 			// The host had no room for this login just now (other
 			// logins in progress, or it shed connections under load).
@@ -1424,6 +1496,15 @@ func (d *dialer) login(ctx context.Context, q *quic.Conn, t *target, cred auth.C
 	hopts := auth.ClientOptions{Name: name, OnWait: func() {
 		st.SetDeadline(time.Now().Add(approvalWait))
 		d.notify(waitingNote(name, d.identity))
+	}, TOTP: func() (string, error) {
+		// The host has proven it knows the password: it asks for the
+		// code and waits while the person types it.
+		st.SetDeadline(time.Now().Add(auth.DefaultTOTPWait))
+		// Once the code is typed, the host has authTimeout from then to
+		// answer: time.Now() in a closure, evaluated on return (a plain
+		// deferred call would take it now, before the person typed).
+		defer func() { st.SetDeadline(time.Now().Add(authTimeout)) }()
+		return d.totpCode(ctx, t)
 	}}
 	if err := auth.ClientHandshakeWith(st, binding, cred, t.id, hopts); err != nil {
 		if ctx.Err() != nil {
@@ -1531,10 +1612,49 @@ func (d *dialer) dropPassword(t *target) {
 	}
 }
 
+// totpCode is the answer to a host that asks for a two-step code: the code
+// given up front, else what the prompt returns; "" when there is nobody to
+// ask.
+func (d *dialer) totpCode(ctx context.Context, t *target) (string, error) {
+	if d.opts.TOTPCode != "" && !d.usedTOTPCode {
+		d.usedTOTPCode = true
+		return d.opts.TOTPCode, nil
+	}
+	prompt := d.opts.TOTP
+	if prompt == nil {
+		prompt = totpPromptOf(ctx)
+	}
+	typos := 0
+	for prompt != nil && d.totpAsked < maxPrompts {
+		d.totpAsked++
+		code, err := prompt(ctx, TOTPRequest{Target: t.display, Attempt: d.totpAsked, Reason: d.totpReason})
+		if err != nil || code == "" || auth.NormalizeTOTPCode(code) != "" {
+			return code, err
+		}
+		// A typo is not worth a guess at the host: ask again.
+		typos++
+		d.totpReason = "a code is 6 digits"
+	}
+	if typos > 0 {
+		return "", ErrBadTOTPCode
+	}
+	return "", nil
+}
+
+// canAskTOTP reports whether another code could be asked for.
+func (d *dialer) canAskTOTP(ctx context.Context) bool {
+	return (d.opts.TOTP != nil || totpPromptOf(ctx) != nil) && d.totpAsked < maxPrompts
+}
+
 // loginError words a final login failure for the user.
 func (d *dialer) loginError(t *target, cred auth.Credential, err error) error {
 	if errors.Is(err, ErrHostKeyChanged) {
 		return err
+	}
+	if errors.Is(err, context.Canceled) {
+		// Ctrl+C at a prompt, or the caller gave up: plain words, not
+		// "context canceled".
+		return explain(err, "login to %s canceled", t.display)
 	}
 	switch auth.CodeOf(err) {
 	case auth.CodeAuthFailed:
@@ -1563,6 +1683,13 @@ func (d *dialer) loginError(t *target, cred auth.Credential, err error) error {
 	case auth.CodeUnknownToken:
 		return explain(err, "login to %s failed: the host no longer accepts the saved pairing; "+
 			"connect with the password and run `remohop %s pair` again", t.display, t.canonical)
+	case auth.CodeTOTPFailed:
+		return explain(err, "login to %s failed: the password was right, but the code from the authenticator app "+
+			"was wrong or already used (each code works once; check the phone's clock)", t.display)
+	case auth.CodeTOTPRequired:
+		return explain(err, "login to %s needs a 6-digit code from the authenticator app after the password: "+
+			"pass --totp CODE (or REMOHOP_TOTP), or run the command in a terminal to be asked; "+
+			"a paired device logs in without one (`remohop %s pair`)", t.display, t.canonical)
 	}
 	return fmt.Errorf("login to %s failed: %w", t.display, err)
 }

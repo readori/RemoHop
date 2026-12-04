@@ -114,3 +114,21 @@ func ReadFile(path string) ([]byte, error) {
 // described at replaceFile; use it to rotate or replace files that other
 // remohop processes may be reading.
 func Rename(oldpath, newpath string) error { return replaceFile(oldpath, newpath) }
+
+// Remove is os.Remove made tolerant of the transient sharing violations
+// described at replaceFile: on Windows a file that another remohop process
+// is reading at this instant cannot be deleted for a moment. A file that
+// does not exist is reported at once.
+func Remove(path string) error {
+	err := os.Remove(path)
+	if err == nil || runtime.GOOS != "windows" || errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	for wait := 5 * time.Millisecond; wait < time.Second; wait *= 2 {
+		time.Sleep(wait)
+		if err = os.Remove(path); err == nil || errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return err
+}

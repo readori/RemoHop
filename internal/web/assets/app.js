@@ -681,13 +681,17 @@
 
   // endBanner says that session c is over, and why.
   function endBanner(c, why) {
-    if (c.error && c.error.code === 'host_disconnected') banner('sess.hostended', {target: c.target}, true, c.key);
+    const code = c.error && c.error.code;
+    if (code === 'host_disconnected') banner('sess.hostended', {target: c.target}, true, c.key);
+    // A reconnection stopped by the host's two-step check: one sentence
+    // that says what to do, not the reason plus "connect again" twice.
+    else if (code === 'totp_required' || code === 'totp_failed') banner('sess.lost.totp', {target: c.target}, true, c.key);
     else banner('sess.lost', {target: c.target, msg: why === undefined ? (c.error ? endVar(c.error) : '') : why}, true, c.key);
   }
   // Banners that say a session ended: a new connection attempt is newer
   // news, and how it ends shows under the form (a refusal was hidden
   // behind "the other side disconnected"; phone test).
-  const endNotices = new Set(['sess.bgended', 'sess.ended', 'sess.hostended', 'sess.lost']);
+  const endNotices = new Set(['sess.bgended', 'sess.ended', 'sess.hostended', 'sess.lost', 'sess.lost.totp']);
 
   // ---- connecting ----
   let attemptId = null, polling = false;
@@ -783,7 +787,49 @@
   $('cancelconn').addEventListener('click', async () => {
     if (attemptId) { try { await SD.api('DELETE', 'connect/' + attemptId); } catch (e) { /* ignore */ } }
   });
+  // ---- two-step code ----
+  // A host with the two-step check asks for the code from an authenticator
+  // app after the password: the attempt waits in totp_required, and the
+  // form under the connect form sends the code. The code is not kept.
+  let totpFor = 0; // which ask of the attempt the form was opened for
+  function askCode(t) {
+    const n = (t && t.n) || 1;
+    // The host refused the last code and the dial asks for the next one.
+    I.say($('connstatus'), t && t.retry ? 'connect.totp.retry' : 'connect.totp.wait');
+    if (!$('totpform').hidden && totpFor === n) return;
+    totpFor = n;
+    $('totpform').hidden = false;
+    $('totpbtn').disabled = false;
+    $('totpcode').value = '';
+    I.plain($('connerr'), '');
+    $('totpcode').focus();
+  }
+  function hideCode() {
+    totpFor = 0;
+    $('totpform').hidden = true;
+    $('totpcode').value = '';
+  }
+  $('totpform').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (!attemptId) return;
+    const code = $('totpcode').value.replace(/[\s-]/g, '');
+    if (!/^[0-9]{6}$/.test(code)) { I.say($('connerr'), 'connect.totp.bad'); $('totpcode').focus(); return; }
+    I.plain($('connerr'), '');
+    $('totpbtn').disabled = true;
+    try {
+      await SD.json('POST', 'connect/' + attemptId + '/totp', {code});
+      $('totpform').hidden = true;
+      $('totpcode').value = '';
+      I.say($('connstatus'), 'connect.connecting');
+    } catch (e) {
+      $('totpbtn').disabled = false;
+      // not_waiting: the attempt moved on (cancelled, timed out); the poll says how.
+      if (e && e.code !== 'not_waiting') showConnErr(e);
+    }
+  });
+
   function endAttempt() {
+    hideCode();
     attemptId = null; polling = false;
     $('connectbtn').disabled = false; $('cancelconn').hidden = true; I.say($('connstatus'), null);
   }
@@ -813,6 +859,8 @@
     while (attemptId && polling) {
       let j;
       try { j = await SD.json('GET', 'connect/' + attemptId); } catch (e) { endAttempt(); showConnErr(e); return; }
+      if (j.state === 'totp_required') askCode(j.totp);
+      else if (!$('totpform').hidden) hideCode();
       if (j.state === 'waiting_approval') I.say($('connstatus'), 'connect.waiting');
       else if (j.state === 'dialing') {
         if (j.notices && j.notices.length) I.say($('connstatus'), 'connect.dialing', {notice: j.notices[j.notices.length - 1]});
