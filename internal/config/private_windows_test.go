@@ -505,3 +505,16 @@ func TestReparseBelow(t *testing.T) {
 		t.Errorf("resolvePath(%s) = %s, want %s", link, got, want)
 	}
 }
+
+// A short (8.3) name in the existing part of a path is expanded; a part
+// that does not exist yet is kept.
+func TestLongPath(t *testing.T) {
+	dir := t.TempDir() // %TEMP% has a short name on some machines (the CI runner's)
+	want := filepath.Join(longPath(dir), "missing", "x")
+	if got := longPath(filepath.Join(dir, "missing", "x")); !strings.EqualFold(got, want) {
+		t.Errorf("longPath = %s, want %s", got, want)
+	}
+	if got := longPath(""); got != "" {
+		t.Errorf("longPath(\"\") = %q", got)
+	}
+}

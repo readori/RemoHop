@@ -150,19 +150,26 @@ func resolvePath(path string) string {
 	return o.final
 }
 
-// longPath is path with no short (8.3) names in it, or path itself if
-// that cannot be had (it does not exist, say).
+// longPath is path with no short (8.3) names in it, as far as it exists:
+// a part that does not exist is kept as it is.
 func longPath(path string) string {
+	if path == "" {
+		return path
+	}
 	p, err := windows.UTF16PtrFromString(path)
-	if err != nil || path == "" {
+	if err != nil {
 		return path
 	}
 	buf := make([]uint16, windows.MAX_PATH)
 	n, err := windows.GetLongPathName(p, &buf[0], uint32(len(buf)))
-	if err != nil || n == 0 || int(n) >= len(buf) {
+	if err == nil && n > 0 && int(n) < len(buf) {
+		return windows.UTF16ToString(buf[:n])
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
 		return path
 	}
-	return windows.UTF16ToString(buf[:n])
+	return filepath.Join(longPath(parent), filepath.Base(path))
 }
 
 // reparseBelow reports whether path, or a directory above it inside
