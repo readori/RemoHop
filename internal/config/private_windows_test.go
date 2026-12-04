@@ -4,6 +4,7 @@ package config
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -156,7 +157,7 @@ func TestMakePrivateOwnDir(t *testing.T) {
 		t.Error("a subdirectory did not inherit the user's full access")
 	}
 	// Set again, a list already right is left alone.
-	if !hasPrivateACL(dir, want, user) {
+	if !hasPrivateACLAt(t, dir, want, user) {
 		t.Error("hasPrivateACL is false for the list MakePrivate set")
 	}
 	if err := MakePrivate(dir); err != nil {
@@ -173,7 +174,7 @@ func TestMakePrivateRepairsLockedDir(t *testing.T) {
 	dir := ownTempDir(t)
 	system, admins := wellKnown(t, windows.WinLocalSystemSid), wellKnown(t, windows.WinBuiltinAdministratorsSid)
 	setACL(t, dir, fileAllAccess, system, admins)
-	if hasPrivateACL(dir, []*windows.SID{currentUser(t), system, admins}, nil) {
+	if hasPrivateACLAt(t, dir, []*windows.SID{currentUser(t), system, admins}, nil) {
 		t.Fatal("a list without the user passes for the private one")
 	}
 	if err := MakePrivate(dir); err != nil {
@@ -200,7 +201,7 @@ func TestMakePrivateUpgradesGenericList(t *testing.T) {
 	if err := MakePrivate(dir); err != nil {
 		t.Fatal(err)
 	}
-	if !hasPrivateACL(dir, []*windows.SID{user, system, admins}, user) {
+	if !hasPrivateACLAt(t, dir, []*windows.SID{user, system, admins}, user) {
 		_, aces := aclOf(t, dir)
 		t.Errorf("not upgraded: %+v", aces)
 	}
@@ -247,9 +248,33 @@ func TestMakePrivateMachineDirElevated(t *testing.T) {
 
 // isOwn reports whether privateSIDs counts dir as the user's own.
 func isOwn(dir string) bool {
-	token := windows.GetCurrentProcessToken()
-	profile, _ := token.GetUserProfileDirectory()
-	return ownDir(dir, token.IsElevated(), profile, envUserDirs(), machineDirs())
+	obj, err := openObject(dir)
+	if err != nil {
+		return false
+	}
+	defer obj.close()
+	_, own, err := privateSIDs(obj)
+	return err == nil && own
+}
+
+func privateSIDsOf(t *testing.T, dir string) ([]*windows.SID, bool, error) {
+	t.Helper()
+	obj, err := openObject(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer obj.close()
+	return privateSIDs(obj)
+}
+
+func hasPrivateACLAt(t *testing.T, dir string, sids []*windows.SID, owner *windows.SID) bool {
+	t.Helper()
+	obj, err := openObject(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer obj.close()
+	return hasPrivateACL(obj.h, sids, owner)
 }
 
 func TestOwnDir(t *testing.T) {
@@ -321,7 +346,7 @@ func TestMakePrivateElevatedSpoofedAppData(t *testing.T) {
 	t.Setenv("APPDATA", base)
 	t.Setenv("LOCALAPPDATA", base)
 	t.Setenv("USERPROFILE", base)
-	sids, own, err := privateSIDs(dir)
+	sids, own, err := privateSIDsOf(t, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,5 +377,131 @@ func TestAccessReport(t *testing.T) {
 		if !strings.Contains(r, s) {
 			t.Errorf("AccessReport = %q, missing %q", r, s)
 		}
+	}
+}
+
+// machineTarget is a new directory under %ProgramData%, private to
+// SYSTEM and Administrators as the service's state is, for an elevated
+// test; with its owner.
+func machineTarget(t *testing.T) (string, *windows.SID) {
+	t.Helper()
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("needs an elevated process")
+	}
+	base := os.Getenv("ProgramData")
+	if base == "" {
+		t.Skip("no %ProgramData%")
+	}
+	dir, err := os.MkdirTemp(base, "remohop-junction-test-")
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	if err := MakePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	sd, aces := aclOf(t, dir)
+	if len(aces) != 2 {
+		t.Fatalf("the machine directory is not SYSTEM and Administrators only: %s", sd)
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, owner
+}
+
+// junction makes link a directory junction to target (mklink /J needs no
+// privilege: any program of the user's can make one in the profile), and
+// removes it at the end of the test, before what it points at.
+func junction(t *testing.T, link, target string) {
+	t.Helper()
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+		t.Fatalf("mklink /J: %v: %s", err, out)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(link); err != nil { // the junction, not its target
+			t.Errorf("removing the junction %s: %v", link, err)
+		}
+	})
+}
+
+// checkUntouched fails if dir lets the user in or changed owner.
+func checkUntouched(t *testing.T, dir string, owner *windows.SID) {
+	t.Helper()
+	sd, aces := aclOf(t, dir)
+	user := currentUser(t)
+	for _, a := range aces {
+		if a.SID != nil && a.SID.Equals(user) {
+			t.Errorf("the user is in %s: %s", dir, sd)
+		}
+	}
+	if o, _, err := sd.Owner(); err != nil || !o.Equals(owner) {
+		t.Errorf("the owner of %s is %v (%v), was %s", dir, o, err, owner)
+	}
+}
+
+// A junction in the user's profile that points at a machine-wide
+// directory (made by a program running without elevation, waiting for an
+// elevated step to make "its" directory private) does not hand that
+// directory to the user.
+func TestMakePrivateJunctionToMachineDir(t *testing.T) {
+	target, owner := machineTarget(t)
+	link := filepath.Join(ownTempDir(t), "remohop")
+	junction(t, link, target)
+	if isOwn(link) {
+		t.Error("a junction to %ProgramData% counts as own")
+	}
+	if err := MakePrivate(link); err != nil {
+		t.Fatal(err)
+	}
+	checkUntouched(t, target, owner)
+}
+
+// The same with the junction a level up: profile\junction\RemoHop.
+func TestMakePrivateParentJunctionToMachineDir(t *testing.T) {
+	target, owner := machineTarget(t)
+	sub := filepath.Join(target, "RemoHop")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := MakePrivate(sub); err != nil {
+		t.Fatal(err)
+	}
+	subOwner := owner
+	if sd, _ := aclOf(t, sub); sd != nil {
+		subOwner, _, _ = sd.Owner()
+	}
+	link := filepath.Join(ownTempDir(t), "AppData")
+	junction(t, link, target)
+	dir := filepath.Join(link, "RemoHop")
+	if isOwn(dir) {
+		t.Error("a directory behind a junction to %ProgramData% counts as own")
+	}
+	if err := MakePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	checkUntouched(t, sub, subOwner)
+	checkUntouched(t, target, owner)
+}
+
+// A junction inside the profile that points elsewhere in the profile is
+// still not trusted by an elevated run: the user could repoint it.
+func TestReparseBelow(t *testing.T) {
+	root := ownTempDir(t)
+	real := filepath.Join(root, "real")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	junction(t, link, real)
+	if reparseBelow(real, root) {
+		t.Error("a plain directory is a reparse point")
+	}
+	if !reparseBelow(link, root) || !reparseBelow(filepath.Join(link, "x"), root) {
+		t.Error("a junction, or a path through one, is not seen")
+	}
+	if got, want := resolvePath(link), resolvePath(real); !strings.EqualFold(got, want) {
+		t.Errorf("resolvePath(%s) = %s, want %s", link, got, want)
 	}
 }

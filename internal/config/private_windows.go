@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"unsafe"
 
@@ -42,7 +43,7 @@ const privateInherit = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_AC
 // Letting the administrator's own account in there would let every
 // program that account runs without elevation in too, and so change what
 // the service, running as LocalSystem, reads and runs.
-func privateSIDs(dir string) (sids []*windows.SID, own bool, err error) {
+func privateSIDs(obj *object) (sids []*windows.SID, own bool, err error) {
 	token := windows.GetCurrentProcessToken()
 	user, err := token.GetTokenUser()
 	if err != nil {
@@ -58,14 +59,134 @@ func privateSIDs(dir string) (sids []*windows.SID, own bool, err error) {
 	}
 	elevated := token.IsElevated()
 	profile, _ := token.GetUserProfileDirectory()
-	own = ownDir(dir, elevated, profile, envUserDirs(), machineDirs())
+	own = ownDir(obj.final, elevated, resolvePath(profile), envUserDirs(), machineDirs())
+	if own && elevated && reparseBelow(obj.path, profile) {
+		own = false
+	}
 	if elevated && !own {
 		return []*windows.SID{system, admins}, false, nil
 	}
 	return []*windows.SID{user.User.Sid, system, admins}, own, nil
 }
 
-// ownDir reports whether dir belongs to the user running this process:
+// object is a file or directory opened to read or change its access
+// list: path as given, and final, the path of what it is, with every
+// junction and symbolic link on the way resolved. The checks run on
+// final and the list is set through h, on that same object, so a link
+// swapped in after the checks changes nothing.
+type object struct {
+	path, final string
+	h           windows.Handle
+}
+
+// openObject opens path for reading its access list and, if this process
+// may, changing it and its owner.
+func openObject(path string) (*object, error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	var h windows.Handle
+	for _, access := range []uint32{
+		windows.READ_CONTROL | windows.WRITE_DAC | windows.WRITE_OWNER,
+		windows.READ_CONTROL | windows.WRITE_DAC,
+		windows.READ_CONTROL,
+	} {
+		h, err = windows.CreateFile(p, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+			nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+		if err == nil {
+			break
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	final, err := finalPath(h)
+	if err != nil {
+		windows.CloseHandle(h)
+		return nil, err
+	}
+	return &object{path: path, final: final, h: h}, nil
+}
+
+func (o *object) close() { windows.CloseHandle(o.h) }
+
+// finalPath is the path of the file or directory h is open on, as
+// Windows resolves it (GetFinalPathNameByHandle), without the \\?\ prefix.
+func finalPath(h windows.Handle) (string, error) {
+	buf := make([]uint16, windows.MAX_PATH)
+	for {
+		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
+		if err != nil {
+			return "", err
+		}
+		if int(n) < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]uint16, n+1)
+	}
+	p := windows.UTF16ToString(buf)
+	switch {
+	case strings.HasPrefix(p, `\\?\UNC\`):
+		p = `\\` + p[len(`\\?\UNC\`):]
+	case strings.HasPrefix(p, `\\?\`):
+		p = p[len(`\\?\`):]
+	}
+	return p, nil
+}
+
+// resolvePath is path's final path, or path itself if it cannot be
+// opened.
+func resolvePath(path string) string {
+	if path == "" {
+		return ""
+	}
+	o, err := openObject(path)
+	if err != nil {
+		return path
+	}
+	defer o.close()
+	return o.final
+}
+
+// longPath is path with no short (8.3) names in it, or path itself if
+// that cannot be had (it does not exist, say).
+func longPath(path string) string {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil || path == "" {
+		return path
+	}
+	buf := make([]uint16, windows.MAX_PATH)
+	n, err := windows.GetLongPathName(p, &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || int(n) >= len(buf) {
+		return path
+	}
+	return windows.UTF16ToString(buf[:n])
+}
+
+// reparseBelow reports whether path, or a directory above it inside
+// profile, is a reparse point (a junction or a symbolic link). An
+// elevated process does not count such a directory as the user's own
+// even when it resolves into the profile: the user could make it point
+// elsewhere at any time.
+func reparseBelow(path, profile string) bool {
+	path, profile = longPath(path), longPath(profile) // not short (8.3) names, to compare
+	for p := filepath.Clean(path); inProfile(p, profile) && !inProfile(profile, p); p = filepath.Dir(p) {
+		u, err := windows.UTF16PtrFromString(p)
+		if err != nil {
+			return true
+		}
+		attrs, err := windows.GetFileAttributes(u) // of the link itself, not what it points at
+		if err != nil || attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// ownDir reports whether dir (a final path: links resolved, see object)
+// belongs to the user running this process:
 // whether it is inside profile (the token's profile directory) or, for a
 // process without elevation, inside one of envDirs (the profile and the
 // application data folders as the environment names them, which may be
@@ -161,7 +282,12 @@ func privateEntries(sids []*windows.SID) []windows.EXPLICIT_ACCESS {
 // alone: setting it again would walk everything inside (Windows passes
 // inherited entries on to existing files), the web view's cache included.
 func MakePrivate(dir string) error {
-	sids, own, err := privateSIDs(dir)
+	obj, err := openObject(dir)
+	if err != nil {
+		return err
+	}
+	defer obj.close()
+	sids, own, err := privateSIDs(obj)
 	if err != nil {
 		return err
 	}
@@ -169,7 +295,7 @@ func MakePrivate(dir string) error {
 	if own {
 		owner = sids[0]
 	}
-	if hasPrivateACL(dir, sids, owner) {
+	if hasPrivateACL(obj.h, sids, owner) {
 		return nil
 	}
 	acl, err := windows.ACLFromEntries(privateEntries(sids), nil)
@@ -178,22 +304,22 @@ func MakePrivate(dir string) error {
 	}
 	info := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION)
 	if owner != nil {
-		err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, info|windows.OWNER_SECURITY_INFORMATION, owner, nil, acl, nil)
+		err := windows.SetSecurityInfo(obj.h, windows.SE_FILE_OBJECT, info|windows.OWNER_SECURITY_INFORMATION, owner, nil, acl, nil)
 		if err == nil {
 			return nil
 		}
 		// Taking ownership needs WRITE_OWNER, which the current list
 		// may not grant; the access list alone is what matters.
 	}
-	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, info, nil, nil, acl, nil)
+	return windows.SetSecurityInfo(obj.h, windows.SE_FILE_OBJECT, info, nil, nil, acl, nil)
 }
 
-// hasPrivateACL reports whether path's access list is protected and is
+// hasPrivateACL reports whether the access list of the object h is open on is protected and is
 // exactly privateEntries(sids), in that order, and (when owner is not nil)
 // whether owner owns it.
-func hasPrivateACL(path string, sids []*windows.SID, owner *windows.SID) bool {
+func hasPrivateACL(h windows.Handle, sids []*windows.SID, owner *windows.SID) bool {
 	si := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.OWNER_SECURITY_INFORMATION)
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, si)
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, si)
 	if err != nil {
 		return false
 	}
@@ -256,11 +382,16 @@ func readACEs(sd *windows.SECURITY_DESCRIPTOR) ([]ace, error) {
 // IsPrivate reports whether path (a file or directory) is accessible only
 // to the accounts MakePrivate allows.
 func IsPrivate(path string) (bool, error) {
-	sids, _, err := privateSIDs(path)
+	obj, err := openObject(path)
 	if err != nil {
 		return false, err
 	}
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	defer obj.close()
+	sids, _, err := privateSIDs(obj)
+	if err != nil {
+		return false, err
+	}
+	sd, err := windows.GetSecurityInfo(obj.h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return false, err
 	}
@@ -303,6 +434,9 @@ func AccessReport(path string) string {
 		fmt.Fprintf(&b, "acl: %v", err)
 	} else {
 		fmt.Fprintf(&b, "acl: %s", sd.String())
+	}
+	if final := resolvePath(path); final != path {
+		fmt.Fprintf(&b, "; final path: %s", final)
 	}
 	token := windows.GetCurrentProcessToken()
 	if u, err := token.GetTokenUser(); err == nil {
