@@ -1,0 +1,6 @@
+What's new in RemoHop 1.0.5:
+• Restart the remote computer; the session reconnects once it is back (needs control permission).
+• Privacy mode: cover a Windows computer's own screen and pause its local keyboard and mouse.
+• Session chat with the person at the computer.
+• Get the files copied on the computer.
+• Two-step login: when the computer has it on, a password login also asks for the 6-digit code from your authenticator app.
