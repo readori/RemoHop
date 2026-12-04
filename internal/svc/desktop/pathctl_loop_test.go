@@ -76,3 +76,31 @@ func TestPathTopRestartGivesMore(t *testing.T) {
 		t.Fatalf("restarts %q; encoder bitrate %d, was %d", whys, h.proc.bitrate, before)
 	}
 }
+
+// The frame rate comes back up after congestion (adapt's fpsProbe), once
+// recoverWait has passed since the last drop and the last restart. The
+// loop of "more bits per frame" restarts every pathTopGap (10 s) kept the
+// last restart younger than that wait (15 s off the local network) and
+// so held the frame rate down for good.
+func TestFPSRecoversOnCleanPath(t *testing.T) {
+	h, now := pathSession(t, 18)
+	h.lastDrop = *now
+	for end := now.Add(2 * time.Minute); now.Before(end); *now = now.Add(adaptTick) {
+		n := h.bitrate / 8 / int64(time.Second/adaptTick)
+		h.sentTotal += n
+		h.ackedTotal += n
+		h.seq++
+		h.acked = h.seq
+		h.adapt(*now)
+		if !h.restartAt.IsZero() && !now.Before(h.restartAt) {
+			b, r := h.startRates(true)
+			h.proc.bitrate, h.proc.fps, h.proc.rate = b, h.fps, r
+			h.restartAt, h.rateOnly, h.lastRestart = time.Time{}, false, *now
+			h.takeWhy()
+		}
+	}
+	if h.fps <= 18 {
+		t.Fatalf("frame rate still %d after 2 minutes of a clean path", h.fps)
+	}
+	t.Logf("frame rate %d after 2 minutes", h.fps)
+}
