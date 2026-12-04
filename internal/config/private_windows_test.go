@@ -1,0 +1,277 @@
+//go:build windows
+
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+func wellKnown(t *testing.T, k windows.WELL_KNOWN_SID_TYPE) *windows.SID {
+	t.Helper()
+	s, err := windows.CreateWellKnownSid(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func currentUser(t *testing.T) *windows.SID {
+	t.Helper()
+	u, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.User.Sid
+}
+
+// ownTempDir is a temporary directory of the user's own (the profile's
+// temporary folder, normally).
+func ownTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	token := windows.GetCurrentProcessToken()
+	if token.IsElevated() && !usersOwn(dir, userDirs(token)) {
+		t.Skipf("the temporary directory %s is outside the user's profile", dir)
+	}
+	return dir
+}
+
+func aclOf(t *testing.T, path string) (*windows.SECURITY_DESCRIPTOR, []ace) {
+	t.Helper()
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aces, err := readACEs(sd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sd, aces
+}
+
+// setACL gives path a protected list granting access to sids only (and
+// puts the private list back at the end of the test, so that it can be
+// removed). The test's user stays the owner, who may always change the
+// list.
+func setACL(t *testing.T, path string, mask windows.ACCESS_MASK, sids ...*windows.SID) {
+	t.Helper()
+	var entries []windows.EXPLICIT_ACCESS
+	for _, e := range privateEntries(sids) {
+		e.AccessPermissions = mask
+		entries = append(entries, e)
+	}
+	acl, err := windows.ACLFromEntries(entries, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { MakePrivate(path) })
+}
+
+// The list MakePrivate builds: full access (FILE_ALL_ACCESS, not a
+// generic right) for each account, inherited by files and directories.
+func TestPrivateEntries(t *testing.T) {
+	if fileAllAccess != 0x1f01ff {
+		t.Fatalf("fileAllAccess = %#x, want FILE_ALL_ACCESS (0x1f01ff)", fileAllAccess)
+	}
+	sids := []*windows.SID{currentUser(t), wellKnown(t, windows.WinLocalSystemSid), wellKnown(t, windows.WinBuiltinAdministratorsSid)}
+	acl, err := windows.ACLFromEntries(privateEntries(sids), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acl.AceCount != 3 {
+		t.Fatalf("%d entries, want 3", acl.AceCount)
+	}
+	for i := range sids {
+		var a *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(acl, uint32(i), &a); err != nil {
+			t.Fatal(err)
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&a.SidStart))
+		if a.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || a.Header.AceFlags != windows.OBJECT_INHERIT_ACE|windows.CONTAINER_INHERIT_ACE ||
+			a.Mask != 0x1f01ff || !sid.Equals(sids[i]) {
+			t.Errorf("entry %d: type %d flags %#x mask %#x sid %s; want allow, OI|CI, 0x1f01ff, %s",
+				i, a.Header.AceType, a.Header.AceFlags, a.Mask, sid, sids[i])
+		}
+	}
+}
+
+// A directory of the user's own (the test's temporary directory is in
+// the profile) gets the user, SYSTEM and Administrators, nobody else; the
+// user owns it; files made in it inherit the user's full access.
+func TestMakePrivateOwnDir(t *testing.T) {
+	dir := ownTempDir(t)
+	if err := MakePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	user := currentUser(t)
+	sd, aces := aclOf(t, dir)
+	if ctl, _, _ := sd.Control(); ctl&windows.SE_DACL_PROTECTED == 0 {
+		t.Error("the list is not protected from inheritance")
+	}
+	if o, _, err := sd.Owner(); err != nil || !o.Equals(user) {
+		t.Errorf("owner %v (%v), want the user %s", o, err, user)
+	}
+	want := []*windows.SID{user, wellKnown(t, windows.WinLocalSystemSid), wellKnown(t, windows.WinBuiltinAdministratorsSid)}
+	if len(aces) != len(want) {
+		t.Fatalf("%d entries (%s), want %d", len(aces), sd, len(want))
+	}
+	for i, a := range aces {
+		if a.Type != windows.ACCESS_ALLOWED_ACE_TYPE || a.Mask != fileAllAccess || !a.SID.Equals(want[i]) {
+			t.Errorf("entry %d: %+v, want full access for %s", i, a, want[i])
+		}
+	}
+	if ok, err := IsPrivate(dir); err != nil || !ok {
+		t.Errorf("IsPrivate = %v, %v", ok, err)
+	}
+	if err := CanWrite(dir); err != nil {
+		t.Errorf("CanWrite: %v", err)
+	}
+	sub := filepath.Join(dir, "webview")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, aces = aclOf(t, sub)
+	found := false
+	for _, a := range aces {
+		if a.Type == windows.ACCESS_ALLOWED_ACE_TYPE && a.SID.Equals(user) && a.Mask == fileAllAccess && a.Flags&windows.INHERITED_ACE != 0 {
+			found = true
+		}
+		for _, k := range []windows.WELL_KNOWN_SID_TYPE{windows.WinWorldSid, windows.WinBuiltinUsersSid, windows.WinAuthenticatedUserSid} {
+			if a.SID != nil && a.SID.Equals(wellKnown(t, k)) {
+				t.Errorf("a subdirectory lets %s in", a.SID)
+			}
+		}
+	}
+	if !found {
+		t.Error("a subdirectory did not inherit the user's full access")
+	}
+	// Set again, a list already right is left alone.
+	if !hasPrivateACL(dir, want, user) {
+		t.Error("hasPrivateACL is false for the list MakePrivate set")
+	}
+	if err := MakePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A directory an elevated run locked to SYSTEM and Administrators (what
+// the old MakePrivate did when it judged a directory not the user's own)
+// is useless to the same administrator without elevation, whose token
+// holds Administrators "deny only". MakePrivate puts the user back, and
+// keeps everyone else out.
+func TestMakePrivateRepairsLockedDir(t *testing.T) {
+	dir := ownTempDir(t)
+	system, admins := wellKnown(t, windows.WinLocalSystemSid), wellKnown(t, windows.WinBuiltinAdministratorsSid)
+	setACL(t, dir, fileAllAccess, system, admins)
+	if hasPrivateACL(dir, []*windows.SID{currentUser(t), system, admins}, nil) {
+		t.Fatal("a list without the user passes for the private one")
+	}
+	if err := MakePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	_, aces := aclOf(t, dir)
+	if len(aces) != 3 || !aces[0].SID.Equals(currentUser(t)) || aces[0].Mask != fileAllAccess {
+		t.Errorf("after the repair: %+v, want the user's full access first, then SYSTEM and Administrators", aces)
+	}
+	if err := CanWrite(dir); err != nil {
+		t.Errorf("CanWrite after the repair: %v", err)
+	}
+}
+
+// The list earlier versions set (GENERIC_ALL for the same accounts) is
+// private, and is replaced with the current one on the next start.
+func TestMakePrivateUpgradesGenericList(t *testing.T) {
+	dir := ownTempDir(t)
+	user, system, admins := currentUser(t), wellKnown(t, windows.WinLocalSystemSid), wellKnown(t, windows.WinBuiltinAdministratorsSid)
+	setACL(t, dir, windows.GENERIC_ALL, user, system, admins)
+	if ok, err := IsPrivate(dir); err != nil || !ok {
+		t.Errorf("IsPrivate of the old list = %v, %v", ok, err)
+	}
+	if err := MakePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	if !hasPrivateACL(dir, []*windows.SID{user, system, admins}, user) {
+		_, aces := aclOf(t, dir)
+		t.Errorf("not upgraded: %+v", aces)
+	}
+}
+
+// A directory that lets Users in is not private.
+func TestIsPrivateRefusesUsers(t *testing.T) {
+	dir := t.TempDir()
+	setACL(t, dir, fileAllAccess, currentUser(t), wellKnown(t, windows.WinBuiltinUsersSid))
+	if ok, err := IsPrivate(dir); err != nil || ok {
+		t.Errorf("IsPrivate = %v, %v; want false", ok, err)
+	}
+}
+
+// Run elevated (as on the CI's Windows runners), a machine-wide
+// directory outside the user's own leaves the administrator's account
+// out: only SYSTEM and Administrators.
+func TestMakePrivateMachineDirElevated(t *testing.T) {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("needs an elevated process")
+	}
+	base := os.Getenv("ProgramData")
+	if base == "" || usersOwn(base, userDirs(windows.GetCurrentProcessToken())) {
+		t.Skip("no %ProgramData% outside the profile")
+	}
+	dir, err := os.MkdirTemp(base, "remohop-private-test-")
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	if err := MakePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	_, aces := aclOf(t, dir)
+	for _, a := range aces {
+		if a.SID != nil && a.SID.Equals(currentUser(t)) {
+			t.Errorf("the elevated user's account is in a machine-wide directory: %+v", aces)
+		}
+	}
+	if len(aces) != 2 {
+		t.Errorf("%d entries, want SYSTEM and Administrators", len(aces))
+	}
+}
+
+func TestUsersOwn(t *testing.T) {
+	root := t.TempDir()
+	profile := filepath.Join(root, "Users", "Administrator")
+	roaming := filepath.Join(root, "D", "Redirected", "Administrator", "AppData", "Roaming")
+	dirs := []string{profile, "", roaming}
+	for _, c := range []struct {
+		dir  string
+		want bool
+	}{
+		{filepath.Join(profile, "AppData", "Roaming", "remohop"), true},
+		{filepath.Join(roaming, "remohop", "webview"), true}, // AppData redirected out of the profile
+		{filepath.Join(root, "ProgramData", "RemoHop"), false},
+		{filepath.Join(root, "Users", "Administrator2"), false},
+	} {
+		if got := usersOwn(c.dir, dirs); got != c.want {
+			t.Errorf("usersOwn(%q) = %v, want %v", c.dir, got, c.want)
+		}
+	}
+}
+
+func TestAccessReport(t *testing.T) {
+	dir := t.TempDir()
+	r := AccessReport(dir)
+	for _, s := range []string{"acl: ", "user: " + currentUser(t).String(), "elevated: ", "administrators: "} {
+		if !strings.Contains(r, s) {
+			t.Errorf("AccessReport = %q, missing %q", r, s)
+		}
+	}
+}

@@ -124,3 +124,16 @@ func TestMakePrivate(t *testing.T) {
 		t.Fatal("IsPrivate of a missing file reported no error")
 	}
 }
+
+func TestCanWrite(t *testing.T) {
+	dir := t.TempDir()
+	if err := CanWrite(dir); err != nil {
+		t.Fatalf("CanWrite(%s): %v", dir, err)
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
+		t.Errorf("CanWrite left %d entries behind", len(ents))
+	}
+	if err := CanWrite(filepath.Join(dir, "missing")); err == nil {
+		t.Error("CanWrite of a missing directory succeeded")
+	}
+}

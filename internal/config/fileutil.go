@@ -132,3 +132,21 @@ func Remove(path string) error {
 	}
 	return err
 }
+
+// CanWrite reports whether this process can create files and directories
+// in dir, by creating (and removing) a directory with a file in it. It
+// answers for this process's own token, which an access list read by eye
+// may not (an administrator without elevation, say). The error says why
+// not.
+func CanWrite(dir string) error {
+	probe, err := os.MkdirTemp(dir, ".write-check-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(probe)
+	f, err := os.Create(filepath.Join(probe, "probe"))
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
