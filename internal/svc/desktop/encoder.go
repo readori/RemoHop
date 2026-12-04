@@ -39,6 +39,9 @@ type encParams struct {
 	fast bool
 	// tenBit: encode 10 bits per sample (the encoder's pixFmt10 feeds it).
 	tenBit bool
+	// qsvBoost multiplies Quick Sync's buffer per pixel (qsvVBV) after a
+	// key frame did not fit it in this session (0 or 1: as it is).
+	qsvBoost int
 }
 
 type encoder struct {
@@ -108,8 +111,16 @@ const (
 // scheduled key frame, frame -g, after the rate control had lowered the
 // quantiser over ten seconds of small frames; the first key frame, coded
 // with the initial quantiser, fitted.
+//
+// The floor is not always enough: with ten seconds of a still screen at 10
+// fps the rate control can lower the quantiser until the key frame at
+// frame -g needs more than half a bit per pixel. A session whose Quick
+// Sync encoder failed that way runs the next one with the floor doubled
+// (qsvBoost, up to qsvBoostMax times: 4 bits per pixel; see
+// failures.go).
 func qsvVBV(p encParams) string {
-	return strconv.FormatInt(max(vbvBits(p), qsvMinVBV, int64(float64(p.pixels)*qsvVBVPerPixel)), 10)
+	perPixel := qsvVBVPerPixel * float64(max(p.qsvBoost, 1))
+	return strconv.FormatInt(max(vbvBits(p), qsvMinVBV*int64(max(p.qsvBoost, 1)), int64(float64(p.pixels)*perPixel)), 10)
 }
 
 // qsvLowDelay is Quick Sync's LowDelayBRC switch. It holds every frame,

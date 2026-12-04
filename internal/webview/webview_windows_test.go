@@ -52,7 +52,7 @@ func TestEmbedGuard(t *testing.T) {
 // After a panic in WebView2's start no other window tries it.
 func TestNewWebViewAfterPanic(t *testing.T) {
 	a := &winApp{webErr: errWebViewPanic}
-	if _, err := a.newWebView(0); !errors.Is(err, errWebViewPanic) {
+	if _, err := a.newWebView(0, nil); !errors.Is(err, errWebViewPanic) {
 		t.Errorf("newWebView = %v, want the earlier failure", err)
 	}
 }

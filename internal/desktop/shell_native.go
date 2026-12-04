@@ -23,6 +23,14 @@ var trayPNG []byte
 //go:embed assets/tray-template.png
 var trayTemplatePNG []byte
 
+// The page's --bg in assets/style.css, light and dark: the main window
+// shows it until the page has drawn, so it does not open white
+// (TestPageBackgroundMatchesCSS keeps them in step).
+const (
+	pageBg     = "#f3f4f6"
+	pageBgDark = "#0c0e12"
+)
+
 // nativeShell is the UI in native windows: the main window, a window per
 // popped-out host, the "being controlled" banner and the tray icon.
 type nativeShell struct {
@@ -67,7 +75,8 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 		sh.ui = ui
 		sh.tray = ui.SetTray(sh.trayMenu()) == nil
 		w, err := ui.NewWindow(nativeui.Options{Title: "RemoHop", URL: srv.URL(), Width: 1280, Height: 800, MinWidth: 800, MinHeight: 600,
-			Hidden: o.hidden && sh.tray, OnClose: sh.onMainClose})
+			Hidden: o.hidden && sh.tray, OnClose: sh.onMainClose,
+			Background: pageBg, DarkBackground: pageBgDark, Theme: app.Settings().Theme})
 		if err != nil {
 			log.Error("could not open the window", "err", err)
 			openErr = err
