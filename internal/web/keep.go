@@ -69,23 +69,71 @@ type Redialer func(ctx context.Context, notify func(string)) (*peer.Conn, error)
 type RedialFunc func(ctx context.Context, conn *peer.Conn, req DialRequest) (Redialer, error)
 
 // redialer returns how to reconnect a session that was just established.
-func (s *Server) redialer(ctx context.Context, conn *peer.Conn, req DialRequest, paired bool) Redialer {
+// The default logs in with the request that made the session, which may
+// hold the password typed for it: that is kept in a keptLogin, in memory
+// only, which the session forgets when it ends or its restart wait gives
+// up (pooled.forgetLogin).
+func (s *Server) redialer(ctx context.Context, conn *peer.Conn, req DialRequest, paired bool) (Redialer, *keptLogin) {
 	if s.cfg.Redial != nil {
 		r, err := s.cfg.Redial(ctx, conn, req)
 		if err != nil {
 			s.log.Warn("web: this session will not reconnect by itself", "err", err)
-			return nil
+			return nil, nil
 		}
-		return r
+		return r, nil
 	}
 	if paired {
 		req.Password = "" // the pairing saved just now logs in from here on
 	}
-	return func(ctx context.Context, notify func(string)) (*peer.Conn, error) {
-		r := req
-		r.Notify = notify
-		return s.cfg.Dial(ctx, r)
+	k := &keptLogin{dial: s.cfg.Dial, req: req}
+	return k.redial, k
+}
+
+// keptLogin is how a session logs in again: the request that made it,
+// with the password typed for it if any. It never leaves memory: it is not
+// logged, saved or shown to the page.
+type keptLogin struct {
+	dial      DialFunc
+	mu        sync.Mutex
+	req       DialRequest
+	forgotten bool
+}
+
+var errLoginForgotten = errors.New("this session no longer logs in by itself (it ended)")
+
+func (k *keptLogin) redial(ctx context.Context, notify func(string)) (*peer.Conn, error) {
+	k.mu.Lock()
+	r, gone := k.req, k.forgotten
+	k.mu.Unlock()
+	if gone {
+		return nil, errLoginForgotten
 	}
+	r.Notify = notify
+	return k.dial(ctx, r)
+}
+
+// usePairing makes the session log in with a pairing from now on, in
+// place of its password (which goes).
+func (k *keptLogin) usePairing(p *hostd.Pairing) {
+	k.mu.Lock()
+	if !k.forgotten {
+		k.req.Pairing, k.req.Password = p, ""
+	}
+	k.mu.Unlock()
+}
+
+// forget drops the request, and the password with it.
+func (k *keptLogin) forget() {
+	k.mu.Lock()
+	k.req, k.forgotten = DialRequest{}, true
+	k.mu.Unlock()
+}
+
+// holdsPassword reports whether a password is still kept. For tests.
+func (k *keptLogin) holdsPassword() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.req.Password != ""
 }
 
 // permanent reports whether a failed reconnection is not worth repeating:
@@ -142,13 +190,29 @@ func (s *Server) keep(ws *webSession, p *pooled, release func()) {
 		case <-s.ctx.Done():
 			return
 		}
-		if p.redial == nil || s.ctx.Err() != nil {
-			return
-		}
 		select {
 		case <-p.stopped:
 			return
 		default:
+		}
+		if s.ctx.Err() != nil {
+			return
+		}
+		if !p.restarting().IsZero() {
+			// The user had the host restart: wait for it to come back,
+			// in persistent mode or not (restart.go).
+			if !s.awaitRestart(p) {
+				s.saveOpen()
+				select {
+				case <-p.stopped:
+				case <-s.ctx.Done():
+				}
+				return
+			}
+			continue
+		}
+		if p.redial == nil {
+			return
 		}
 		if reason, ok := peer.ClosedByPeer(conn); ok && hostd.OwnerEnded(reason) {
 			// Someone at the host pressed Disconnect: logging straight back
@@ -212,21 +276,7 @@ func (s *Server) reconnect(p *pooled) bool {
 			return false
 		}
 		if err == nil {
-			ci := describe(conn, p.key)
-			p.cmu.Lock()
-			old := p.info
-			ci.Key, ci.Target = old.Key, old.Target // the page's handle stays
-			ci.Paired = old.Paired
-			ci.NewHost = false
-			ci.Reconnects = old.Reconnects + 1
-			p.conn, p.info = conn, ci
-			p.cmu.Unlock()
-			p.fsMu.Lock()
-			if p.fsc != nil {
-				p.fsc.Close()
-				p.fsc = nil
-			}
-			p.fsMu.Unlock()
+			p.install(conn)
 			s.log.Info("web: host session re-established", "target", p.key, "attempts", try)
 			return true
 		}
@@ -251,6 +301,27 @@ func (s *Server) reconnect(p *pooled) bool {
 		}
 		wait = min(wait*2, reconnectMax)
 	}
+}
+
+// install makes conn the session's connection after a reconnection: the
+// page's handle stays, the state is connected, and the file client of the
+// old connection goes.
+func (p *pooled) install(conn *peer.Conn) {
+	ci := describe(conn, p.key)
+	p.cmu.Lock()
+	old := p.info
+	ci.Key, ci.Target = old.Key, old.Target // the page's handle stays
+	ci.Paired = old.Paired
+	ci.NewHost = false
+	ci.Reconnects = old.Reconnects + 1
+	p.conn, p.info = conn, ci
+	p.cmu.Unlock()
+	p.fsMu.Lock()
+	if p.fsc != nil {
+		p.fsc.Close()
+		p.fsc = nil
+	}
+	p.fsMu.Unlock()
 }
 
 func (p *pooled) setState(state string, err *apiError, retries int) {
@@ -406,7 +477,7 @@ func (s *Server) DropSessionsForTest() {
 func (s *Server) Sessions() []connInfo {
 	out := []connInfo{}
 	for _, p := range s.allPooled() {
-		if p.redial != nil || !dead(p.current()) {
+		if p.listed() {
 			out = append(out, p.snapshot())
 		}
 	}

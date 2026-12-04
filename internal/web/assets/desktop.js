@@ -391,7 +391,7 @@
   }
 
   function close(clear) {
-    stopWaiting();
+    stopWaiting(); stopRestarting();
     if (ws) { try { ws.close(); } catch (e) { /* ignore */ } ws = null; }
     privacy.on = false; privacy.busy = false; privacyButton();
     roi.sent = null; clearTimeout(roi.timer);
@@ -1429,7 +1429,56 @@
     b.disabled = privacy.busy;
     b.setAttribute('aria-pressed', String(privacy.on));
     SD.say(b, privacy.on ? 'd.privacy.on' : 'd.privacy');
+    restartButton();
   }
+  // Restart this computer (docs/design/restart-reconnect.md): offered to a
+  // session that may control the host. The host is asked first whether it
+  // will come back by itself, and the confirmation says so; while the
+  // computer restarts the stage says so and counts the time (app.js
+  // follows the session's state and calls restarting).
+  const restart = {busy: false, timer: 0, since: 0};
+  function restartButton() {
+    const b = $('d-restart');
+    if (!b) return;
+    b.hidden = !(hello && hostInput && !viewOnly);
+    b.disabled = restart.busy;
+  }
+  const fmtElapsed = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  function stopRestarting() { clearInterval(restart.timer); restart.timer = 0; }
+  function showRestarting(elapsed) {
+    stopRestarting();
+    restart.since = Date.now() - Math.max(0, elapsed || 0) * 1000;
+    const tick = () => msg('d.restarting', {t: fmtElapsed((Date.now() - restart.since) / 1000)});
+    tick();
+    restart.timer = setInterval(tick, 1000);
+  }
+  // The host's and the gateway's refusals in the page's words (err.restart_*
+  // in i18n.js), never the host's English on another language's page.
+  const restartFail = e => toast('d.restart.fail', {err: SD.errVar(e)});
+  $('d-restart').addEventListener('click', async () => {
+    if (restart.busy || !conn || !(hello && hostInput && !viewOnly)) return;
+    const c = conn;
+    restart.busy = true; restartButton();
+    try {
+      let info;
+      try { info = await SD.json('GET', 'restart', undefined, {c}); } catch (e) { restartFail(e); return; }
+      if (!info.supported) { restartFail({code: info.code, message: info.message}); return; }
+      // What the user is agreeing to: whether the computer comes back by
+      // itself, whether its open applications close without saving (a
+      // locked Windows session), whether its new password will be needed.
+      const parts = [info.unattended ? 'd.restart.msg' : 'd.restart.msg.app'];
+      if (info.force) parts.push('d.restart.msg.force');
+      if (!info.relogin) parts.push('d.restart.msg.newpw');
+      const ok = await SD.confirm(SD.t('d.restart.title'), parts.map(k => SD.t(k)).join(' '),
+        SD.t('d.restart.ok'), {destructive: true});
+      if (!ok || conn !== c) return;
+      try { await SD.json('POST', 'restart', {c, force: !!info.force}); } catch (e) { restartFail(e); return; }
+      if (conn === c) SD.tabs.desktop.restarting(c, 0);
+      if (SD.heartbeat) SD.heartbeat();
+    } finally {
+      restart.busy = false; restartButton();
+    }
+  });
   // privacyEnded: the host ended privacy mode on its own (its screen
   // locked, a secure screen, nothing heard from here). It says so in a
   // stats message at once (a hello would wait for the next key frame),
@@ -1870,8 +1919,16 @@
       if (err && err.code === 'host_disconnected') msg('d.hostended', null, true);
       else msg('d.lost', {err: (err && err.message) || {k: 'd.closed'}}, true);
     },
+    // restarting: the host's computer is restarting (app.js, from the
+    // session's state; elapsed is the seconds since it was asked): no
+    // picture, a message that counts until the session is back.
+    restarting(c, elapsed) {
+      gen++; close(false); conn = c; shownConn = c; wipe();
+      ended = true; gone = false; lost = false;
+      showRestarting(elapsed);
+    },
     hide() {
-      gen++; close(true); hello = null; hostInput = false; lost = false; lockButtons(); viewBar();
+      gen++; close(true); hello = null; hostInput = false; lost = false; lockButtons(); viewBar(); restartButton();
       au.wanted = false; audioButtons(); // another host: its sound only if asked for
       const ds = $('d-display'); ds.textContent = ''; ds.hidden = true;
       $('d-paused').hidden = true;

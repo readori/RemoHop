@@ -47,8 +47,10 @@ Flags:
                      files:write:PATH   read and write below PATH only
                      screenshot         screenshots only
                      screen             screenshots and desktop viewing
-                     desktop            screen plus keyboard and mouse
-                     input, clip, info, forward, vpn, serial, usb
+                     desktop            screen plus keyboard and mouse (input)
+                     input              keyboard and mouse, and restarting the
+                                        computer (` + "`remohop restart`" + `)
+                     clip, info, forward, vpn, serial, usb
   --for DURATION   how long the grant is valid (default 1h; e.g. 30m, 2h, 24h)
   --cmd COMMAND    allow this command (program and optional leading
                    arguments); repeatable; implies shell:run-only. Commands

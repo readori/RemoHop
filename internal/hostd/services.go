@@ -65,6 +65,11 @@ func servePair(_ context.Context, c *peer.Conn, s peer.Stream, req json.RawMessa
 		// A pairing would outlive the grant and carry none of its limits.
 		return refuse("pairing is not allowed by grant " + sess.grant)
 	}
+	if sess.restartPairing {
+		// It came back once after a restart; it does not turn that into
+		// lasting access.
+		return refuse("pairing is not allowed on a login with a restart pairing")
+	}
 	var r PairRequest
 	if err := peer.DecodeReq(req, &r); err != nil {
 		return refuse("malformed request")
@@ -130,6 +135,12 @@ type PingInfo struct {
 	Version string `json:"version"`
 	// Name is the host's device name (`remohop config name`), if it has one.
 	Name string `json:"name,omitempty"`
+	// Boot names the computer's current boot (it changes when the
+	// computer restarts), and Restart is the host's last restart that did
+	// not happen, if any (restart.go): a controller that had the host
+	// restart reads them when it logs in again.
+	Boot    string          `json:"boot,omitempty"`
+	Restart *RestartOutcome `json:"restart,omitempty"`
 }
 
 const pingSize = 8
@@ -154,7 +165,11 @@ func isHex(s string) bool {
 // servePing sends PingInfo, then echoes fixed-size probes until the client
 // closes the stream.
 func servePing(_ context.Context, c *peer.Conn, s peer.Stream, _ json.RawMessage) error {
-	if err := wire.WriteJSON(s, PingInfo{Observed: c.RemoteAddr().String(), Version: cli.Version, Name: DeviceName()}); err != nil {
+	info := PingInfo{Observed: c.RemoteAddr().String(), Version: cli.Version, Name: DeviceName()}
+	if sess := SessionOf(c); sess != nil {
+		info.Boot, info.Restart = sess.host.bootID, sess.host.restarts.lastOutcome()
+	}
+	if err := wire.WriteJSON(s, info); err != nil {
 		return err
 	}
 	var buf [pingSize]byte

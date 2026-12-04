@@ -622,7 +622,17 @@
     const prev = c ? (connStates[c.key] || 'connected/' + (c.reconnects || 0)) : '';
     if (c) connStates[c.key] = now;
     if (c && now !== prev) {
-      if (state === 'reconnecting') { callTabs('hide'); banner('sess.reconnecting', {target: c.target}, false, c.key); }
+      if (state !== 'restarting' && state !== 'waiting_approval') { stopRestartBanner(); delete restartSince[c.key]; }
+      if (state === 'restarting') {
+        // The user had the host restart (desktop.js): the open tab and the
+        // banner say so and count until the session is back.
+        const t = active;
+        callTabs('hide');
+        if (t && SD.tabs[t] && SD.tabs[t].restarting) { SD.tabs[t].restarting(c.key, restartElapsed(c)); active = t; }
+        restartBanner(c);
+      }
+      else if (state === 'waiting_approval' && c.restart_elapsed) restartBanner(c);
+      else if (state === 'reconnecting') { callTabs('hide'); banner('sess.reconnecting', {target: c.target}, false, c.key); }
       else if (state === 'waiting_approval') { callTabs('hide'); banner('sess.reapproval', {target: c.target}, false, c.key); }
       else if (state === 'failed') {
         // The open tab says the session is over, in its own place (the
@@ -639,6 +649,33 @@
     }
     if (state !== 'connected' && state !== 'failed' && !fastPoll) fastPoll = setTimeout(() => { fastPoll = null; heartbeat(); }, 2000);
   }
+
+  // restartBanner counts the time since the user had the host of c
+  // restart, until the session is back (followState).
+  let restartTimer = 0;
+  // restartSince: when each session's restart was asked, by this page's
+  // clock (from the gateway's restart_elapsed when first seen), so that a
+  // count shown again later goes on from where it was.
+  const restartSince = {};
+  function restartElapsed(c) {
+    if (!(c.key in restartSince)) restartSince[c.key] = Date.now() - (c.restart_elapsed || 0) * 1000;
+    return Math.max(0, (Date.now() - restartSince[c.key]) / 1000);
+  }
+  function restartBanner(c) {
+    stopRestartBanner();
+    const since = Date.now() - restartElapsed(c) * 1000;
+    const key = c.state === 'waiting_approval' ? 'sess.restart.approval' : 'sess.restarting';
+    const tick = () => {
+      // Another session came on screen (selectConn): this one's count is
+      // not its banner.
+      if (st.cur !== c.key) { stopRestartBanner(); return; }
+      const s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+      banner(key, {target: c.target, t: Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')}, false, c.key);
+    };
+    tick();
+    restartTimer = setInterval(tick, 1000);
+  }
+  function stopRestartBanner() { clearInterval(restartTimer); restartTimer = 0; }
 
   // endBanner says that session c is over, and why.
   function endBanner(c, why) {
@@ -872,12 +909,21 @@
     if (about && about !== key) banner(null);
     if (c.new_host && !firstKeyShown.has(key)) { firstKeyShown.add(key); banner('sess.firstkey', {fp: c.host_fingerprint || ''}, false, key); }
     else if (c.state === 'failed') endBanner(c);
+    else if (c.state === 'restarting') restartBanner(c);
     else clearPassing();
     // Its state as of now, for followState: a drop that is over before the
     // next look (a phone lets the device straight back in) is still a
     // change, and the tab re-opens.
     if (!(key in connStates)) connStates[key] = (c.state || 'connected') + '/' + (c.reconnects || 0);
     const savedTab = load('sd.tab');
+    if (c.state === 'restarting') {
+      // Back on a session whose host is restarting: its count, not a
+      // connect that the gateway would refuse.
+      const t = savedTab || 'desktop';
+      showTab(t);
+      if (SD.tabs[t] && SD.tabs[t].restarting) SD.tabs[t].restarting(key, restartElapsed(c));
+      return;
+    }
     if (savedTab) { showTab(savedTab); return; }
     // First tab: the desktop, where the host has one (Desktop leads the tab
     // bar); a headless server opens on its terminal.

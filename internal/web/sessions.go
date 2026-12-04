@@ -38,7 +38,15 @@ type pooled struct {
 	key string
 	// redial logs in to the host again (persistent mode); nil: the
 	// session ends with its connection.
-	redial  Redialer
+	redial Redialer
+	// relogin logs in to the host again after the user had it restart
+	// (restart.go), in every mode; in persistent mode it is redial. It
+	// holds the password typed for the session, if any, in memory only.
+	relogin Redialer
+	// kept holds what relogin logs in with when it is the gateway's own
+	// (nil for the apps' Redial and a restored session); forgetLogin
+	// drops it.
+	kept    *keptLogin
 	stopped chan struct{} // closed when the user (or the gateway) ends the session
 	stop1   sync.Once
 	kick    chan struct{} // try to reconnect now
@@ -46,6 +54,12 @@ type pooled struct {
 	cmu  sync.Mutex
 	conn *peer.Conn // the current connection
 	info connInfo   // with State and Error
+	// restartStart is when the user asked the host to restart, while the
+	// session waits for it to come back (zero otherwise); restarted stays
+	// set once it was asked, so that a failed restart stays listed.
+	restartStart time.Time
+	restarted    bool
+	restartFor   restartWait
 
 	// guarded by the web session's mu
 	users int
@@ -79,7 +93,22 @@ func (p *pooled) snapshot() connInfo {
 			p.info.Path, p.info.Relayed, p.info.Remote = string(info.Path), info.Path == dial.PathRelayed, info.Remote.String()
 		}
 	}
-	return p.info
+	ci := p.info
+	ci.RestartElapsed = 0
+	if !p.restartStart.IsZero() {
+		ci.RestartElapsed = max(int(time.Since(p.restartStart)/time.Second), 0)
+	}
+	return ci
+}
+
+// listed reports whether the page lists the session: while its connection
+// lives, and in persistent mode or after a restart also while it
+// reconnects or after it failed.
+func (p *pooled) listed() bool {
+	p.cmu.Lock()
+	restarted := p.restarted
+	p.cmu.Unlock()
+	return p.redial != nil || restarted || !dead(p.current())
 }
 
 func (p *pooled) state() string {
@@ -113,8 +142,18 @@ func (p *pooled) fsClient(ctx context.Context) (*fs.Client, error) {
 	return c, nil
 }
 
+// forgetLogin drops the credential the session would log in again with
+// (the password typed for it, if any): when the session ends, and when
+// the wait after a restart gives up.
+func (p *pooled) forgetLogin() {
+	if p.kept != nil {
+		p.kept.forget()
+	}
+}
+
 func (p *pooled) close() {
 	p.stop()
+	p.forgetLogin()
 	p.fsMu.Lock()
 	if p.fsc != nil {
 		p.fsc.Close()
@@ -252,6 +291,8 @@ func (ws *webSession) acquire(key string, now func() time.Time) (*pooled, func()
 			e.Message = "the connection to the host was lost and could not be re-established: " + info.Error.Message
 		}
 		return nil, nil, &e
+	case info.State == stateRestarting || !p.restarting().IsZero():
+		return nil, nil, errRestarting
 	case info.State != stateConnected || dead(p.current()):
 		if p.redial == nil {
 			return nil, nil, errNotConnected
@@ -331,7 +372,7 @@ func (ws *webSession) list() []connInfo {
 	out := make([]connInfo, 0, len(ws.conns))
 	for _, p := range ws.conns {
 		info := p.snapshot()
-		if p.redial != nil || !dead(p.current()) {
+		if p.listed() {
 			out = append(out, info) // in persistent mode also while reconnecting, or failed
 		}
 	}
@@ -426,7 +467,7 @@ func (s *Server) reap() {
 		var stale []string
 		ws.mu.Lock()
 		for k, p := range ws.conns {
-			if !s.cfg.Persistent && p.users == 0 && now.Sub(p.last) > s.cfg.ConnIdle {
+			if !s.cfg.Persistent && p.users == 0 && now.Sub(p.last) > s.cfg.ConnIdle && p.restarting().IsZero() {
 				stale = append(stale, k)
 			}
 		}

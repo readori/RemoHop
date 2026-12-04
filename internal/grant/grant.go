@@ -395,7 +395,7 @@ func (r *Rules) Summary() []string {
 		out = append(out, "screenshot")
 	}
 	if r.Input {
-		out = append(out, "input: keyboard and mouse")
+		out = append(out, "input: keyboard and mouse, and restarting the computer")
 	}
 	for _, f := range []perm.Feature{perm.Clip, perm.Info, perm.Forward, perm.VPN, perm.Serial, perm.USB} {
 		if r.features[f] {

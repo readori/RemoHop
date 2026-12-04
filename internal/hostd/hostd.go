@@ -129,6 +129,18 @@ type Config struct {
 	// REMOHOP_LAN_DISCOVERY=0 do. A host on a PacketConn, or bound to a
 	// loopback or IPv6 address, never answers.
 	NoLANDiscovery bool
+	// Restarter restarts the computer when a controller asks (restart.go);
+	// nil means the system's. RestartDelay is how long after its answer
+	// (default DefaultRestartDelay). OnRestart, if set, is called once a
+	// restart is accepted, before the delay runs: the desktop app shows a
+	// notice with it.
+	Restarter    Restarter
+	RestartDelay time.Duration
+	OnRestart    func(RestartNotice)
+	// BootID, if set, replaces the name of the computer's boot that
+	// clients compare to tell that it restarted (PingInfo.Boot). Tests
+	// that stand a new host in for a restarted one set it.
+	BootID string
 
 	// PacketConn, if set, is used instead of opening a socket on Listen,
 	// and Locals replaces interface enumeration. Tests on a virtual
@@ -160,6 +172,8 @@ type Host struct {
 	fixed    atomic.Pointer[string] // fixed password given for this run (SetFixedPassword), normalised; nil or "" for none
 	policies policyCache
 	audit    *auditLog
+	restarts *restarts
+	bootID   string // names the computer's boot for clients (newBootID)
 	// The router port mapping, while Run runs (see startPortmap), and the
 	// public address the rendezvous server last saw the socket at. Read
 	// by the socket's Mapped hook, which must not take mu.
@@ -207,8 +221,12 @@ type Session struct {
 	conn *peer.Conn
 	id   int // see Session.ID
 	// tokenID is the pairing token the session depends on ("" for a
-	// password login); guarded by host.mu.
+	// password login and for a restart pairing, which its login used up);
+	// guarded by host.mu.
 	tokenID string
+	// restartPairing: the session logged in with a restart pairing
+	// (restart.go). It may not pair, nor get another restart pairing.
+	restartPairing bool
 	// used records the features the session has opened streams for;
 	// guarded by host.mu.
 	used map[perm.Feature]bool
@@ -307,12 +325,22 @@ func New(cfg Config) (*Host, error) {
 		natType:    nat.TypeUnknown,
 		sessions:   map[*Session]struct{}{},
 		gate:       newGate(),
+		restarts:   newRestarts(cfg),
 	}
 	var err error
 	if h.identity, err = auth.LoadIdentity(dir); err != nil {
 		return nil, fmt.Errorf("identity: %w", err)
 	}
+	h.bootID = cfg.BootID
+	if h.bootID == "" {
+		h.bootID = newBootID(h.identity.Public())
+	}
 	h.audit = &auditLog{path: filepath.Join(dir, AuditFile)}
+	// Restart pairings that expired while the host was down (the computer
+	// restarted, and nobody came back) go before anyone can log in.
+	if err := h.tokens.PruneExpired(); err != nil {
+		h.log.Warn("could not remove expired restart pairings", "err", err)
+	}
 	if cfg.Password != "" {
 		fixed := auth.NormalizePassword(cfg.Password)
 		if err := auth.CheckPassword(fixed); err != nil {
@@ -576,6 +604,10 @@ func (h *Host) Run(ctx context.Context) error {
 	if pm := h.startPortmap(); pm != nil {
 		defer pm.Close() // deletes the mapping
 	}
+	// A restart a controller asked for runs on ctx: stopping the host drops
+	// it, and Run returns only once its goroutine has.
+	h.restarts.begin(ctx)
+	defer h.restarts.end()
 	var wg sync.WaitGroup
 	if h.lanCapable() {
 		wg.Go(func() { lan.Serve(ctx, h.lanInfo, h.log) })
@@ -1116,8 +1148,15 @@ func (h *Host) admit(q *quic.Conn, remote netip.AddrPort, res *auth.Result, limi
 		maxSessions = e.g.MaxSessions
 	}
 	if res.Kind == auth.KindToken {
-		if ok, err := h.tokens.Exists(res.TokenID); err != nil || !ok {
+		// A restart pairing is used up here: of logins racing with it,
+		// exactly one gets in, and nothing of it is left to depend on.
+		restart, err := h.tokens.Use(res.TokenID, res.ClientKey)
+		if err != nil {
 			return nil, &auth.Error{Code: auth.CodeUnknownToken}
+		}
+		if restart {
+			sess.tokenID, sess.restartPairing = "", true
+			h.audit.add("restart-pairing-used", sess.fields()...)
 		}
 	}
 	otp := h.policy().otp
@@ -1377,6 +1416,10 @@ func (h *Host) revocationLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+		// Restart pairings that were never used go when they expire.
+		if err := h.tokens.PruneExpired(); err != nil {
+			h.log.Warn("could not remove expired restart pairings", "err", err)
 		}
 		for _, s := range h.Sessions() {
 			id := s.currentTokenID()

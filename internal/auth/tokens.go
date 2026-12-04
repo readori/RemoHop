@@ -45,7 +45,19 @@ type Token struct {
 	// session stood on: it is removed with that key, and is not accepted
 	// while the key is missing from the store (see valid).
 	Parent string `json:"parent,omitempty"`
+	// Restart marks a restart pairing (MintRestart): it lets the client
+	// that asked the host to restart its computer log in once after the
+	// restart, until Expires. It is not a paired device: List leaves it
+	// out, Use deletes it, and it is gone once expired. Its Parent is
+	// restartParent, an ID no entry has, so that an older version reading
+	// the file takes it for an orphan and drops it rather than accept it
+	// as a lasting pairing.
+	Restart bool       `json:"restart,omitempty"`
+	Expires *time.Time `json:"expires,omitempty"`
 }
+
+// restartParent is the Parent of every restart pairing (see Token.Restart).
+const restartParent = "restart-pairing"
 
 // TokenStore is the host's set of pairing tokens, kept in a 0600 JSON file.
 // Every operation goes to the file, under a cross-process lock for changes,
@@ -116,6 +128,9 @@ func (t Token) isKey() bool { return len(t.Secret) == 0 && t.Grant == "" }
 // key's session is valid only while that key is still authorised for the
 // same client.
 func valid(toks []Token, t Token) bool {
+	if t.Restart {
+		return t.Expires != nil && time.Now().Before(*t.Expires)
+	}
 	if t.Parent == "" {
 		return true
 	}
@@ -342,8 +357,89 @@ func (s *TokenStore) Lookup(id string) (Token, bool, error) {
 	return Token{}, false, nil
 }
 
-// List returns every token, oldest first.
-func (s *TokenStore) List() ([]Token, error) { return s.load() }
+// List returns every pairing, authorised key and grant token, oldest
+// first: not the restart pairings, which are no paired devices.
+func (s *TokenStore) List() ([]Token, error) {
+	toks, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(toks, func(t Token) bool { return t.Restart }), nil
+}
+
+// MintRestart creates a restart pairing for clientKey, valid for life
+// (see Token.Restart), replacing an earlier restart pairing of that key and
+// leaving its ordinary pairing alone.
+func (s *TokenStore) MintRestart(clientKey ed25519.PublicKey, life time.Duration) (Token, error) {
+	var raw [8 + TokenSize]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return Token{}, err
+	}
+	now := time.Now().UTC()
+	exp := now.Add(life)
+	tok := Token{
+		ID:        hex.EncodeToString(raw[:8]),
+		Name:      "restart",
+		Secret:    raw[8:],
+		ClientKey: clientKey,
+		Created:   now.Truncate(time.Second),
+		Parent:    restartParent,
+		Restart:   true,
+		Expires:   &exp,
+	}
+	err := s.update(func(toks []Token) ([]Token, error) {
+		kept := slices.DeleteFunc(toks, func(t Token) bool { return t.Restart && bytes.Equal(t.ClientKey, clientKey) })
+		if len(kept) >= maxTokens {
+			return nil, fmt.Errorf("too many paired clients (%d); revoke some with `remohop host revoke`", maxTokens)
+		}
+		return append(kept, tok), nil
+	})
+	if err != nil {
+		return Token{}, err
+	}
+	return tok, nil
+}
+
+// ErrRestartPairingUsed is Use's answer for a restart pairing that is gone:
+// used already (by a login that got there first), expired or revoked.
+var ErrRestartPairingUsed = errors.New("the restart pairing was used already or has expired")
+
+// Use admits a login with the token id by clientKey: an ordinary entry
+// must still be in the store; a restart pairing is deleted here, so that of
+// logins racing with it exactly one gets in. restart reports which it was.
+func (s *TokenStore) Use(id string, clientKey ed25519.PublicKey) (restart bool, err error) {
+	toks, err := s.load()
+	if err != nil {
+		return false, err
+	}
+	i := slices.IndexFunc(toks, func(t Token) bool { return t.ID == id })
+	if i < 0 || !valid(toks, toks[i]) {
+		return false, ErrCredentialGone
+	}
+	if !toks[i].Restart {
+		return false, nil
+	}
+	err = s.update(func(toks []Token) ([]Token, error) {
+		j := slices.IndexFunc(toks, func(t Token) bool { return t.ID == id })
+		if j < 0 || !toks[j].Restart || !valid(toks, toks[j]) || !bytes.Equal(toks[j].ClientKey, clientKey) {
+			return nil, ErrRestartPairingUsed
+		}
+		return slices.Delete(toks, j, j+1), nil
+	})
+	return err == nil, err
+}
+
+// PruneExpired removes expired restart pairings (a host does at start).
+func (s *TokenStore) PruneExpired() error {
+	toks, err := s.load()
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(toks, func(t Token) bool { return t.Restart && !valid(toks, t) }) {
+		return nil
+	}
+	return s.update(func(toks []Token) ([]Token, error) { return toks, nil }) // update prunes them
+}
 
 // Revoke removes the tokens whose ID or name equals ref, or, when ref is an
 // identity fingerprint, every pairing and authorised key of that identity
