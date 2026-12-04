@@ -12,7 +12,7 @@ var adjustControls func(unsupported map[string]string)
 // pixels is no longer the one the session captures (a resolution change),
 // so that the session restarts and captures what is there now. The run
 // loop asks every screenCheckEvery. Platforms whose capture fails (and so
-// restarts) on such a change leave it nil.
+// restarts) on such a change may leave it nil.
 var screenChanged func(spec captureSpec) bool
 
 const screenCheckEvery = 2 * time.Second

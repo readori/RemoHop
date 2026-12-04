@@ -576,7 +576,16 @@ type hostSession struct {
 	lastDrop    time.Time
 	bitrate     int64 // current target
 	fps         int
-	failures    []encFailure
+	// failures are the encoder failures of the last slowFailWindow;
+	// captureChanges when encoders exited because the captured screen
+	// changed; hwFall the move off a hardware encoder that kept failing
+	// (failures.go).
+	failures       []encFailure
+	captureChanges []time.Time
+	hwFall         *hwFallback
+	// qsvBoost multiplies Quick Sync's buffer after key frames did not
+	// fit it (encParams.qsvBoost).
+	qsvBoost int
 	// ceilBitrate is the bitrate that last caused link congestion, at
 	// ceilAt (see probeBitrate); ceilFails counts probes past it that
 	// failed in a row, each doubling the wait before the next.
@@ -1128,7 +1137,7 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 	if h.argBitrate > 0 {
 		bitrate = h.argBitrate
 	}
-	args = append(args, h.enc.args(encParams{fps: h.fps, bitrate: bitrate, gop: h.gopFrames(h.kfArgs != nil), pixels: h.outputPixels(), fast: h.fast, tenBit: h.tenBitArgs})...)
+	args = append(args, h.enc.args(encParams{fps: h.fps, bitrate: bitrate, gop: h.gopFrames(h.kfArgs != nil), pixels: h.outputPixels(), fast: h.fast, tenBit: h.tenBitArgs, qsvBoost: h.qsvBoost})...)
 	args = append(args, color.encArgs()...)
 	if h.kfArgs != nil {
 		args = append(args, "-force_key_frames", kfExpr)
@@ -1489,10 +1498,10 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 		default:
 			err = fmt.Errorf("ffmpeg delivered no video within %v of starting (capture or encoder stalled)", p.stallAfter)
 		}
-		if msg := p.stderr.errorText(); msg != "" {
+		if msg := p.stderr.exitText(); msg != "" {
 			err = fmt.Errorf("%v: %s", err, msg)
 		}
-	} else if msg := p.stderr.errorText(); msg != "" {
+	} else if msg := p.stderr.exitText(); msg != "" {
 		err = fmt.Errorf("ffmpeg: %s", msg)
 	} else if err == nil {
 		err = errors.New("ffmpeg exited")
@@ -1642,6 +1651,7 @@ func (h *hostSession) run() error {
 				}
 			}
 			h.checkBetter(now)
+			h.checkHWRetry(now)
 			if now.Sub(h.lastStatsAt) >= statsEvery {
 				h.sendStats(now)
 			}
@@ -2520,32 +2530,38 @@ func (h *hostSession) onEncoderExit(e encExit) error {
 		slog.Debug("desktop: encoder exited while its replacement starts", "err", e.err)
 		return nil
 	}
-	now := time.Now()
+	now := exitClock()
 	if e.frames == 0 {
 		// Nothing came out: something else is tried (stall.go).
 		if done, err := h.onNothing(now, e); done {
 			return err
 		}
 	}
-	recent := h.failures[:0]
-	gpuFails := 0
-	for _, f := range h.failures {
-		if now.Sub(f.at) < 30*time.Second {
-			recent = append(recent, f)
-			if f.gpu {
-				gpuFails++
-			}
-		}
+	if captureChangedExit(e.err) && h.onCaptureChanged(now, e) {
+		return nil
 	}
-	h.failures = append(recent, encFailure{at: now, gpu: e.gpu})
-	if e.gpu && gpuFails >= 1 && !h.noGPU {
+	fast, slow, gpuBefore := h.countFailure(now, e.gpu)
+	if fast <= fastFailLimit && h.boostQSV(e) {
+		// A key frame that did not fit Quick Sync's buffer: neither the
+		// GPU chain nor the encoder is to blame, the buffer was. The
+		// failure still counts, so that the slow rule takes over once
+		// the buffer is as large as it gets.
+		h.restartFor(now, "a key frame did not fit the encoder's buffer")
+		return nil
+	}
+	if e.gpu && gpuBefore >= 1 && !h.noGPU {
 		// The GPU chain works for a while and then fails, again: use the
 		// default chain for the rest of the session.
-		slog.Debug("desktop: the GPU chain keeps failing; using the default one", "err", e.err)
+		slog.Info("desktop: the GPU chain keeps failing; using the default one",
+			"encoder", h.enc.name, "failures", gpuBefore+1, "window", slowFailWindow, "err", e.err)
 		h.noGPU = true
 	}
-	if len(h.failures) > 3 {
+	if fast > fastFailLimit {
 		return fmt.Errorf("encoder keeps failing: %v", e.err)
+	}
+	if slow >= slowFailLimit && h.softwareFallback(now, slow, e.err) {
+		h.restartFor(now, "the hardware encoder keeps failing")
+		return nil
 	}
 	slog.Info("desktop: encoder exited, restarting", "frames", e.frames, "err", e.err)
 	h.restartFor(now, "the encoder exited")
@@ -2979,6 +2995,48 @@ func (t *tailBuffer) Write(p []byte) (int, error) {
 // errorText is the last few meaningful lines, skipping encoder chatter
 // (SVT-AV1 prints its banner at info level regardless of -loglevel).
 func (t *tailBuffer) errorText() string {
+	keep := t.lines()
+	if len(keep) > 3 {
+		keep = keep[len(keep)-3:]
+	}
+	return strings.Join(keep, "; ")
+}
+
+// exitText is errorText for an encoder that exited, with the last two
+// lines before those that a component of ffmpeg wrote ("[hevc_qsv @
+// 0x...] Invalid FrameType:0."). Those name the cause, while the last
+// lines are ffmpeg's own report of it ("[enc:hevc_qsv] Error encoding a
+// frame: ...; Task finished with error code ...; Terminating thread").
+func (t *tailBuffer) exitText() string {
+	keep := t.lines()
+	if len(keep) <= 3 {
+		return strings.Join(keep, "; ")
+	}
+	last := keep[len(keep)-3:]
+	var cause []string
+	for i := len(keep) - 4; i >= 0 && len(cause) < 2; i-- {
+		if l := keep[i]; componentLine(l) && !slices.Contains(cause, l) && !slices.Contains(last, l) {
+			cause = append([]string{l}, cause...)
+		}
+	}
+	return strings.Join(append(cause, last...), "; ")
+}
+
+// componentLine reports whether l is a message ffmpeg's libraries logged
+// for one of their components ("[hevc_qsv @ 0x...] text", "[hevc_qsv]
+// text"), not one of the ffmpeg program's own ("[enc:hevc_qsv] ...",
+// "[vost#0:0/hevc_qsv @ 0x...] ...").
+func componentLine(l string) bool {
+	end := strings.IndexByte(l, ']')
+	if !strings.HasPrefix(l, "[") || end < 2 {
+		return false
+	}
+	tag, _, _ := strings.Cut(l[1:end], " @ ")
+	return tag != "" && !strings.ContainsAny(tag, ":#")
+}
+
+// lines are the meaningful lines (see errorText).
+func (t *tailBuffer) lines() []string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	var keep []string
@@ -2989,10 +3047,7 @@ func (t *tailBuffer) errorText() string {
 		}
 		keep = append(keep, l)
 	}
-	if len(keep) > 3 {
-		keep = keep[len(keep)-3:]
-	}
-	return strings.Join(keep, "; ")
+	return keep
 }
 
 func joinWarnings(ws ...string) string {
@@ -3108,10 +3163,4 @@ func unsupportedControls(inputErr string) map[string]string {
 		}
 	}
 	return out
-}
-
-// encFailure is one encoder exit counted against the session.
-type encFailure struct {
-	at  time.Time
-	gpu bool
 }

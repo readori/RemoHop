@@ -95,6 +95,21 @@ func discoverCaptureMonitor(display, fps int) (captureSpec, error) {
 	return spec, nil
 }
 
+func init() {
+	// gdigrab goes on capturing the area it was started with after the
+	// screen changed size (a resolution change, or the display driver
+	// settling after boot), and ddagrab ends with "Output parameters
+	// changed!": either way the session restarts, and captures what is
+	// there now. Not for the service's console-session capture (launch),
+	// whose monitors this process may not see.
+	screenChanged = func(spec captureSpec) bool {
+		if spec.launch != nil {
+			return false
+		}
+		return displayChanged(spec, windowsMonitors())
+	}
+}
+
 // gdigrabSpec captures monitor idx (in the screenshot service's order,
 // primary first) with GDI. why is what went wrong with ddagrab ("" when
 // GDI was asked for).
