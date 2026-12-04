@@ -257,3 +257,46 @@ func TestDisplayChanged(t *testing.T) {
 		}
 	}
 }
+
+// An encoder's exit keeps the line that names the cause, written before
+// the three lines of ffmpeg's own report (seen with hevc_qsv right after
+// Windows started).
+func TestExitTextKeepsCause(t *testing.T) {
+	tail := &tailBuffer{max: 8 << 10}
+	tail.Write([]byte("[hevc_qsv @ 000001d2c3a4b5c0] Invalid FrameType:0.\r\n" +
+		"[enc:hevc_qsv @ 000001d2c3a4b6d0] Error encoding a frame: Invalid data found when processing input\r\n" +
+		"[enc:hevc_qsv @ 000001d2c3a4b6d0] Task finished with error code: -1094995529 (Invalid data found when processing input)\r\n" +
+		"[enc:hevc_qsv @ 000001d2c3a4b6d0] Terminating thread with return code -1094995529 (Invalid data found when processing input)\r\n"))
+	got := tail.exitText()
+	if !strings.HasPrefix(got, "[hevc_qsv @ 000001d2c3a4b5c0] Invalid FrameType:0.; [enc:hevc_qsv") || strings.Count(got, "; ") != 3 {
+		t.Fatalf("exit text %q", got)
+	}
+	if strings.Contains(tail.errorText(), "FrameType") {
+		t.Fatalf("errorText keeps only the last three lines: %q", tail.errorText())
+	}
+
+	// A plain line before the report is not a cause, and short output is
+	// kept whole.
+	tail = &tailBuffer{max: 8 << 10}
+	tail.Write([]byte("frame=  10 fps=0.0\na\nb\nc\n"))
+	if got := tail.exitText(); got != "a; b; c" {
+		t.Fatalf("exit text %q", got)
+	}
+	// The same, as the peer's log showed it, without addresses.
+	tail = &tailBuffer{max: 8 << 10}
+	tail.Write([]byte("[hevc_qsv] Invalid FrameType:0.\n[enc:hevc_qsv] Error encoding a frame: Invalid data found when processing input\n" +
+		"Task finished with error code -1094995529\nTerminating thread\n"))
+	if got := tail.exitText(); !strings.HasPrefix(got, "[hevc_qsv] Invalid FrameType:0.; ") {
+		t.Fatalf("exit text %q", got)
+	}
+	tail = &tailBuffer{max: 8 << 10}
+	tail.Write([]byte("[vost#0:0/hevc_qsv @ 0x2] earlier report\na\nb\nc\n"))
+	if got := tail.exitText(); got != "a; b; c" {
+		t.Fatalf("exit text %q", got)
+	}
+	tail = &tailBuffer{max: 8 << 10}
+	tail.Write([]byte("[ddagrab @ 0x1] Output parameters changed!\nError while filtering\n"))
+	if got := tail.exitText(); got != "[ddagrab @ 0x1] Output parameters changed!; Error while filtering" {
+		t.Fatalf("exit text %q", got)
+	}
+}

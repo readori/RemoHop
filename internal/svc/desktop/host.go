@@ -1495,10 +1495,10 @@ func (h *hostSession) readEncoder(p *encProc, stdout io.Reader) {
 		default:
 			err = fmt.Errorf("ffmpeg delivered no video within %v of starting (capture or encoder stalled)", p.stallAfter)
 		}
-		if msg := p.stderr.errorText(); msg != "" {
+		if msg := p.stderr.exitText(); msg != "" {
 			err = fmt.Errorf("%v: %s", err, msg)
 		}
-	} else if msg := p.stderr.errorText(); msg != "" {
+	} else if msg := p.stderr.exitText(); msg != "" {
 		err = fmt.Errorf("ffmpeg: %s", msg)
 	} else if err == nil {
 		err = errors.New("ffmpeg exited")
@@ -2984,6 +2984,48 @@ func (t *tailBuffer) Write(p []byte) (int, error) {
 // errorText is the last few meaningful lines, skipping encoder chatter
 // (SVT-AV1 prints its banner at info level regardless of -loglevel).
 func (t *tailBuffer) errorText() string {
+	keep := t.lines()
+	if len(keep) > 3 {
+		keep = keep[len(keep)-3:]
+	}
+	return strings.Join(keep, "; ")
+}
+
+// exitText is errorText for an encoder that exited, with the last two
+// lines before those that a component of ffmpeg wrote ("[hevc_qsv @
+// 0x...] Invalid FrameType:0."). Those name the cause, while the last
+// lines are ffmpeg's own report of it ("[enc:hevc_qsv] Error encoding a
+// frame: ...; Task finished with error code ...; Terminating thread").
+func (t *tailBuffer) exitText() string {
+	keep := t.lines()
+	if len(keep) <= 3 {
+		return strings.Join(keep, "; ")
+	}
+	last := keep[len(keep)-3:]
+	var cause []string
+	for i := len(keep) - 4; i >= 0 && len(cause) < 2; i-- {
+		if l := keep[i]; componentLine(l) && !slices.Contains(cause, l) && !slices.Contains(last, l) {
+			cause = append([]string{l}, cause...)
+		}
+	}
+	return strings.Join(append(cause, last...), "; ")
+}
+
+// componentLine reports whether l is a message ffmpeg's libraries logged
+// for one of their components ("[hevc_qsv @ 0x...] text", "[hevc_qsv]
+// text"), not one of the ffmpeg program's own ("[enc:hevc_qsv] ...",
+// "[vost#0:0/hevc_qsv @ 0x...] ...").
+func componentLine(l string) bool {
+	end := strings.IndexByte(l, ']')
+	if !strings.HasPrefix(l, "[") || end < 2 {
+		return false
+	}
+	tag, _, _ := strings.Cut(l[1:end], " @ ")
+	return tag != "" && !strings.ContainsAny(tag, ":#")
+}
+
+// lines are the meaningful lines (see errorText).
+func (t *tailBuffer) lines() []string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	var keep []string
@@ -2994,10 +3036,7 @@ func (t *tailBuffer) errorText() string {
 		}
 		keep = append(keep, l)
 	}
-	if len(keep) > 3 {
-		keep = keep[len(keep)-3:]
-	}
-	return strings.Join(keep, "; ")
+	return keep
 }
 
 func joinWarnings(ws ...string) string {

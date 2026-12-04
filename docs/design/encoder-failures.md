@@ -57,6 +57,30 @@ a steady pace and the problem going away by itself. On the PC itself, the
 check is whether `Invalid FrameType:0.` comes just before each exit (see
 [below](#checking-on-real-hardware)).
 
+The log from before this change could not show that line. The exit's
+error text was:
+
+```
+[enc:hevc_qsv] Error encoding a frame: Invalid data found when processing input; Task finished with error code -1094995529; Terminating thread
+```
+
+-1094995529 is `AVERROR_INVALIDDATA`. qsvenc logs `Invalid FrameType` at
+error level, so `-loglevel error` prints it. But the host kept only the
+last 3 lines of ffmpeg's error output, and those are the ffmpeg program's
+own report of the failure, which comes after the encoder's message. Exit
+errors now also keep up to two earlier lines that one of ffmpeg's
+components wrote (`[hevc_qsv @ ...] ...`, `[Parsed_ddagrab_0 @ ...]
+...`: `exitText` in `host.go`). This also matters for ddagrab's `Output
+parameters changed!`, which the same cut could hide from the rule in
+[Changes of the captured screen](#changes-of-the-captured-screen).
+
+In ffmpeg 7.1 the only other `AVERROR_INVALIDDATA` in the Quick Sync HEVC
+encoder is in `qsvenc_hevc.c`, while it opens, when the parameter sets from
+the driver are not what it expects. That would fail when the encoder opens,
+not with "Error encoding a frame" after frames were delivered. If the new
+log shows no `Invalid FrameType` before the report, the cause is still
+open. Either way, the rules below handle the failures.
+
 ## Rules
 
 `onEncoderExit` keeps the failures of the last `slowFailWindow` (3 min).
@@ -118,8 +142,10 @@ enough):
 1. Restart the PC from the console, reconnect at once, and keep the session
    open for 10 minutes.
 2. In the host log, look for the encoder's error text in "encoder exited,
-   restarting". If it includes `Invalid FrameType:0.`, the explanation
-   above holds. If it says `Output parameters changed!` or `Frame size or
+   restarting" (with this change it keeps the encoder's own line as well
+   as ffmpeg's report). If it includes `Invalid FrameType:0.`, the
+   explanation above holds; if the line before the report is something
+   else, that is the cause to look at. If it says `Output parameters changed!` or `Frame size or
    pixel format does not match`, the screen changed. Please send the lines
    either way.
 3. Expect, within about 30 s of the first exit: "the GPU chain keeps
