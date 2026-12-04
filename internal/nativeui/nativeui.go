@@ -81,6 +81,58 @@ type Options struct {
 	// work area (where notifications appear, clear of the app's own
 	// window and tab bar): the "this computer is being controlled" banner.
 	Overlay bool
+	// Background and DarkBackground are the page's own background
+	// colours ("#rrggbb") in light and dark mode. The window shows the one
+	// that applies until the page has drawn, instead of the web engine's
+	// white. Empty: the engine's default.
+	Background, DarkBackground string
+	// Theme picks between them: "light", "dark", or "" for the system's
+	// setting.
+	Theme string
+}
+
+// BackgroundFor returns the colour the window should show before its page
+// has drawn, given whether the system is in dark mode, and whether that
+// colour is the dark one (for a dark title bar). ok is false when no valid
+// colour applies.
+func (o *Options) BackgroundFor(systemDark bool) (rgb [3]uint8, dark, ok bool) {
+	dark = o.Theme == "dark" || (o.Theme != "light" && systemDark)
+	c := o.Background
+	if dark {
+		c = o.DarkBackground
+	}
+	rgb, ok = ParseColor(c)
+	if !ok {
+		return rgb, false, false
+	}
+	return rgb, dark, true
+}
+
+// ParseColor reads "#rrggbb".
+func ParseColor(s string) (rgb [3]uint8, ok bool) {
+	if len(s) != 7 || s[0] != '#' {
+		return rgb, false
+	}
+	for i := range rgb {
+		hi, lo := hexVal(s[1+2*i]), hexVal(s[2+2*i])
+		if hi < 0 || lo < 0 {
+			return [3]uint8{}, false
+		}
+		rgb[i] = uint8(hi<<4 | lo)
+	}
+	return rgb, true
+}
+
+func hexVal(c byte) int {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0')
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10
+	}
+	return -1
 }
 
 // Window is a native window with a web view.

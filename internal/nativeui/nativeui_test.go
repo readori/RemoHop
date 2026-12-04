@@ -43,3 +43,33 @@ func TestFitArea(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundFor(t *testing.T) {
+	o := Options{Background: "#f3f4f6", DarkBackground: "#0C0E12"}
+	light, dark := [3]uint8{0xf3, 0xf4, 0xf6}, [3]uint8{0x0c, 0x0e, 0x12}
+	for _, c := range []struct {
+		theme      string
+		systemDark bool
+		want       [3]uint8
+		wantDark   bool
+	}{
+		{"", false, light, false},
+		{"", true, dark, true},
+		{"light", true, light, false},
+		{"dark", false, dark, true},
+	} {
+		o.Theme = c.theme
+		rgb, d, ok := o.BackgroundFor(c.systemDark)
+		if !ok || rgb != c.want || d != c.wantDark {
+			t.Errorf("theme %q, system dark %v: %v %v %v", c.theme, c.systemDark, rgb, d, ok)
+		}
+	}
+	if _, _, ok := (&Options{}).BackgroundFor(false); ok {
+		t.Error("no colours: ok")
+	}
+	for _, bad := range []string{"", "f3f4f6", "#f3f4f", "#f3f4g6", "#f3f4f6a"} {
+		if _, ok := ParseColor(bad); ok {
+			t.Errorf("ParseColor(%q) ok", bad)
+		}
+	}
+}

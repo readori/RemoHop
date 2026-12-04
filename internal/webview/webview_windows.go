@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/jchv/go-webview2/pkg/edge"
 	"github.com/jchv/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"github.com/readori/RemoHop/internal/dpiaware"
 )
@@ -56,6 +58,10 @@ var (
 	pBringWindowToTop         = user32.NewProc("BringWindowToTop")
 	pAllowSetForegroundWindow = user32.NewProc("AllowSetForegroundWindow")
 	pSystemParametersInfoW    = user32.NewProc("SystemParametersInfoW")
+	pFillRect                 = user32.NewProc("FillRect")
+	pGetClientRect            = user32.NewProc("GetClientRect")
+	pCreateSolidBrush         = windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateSolidBrush")
+	pDeleteObject             = windows.NewLazySystemDLL("gdi32.dll").NewProc("DeleteObject")
 )
 
 const (
@@ -63,6 +69,7 @@ const (
 	wmMove          = 0x0003
 	wmSize          = 0x0005
 	wmClose         = 0x0010
+	wmEraseBkgnd    = 0x0014
 	wmNull          = 0x0000
 	wmGetMinMaxInfo = 0x0024
 	wmLButtonUp     = 0x0202
@@ -197,6 +204,12 @@ type winWindow struct {
 	opts   Options
 	web    *edge.Chromium
 	closed bool
+	// brush paints the page's background before the page has drawn (0:
+	// none).
+	brush uintptr
+	// revealed: the window's first show is done or no longer due
+	// (firstPaint).
+	revealed bool
 }
 
 var (
@@ -312,9 +325,20 @@ func wndProc(hwnd, msg, wp, lp uintptr) uintptr {
 				pDestroyWindow.Call(hwnd)
 			}
 			return 0
+		case wmEraseBkgnd:
+			if w.brush != 0 {
+				var rc struct{ Left, Top, Right, Bottom int32 }
+				pGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
+				pFillRect.Call(wp, uintptr(unsafe.Pointer(&rc)), w.brush)
+				return 1
+			}
 		case wmDestroy:
 			w.closed = true
 			delete(a.windows, hwnd)
+			if w.brush != 0 {
+				pDeleteObject.Call(w.brush)
+				w.brush = 0
+			}
 			return 0
 		case wmGetMinMaxInfo:
 			if w.opts.MinWidth > 0 || w.opts.MinHeight > 0 {
@@ -388,18 +412,36 @@ func (a *winApp) NewWindow(o Options) (Window, error) {
 	}
 	w := &winWindow{app: a, hwnd: hwnd, opts: o}
 	a.windows[hwnd] = w
-	if !o.Hidden {
-		if o.Overlay {
-			pShowWindow.Call(hwnd, swShowNoActiv)
-		} else {
-			pShowWindow.Call(hwnd, swShow)
-		}
+	// Until its page has drawn, the window shows the page's own background
+	// (WM_ERASEBKGND, and WebView2's default background), not white.
+	rgb, dark, hasBg := o.BackgroundFor(systemDark())
+	if hasBg {
+		w.brush, _, _ = pCreateSolidBrush.Call(uintptr(rgb[0]) | uintptr(rgb[1])<<8 | uintptr(rgb[2])<<16)
 	}
+	if dark {
+		darkTitleBar(hwnd)
+	}
+	// The window is shown once the page has loaded (firstPaint), not
+	// before WebView2 starts: creating its environment and loading the
+	// page take seconds on a cold start, and the window was blank until
+	// then. If the page is slow, it shows after firstPaintWait anyway, in
+	// the page's colour.
 	web := edge.NewChromium()
 	web.DataPath = a.cfg.DataDir
+	web.NavigationCompletedCallback = func(*edge.ICoreWebView2, *edge.ICoreWebView2NavigationCompletedEventArgs) {
+		w.firstPaint()
+	}
+	if !o.Hidden {
+		time.AfterFunc(firstPaintWait, func() { a.Dispatch(w.firstPaint) })
+	}
 	if !web.Embed(hwnd) {
 		pDestroyWindow.Call(hwnd)
 		return nil, fmt.Errorf("%w: WebView2 could not start", ErrUnavailable)
+	}
+	if hasBg {
+		if c2 := web.GetController().GetICoreWebView2Controller2(); c2 != nil {
+			c2.PutDefaultBackgroundColor(edge.COREWEBVIEW2_COLOR{A: 255, R: rgb[0], G: rgb[1], B: rgb[2]})
+		}
 	}
 	if s, err := web.GetSettings(); err == nil {
 		s.PutAreDefaultContextMenusEnabled(false)
@@ -410,8 +452,66 @@ func (a *winApp) NewWindow(o Options) (Window, error) {
 	}
 	w.web = web
 	web.Resize()
+	// The window is not on screen yet. WebView2 starts out visible; told it
+	// is hidden, the show that follows (firstPaint, or Show for a window
+	// created hidden) is a change it acts on. A web view made under a hidden
+	// window and never told so stayed blank when the window was shown (the
+	// app started hidden at logon and opened from the tray later).
+	if !w.revealed {
+		w.webVisible(false)
+	}
 	web.Navigate(o.URL)
 	return w, nil
+}
+
+// firstPaintWait is how long a new window waits for its page before it
+// shows anyway.
+const firstPaintWait = 3 * time.Second
+
+// firstPaint shows a new window once, when its page has loaded or
+// firstPaintWait has passed. A window created hidden, or already shown or
+// hidden by the program, is left as it is.
+func (w *winWindow) firstPaint() {
+	if w.closed || w.revealed {
+		return
+	}
+	w.revealed = true
+	if w.opts.Hidden {
+		return
+	}
+	if w.opts.Overlay {
+		pShowWindow.Call(w.hwnd, swShowNoActiv)
+		w.webVisible(true)
+		return
+	}
+	pShowWindow.Call(w.hwnd, swShow)
+	pSetForegroundWindow.Call(w.hwnd)
+	w.webVisible(true)
+	if w.web != nil {
+		w.web.Resize()
+		w.web.Focus()
+	}
+}
+
+// systemDark reports whether Windows is set to dark mode for apps.
+func systemDark() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue("AppsUseLightTheme")
+	return err == nil && v == 0
+}
+
+// darkTitleBar asks Windows 10 2004+ and 11 for a dark title bar
+// (DWMWA_USE_IMMERSIVE_DARK_MODE); earlier versions ignore it.
+func darkTitleBar(hwnd uintptr) {
+	if pDwmSetWindowAttribute.Find() != nil {
+		return
+	}
+	on := uint32(1)
+	pDwmSetWindowAttribute.Call(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, uintptr(unsafe.Pointer(&on)), unsafe.Sizeof(on))
 }
 
 // roundCorners asks Windows 11 to round a popup window's corners, as it
@@ -441,8 +541,10 @@ func (w *winWindow) Show() {
 	if w.closed {
 		return
 	}
+	w.revealed = true
 	if w.opts.Overlay {
 		pShowWindow.Call(w.hwnd, swShowNoActiv)
+		w.webVisible(true)
 		return
 	}
 	if r, _, _ := pIsIconic.Call(w.hwnd); r != 0 {
@@ -471,6 +573,7 @@ func (w *winWindow) Show() {
 
 func (w *winWindow) Hide() {
 	if !w.closed {
+		w.revealed = true
 		pShowWindow.Call(w.hwnd, swHide)
 		w.webVisible(false)
 	}
