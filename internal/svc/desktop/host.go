@@ -689,6 +689,16 @@ type hostSession struct {
 	fpsFails    int
 	fpsProbedAt time.Time
 	fpsPast     bool
+	// The host's own pipeline's ceiling (adapt.go: notePipeCeil):
+	// pipeCeil is the frame rate fitRate last lowered the session to, at
+	// pipeAt, held for pipeHold; pipeFails counts the times it fell behind
+	// soon after a probe raised the rate; fpsRaisedAt is when one last
+	// did.
+	pipeCeil    int
+	pipeAt      time.Time
+	pipeHold    time.Duration
+	pipeFails   int
+	fpsRaisedAt time.Time
 	limitWarn   string // why the rate is below the one asked for
 	// netRTT reports QUIC's smoothed and smallest round trip of the
 	// session's connection (nil when it is not QUIC); with what waits on
@@ -2175,7 +2185,7 @@ func (h *hostSession) adapt(now time.Time) {
 			// the frame rate held it down, in the same restart.
 			follow := h.opts.Bitrate == 0 && h.bitrate >= h.targetBitrate()
 			h.fpsPast = h.fpsCeil > 0 && up > h.fpsCeil
-			h.fps, h.fpsProbedAt = up, now
+			h.fps, h.fpsProbedAt, h.fpsRaisedAt = up, now, now
 			if follow {
 				b := h.targetBitrate()
 				if h.ceilBitrate > 0 && now.Sub(h.ceilAt) < ceilLife {
@@ -2266,6 +2276,7 @@ func (h *hostSession) fitRate(now time.Time) {
 	slog.Debug("desktop: pipeline falls behind its source; lowering the frame rate", "delivered_fps", rate, "late_ms", late, "fps", fps)
 	h.fps = fps
 	h.noteFPSCeil(now, fps, fitCeilingLife)
+	h.notePipeCeil(now, fps)
 	h.noteDrop(now)
 	h.limitWarn = fmt.Sprintf("the host's capture and encoder keep up with about %.0f fps at %s, so it streams %d fps: more would only queue frames and add latency",
 		rate, h.sizeText(), fps)

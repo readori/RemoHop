@@ -23,6 +23,14 @@ import (
 //     back to the rate that worked.
 //   - The wait before a probe doubles with every rate lowered within
 //     dropMemory beyond the first (recoverWait).
+//   - The frame rate the host's own capture and encoder fell behind at
+//     (fitRate) is remembered apart (pipeCeil), and probes stay at or
+//     below it for a hold that doubles each time the pipeline falls
+//     behind within pipeFailWindow of a probe: a slow pipeline shows only
+//     after some seconds to a minute at a rate just past what it delivers,
+//     well past probeFailWindow, so that every such probe passed for one
+//     that worked, and a host whose pipeline delivers 30-37 fps was
+//     probed past it, and restarted twice, every two to four minutes.
 //   - Acks that come back late while neither the network (QUIC's own round
 //     trip) nor the host's sending queue accounts for it are the viewer's
 //     (consumerLate): they lower the frame rate, not the bitrate.
@@ -42,6 +50,29 @@ func (h *hostSession) noteFPSCeil(now time.Time, ceil int, hold time.Duration) {
 	h.fpsProbedAt, h.fpsPast = time.Time{}, false
 }
 
+// pipeFailWindow: the pipeline falling behind this soon after a probe
+// raised the frame rate counts as that probe failing; pipeMaxDoublings
+// bounds the doubling of the hold (fitCeilingLife: 2, 4, ... 32 minutes);
+// pipeMemory: a fall that comes longer than this after the last one, not
+// after a probe, starts the doubling anew.
+const (
+	pipeFailWindow   = 2 * time.Minute
+	pipeMaxDoublings = 4
+	pipeMemory       = 30 * time.Minute
+)
+
+// notePipeCeil records that the host's own pipeline fell behind and the
+// frame rate was lowered to fps for it (fitRate).
+func (h *hostSession) notePipeCeil(now time.Time, fps int) {
+	switch {
+	case !h.fpsRaisedAt.IsZero() && now.Sub(h.fpsRaisedAt) < pipeFailWindow:
+		h.pipeFails++
+	case h.pipeAt.IsZero() || now.Sub(h.pipeAt) > pipeMemory:
+		h.pipeFails = 0
+	}
+	h.pipeCeil, h.pipeAt, h.pipeHold = fps, now, fitCeilingLife<<min(h.pipeFails, pipeMaxDoublings)
+}
+
 // probingPast reports whether the frame rate is on trial past the
 // ceiling: a probe raised it there less than probeFailWindow ago.
 func (h *hostSession) probingPast(now time.Time) bool {
@@ -54,6 +85,16 @@ func (h *hostSession) probingPast(now time.Time) bool {
 // ceiling, held for ceilHold (settleProbe): probing past what works costs
 // at most a restart a minute, fewer as failures double the hold.
 func (h *hostSession) fpsProbe(now time.Time) int {
+	up := h.fpsProbePath(now)
+	if h.pipeCeil > 0 && now.Sub(h.pipeAt) < h.pipeHold {
+		// Not past what the host's own pipeline delivered, for now.
+		up = min(up, max(h.fps, h.pipeCeil))
+	}
+	return up
+}
+
+// fpsProbePath is fpsProbe as fpsCeil alone has it.
+func (h *hostSession) fpsProbePath(now time.Time) int {
 	up := min(h.opts.FPS, h.fps*3/2)
 	switch {
 	case h.fpsCeil == 0:
@@ -84,6 +125,7 @@ func (h *hostSession) settleProbe(now time.Time) {
 // resetFPSCeil forgets the frame rate ceiling (the viewer asked for a rate).
 func (h *hostSession) resetFPSCeil() {
 	h.fpsCeil, h.fpsFails, h.fpsHold = 0, 0, 0
+	h.pipeCeil, h.pipeAt, h.pipeHold, h.pipeFails, h.fpsRaisedAt = 0, time.Time{}, 0, 0, time.Time{}
 	h.fpsProbedAt, h.fpsPast = time.Time{}, false
 }
 
