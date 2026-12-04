@@ -273,7 +273,14 @@ would only delay the first attempt).
 The reconnection reuses `keep.go`'s loop with a longer schedule while
 restarting: the first attempt 20 seconds after the request, then every 10
 to 15 seconds (at random in that range), until 10 minutes have passed;
-then the state is `failed` with code `restart_timeout`. An app that comes
+then the state is `failed` with code `restart_timeout`. The code is
+`restart_timeout_attended` when the host said in its restart answer that it
+is not unattended (it runs in a user's session, not as a service) and no
+login reached it since. Such a host starts again only once someone signs in
+on the computer, so the page says that, and that unattended access
+(RemoHop installed as a service) brings it back by itself. A host that
+answered on its old boot did not restart at all, so it keeps the generic
+code. An app that comes
 back to the foreground (`ReconnectNow`) does not hurry the first attempt.
 Permanent failures (`host_key_changed`, a refused credential) end it at
 once, as for any reconnection. While the host asks its owner to approve the
@@ -305,7 +312,7 @@ is held in that Redialer's `keptLogin`:
 - for the session's life only: it is cleared when the session ends (the
   user's Disconnect, the gateway closing it, its connection ending outside
   persistent mode) and when the wait after a restart gives up
-  (`restart_timeout`, `host_key_changed`, `restart_no_relogin`, a failed
+  (`restart_timeout`, `restart_timeout_attended`, `host_key_changed`, `restart_no_relogin`, a failed
   restart, a refused login). A cleared login refuses to dial.
 
 `TestKeptPasswordForgotten` (internal/web) checks both clearings, in
