@@ -576,7 +576,13 @@ type hostSession struct {
 	lastDrop    time.Time
 	bitrate     int64 // current target
 	fps         int
-	failures    []encFailure
+	// failures are the encoder failures of the last slowFailWindow;
+	// captureChanges when encoders exited because the captured screen
+	// changed; hwFall the move off a hardware encoder that kept failing
+	// (failures.go).
+	failures       []encFailure
+	captureChanges []time.Time
+	hwFall         *hwFallback
 	// ceilBitrate is the bitrate that last caused link congestion, at
 	// ceilAt (see probeBitrate); ceilFails counts probes past it that
 	// failed in a row, each doubling the wait before the next.
@@ -1642,6 +1648,7 @@ func (h *hostSession) run() error {
 				}
 			}
 			h.checkBetter(now)
+			h.checkHWRetry(now)
 			if now.Sub(h.lastStatsAt) >= statsEvery {
 				h.sendStats(now)
 			}
@@ -2520,32 +2527,30 @@ func (h *hostSession) onEncoderExit(e encExit) error {
 		slog.Debug("desktop: encoder exited while its replacement starts", "err", e.err)
 		return nil
 	}
-	now := time.Now()
+	now := exitClock()
 	if e.frames == 0 {
 		// Nothing came out: something else is tried (stall.go).
 		if done, err := h.onNothing(now, e); done {
 			return err
 		}
 	}
-	recent := h.failures[:0]
-	gpuFails := 0
-	for _, f := range h.failures {
-		if now.Sub(f.at) < 30*time.Second {
-			recent = append(recent, f)
-			if f.gpu {
-				gpuFails++
-			}
-		}
+	if captureChangedExit(e.err) && h.onCaptureChanged(now, e) {
+		return nil
 	}
-	h.failures = append(recent, encFailure{at: now, gpu: e.gpu})
-	if e.gpu && gpuFails >= 1 && !h.noGPU {
+	fast, slow, gpuBefore := h.countFailure(now, e.gpu)
+	if e.gpu && gpuBefore >= 1 && !h.noGPU {
 		// The GPU chain works for a while and then fails, again: use the
 		// default chain for the rest of the session.
-		slog.Debug("desktop: the GPU chain keeps failing; using the default one", "err", e.err)
+		slog.Info("desktop: the GPU chain keeps failing; using the default one",
+			"encoder", h.enc.name, "failures", gpuBefore+1, "window", slowFailWindow, "err", e.err)
 		h.noGPU = true
 	}
-	if len(h.failures) > 3 {
+	if fast > fastFailLimit {
 		return fmt.Errorf("encoder keeps failing: %v", e.err)
+	}
+	if slow >= slowFailLimit && h.softwareFallback(now, slow, e.err) {
+		h.restartFor(now, "the hardware encoder keeps failing")
+		return nil
 	}
 	slog.Info("desktop: encoder exited, restarting", "frames", e.frames, "err", e.err)
 	h.restartFor(now, "the encoder exited")
@@ -3108,10 +3113,4 @@ func unsupportedControls(inputErr string) map[string]string {
 		}
 	}
 	return out
-}
-
-// encFailure is one encoder exit counted against the session.
-type encFailure struct {
-	at  time.Time
-	gpu bool
 }
