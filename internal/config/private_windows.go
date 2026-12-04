@@ -24,8 +24,8 @@ const privateInherit = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_AC
 
 // privateSIDs are the only accounts allowed into the private directory
 // dir: the user running this process, the system and the Administrators
-// group (which could take ownership anyway). own reports whether the user
-// is among them.
+// group (which could take ownership anyway). own reports whether dir is
+// the user's own (see ownDir), which MakePrivate also gives to the user.
 //
 // The user's own SID is what keeps the user's own directory usable: it is
 // in every token of that user, elevated or not. The Administrators entry
@@ -56,32 +56,68 @@ func privateSIDs(dir string) (sids []*windows.SID, own bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	if token.IsElevated() && !usersOwn(dir, userDirs(token)) {
+	elevated := token.IsElevated()
+	profile, _ := token.GetUserProfileDirectory()
+	own = ownDir(dir, elevated, profile, envUserDirs(), machineDirs())
+	if elevated && !own {
 		return []*windows.SID{system, admins}, false, nil
 	}
-	return []*windows.SID{user.User.Sid, system, admins}, true, nil
+	return []*windows.SID{user.User.Sid, system, admins}, own, nil
 }
 
-// userDirs are the directories that belong to the user running this
-// process: the profile (as the token has it and as the environment says)
-// and the application data folders, which may be redirected out of the
-// profile (to another drive or a server).
-func userDirs(token windows.Token) []string {
-	dirs := []string{os.Getenv("USERPROFILE"), os.Getenv("APPDATA"), os.Getenv("LOCALAPPDATA")}
-	if p, err := token.GetUserProfileDirectory(); err == nil {
-		dirs = append(dirs, p)
+// ownDir reports whether dir belongs to the user running this process:
+// whether it is inside profile (the token's profile directory) or, for a
+// process without elevation, inside one of envDirs (the profile and the
+// application data folders as the environment names them, which may be
+// redirected out of the profile). Nothing inside machine (%ProgramData%,
+// where the service keeps its state) is ever the user's.
+//
+// An elevated process trusts only the token's profile directory, which
+// Windows keeps in HKLM: a program running without elevation as the same
+// user can change the environment an elevated step inherits (through
+// HKCU\Environment) and the user's shell folders, and so could point
+// %APPDATA% at a machine-wide directory and have that step hand it over.
+// The cost: application data redirected out of the profile is not "own"
+// to an elevated run, which sets SYSTEM and Administrators only there.
+// A later run without elevation repairs that if the user owns the
+// directory (a run without elevation made it first): the owner may always
+// rewrite the list. If an elevated run made it first, it belongs to
+// Administrators and a run without elevation is locked out until an
+// administrator gives it back (icacls /grant, or deleting the directory).
+func ownDir(dir string, elevated bool, profile string, envDirs, machine []string) bool {
+	for _, m := range machine {
+		if inProfile(dir, m) {
+			return false
+		}
 	}
-	return dirs
-}
-
-// usersOwn reports whether dir is inside one of the user's directories.
-func usersOwn(dir string, userDirs []string) bool {
-	for _, p := range userDirs {
+	if inProfile(dir, profile) {
+		return true
+	}
+	if elevated {
+		return false
+	}
+	for _, p := range envDirs {
 		if inProfile(dir, p) {
 			return true
 		}
 	}
 	return false
+}
+
+// envUserDirs are the user's directories as the environment names them.
+func envUserDirs() []string {
+	return []string{os.Getenv("USERPROFILE"), os.Getenv("APPDATA"), os.Getenv("LOCALAPPDATA")}
+}
+
+// machineDirs are machine-wide directories that are never a user's own:
+// %ProgramData% as Windows has it (HKLM), as the environment names it,
+// and the default.
+func machineDirs() []string {
+	dirs := []string{os.Getenv("ProgramData"), `C:\ProgramData`}
+	if p, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0); err == nil {
+		dirs = append(dirs, p)
+	}
+	return dirs
 }
 
 // privateEntries is the access list MakePrivate sets: full access for

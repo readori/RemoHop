@@ -35,8 +35,7 @@ func currentUser(t *testing.T) *windows.SID {
 func ownTempDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	token := windows.GetCurrentProcessToken()
-	if token.IsElevated() && !usersOwn(dir, userDirs(token)) {
+	if !isOwn(dir) {
 		t.Skipf("the temporary directory %s is outside the user's profile", dir)
 	}
 	return dir
@@ -224,7 +223,7 @@ func TestMakePrivateMachineDirElevated(t *testing.T) {
 		t.Skip("needs an elevated process")
 	}
 	base := os.Getenv("ProgramData")
-	if base == "" || usersOwn(base, userDirs(windows.GetCurrentProcessToken())) {
+	if base == "" || isOwn(base) {
 		t.Skip("no %ProgramData% outside the profile")
 	}
 	dir, err := os.MkdirTemp(base, "remohop-private-test-")
@@ -246,23 +245,103 @@ func TestMakePrivateMachineDirElevated(t *testing.T) {
 	}
 }
 
-func TestUsersOwn(t *testing.T) {
+// isOwn reports whether privateSIDs counts dir as the user's own.
+func isOwn(dir string) bool {
+	token := windows.GetCurrentProcessToken()
+	profile, _ := token.GetUserProfileDirectory()
+	return ownDir(dir, token.IsElevated(), profile, envUserDirs(), machineDirs())
+}
+
+func TestOwnDir(t *testing.T) {
 	root := t.TempDir()
 	profile := filepath.Join(root, "Users", "Administrator")
-	roaming := filepath.Join(root, "D", "Redirected", "Administrator", "AppData", "Roaming")
-	dirs := []string{profile, "", roaming}
+	programData := filepath.Join(root, "ProgramData")
+	machine := []string{programData}
+	redirected := filepath.Join(root, "D", "Redirected", "Administrator", "AppData", "Roaming")
 	for _, c := range []struct {
-		dir  string
-		want bool
+		name     string
+		dir      string
+		elevated bool
+		env      []string
+		want     bool
 	}{
-		{filepath.Join(profile, "AppData", "Roaming", "remohop"), true},
-		{filepath.Join(roaming, "remohop", "webview"), true}, // AppData redirected out of the profile
-		{filepath.Join(root, "ProgramData", "RemoHop"), false},
-		{filepath.Join(root, "Users", "Administrator2"), false},
+		{"profile", filepath.Join(profile, "AppData", "Roaming", "remohop"), false, nil, true},
+		{"profile, elevated", filepath.Join(profile, "AppData", "Roaming", "remohop"), true, nil, true},
+		{"redirected AppData", filepath.Join(redirected, "remohop", "webview"), false, []string{redirected}, true},
+		// The environment can be set by any program of the user's; an
+		// elevated run does not trust it.
+		{"redirected AppData, elevated", filepath.Join(redirected, "remohop"), true, []string{redirected}, false},
+		{"APPDATA pointed at a machine directory, elevated", filepath.Join(root, "Machine", "RemoHop"), true, []string{filepath.Join(root, "Machine")}, false},
+		// ProgramData is never anyone's own, whatever names it.
+		{"APPDATA pointed at ProgramData, elevated", filepath.Join(programData, "RemoHop"), true, []string{programData}, false},
+		{"APPDATA pointed at ProgramData", filepath.Join(programData, "RemoHop"), false, []string{programData}, false},
+		{"ProgramData", filepath.Join(programData, "RemoHop"), true, nil, false},
+		{"another profile", filepath.Join(root, "Users", "Administrator2"), false, []string{profile}, false},
 	} {
-		if got := usersOwn(c.dir, dirs); got != c.want {
-			t.Errorf("usersOwn(%q) = %v, want %v", c.dir, got, c.want)
+		if got := ownDir(c.dir, c.elevated, profile, c.env, machine); got != c.want {
+			t.Errorf("%s: ownDir(%q) = %v, want %v", c.name, c.dir, got, c.want)
 		}
+	}
+	// A profile inside ProgramData (it should not happen) does not make
+	// ProgramData the user's.
+	if ownDir(filepath.Join(programData, "x"), true, programData, nil, machine) {
+		t.Error("a directory in ProgramData is own")
+	}
+	// The real ProgramData is in the list.
+	if pd := os.Getenv("ProgramData"); pd != "" && !isMachine(pd) {
+		t.Errorf("machineDirs() = %q lacks %%ProgramData%%", machineDirs())
+	}
+}
+
+func isMachine(dir string) bool {
+	for _, m := range machineDirs() {
+		if inProfile(dir, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// An elevated process whose %APPDATA% names ProgramData (set by a
+// program running without elevation, through HKCU\Environment) leaves
+// the user out of a directory there, and does not take it over.
+func TestMakePrivateElevatedSpoofedAppData(t *testing.T) {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("needs an elevated process")
+	}
+	base := os.Getenv("ProgramData")
+	if base == "" {
+		t.Skip("no %ProgramData%")
+	}
+	dir, err := os.MkdirTemp(base, "remohop-spoof-test-")
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Setenv("APPDATA", base)
+	t.Setenv("LOCALAPPDATA", base)
+	t.Setenv("USERPROFILE", base)
+	sids, own, err := privateSIDs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if own || len(sids) != 2 {
+		t.Fatalf("privateSIDs = %d accounts, own %v; want SYSTEM and Administrators only", len(sids), own)
+	}
+	before, _ := aclOf(t, dir)
+	ownerBefore, _, _ := before.Owner()
+	if err := MakePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	sd, aces := aclOf(t, dir)
+	user := currentUser(t)
+	for _, a := range aces {
+		if a.SID != nil && a.SID.Equals(user) {
+			t.Errorf("the user is in %s: %s", dir, sd)
+		}
+	}
+	if o, _, err := sd.Owner(); err == nil && ownerBefore != nil && !o.Equals(ownerBefore) {
+		t.Errorf("the owner of %s changed from %s to %s", dir, ownerBefore, o)
 	}
 }
 
