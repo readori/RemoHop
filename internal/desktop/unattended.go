@@ -73,6 +73,15 @@ type unattendedCache struct {
 	// changes.
 	svcKey string
 	svcVer string
+	// svcTried is the service's version when it was last updated
+	// (UpdateService): a version that still does not parse after that is
+	// not offered again, so that an update that leaves it so cannot be
+	// asked for in a loop.
+	svcTried string
+	// svcStale: an administrator step found the service running but not
+	// answering this app (elevatedResult.Code service_outdated).
+	svcStale       bool
+	svcTriedLogged bool
 }
 
 var unattended unattendedCache
@@ -148,15 +157,39 @@ func (a *App) readUnattended() {
 			a.mu.Lock()
 			current := a.upd.current
 			a.mu.Unlock()
-			if v := u.serviceVersion(a.ctx, si.Exe); update.Newer(current, v) {
-				u.st.Outdated = v
-			}
+			v := u.serviceVersion(a.ctx, si.Exe)
+			u.st.Outdated = u.outdatedVersion(a, current, v)
 			u.st.CtrlAltDel = ua.SASPolicyAllows()
 		} else if hs, _ := hostd.ReadStatus(a.dir); hs != nil {
 			u.st.ID = signal.FormatID(hs.ID)
 		}
 	}
 	u.at = time.Now()
+}
+
+// outdatedVersion is UnattendedState.Outdated for a service whose program
+// says it is svc while this app is current: "" when it is up to date, "?"
+// when it is too old to answer this app (svcStale) and says no older
+// version. unattended.mu is held.
+func (u *unattendedCache) outdatedVersion(a *App, current, svc string) string {
+	_, parses := update.ParseVersion(svc)
+	switch {
+	case u.svcStale && !serviceBehind(current, svc):
+		return "?"
+	case !serviceBehind(current, svc):
+		return ""
+	case !parses && svc == u.svcTried:
+		// Updated already, and still not a release version: not offered
+		// again, so that such an update cannot be asked for in a loop.
+		if !u.svcTriedLogged {
+			u.svcTriedLogged = true
+			if a != nil {
+				a.log.Warn("the unattended-access service still says a version that is not a release after it was updated; not offering to update it again", "version", svc)
+			}
+		}
+		return ""
+	}
+	return svc
 }
 
 func unattendedAvailable() bool {
@@ -417,6 +450,8 @@ type elevatedResult struct {
 	// Password is the service's password, for status --reveal only.
 	Password string `json:"password,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// Code is the app's code for Error, when it has one (service_outdated).
+	Code string `json:"code,omitempty"`
 	// More: the step did what was asked and goes on installing ffmpeg for
 	// the service; the result it writes when it ends replaces this one.
 	More bool `json:"more,omitempty"`
@@ -511,6 +546,45 @@ func (a *App) elevatedStep(ctx context.Context, op, password string, later func(
 	}
 }
 
+// codeServiceOutdated: the unattended-access service runs, but no control
+// channel this app knows answers (an older version's).
+const codeServiceOutdated = "service_outdated"
+
+// notAnswering turns err, from asking the service on dir through its
+// control channel, into what the step reports: when no host answered while
+// the service is installed and running, that the service is an older
+// version this app cannot talk to (r.Code service_outdated), not that no
+// host runs here. Seen: a service from a test build of v1.0.10 served on
+// host.sock in its directory; v1.0.12 asks a named pipe.
+func notAnswering(ctx context.Context, dir string, err error, r *elevatedResult) error {
+	if !hostd.NotRunning(err) {
+		return err
+	}
+	installed, running := serviceStatus(ctx)
+	_, sockErr := os.Stat(filepath.Join(dir, "host.sock"))
+	code, msg := notAnsweringMessage(installed, running, sockErr == nil)
+	if code == "" {
+		return err
+	}
+	r.Code = code
+	return errors.New(msg)
+}
+
+// notAnsweringMessage is the code and message for a service that did not
+// answer on its control channel: "" when it is not installed and running
+// (then nothing runs to answer, as the error says). oldSocket: the control
+// socket of earlier versions is in the service's directory.
+func notAnsweringMessage(installed, running, oldSocket bool) (code, msg string) {
+	if !installed || !running {
+		return "", ""
+	}
+	msg = "the unattended-access service is running but does not answer this app: it is an older version; update it"
+	if oldSocket {
+		msg += " (it serves the control socket of earlier versions, host.sock)"
+	}
+	return codeServiceOutdated, msg
+}
+
 // readElevated reads the result the step op wrote.
 func (a *App) readElevated(op, result string) (elevatedResult, error) {
 	b, err := os.ReadFile(result)
@@ -526,7 +600,16 @@ func (a *App) readElevated(op, result string) (elevatedResult, error) {
 		return elevatedResult{}, err
 	}
 	if r.Error != "" {
-		a.log.Warn("administrator step failed", "op", op, "err", r.Error)
+		a.log.Warn("administrator step failed", "op", op, "code", r.Code, "err", r.Error)
+		if r.Code == codeServiceOutdated {
+			// Offer the update, as for a version that is known to be
+			// older (readUnattended).
+			unattended.mu.Lock()
+			unattended.svcStale, unattended.at = true, time.Time{}
+			unattended.mu.Unlock()
+			a.wake()
+			return r, Errorf(r.Code, r.Error)
+		}
 		return r, errors.New(r.Error)
 	}
 	return r, nil
@@ -646,11 +729,11 @@ func runUnattendedHelper(ctx context.Context, env *cli.Env, args []string) int {
 			}
 			ss, err := hostd.ControlSessions(dir)
 			r.Sessions = ss
-			return err
+			return notAnswering(ctx, dir, err, &r)
 		case "disconnect":
 			n, err := hostd.ControlDisconnect(dir, *id)
 			r.Closed = n
-			return err
+			return notAnswering(ctx, dir, err, &r)
 		case "update":
 			// Installing over the service is its upgrade step: it stops
 			// the service, copies this program over its copy in Program

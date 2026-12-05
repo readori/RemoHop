@@ -122,7 +122,8 @@
       'upd.how.ready': 'Downloaded and verified. It is installed when RemoHop is not in use, or when you quit it.',
       'upd.ready': '{v} is downloaded · it is installed when RemoHop is not in use',
       'upd.autofail': 'The automatic update to {v} did not work ({m}); it is tried again at the next check',
-      'upd.done': 'Updated to {v}', 'upd.svc': 'The unattended-access service still runs {v}.', 'upd.svc.do': 'Update the unattended-access service too', 'un.upd': 'Update the service',
+      'upd.done': 'Updated to {v}', 'upd.svc': 'The unattended-access service still runs {v}.', 'upd.svc.old': 'The unattended-access service runs an older version, which this app cannot manage. Update it.',
+      'err.service_outdated': 'The unattended-access service is running, but it is an older version that this app cannot talk to. Update the service (it asks for an administrator).', 'upd.svc.do': 'Update the unattended-access service too', 'un.upd': 'Update the service',
       'upd.svc.ok': 'The unattended-access service runs this version now', 'err.auto_blocked': 'This copy cannot install updates by itself.',
       'h.closeq': 'Disconnect from {t}?', 'h.popout': 'Open in a window', 'h.close': 'Disconnect and close',
       'err.no_server': 'Enter the server address.', 'err.bad_server': 'That is not a server address (like signal.example.com:21116).',
@@ -254,7 +255,8 @@
       'upd.how.ready': '已下载并校验。RemoHop 空闲时，或者你退出它时，会自动安装。',
       'upd.ready': '{v} 已下载 · RemoHop 空闲时自动安装',
       'upd.autofail': '自动更新到 {v} 没有成功（{m}），下次检查时会再试',
-      'upd.done': '已更新到 {v}', 'upd.svc': '无人值守访问服务仍在运行 {v}。', 'upd.svc.do': '同时更新无人值守访问服务', 'un.upd': '更新服务',
+      'upd.done': '已更新到 {v}', 'upd.svc': '无人值守访问服务仍在运行 {v}。', 'upd.svc.old': '无人值守访问服务运行的是旧版本，这个应用无法管理它。请更新服务。',
+      'err.service_outdated': '无人值守访问服务正在运行，但它是旧版本，这个应用无法与它通信。请更新服务（需要管理员权限）。', 'upd.svc.do': '同时更新无人值守访问服务', 'un.upd': '更新服务',
       'upd.svc.ok': '无人值守访问服务已是这个版本', 'err.auto_blocked': '这个版本无法自动安装更新。',
       'h.closeq': '断开与 {t} 的连接？', 'h.popout': '在新窗口中打开', 'h.close': '断开并关闭',
       'err.no_server': '请输入服务器地址。', 'err.bad_server': '这不是服务器地址（例如 signal.example.com:21116）。',
@@ -306,6 +308,9 @@
     if (!r.ok) { const e = new Error((j.error && j.error.message) || r.statusText); e.code = j.error && j.error.code; throw e; }
     return j;
   }
+  // svcOutdatedText says which older version the unattended-access service
+  // runs; "?" is one that runs but does not answer this app.
+  function svcOutdatedText(v) { return v === '?' ? t('upd.svc.old') : t('upd.svc', {v}); }
   function errText(e) {
     if (e && e.code && T.en['err.' + e.code]) return t('err.' + e.code);
     return t('err.failed', {m: (e && e.message) || '?'});
@@ -1198,7 +1203,7 @@
     // banner can be dismissed, and gives way to an app update). An old
     // service may lack what the app's version fixed, ffmpeg of its own
     // for screen sharing among them.
-    if (u.installed && u.outdated) { sub = t('upd.svc', {v: u.outdated}); ucls = 'wait'; }
+    if (u.installed && u.outdated) { sub = svcOutdatedText(u.outdated); ucls = 'wait'; }
     if (u.busy) { sub = t('un.busy'); ucls = 'wait'; }
     $('un-status').className = 'status ' + ucls;
     $('un-state').textContent = us; $('un-sub').textContent = u.error ? errText({message: u.error}) : sub;
@@ -1664,6 +1669,7 @@
       api('update/seen').catch(() => {});
     }
     // After an upgrade, the Windows service may still run its older copy.
+    // "?" is a service that runs but does not answer this app.
     const svc = S && S.unattended && S.unattended.outdated && !u.available && !svcDismissed ? S.unattended.outdated : '';
     const show = (u.available && !u.skipped) || !!svc;
     $('upd').hidden = !show || view.startsWith('host:');
@@ -1672,7 +1678,7 @@
     $('upd-svc').disabled = !!(S.unattended && S.unattended.busy);
     $('upd-svc').title = S.unattended && S.unattended.needs_admin ? t('un.admin') : '';
     if (svc) {
-      $('upd-title').textContent = t('upd.svc', {v: svc}); $('upd-how').textContent = '';
+      $('upd-title').textContent = svcOutdatedText(svc); $('upd-how').textContent = '';
       for (const id of ['upd-cmd', 'upd-copy', 'upd-install', 'upd-always', 'upd-get', 'upd-notes']) $(id).hidden = true;
       $('upd-skip').disabled = false;
       return;

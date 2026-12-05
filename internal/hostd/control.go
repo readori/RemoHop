@@ -242,6 +242,10 @@ func (h *Host) control(req controlRequest) controlReply {
 // errNotRunning is returned when no host answers on the control socket.
 var errNotRunning = errors.New("no host is running here (start one with `remohop host`)")
 
+// NotRunning reports whether err says no host answered on the control
+// channel.
+func NotRunning(err error) bool { return errors.Is(err, errNotRunning) }
+
 // controlCall sends one request to the host running on dir.
 func controlCall(dir string, req controlRequest) (*controlReply, error) {
 	c, err := dialControl(dir)
