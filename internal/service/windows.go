@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -342,18 +340,6 @@ func unattendedNotes(exe string) []string {
 		notes = append(notes, "Ctrl+Alt+Del from clients: "+why)
 	}
 	return notes
-}
-
-// adminOnlyLocation reports whether path is under Program Files or the
-// Windows directory, which only administrators can change by default.
-func adminOnlyLocation(path string) bool {
-	p := strings.ToLower(filepath.Clean(path))
-	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemRoot"} {
-		if d := os.Getenv(env); d != "" && strings.HasPrefix(p, strings.ToLower(filepath.Clean(d))+`\`) {
-			return true
-		}
-	}
-	return false
 }
 
 // installedUnattended reports whether an installed service was set up with

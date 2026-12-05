@@ -21,8 +21,8 @@ func TestWindowsRunArgsUnattended(t *testing.T) {
 		t.Errorf("print: %v\n%s", err, text)
 	}
 	t.Setenv("ProgramFiles", `C:\Program Files`)
-	if !adminOnlyLocation(`C:\Program Files\RemoHop\remohop.exe`) || adminOnlyLocation(`C:\Users\me\Downloads\remohop.exe`) {
-		t.Error("adminOnlyLocation")
+	if !underAdminRoot(`C:\Program Files\RemoHop\remohop.exe`) || underAdminRoot(`C:\Users\me\Downloads\remohop.exe`) {
+		t.Error("underAdminRoot")
 	}
 	// A binary outside Program Files is no longer only warned about: install
 	// copies it there (TestInstallBinaryCopies).
