@@ -111,9 +111,6 @@ func (a *App) UpdateService(ctx context.Context) error {
 	var err error
 	if runtime.GOOS == "windows" {
 		a.log.Info("asking an administrator to update the unattended-access service", "from", st.Outdated)
-		unattended.mu.Lock()
-		unattended.svcTried = st.Outdated
-		unattended.mu.Unlock()
 		// The step may go on installing or replacing the service's
 		// ffmpeg after the service is up again: then this returns,
 		// and unattended access shows "Working" until it ends.
@@ -126,9 +123,7 @@ func (a *App) UpdateService(ctx context.Context) error {
 		}
 		if err == nil && r.More {
 			a.log.Info("the unattended-access service runs this version now; installing its ffmpeg")
-			unattended.mu.Lock()
-			unattended.svcStale, unattended.at = false, time.Time{}
-			unattended.mu.Unlock()
+			serviceUpdated(st.Outdated)
 			return nil
 		}
 	} else {
@@ -138,12 +133,22 @@ func (a *App) UpdateService(ctx context.Context) error {
 		a.log.Warn("the unattended-access service was not updated", "err", err)
 	} else {
 		a.log.Info("the unattended-access service runs this version now")
-		unattended.mu.Lock()
-		unattended.svcStale, unattended.at = false, time.Time{}
-		unattended.mu.Unlock()
+		serviceUpdated(st.Outdated)
 	}
 	a.setBusy(false, err)
 	return err
+}
+
+// serviceUpdated records that the service, which said it was from, was
+// updated: it is no longer taken to be one that does not answer, and if it
+// still says from (a version that is not a release), that is not offered
+// again. Only a finished update counts: one the administrator declined or
+// that failed is offered again.
+func serviceUpdated(from string) {
+	unattended.mu.Lock()
+	unattended.svcTried = from
+	unattended.svcStale, unattended.at = false, time.Time{}
+	unattended.mu.Unlock()
 }
 
 // restartOldService restarts the user's background service (macOS,

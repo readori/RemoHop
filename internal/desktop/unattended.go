@@ -74,7 +74,7 @@ type unattendedCache struct {
 	svcKey string
 	svcVer string
 	// svcTried is the service's version when it was last updated
-	// (UpdateService): a version that still does not parse after that is
+	// (UpdateService, once the update finished): a version that still does not parse after that is
 	// not offered again, so that an update that leaves it so cannot be
 	// asked for in a loop.
 	svcTried string
@@ -611,6 +611,14 @@ func (a *App) readElevated(op, result string) (elevatedResult, error) {
 			return r, Errorf(r.Code, r.Error)
 		}
 		return r, errors.New(r.Error)
+	}
+	if op == "status" || op == "disconnect" {
+		// The service answered this app: it is not one too old to.
+		unattended.mu.Lock()
+		if unattended.svcStale {
+			unattended.svcStale, unattended.at = false, time.Time{}
+		}
+		unattended.mu.Unlock()
 	}
 	return r, nil
 }

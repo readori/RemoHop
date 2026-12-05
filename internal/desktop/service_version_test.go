@@ -92,3 +92,23 @@ func TestNotAnsweringMessage(t *testing.T) {
 		}
 	}
 }
+
+// TestServiceUpdatedOnlyOnSuccess: the loop guard is set by a finished
+// update, which also clears "does not answer".
+func TestServiceUpdatedOnlyOnSuccess(t *testing.T) {
+	unattended.mu.Lock()
+	tried, stale := unattended.svcTried, unattended.svcStale
+	unattended.svcTried, unattended.svcStale = "", true
+	unattended.mu.Unlock()
+	defer func() {
+		unattended.mu.Lock()
+		unattended.svcTried, unattended.svcStale = tried, stale
+		unattended.mu.Unlock()
+	}()
+	serviceUpdated("1.0.10-test+4f68ddd")
+	unattended.mu.Lock()
+	defer unattended.mu.Unlock()
+	if unattended.svcTried != "1.0.10-test+4f68ddd" || unattended.svcStale {
+		t.Fatalf("after a finished update: tried %q, stale %v", unattended.svcTried, unattended.svcStale)
+	}
+}
