@@ -103,13 +103,15 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 }
 
 // checkWebViewData makes sure this process can write the web view's data
-// directory, repairing its access list if it cannot: a directory left by
-// a run with another elevation may not let this one in (see
-// config.MakePrivate). The repair sets the same private list as the
-// config directory's (this user, SYSTEM, Administrators), so it never
-// lets anyone else in. What is still wrong is logged, with the folder's
-// access list, for a report; the web view then says so itself when it
-// fails to start.
+// directory, and tries to repair its access list if it cannot: a
+// directory left by a run with another elevation may not let this one in
+// (see config.MakePrivate). Only an elevated run can repair it (a run
+// without elevation may not change the list); the repair sets the same
+// private list as the config directory's (this user, SYSTEM,
+// Administrators), so it never lets anyone else in. What is still wrong
+// is logged, with the folder's access list, for a report; the web view
+// then says so itself when it fails to start, and the app goes on in a
+// browser.
 func checkWebViewData(dir string, log *slog.Logger) {
 	err := config.CanWrite(dir)
 	if err == nil {

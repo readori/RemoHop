@@ -549,7 +549,7 @@ func checkDataDir(dir string) error {
 	}
 	if err != nil {
 		return fmt.Errorf("%w: WebView2 could not create its data in %s (%v); this Windows account needs full control of that folder: "+
-			"start RemoHop once the way it was first started (as administrator, if it was) so that it repairs it, or delete the folder (it holds only the window's cache)",
+			"start RemoHop once as administrator (Run as administrator) to repair it, or delete the folder (it holds only the window's cache)",
 			ErrUnavailable, dir, err)
 	}
 	return nil

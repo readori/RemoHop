@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -135,5 +137,36 @@ func TestCanWrite(t *testing.T) {
 	}
 	if err := CanWrite(filepath.Join(dir, "missing")); err == nil {
 		t.Error("CanWrite of a missing directory succeeded")
+	}
+}
+
+// A lock another holder has is ErrLocked, not ErrNoAccess.
+func TestLockHeldIsErrLocked(t *testing.T) {
+	defer func(w time.Duration) { lockWait = w }(lockWait)
+	lockWait = 100 * time.Millisecond
+	path := filepath.Join(t.TempDir(), "desktop")
+	unlock, err := Lock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	// The second holder must be another file handle (flock and
+	// LockFileEx are per open file); Lock opens its own.
+	_, err = Lock(path)
+	if !errors.Is(err, ErrLocked) || errors.Is(err, ErrNoAccess) {
+		t.Errorf("Lock of a held lock = %v; want ErrLocked", err)
+	}
+}
+
+func TestAccessError(t *testing.T) {
+	err := error(&AccessError{Dir: "/x/remohop", Err: fs.ErrPermission})
+	if !errors.Is(err, ErrNoAccess) || !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("%v is not ErrNoAccess and ErrPermission", err)
+	}
+	if !strings.Contains(err.Error(), "/x/remohop") || !strings.Contains(err.Error(), repairHint) {
+		t.Errorf("message %q lacks the folder or what to do", err)
+	}
+	if err := CheckAccess(t.TempDir()); err != nil {
+		t.Errorf("CheckAccess of a writable directory: %v", err)
 	}
 }

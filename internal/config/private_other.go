@@ -26,3 +26,6 @@ func AccessReport(path string) string {
 	}
 	return "mode: " + st.Mode().Perm().String()
 }
+
+// repairHint says what to do about an AccessError.
+const repairHint = "make the folder and everything in it writable by this account again"

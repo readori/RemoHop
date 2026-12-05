@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -123,6 +124,19 @@ func run(ctx context.Context, env *cli.Env, args []string) int {
 		env.Errorf("app: %v", err)
 		return cli.ExitError
 	}
+	// A settings folder this account may not use (its list left by a run
+	// with another elevation): say so, and how to repair it, where the
+	// user will see it. Nothing can be logged: the log is in that folder.
+	noAccess := func(err error) int {
+		env.Errorf("app: %v", err)
+		if !o.noOpen && o.smoke == "" {
+			quick.NativeError(quick.SystemLang(), err.Error())
+		}
+		return cli.ExitError
+	}
+	if err := config.CheckAccess(dir); errors.Is(err, config.ErrNoAccess) {
+		return noAccess(err)
+	}
 	level := slog.LevelInfo
 	if env.Globals.Verbose {
 		level = slog.LevelDebug
@@ -139,6 +153,9 @@ func run(ctx context.Context, env *cli.Env, args []string) int {
 
 	// One app per user: a second start shows the first one's window.
 	unlock, lerr := config.Lock(filepath.Join(dir, "desktop"))
+	if errors.Is(lerr, config.ErrNoAccess) {
+		return noAccess(lerr)
+	}
 	if lerr != nil && os.Getenv(WaitLockEnv) != "" {
 		// Started by an upgrade: the old version is quitting.
 		for i := 0; i < 80 && lerr != nil; i++ {
@@ -147,6 +164,9 @@ func run(ctx context.Context, env *cli.Env, args []string) int {
 		}
 	}
 	os.Unsetenv(WaitLockEnv)
+	if errors.Is(lerr, config.ErrNoAccess) {
+		return noAccess(lerr)
+	}
 	if lerr != nil {
 		if b, err := os.ReadFile(filepath.Join(dir, urlFile)); err == nil && askShow(strings.TrimSpace(string(b))) == nil {
 			log.Info("RemoHop is already running; showed its window")

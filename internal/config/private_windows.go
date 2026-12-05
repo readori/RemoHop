@@ -207,11 +207,9 @@ func reparseBelow(path, profile string) bool {
 // %APPDATA% at a machine-wide directory and have that step hand it over.
 // The cost: application data redirected out of the profile is not "own"
 // to an elevated run, which sets SYSTEM and Administrators only there.
-// A later run without elevation repairs that if the user owns the
-// directory (a run without elevation made it first): the owner may always
-// rewrite the list. If an elevated run made it first, it belongs to
-// Administrators and a run without elevation is locked out until an
-// administrator gives it back (icacls /grant, or deleting the directory).
+// A run without elevation is then locked out, and an elevated run does
+// not repair it either (it is not "own" to that run): an administrator
+// has to give it back by hand (icacls /grant, or deleting the directory).
 func ownDir(dir string, elevated bool, profile string, envDirs, machine []string) bool {
 	for _, m := range machine {
 		if inProfile(dir, m) {
@@ -281,9 +279,19 @@ func privateEntries(sids []*windows.SID) []windows.EXPLICIT_ACCESS {
 // material is about to be stored.
 //
 // A directory of the user's own is also given to the user as its owner
-// (one created by an elevated run belongs to Administrators). The owner
-// may always change the list, so a later run without elevation can repair
-// it, whatever an earlier run left.
+// (one created by an elevated run belongs to Administrators), and when an
+// elevated run rewrites its list, so is everything inside that belongs to
+// Administrators (repairTree). That keeps the person's files theirs, but
+// it does not let a run without elevation repair a broken list by itself:
+// the owner's implicit right to change the list (READ_CONTROL and
+// WRITE_DAC) did not apply to the built-in Administrator's filtered token
+// on Windows 11 (a directory the user owned, listing only SYSTEM and
+// Administrators, refused WRITE_DAC). A list that locks the user out is
+// repaired by one elevated run, which finds the directory "own" (it is in
+// the token's profile), sets the list and owner, and so lets Windows pass
+// the user's entry on to everything inside. An explicit OWNER RIGHTS entry
+// (S-1-3-4) is not added: it matches the same owner test, so it would
+// most likely be refused the same way, and it was not tried on hardware.
 //
 // A directory whose list is already the one MakePrivate sets is left
 // alone: setting it again would walk everything inside (Windows passes
@@ -313,12 +321,145 @@ func MakePrivate(dir string) error {
 	if owner != nil {
 		err := windows.SetSecurityInfo(obj.h, windows.SE_FILE_OBJECT, info|windows.OWNER_SECURITY_INFORMATION, owner, nil, acl, nil)
 		if err == nil {
+			if windows.GetCurrentProcessToken().IsElevated() {
+				repairTree(obj.final, owner)
+			}
 			return nil
 		}
 		// Taking ownership needs WRITE_OWNER, which the current list
 		// may not grant; the access list alone is what matters.
 	}
 	return windows.SetSecurityInfo(obj.h, windows.SE_FILE_OBJECT, info, nil, nil, acl, nil)
+}
+
+// repairTree goes through everything inside root (a final path) after an
+// elevated run has set root's list and owner, and makes sure the user can
+// use it: whatever belongs to Administrators (made by an elevated run) is
+// given to user, and whatever lists only inherited entries yet has none
+// for the user (Windows passes root's new entries on when its list is set;
+// this is the check that it did) inherits again.
+//
+// It follows no links: each entry is opened as itself
+// (FILE_FLAG_OPEN_REPARSE_POINT), a junction or symbolic link is left as
+// it is and not entered, and an entry whose final path is not inside root
+// (a directory above it swapped for a link meanwhile) is not touched.
+// Windows' own passing on of inherited entries does not enter links
+// either; it could not, or a profile's legacy junctions ("Application
+// Data", which points at its own parent) would never end.
+func repairTree(root string, user *windows.SID) {
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return
+	}
+	var walk func(dir string, depth int)
+	walk = func(dir string, depth int) {
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, e := range ents {
+			p := filepath.Join(dir, e.Name())
+			if repairEntry(p, root, user, admins) && depth < 64 {
+				walk(p, depth+1)
+			}
+		}
+	}
+	walk(root, 0)
+}
+
+// repairEntry repairs one entry of repairTree, and reports whether it is
+// a directory to go into.
+func repairEntry(path, root string, user, admins *windows.SID) (isDir bool) {
+	u, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return false
+	}
+	h, err := windows.CreateFile(u, windows.READ_CONTROL|windows.WRITE_DAC|windows.WRITE_OWNER,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	var fi windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &fi) != nil || fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return false
+	}
+	final, err := finalPath(h)
+	if err != nil || !inProfile(final, root) || inProfile(root, final) {
+		return false
+	}
+	si := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.OWNER_SECURITY_INFORMATION)
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, si)
+	if err != nil {
+		return false
+	}
+	if o, _, err := sd.Owner(); err == nil && o != nil && o.Equals(admins) {
+		windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, user, nil, nil, nil)
+	}
+	if ctl, _, err := sd.Control(); err == nil && ctl&windows.SE_DACL_PROTECTED == 0 {
+		if aces, err := readACEs(sd); err == nil && !grantsTo(aces, user) {
+			if explicit, ok := explicitEntries(aces); ok {
+				if acl, err := buildACL(explicit); err == nil && acl != nil {
+					windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT,
+						windows.DACL_SECURITY_INFORMATION|windows.UNPROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
+				}
+			}
+		}
+	}
+	return fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0
+}
+
+// buildACL builds an access list of entries; with none, an empty list (no
+// access for anyone but what is inherited), never a missing one, which
+// would let everyone in.
+func buildACL(entries []windows.EXPLICIT_ACCESS) (*windows.ACL, error) {
+	if len(entries) == 0 {
+		b := []byte{2 /* ACL_REVISION */, 0, 8, 0 /* size */, 0, 0 /* no entries */, 0, 0}
+		return (*windows.ACL)(unsafe.Pointer(&b[0])), nil
+	}
+	return windows.ACLFromEntries(entries, nil)
+}
+
+// grantsTo reports whether aces allow sid anything.
+func grantsTo(aces []ace, sid *windows.SID) bool {
+	for _, a := range aces {
+		if a.Type == windows.ACCESS_ALLOWED_ACE_TYPE && a.SID != nil && a.SID.Equals(sid) {
+			return true
+		}
+	}
+	return false
+}
+
+// explicitEntries are the entries of aces that were not inherited, to set
+// again with the inherited ones recomputed; ok is false if there is an
+// entry other than a plain allow or deny, which this does not rewrite.
+func explicitEntries(aces []ace) (entries []windows.EXPLICIT_ACCESS, ok bool) {
+	const inheritFlags = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE | windows.NO_PROPAGATE_INHERIT_ACE | windows.INHERIT_ONLY_ACE
+	for _, a := range aces {
+		if a.Flags&windows.INHERITED_ACE != 0 {
+			continue
+		}
+		mode := windows.ACCESS_MODE(windows.GRANT_ACCESS)
+		switch a.Type {
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+		case windows.ACCESS_DENIED_ACE_TYPE:
+			mode = windows.DENY_ACCESS
+		default:
+			return nil, false
+		}
+		entries = append(entries, windows.EXPLICIT_ACCESS{
+			AccessPermissions: a.Mask,
+			AccessMode:        mode,
+			Inheritance:       uint32(a.Flags & inheritFlags),
+			Trustee: windows.TRUSTEE{
+				TrusteeForm:  windows.TRUSTEE_IS_SID,
+				TrusteeType:  windows.TRUSTEE_IS_UNKNOWN,
+				TrusteeValue: windows.TrusteeValueFromSID(a.SID),
+			},
+		})
+	}
+	return entries, true
 }
 
 // hasPrivateACL reports whether the access list of the object h is open on is protected and is
@@ -479,3 +620,6 @@ func adminsState(token windows.Token) string {
 	}
 	return "absent"
 }
+
+// repairHint says what to do about an AccessError.
+const repairHint = "start RemoHop once as administrator (right-click it, Run as administrator) to repair it, then start it as usual"

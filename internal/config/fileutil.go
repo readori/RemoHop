@@ -46,7 +46,7 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 }
 
 // lockWait is how long Lock waits for another process to finish.
-const lockWait = 5 * time.Second
+var lockWait = 5 * time.Second
 
 // Lock takes a cross-process advisory lock guarding path, for the
 // read-modify-write cycles on small state files that several remohop processes
@@ -57,20 +57,66 @@ const lockWait = 5 * time.Second
 // has open or is about to open is exactly what does not work on Windows.
 // Call the returned function to release.
 func Lock(path string) (unlock func(), err error) {
+	lockPath := path + ".lock"
+	dir := filepath.Dir(lockPath)
 	deadline := time.Now().Add(lockWait)
 	for {
-		unlock, busy, err := tryLock(path + ".lock")
+		unlock, busy, err := tryLock(lockPath)
 		if err == nil && !busy {
 			return unlock, nil
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			// Not being allowed into the directory is not "busy": say so
+			// at once. "Access denied" on the lock file alone may be a
+			// file an older version is deleting (Windows), which passes.
+			if aerr := CheckAccess(dir); errors.Is(aerr, ErrNoAccess) {
+				return nil, aerr
+			}
+			if !busy {
+				return nil, &AccessError{Dir: dir, Err: err}
+			}
 		}
 		if err != nil && !busy {
 			return nil, err
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("%s is locked by another remohop process", path)
+			if errors.Is(err, fs.ErrPermission) {
+				return nil, &AccessError{Dir: dir, Err: err}
+			}
+			return nil, fmt.Errorf("%s is %w", path, ErrLocked)
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
+}
+
+// ErrLocked means another process holds a lock (Lock).
+var ErrLocked = errors.New("locked by another remohop process")
+
+// ErrNoAccess means this account, with the rights it has now, may not use
+// a directory RemoHop keeps its settings in (an *AccessError says which).
+var ErrNoAccess = errors.New("no access to RemoHop's settings folder")
+
+// AccessError is ErrNoAccess for one directory, with what to do about it.
+type AccessError struct {
+	Dir string
+	Err error // the system's error
+}
+
+func (e *AccessError) Error() string {
+	return fmt.Sprintf("RemoHop cannot use its settings folder %s with this account's current rights (%v); %s", e.Dir, e.Err, repairHint)
+}
+
+func (e *AccessError) Unwrap() []error { return []error{ErrNoAccess, e.Err} }
+
+// CheckAccess reports, as an *AccessError, a directory this process may
+// not create files in for lack of rights (CanWrite); any other failure
+// is returned as it is.
+func CheckAccess(dir string) error {
+	err := CanWrite(dir)
+	if err != nil && errors.Is(err, fs.ErrPermission) {
+		return &AccessError{Dir: dir, Err: err}
+	}
+	return err
 }
 
 // replaceFile renames tmp over path. On Windows a file cannot be replaced

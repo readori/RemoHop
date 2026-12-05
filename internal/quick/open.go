@@ -131,3 +131,8 @@ func showWindow(target, text string, ways []opener, wait time.Duration, seen fun
 	}
 	return cleanup, err
 }
+
+// NativeError tells the user, in a dialog, that the program cannot go on
+// (for the desktop app, which has no console on Windows either). lang
+// picks the title's language.
+func NativeError(lang, text string) { nativeError(lang, text) }

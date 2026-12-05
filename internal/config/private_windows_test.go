@@ -3,6 +3,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -517,4 +518,98 @@ func TestLongPath(t *testing.T) {
 	if got := longPath(""); got != "" {
 		t.Errorf("longPath(\"\") = %q", got)
 	}
+}
+
+// A settings folder this process may not use is ErrNoAccess for Lock,
+// not "locked by another remohop process" (case 2b on hardware: the app
+// said it was already running).
+func TestLockNoAccessWindows(t *testing.T) {
+	dir := ownTempDir(t)
+	setACL(t, dir, fileAllAccess, wellKnown(t, windows.WinLocalSystemSid))
+	if _, err := Lock(filepath.Join(dir, "desktop")); !errors.Is(err, ErrNoAccess) || errors.Is(err, ErrLocked) {
+		t.Errorf("Lock = %v; want ErrNoAccess", err)
+	}
+	if err := CheckAccess(dir); !errors.Is(err, ErrNoAccess) {
+		t.Errorf("CheckAccess = %v; want ErrNoAccess", err)
+	}
+}
+
+// setOwner gives path to owner (an elevated process may give it to
+// Administrators).
+func setOwner(t *testing.T, path string, owner *windows.SID) {
+	t.Helper()
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, owner, nil, nil, nil); err != nil {
+		t.Fatalf("setting the owner of %s: %v", path, err)
+	}
+}
+
+// Case 2b: the settings folder listing only SYSTEM and Administrators,
+// its files inheriting only those and belonging to Administrators (made
+// by an elevated run), the folder itself the user's. One elevated run
+// repairs all of it: the user is back on the folder (and owns it), every
+// file inherits the user's full access and belongs to the user. A
+// junction inside leads to a machine directory that is left as it was.
+func TestMakePrivateElevatedRepairsTree(t *testing.T) {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("needs an elevated process")
+	}
+	target, targetOwner := machineTarget(t)
+	targetFile := filepath.Join(target, "service.state")
+	if err := os.WriteFile(targetFile, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	targetFileOwner := wellKnown(t, windows.WinBuiltinAdministratorsSid)
+	setOwner(t, targetFile, targetFileOwner)
+
+	root := ownTempDir(t)
+	user, system, admins := currentUser(t), wellKnown(t, windows.WinLocalSystemSid), wellKnown(t, windows.WinBuiltinAdministratorsSid)
+	webview := filepath.Join(root, "webview")
+	files := []string{filepath.Join(root, "desktop.lock"), filepath.Join(root, "desktop.log"), webview, filepath.Join(webview, "EBWebView"), filepath.Join(webview, "EBWebView", "Local State")}
+	for _, f := range files {
+		var err error
+		if filepath.Ext(f) != "" || filepath.Base(f) == "Local State" {
+			err = os.WriteFile(f, nil, 0o600)
+		} else {
+			err = os.Mkdir(f, 0o700)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The lockout (icacls /inheritance:r /grant:r SYSTEM Administrators
+	// /remove the user; Windows passes it on to everything inside).
+	setACL(t, root, fileAllAccess, system, admins)
+	setOwner(t, root, user)
+	for _, f := range files {
+		setOwner(t, f, admins)
+		if _, aces := aclOf(t, f); grantsTo(aces, user) {
+			t.Fatalf("setup: %s still lets the user in", f)
+		}
+	}
+	// Made after the lockout, so that only MakePrivate's passing on of
+	// the list could reach through it.
+	junction(t, filepath.Join(webview, "link"), target)
+
+	if err := MakePrivate(root); err != nil {
+		t.Fatal(err)
+	}
+	if !hasPrivateACLAt(t, root, []*windows.SID{user, system, admins}, user) {
+		sd, _ := aclOf(t, root)
+		t.Errorf("the folder is not repaired: %s", sd)
+	}
+	for _, f := range files {
+		sd, aces := aclOf(t, f)
+		if o, _, err := sd.Owner(); err != nil || !o.Equals(user) {
+			t.Errorf("%s belongs to %v, want the user", f, o)
+		}
+		ok := false
+		for _, a := range aces {
+			ok = ok || (a.Type == windows.ACCESS_ALLOWED_ACE_TYPE && a.SID.Equals(user) && a.Mask == fileAllAccess && a.Flags&windows.INHERITED_ACE != 0)
+		}
+		if !ok {
+			t.Errorf("%s does not inherit the user's full access: %s", f, sd)
+		}
+	}
+	checkUntouched(t, target, targetOwner)
+	checkUntouched(t, targetFile, targetFileOwner)
 }
