@@ -3,6 +3,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,5 +55,24 @@ func TestMakePrivateUnix(t *testing.T) {
 		if err := MakePrivate(other); err == nil || !strings.Contains(err.Error(), "another user") {
 			t.Errorf("another user's directory: %v", err)
 		}
+	}
+}
+
+// A directory this account may not write is ErrNoAccess for Lock and
+// CheckAccess, not "locked by another process".
+func TestLockNoAccessUnix(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root may write anywhere")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o700)
+	if _, err := Lock(filepath.Join(dir, "desktop")); !errors.Is(err, ErrNoAccess) {
+		t.Errorf("Lock = %v; want ErrNoAccess", err)
+	}
+	if err := CheckAccess(dir); !errors.Is(err, ErrNoAccess) {
+		t.Errorf("CheckAccess = %v; want ErrNoAccess", err)
 	}
 }

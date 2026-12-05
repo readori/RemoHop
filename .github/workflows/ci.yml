@@ -195,6 +195,15 @@ jobs:
           .\mesh.test.exe '-test.run=SysWindowsE2E' '-test.v' '-test.count=1'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # Access lists of the config directory (config.MakePrivate) and the
+      # WebView2 start guard, on a real Windows file system. The runner is
+      # elevated, so a run without elevation is checked on hardware only
+      # (see the pull request that added these).
+      - name: Windows access lists and the WebView2 guard
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
+        shell: bash
+        run: go test -count=1 -v ./internal/config/ ./internal/webview/
+
       # The proxy the websocket bridge goes through: the system's proxy
       # settings as this OS keeps them (on Windows the test sets a proxy in
       # the user's Internet Options and puts everything back; on macOS it

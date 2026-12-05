@@ -8,6 +8,7 @@ package webview
 import (
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 	"unsafe"
@@ -17,6 +18,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"github.com/readori/RemoHop/internal/config"
 	"github.com/readori/RemoHop/internal/dpiaware"
 )
 
@@ -196,6 +198,7 @@ type winApp struct {
 	trayOn  bool
 	trayTip string
 	taskbar uint32 // "TaskbarCreated": Explorer restarted, add the icon again
+	webErr  error  // WebView2 failed in a way that rules out more windows
 }
 
 type winWindow struct {
@@ -426,22 +429,25 @@ func (a *winApp) NewWindow(o Options) (Window, error) {
 	// page take seconds on a cold start, and the window was blank until
 	// then. If the page is slow, it shows after firstPaintWait anyway, in
 	// the page's colour.
-	web := edge.NewChromium()
-	web.DataPath = a.cfg.DataDir
-	// Called on every navigation (a reload, a language change); firstPaint
-	// acts only on the first (revealed).
-	web.NavigationCompletedCallback = func(*edge.ICoreWebView2, *edge.ICoreWebView2NavigationCompletedEventArgs) {
-		w.firstPaint()
-	}
+	//
 	// On a cold start the fallback can come while Embed still waits for
 	// WebView2: Embed's own message loop dispatches it, and the window then
 	// shows in the page's colour (w.web is still nil; it is set up below).
+	// If WebView2 fails, the window is destroyed (WM_DESTROY takes it out
+	// of a.windows and marks it closed) and the fallback does nothing.
 	if !o.Hidden {
 		time.AfterFunc(firstPaintWait, func() { a.Dispatch(w.firstPaint) })
 	}
-	if !web.Embed(hwnd) {
+	web, err := a.newWebView(hwnd, func(web *edge.Chromium) {
+		// Called on every navigation (a reload, a language change);
+		// firstPaint acts only on the first (revealed).
+		web.NavigationCompletedCallback = func(*edge.ICoreWebView2, *edge.ICoreWebView2NavigationCompletedEventArgs) {
+			w.firstPaint()
+		}
+	})
+	if err != nil {
 		pDestroyWindow.Call(hwnd)
-		return nil, fmt.Errorf("%w: WebView2 could not start", ErrUnavailable)
+		return nil, err
 	}
 	if hasBg {
 		if c2 := web.GetController().GetICoreWebView2Controller2(); c2 != nil {
@@ -467,6 +473,86 @@ func (a *winApp) NewWindow(o Options) (Window, error) {
 	}
 	web.Navigate(o.URL)
 	return w, nil
+}
+
+// newWebView starts WebView2 in hwnd, with its data in the app's DataDir.
+//
+// go-webview2 does not report every failure: it reads the HRESULT its
+// completion handlers get as an int64 (pkg/edge/chromium.go,
+// EnvironmentCompleted and CreateCoreWebView2ControllerCompleted), which
+// on a 64-bit uintptr is never negative, so a failed environment or
+// controller goes on as a success with a nil pointer and panics inside
+// the handler, called from Windows. The commonest cause is a data
+// directory this process cannot write (an access list from another
+// elevation, see config.MakePrivate), so that is checked first and
+// reported by name; anything else is caught by embed. After a panic in
+// WebView2's handlers its state is unknown, so no other window tries it.
+func (a *winApp) newWebView(hwnd uintptr, configure func(*edge.Chromium)) (*edge.Chromium, error) {
+	if a.webErr != nil {
+		return nil, a.webErr
+	}
+	dir := a.cfg.DataDir
+	if err := checkDataDir(dir); err != nil {
+		return nil, err
+	}
+	web := edge.NewChromium()
+	web.DataPath = dir
+	configure(web)
+	if err := embed(web, hwnd); err != nil {
+		if errors.Is(err, errWebViewPanic) {
+			a.webErr = err
+		}
+		return nil, fmt.Errorf("%w: WebView2 could not start (its data is in %s): %v", ErrUnavailable, dir, err)
+	}
+	return web, nil
+}
+
+// errWebViewPanic: go-webview2 panicked while WebView2 started.
+var errWebViewPanic = errors.New("WebView2 failed while starting")
+
+// embedder is what embed needs of an *edge.Chromium (a fake in tests).
+type embedder interface {
+	Embed(hwnd uintptr) bool
+	GetController() *edge.ICoreWebView2Controller
+}
+
+// embed runs w.Embed, turning a panic in it (go-webview2 going on with
+// a nil controller or web view, see newWebView) into an error, and checks
+// that it ended with a controller: a web view without one would panic at
+// its first use. The web view itself is set together with the
+// controller, by go-webview2's handler, which dereferences it at once:
+// had it been nil, that would have panicked.
+func embed(w embedder, hwnd uintptr) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("%w: %v", errWebViewPanic, r)
+		}
+	}()
+	if !w.Embed(hwnd) {
+		return errors.New("WebView2 could not create its environment")
+	}
+	if w.GetController() == nil {
+		return errors.New("WebView2 created no controller")
+	}
+	return nil
+}
+
+// checkDataDir makes sure WebView2 can keep its data in dir, and says
+// why not, and what to do, if it cannot.
+func checkDataDir(dir string) error {
+	if dir == "" {
+		return nil // WebView2 picks a directory next to the program
+	}
+	err := os.MkdirAll(dir, 0o700)
+	if err == nil {
+		err = config.CanWrite(dir)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: WebView2 could not create its data in %s (%v); this Windows account needs full control of that folder: "+
+			"start RemoHop once as administrator (Run as administrator) to repair it, or delete the folder (it holds only the window's cache)",
+			ErrUnavailable, dir, err)
+	}
+	return nil
 }
 
 // firstPaintWait is how long a new window waits for its page before it

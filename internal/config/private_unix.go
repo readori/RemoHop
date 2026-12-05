@@ -60,3 +60,27 @@ func IsPrivate(path string) (bool, error) {
 	}
 	return st.Mode().Perm()&0o077 == 0, nil
 }
+
+// AccessReport describes who may use path, for a log line when this
+// process cannot write where it should: its mode and owner, and this
+// process's user.
+func AccessReport(path string) string {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err.Error()
+	}
+	owner := "?"
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		owner = fmt.Sprint(st.Uid)
+	}
+	return fmt.Sprintf("mode: %v; owner: %s; euid: %d", fi.Mode().Perm(), owner, os.Geteuid())
+}
+
+// repairHint says what to do about an AccessError on dir.
+func repairHint(dir string) string {
+	return "make the folder and everything in it yours again (it may have been created by root: sudo chown -R \"$USER\" on it)"
+}
+
+// RepairAccess does nothing on Unix: a run as root does not hand files
+// back to a user.
+func RepairAccess(dir string) RepairResult { return RepairResult{} }

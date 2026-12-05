@@ -60,6 +60,7 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 	if data == "" {
 		data = filepath.Join(app.Dir(), "webview")
 	}
+	checkWebViewData(data, log)
 	sh := &nativeShell{app: app, srv: srv, log: log, info: info, shown: true}
 	cfg := nativeui.Config{AppID: "remohop", DataDir: data, IconPNG: trayPNG, TemplatePNG: trayTemplatePNG,
 		OnReopen: sh.Show, OnQuitRequest: sh.Quit}
@@ -67,7 +68,10 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 		<-ctx.Done()
 		sh.Quit()
 	}()
-	return nativeui.Run(cfg, func(ui nativeui.App) {
+	// The main window not opening (WebView2 failing to start, say) is
+	// returned, so that the app goes on in a browser instead of quitting.
+	var openErr error
+	err = nativeui.Run(cfg, func(ui nativeui.App) {
 		sh.ui = ui
 		sh.tray = ui.SetTray(sh.trayMenu()) == nil
 		w, err := ui.NewWindow(nativeui.Options{Title: "RemoHop", URL: srv.URL(), Width: 1280, Height: 800, MinWidth: 800, MinHeight: 600,
@@ -75,6 +79,8 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 			Background: pageBg, DarkBackground: pageBgDark, Theme: app.Settings().Theme})
 		if err != nil {
 			log.Error("could not open the window", "err", err)
+			openErr = err
+			ui.SetTray(nil)
 			ui.Quit()
 			return
 		}
@@ -90,6 +96,33 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 		})
 		log.Info("window open", "engine", info.Engine, "version", info.Version, "tray", sh.tray)
 	})
+	if err == nil {
+		err = openErr
+	}
+	return err
+}
+
+// checkWebViewData makes sure this process can write the web view's data
+// directory, and tries to repair its access list if it cannot: a
+// directory left by a run with another elevation may not let this one in
+// (see config.MakePrivate). Only an elevated run can repair it (a run
+// without elevation may not change the list); the repair sets the same
+// private list as the config directory's (this user, SYSTEM,
+// Administrators), so it never lets anyone else in. What is still wrong
+// is logged, with the folder's access list, for a report; the web view
+// then says so itself when it fails to start, and the app goes on in a
+// browser.
+func checkWebViewData(dir string, log *slog.Logger) {
+	err := config.CanWrite(dir)
+	if err == nil {
+		return
+	}
+	before := config.AccessReport(dir)
+	if config.MakePrivate(dir) == nil && config.CanWrite(dir) == nil {
+		log.Info("repaired the access list of the web view's data", "dir", dir, "was", before)
+		return
+	}
+	log.Warn("the web view's data is not writable", "dir", dir, "err", err, "access", config.AccessReport(dir))
 }
 
 func (sh *nativeShell) trayMenu() *nativeui.Tray {
