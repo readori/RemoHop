@@ -543,13 +543,36 @@ func setOwner(t *testing.T, path string, owner *windows.SID) {
 	}
 }
 
+// protect gives path a protected list with only sids' full access (none:
+// an empty list, which lets nobody in), as icacls /inheritance:r /T
+// leaves it.
+func protect(t *testing.T, path string, sids ...*windows.SID) {
+	t.Helper()
+	var entries []windows.EXPLICIT_ACCESS
+	for _, e := range privateEntries(sids) {
+		e.Inheritance = 0
+		entries = append(entries, e)
+	}
+	acl, err := buildACL(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		t.Fatalf("protecting %s: %v", path, err)
+	}
+}
+
 // Case 2b: the settings folder listing only SYSTEM and Administrators,
-// its files inheriting only those and belonging to Administrators (made
-// by an elevated run), the folder itself the user's. One elevated run
-// repairs all of it: the user is back on the folder (and owns it), every
-// file inherits the user's full access and belongs to the user. A
-// junction inside leads to a machine directory that is left as it was.
-func TestMakePrivateElevatedRepairsTree(t *testing.T) {
+// the folder itself the user's, and inside what icacls /inheritance:r /T
+// left on hardware: files with an empty list belonging to
+// Administrators, a file with a list nobody may read, and a directory
+// tree protected with SYSTEM and Administrators only. One elevated run
+// (RepairAccess) repairs all of it: the user is back on the folder (and
+// owns it), and everything inside belongs to the user and inherits the
+// user's full access. A junction inside leads to a machine directory that
+// is left as it was.
+func TestRepairAccessElevated(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("needs an elevated process")
 	}
@@ -564,34 +587,45 @@ func TestMakePrivateElevatedRepairsTree(t *testing.T) {
 	root := ownTempDir(t)
 	user, system, admins := currentUser(t), wellKnown(t, windows.WinLocalSystemSid), wellKnown(t, windows.WinBuiltinAdministratorsSid)
 	webview := filepath.Join(root, "webview")
-	files := []string{filepath.Join(root, "desktop.lock"), filepath.Join(root, "desktop.log"), webview, filepath.Join(webview, "EBWebView"), filepath.Join(webview, "EBWebView", "Local State")}
+	lock, log, url := filepath.Join(root, "desktop.lock"), filepath.Join(root, "desktop.log"), filepath.Join(root, "desktop.url")
+	ebw := filepath.Join(webview, "EBWebView")
+	state := filepath.Join(ebw, "Local State")
+	files := []string{lock, log, url, webview, ebw, state}
 	for _, f := range files {
 		var err error
-		if filepath.Ext(f) != "" || filepath.Base(f) == "Local State" {
-			err = os.WriteFile(f, nil, 0o600)
-		} else {
+		if f == webview || f == ebw {
 			err = os.Mkdir(f, 0o700)
+		} else {
+			err = os.WriteFile(f, nil, 0o600)
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	// The lockout (icacls /inheritance:r /grant:r SYSTEM Administrators
-	// /remove the user; Windows passes it on to everything inside).
+	// The lockout, deepest first so that each step can still get in.
+	protect(t, state, system, admins)
+	setOwner(t, state, admins)
+	protect(t, ebw, system, admins)
+	setOwner(t, ebw, admins)
+	protect(t, webview, system, admins)
+	setOwner(t, webview, admins)
+	for _, f := range []string{lock, log} {
+		setOwner(t, f, admins)
+		protect(t, f)
+	}
+	protect(t, url) // owned by the user, readable by nobody
 	setACL(t, root, fileAllAccess, system, admins)
 	setOwner(t, root, user)
-	for _, f := range files {
-		setOwner(t, f, admins)
-		if _, aces := aclOf(t, f); grantsTo(aces, user) {
-			t.Fatalf("setup: %s still lets the user in", f)
-		}
-	}
-	// Made after the lockout, so that only MakePrivate's passing on of
-	// the list could reach through it.
+	// Made after the lockout, so that only the repair could reach
+	// through it.
 	junction(t, filepath.Join(webview, "link"), target)
 
-	if err := MakePrivate(root); err != nil {
-		t.Fatal(err)
+	r := RepairAccess(root)
+	if !r.Ran || r.Failed != 0 || r.Err != nil {
+		t.Fatalf("RepairAccess = %+v", r)
+	}
+	if r.Fixed < len(files) {
+		t.Errorf("RepairAccess fixed %d, want at least %d", r.Fixed, len(files))
 	}
 	if !hasPrivateACLAt(t, root, []*windows.SID{user, system, admins}, user) {
 		sd, _ := aclOf(t, root)
@@ -609,7 +643,25 @@ func TestMakePrivateElevatedRepairsTree(t *testing.T) {
 		if !ok {
 			t.Errorf("%s does not inherit the user's full access: %s", f, sd)
 		}
+		if ctl, _, _ := sd.Control(); ctl&windows.SE_DACL_PROTECTED != 0 {
+			t.Errorf("%s is still protected from inheriting: %s", f, sd)
+		}
 	}
 	checkUntouched(t, target, targetOwner)
 	checkUntouched(t, targetFile, targetFileOwner)
+
+	// A second run finds nothing to do.
+	if r := RepairAccess(root); !r.Ran || r.Fixed != 0 || r.Failed != 0 {
+		t.Errorf("a second RepairAccess = %+v, want nothing to do", r)
+	}
+}
+
+// A run without elevation repairs nothing.
+func TestRepairAccessNotElevated(t *testing.T) {
+	if windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("needs a process without elevation")
+	}
+	if r := RepairAccess(t.TempDir()); r.Ran || r.Fixed != 0 {
+		t.Errorf("RepairAccess = %+v, want nothing done", r)
+	}
 }

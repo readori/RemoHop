@@ -103,7 +103,7 @@ type AccessError struct {
 }
 
 func (e *AccessError) Error() string {
-	return fmt.Sprintf("RemoHop cannot use its settings folder %s with this account's current rights (%v); %s", e.Dir, e.Err, repairHint)
+	return fmt.Sprintf("RemoHop cannot use its settings folder %s with this account's current rights (%v); %s", e.Dir, e.Err, repairHint(e.Dir))
 }
 
 func (e *AccessError) Unwrap() []error { return []error{ErrNoAccess, e.Err} }
@@ -117,6 +117,18 @@ func CheckAccess(dir string) error {
 		return &AccessError{Dir: dir, Err: err}
 	}
 	return err
+}
+
+// RepairResult is what RepairAccess did.
+type RepairResult struct {
+	// Ran: this process is elevated and the directory is the user's own,
+	// so it went through it.
+	Ran bool
+	// Fixed and Failed count the files and directories whose owner or
+	// list it changed, and those it could not.
+	Fixed, Failed int
+	// Err is the first failure.
+	Err error
 }
 
 // replaceFile renames tmp over path. On Windows a file cannot be replaced

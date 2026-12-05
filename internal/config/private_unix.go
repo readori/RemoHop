@@ -76,5 +76,11 @@ func AccessReport(path string) string {
 	return fmt.Sprintf("mode: %v; owner: %s; euid: %d", fi.Mode().Perm(), owner, os.Geteuid())
 }
 
-// repairHint says what to do about an AccessError.
-const repairHint = "make the folder and everything in it yours again (it may have been created by root: sudo chown -R \"$USER\" on it)"
+// repairHint says what to do about an AccessError on dir.
+func repairHint(dir string) string {
+	return "make the folder and everything in it yours again (it may have been created by root: sudo chown -R \"$USER\" on it)"
+}
+
+// RepairAccess does nothing on Unix: a run as root does not hand files
+// back to a user.
+func RepairAccess(dir string) RepairResult { return RepairResult{} }

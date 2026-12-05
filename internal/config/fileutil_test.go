@@ -163,7 +163,7 @@ func TestAccessError(t *testing.T) {
 	if !errors.Is(err, ErrNoAccess) || !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("%v is not ErrNoAccess and ErrPermission", err)
 	}
-	if !strings.Contains(err.Error(), "/x/remohop") || !strings.Contains(err.Error(), repairHint) {
+	if !strings.Contains(err.Error(), "/x/remohop") || !strings.Contains(err.Error(), repairHint("/x/remohop")) {
 		t.Errorf("message %q lacks the folder or what to do", err)
 	}
 	if err := CheckAccess(t.TempDir()); err != nil {

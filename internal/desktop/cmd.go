@@ -127,10 +127,17 @@ func run(ctx context.Context, env *cli.Env, args []string) int {
 	// A settings folder this account may not use (its list left by a run
 	// with another elevation): say so, and how to repair it, where the
 	// user will see it. Nothing can be logged: the log is in that folder.
+	// An elevated run first gives the user back whatever such a run, or
+	// icacls, left in it (config.RepairAccess; nothing otherwise).
+	repair := config.RepairAccess(dir)
 	noAccess := func(err error) int {
-		env.Errorf("app: %v", err)
+		msg := err.Error()
+		if repair.Ran && repair.Err != nil {
+			msg += fmt.Sprintf(" (the repair: %d fixed, %d failed; first failure: %v)", repair.Fixed, repair.Failed, repair.Err)
+		}
+		env.Errorf("app: %s", msg)
 		if !o.noOpen && o.smoke == "" {
-			quick.NativeError(quick.SystemLang(), err.Error())
+			quick.NativeError(quick.SystemLang(), msg)
 		}
 		return cli.ExitError
 	}
@@ -150,6 +157,9 @@ func run(ctx context.Context, env *cli.Env, args []string) int {
 	// The services this app hosts log to the default logger (see hostd's
 	// host command): into desktop.log with the rest.
 	slog.SetDefault(log)
+	if repair.Ran && (repair.Fixed > 0 || repair.Failed > 0) {
+		log.Info("repaired the settings folder's permissions as administrator", "dir", dir, "fixed", repair.Fixed, "failed", repair.Failed, "err", repair.Err)
+	}
 
 	// One app per user: a second start shows the first one's window.
 	unlock, lerr := config.Lock(filepath.Join(dir, "desktop"))
