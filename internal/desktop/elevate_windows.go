@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -48,7 +49,10 @@ func runElevated(ctx context.Context, exe string, args []string) error {
 		if errors.Is(err, windows.ERROR_CANCELLED) {
 			return Errorf("elevation_cancelled", "the administrator prompt was cancelled")
 		}
-		return err
+		// Anything else (the prompt's process ended without an answer
+		// gives no error code Windows names, "winapi error
+		// #4294967295"): say what did not happen, keeping the code.
+		return Errorf("elevation", fmt.Sprintf("the administrator prompt did not complete (%v)", err))
 	}
 	defer windows.CloseHandle(info.Process)
 	for {
