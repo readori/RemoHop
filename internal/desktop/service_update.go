@@ -32,9 +32,11 @@ import (
 // service is still the old program. The app restarts it, which needs no
 // administrator, once nobody is connected through it.
 
-// serviceVersion is the version of the program at exe (the service's
-// copy), read with `exe version` when the file changed since the last
-// time. unattended.mu is held.
+// serviceVersion is the version the program at exe (the service's copy)
+// says it is, read with `exe version` when the file changed since the last
+// time: as it says it, which may not be a release version ("1.0.10-test+
+// 4f68ddd", a test build), or "" when it could not be asked or said
+// nothing like a version. unattended.mu is held.
 func (u *unattendedCache) serviceVersion(ctx context.Context, exe string) string {
 	if exe == "" {
 		return ""
@@ -60,16 +62,41 @@ func (u *unattendedCache) serviceVersion(ctx context.Context, exe string) string
 }
 
 // parseVersionOutput reads what `remohop version` prints ("remohop
-// v1.2.3"); "" when it is not that.
+// v1.2.3"): the version as printed, release or not; "" when it is not
+// that.
 func parseVersionOutput(s string) string {
 	f := strings.Fields(s)
 	if len(f) < 2 || f[0] != "remohop" {
 		return ""
 	}
-	if _, ok := update.ParseVersion(f[1]); !ok {
-		return ""
+	// Shown to the user as it is: a version, not a paragraph.
+	if v := f[1]; len(v) <= 64 {
+		return v
 	}
-	return f[1]
+	return f[1][:64]
+}
+
+// serviceBehind reports whether the service, whose program says it is
+// svc (parseVersionOutput: "" if it could not be asked), is not shown to
+// be as new as this app (current), so that updating it is offered. A
+// version that parses is compared. One that does not (a test or
+// development build) counts as older, unless it is this app's own
+// version exactly: a service from an old test build ("1.0.10-test+4f68ddd")
+// was taken for up to date, kept running after the app had upgraded to
+// v1.0.12, and spoke a control channel the app no longer knew. A service
+// that could not be asked, and an app whose own version does not parse
+// (nothing to update it to that is known to be newer), are left alone.
+func serviceBehind(current, svc string) bool {
+	if svc == "" || svc == current {
+		return false
+	}
+	if _, ok := update.ParseVersion(current); !ok {
+		return false
+	}
+	if _, ok := update.ParseVersion(svc); !ok {
+		return true
+	}
+	return update.Newer(current, svc)
 }
 
 // UpdateService brings the unattended-access service to this program's
@@ -96,6 +123,7 @@ func (a *App) UpdateService(ctx context.Context) error {
 		}
 		if err == nil && r.More {
 			a.log.Info("the unattended-access service runs this version now; installing its ffmpeg")
+			serviceUpdated(st.Outdated)
 			return nil
 		}
 	} else {
@@ -105,9 +133,22 @@ func (a *App) UpdateService(ctx context.Context) error {
 		a.log.Warn("the unattended-access service was not updated", "err", err)
 	} else {
 		a.log.Info("the unattended-access service runs this version now")
+		serviceUpdated(st.Outdated)
 	}
 	a.setBusy(false, err)
 	return err
+}
+
+// serviceUpdated records that the service, which said it was from, was
+// updated: it is no longer taken to be one that does not answer, and if it
+// still says from (a version that is not a release), that is not offered
+// again. Only a finished update counts: one the administrator declined or
+// that failed is offered again.
+func serviceUpdated(from string) {
+	unattended.mu.Lock()
+	unattended.svcTried = from
+	unattended.svcStale, unattended.at = false, time.Time{}
+	unattended.mu.Unlock()
 }
 
 // restartOldService restarts the user's background service (macOS,

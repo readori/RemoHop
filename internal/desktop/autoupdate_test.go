@@ -91,13 +91,18 @@ func TestRestartArgs(t *testing.T) {
 	}
 }
 
+// What `remohop version` prints, as the app reads it from the service's
+// copy of the program: the version as printed, release or not (whether it
+// is older is serviceBehind's to say).
 func TestParseVersionOutput(t *testing.T) {
 	for in, want := range map[string]string{
-		"remohop v1.0.8\n":          "v1.0.8",
-		"remohop v1.0.8-4-gabc1234": "",
-		"remohop dev":               "",
-		"something else v1.0.8":     "",
-		"":                          "",
+		"remohop v1.0.8\n":                "v1.0.8",
+		"remohop v1.0.8-4-gabc1234":       "v1.0.8-4-gabc1234",
+		"remohop 1.0.10-test+4f68ddd\r\n": "1.0.10-test+4f68ddd",
+		"remohop dev":                     "dev",
+		"remohop\n":                       "",
+		"something else v1.0.8":           "",
+		"":                                "",
 	} {
 		if got := parseVersionOutput(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
