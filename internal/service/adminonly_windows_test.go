@@ -84,25 +84,33 @@ func TestAdminOnlyLocationOnDisk(t *testing.T) {
 	if err := os.WriteFile(exe, []byte("x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Owned by Administrators, as an installer leaves it.
-	admins, _ := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
-	for _, p := range []string{dir, exe} {
-		if err := windows.SetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, admins, nil, nil, nil); err != nil {
+	// Owned by Administrators with Program Files' own list, as an
+	// installer running as SYSTEM leaves it. (What this test creates
+	// would otherwise inherit full control for the account running it,
+	// from Program Files' CREATOR OWNER entry, and that account's
+	// processes without elevation could write to it.)
+	setSD := func(p, sddl string) {
+		t.Helper()
+		sd, err := windows.SecurityDescriptorFromString(sddl)
+		if err != nil {
 			t.Fatal(err)
 		}
+		owner, _, _ := sd.Owner()
+		dacl, _, _ := sd.DACL()
+		if err := windows.SetNamedSecurityInfo(p, windows.SE_FILE_OBJECT,
+			windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+			owner, nil, dacl, nil); err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
 	}
+	const installed = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+	setSD(exe, installed)
+	setSD(dir, installed)
 	if !adminOnlyLocation(exe) {
-		t.Errorf("%s (inheriting Program Files' list) is not admin-only", exe)
+		t.Errorf("%s (Program Files' list) is not admin-only", exe)
 	}
 	// Users may now add files to the folder.
-	sd, err := windows.SecurityDescriptorFromString("D:(A;;0x100026;;;BU)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dacl, _, _ := sd.DACL()
-	if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
-		t.Fatal(err)
-	}
+	setSD(dir, "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x100026;;;BU)")
 	if adminOnlyLocation(exe) {
 		t.Errorf("%s (users may add files next to it) is taken for admin-only", exe)
 	}
