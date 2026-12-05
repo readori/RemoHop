@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // fileAllAccess is FILE_ALL_ACCESS: every right on a file or directory.
@@ -43,7 +44,8 @@ const privateInherit = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_AC
 // service's state under %ProgramData%, written by an administrator step.
 // Letting the administrator's own account in there would let every
 // program that account runs without elevation in too, and so change what
-// the service, running as LocalSystem, reads and runs.
+// the service, running as LocalSystem, reads and runs. A directory inside
+// another account's profile keeps that account instead (profileOwner).
 func privateSIDs(obj *object) (sids []*windows.SID, own bool, err error) {
 	token := windows.GetCurrentProcessToken()
 	user, err := token.GetTokenUser()
@@ -65,6 +67,14 @@ func privateSIDs(obj *object) (sids []*windows.SID, own bool, err error) {
 		own = false
 	}
 	if elevated && !own {
+		// Inside another account's profile (an elevated run under another
+		// account, or as SYSTEM, pointed at it with REMOHOP_CONFIG_DIR):
+		// that account keeps its access. It owns the profile anyway, so
+		// this lets no one in who could not get in already; leaving it out
+		// locked it out of its own settings.
+		if other := profileOwner(obj.final, user.User.Sid); other != nil {
+			return []*windows.SID{other, system, admins}, false, nil
+		}
 		return []*windows.SID{system, admins}, false, nil
 	}
 	return []*windows.SID{user.User.Sid, system, admins}, own, nil
@@ -229,6 +239,55 @@ func ownDir(dir string, elevated bool, profile string, envDirs, machine []string
 		}
 	}
 	return false
+}
+
+// profileOwner is the account whose profile directory (as Windows keeps
+// it in HKLM, ProfileList) holds dir, a final path; nil if none does, if
+// it is the account self (whose own profile ownDir decides about), or for
+// the system's own profiles, which are not people's.
+func profileOwner(dir string, self *windows.SID) *windows.SID {
+	for sid, profile := range profileList() {
+		if !strings.HasPrefix(sid, "S-1-5-21-") && !strings.HasPrefix(sid, "S-1-12-1-") {
+			continue // SYSTEM, LOCAL SERVICE, NETWORK SERVICE
+		}
+		if !inProfile(dir, resolvePath(profile)) {
+			continue
+		}
+		s, err := windows.StringToSid(sid)
+		if err != nil || (self != nil && s.Equals(self)) {
+			return nil
+		}
+		return s
+	}
+	return nil
+}
+
+// profileList maps account SIDs to their profile directories (ProfileList
+// in HKLM). A variable for tests.
+var profileList = func() map[string]string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList`, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	names, _ := k.ReadSubKeyNames(-1)
+	out := map[string]string{}
+	for _, n := range names {
+		sk, err := registry.OpenKey(k, n, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		p, _, err := sk.GetStringValue("ProfileImagePath")
+		sk.Close()
+		if err != nil || p == "" {
+			continue
+		}
+		if e, err := registry.ExpandString(p); err == nil {
+			p = e
+		}
+		out[n] = p
+	}
+	return out
 }
 
 // envUserDirs are the user's directories as the environment names them.
