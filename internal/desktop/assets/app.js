@@ -139,7 +139,7 @@
       'totp.offq': 'Turn off the two-step check?', 'totp.off': 'Turn off',
       'totp.offwhy': 'Logins with this computer\'s password will need only the password again. The key in your authenticator app stops working; turning the check on again means scanning a new code.',
       'err.weak_password': 'Use at least 12 characters with three of: lower case, upper case, digits, symbols.', 'err.weak_own_password': 'Use at least 8 characters, with at least two of: letters, digits, other characters.', 'in.show': 'Show', 'in.hide': 'Hide',
-      'err.elevation_cancelled': 'The administrator prompt was cancelled.', 'err.bad_target': 'That is not an ID or an address.',
+      'err.elevation_cancelled': 'The administrator prompt was cancelled.', 'err.elevation': 'The administrator step did not complete. Try again.', 'err.bad_target': 'That is not an ID or an address.',
       'err.wake_name': 'Give this computer a short name first.', 'err.bad_mac': 'That is not a MAC address.',
       'err.gone': 'That is no longer there.', 'err.failed': 'Something went wrong: {m}', 'err.offline': 'The app is not answering.'
     },
@@ -272,7 +272,7 @@
       'totp.offq': '关闭两步验证？', 'totp.off': '关闭',
       'totp.offwhy': '用这台电脑的密码登录时将只需要密码。身份验证器应用中的密钥将失效；重新开启时需要扫描新的二维码。',
       'err.weak_password': '至少 12 个字符，并包含小写、大写、数字、符号中的三种。', 'err.weak_own_password': '至少 8 位，且包含字母、数字、其他字符中的两种。', 'in.show': '显示', 'in.hide': '隐藏',
-      'err.elevation_cancelled': '管理员授权已取消。', 'err.bad_target': '这不是 ID 或地址。',
+      'err.elevation_cancelled': '管理员授权已取消。', 'err.elevation': '管理员步骤没有完成，请再试一次。', 'err.bad_target': '这不是 ID 或地址。',
       'err.wake_name': '请先给这台电脑起个短名称。', 'err.bad_mac': '这不是 MAC 地址。',
       'err.gone': '它已经不在了。', 'err.failed': '出错了：{m}', 'err.offline': '应用没有响应。'
     }
