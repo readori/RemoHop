@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -105,6 +106,16 @@ var (
 	// sckEnded holds the streams SCK stopped by itself (didStopWithError):
 	// stopping them again would wait for an answer that never comes.
 	sckEnded = map[objc.ID]bool{}
+	// sckDisplays is the display each stream captures (0: the first).
+	sckDisplays = map[objc.ID]uint32{}
+
+	// sckFilterMu orders the streams' filters: a stream starts with the
+	// exclusion that holds when it starts, and sckSetExcluded changes every
+	// stream that has started, so none is missed. sckExcluded is the
+	// process whose windows no capture shows (the privacy cover), 0 for
+	// none; it is read and written under both locks.
+	sckFilterMu sync.Mutex
+	sckExcluded int
 
 	sckCMSampleBufferGetNumSamples      func(uintptr) int64
 	sckCMSampleBufferGetFormatDesc      func(uintptr) uintptr
@@ -365,32 +376,18 @@ func sckStart(c sckStreamConfig, hd sckHandler) (*sckStream, error) {
 	defer runtime.UnlockOSThread()
 	pool := sckAutoreleasePoolPush()
 	defer sckAutoreleasePoolPop(pool)
-	content, err := sckShareableContent()
+	sckFilterMu.Lock()
+	defer sckFilterMu.Unlock()
+	excluded := sckExcluded
+	content, err := sckContentWith(excluded)
 	if err != nil {
 		return nil, err
 	}
 	defer content.Send(objc.RegisterName("release"))
-	displays := content.Send(objc.RegisterName("displays"))
-	n := objc.Send[int](displays, objc.RegisterName("count"))
-	if n == 0 {
-		return nil, errors.New("ScreenCaptureKit lists no display")
+	filter, err := sckFilter(content, c.display, excluded)
+	if err != nil {
+		return nil, err
 	}
-	display := displays.Send(objc.RegisterName("objectAtIndex:"), 0)
-	if c.display != 0 {
-		display = 0
-		for i := 0; i < n; i++ {
-			d := displays.Send(objc.RegisterName("objectAtIndex:"), i)
-			if objc.Send[uint32](d, objc.RegisterName("displayID")) == c.display {
-				display = d
-				break
-			}
-		}
-		if display == 0 {
-			return nil, fmt.Errorf("ScreenCaptureKit does not list display %d", c.display)
-		}
-	}
-	empty := objc.ID(objc.GetClass("NSArray")).Send(objc.RegisterName("array"))
-	filter := objc.ID(objc.GetClass("SCContentFilter")).Send(objc.RegisterName("alloc")).Send(objc.RegisterName("initWithDisplay:excludingWindows:"), display, empty)
 	defer filter.Send(objc.RegisterName("release"))
 	conf := objc.ID(objc.GetClass("SCStreamConfiguration")).Send(objc.RegisterName("new"))
 	defer conf.Send(objc.RegisterName("release"))
@@ -421,6 +418,7 @@ func sckStart(c sckStreamConfig, hd sckHandler) (*sckStream, error) {
 	s := &sckStream{stream: stream}
 	sckMu.Lock()
 	sckStreams[stream] = hd
+	sckDisplays[stream] = c.display
 	sckMu.Unlock()
 	fail := func(err error) (*sckStream, error) {
 		s.release()
@@ -471,7 +469,171 @@ func (s *sckStream) release() {
 	sckMu.Lock()
 	delete(sckStreams, s.stream)
 	delete(sckEnded, s.stream)
+	delete(sckDisplays, s.stream)
 	sckMu.Unlock()
 	s.stream.Send(objc.RegisterName("release"))
 	s.stream = 0
+}
+
+// sckContentWith returns the shareable content (retained: release it),
+// waiting until it lists the process pid when pid is not 0: a process's
+// windows show up in it a moment after they were made.
+func sckContentWith(pid int) (objc.ID, error) {
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		content, err := sckShareableContent()
+		if err != nil || pid == 0 || sckApp(content, pid) != 0 || processGone(pid) {
+			return content, err
+		}
+		content.Send(objc.RegisterName("release"))
+		if time.Now().After(deadline) {
+			return 0, fmt.Errorf("ScreenCaptureKit does not list process %d", pid)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// processGone reports whether no process pid exists.
+func processGone(pid int) bool {
+	return syscall.Kill(pid, 0) == syscall.ESRCH
+}
+
+// sckApp is content's SCRunningApplication of the process pid, or 0.
+func sckApp(content objc.ID, pid int) objc.ID {
+	apps := content.Send(objc.RegisterName("applications"))
+	n := objc.Send[int](apps, objc.RegisterName("count"))
+	for i := 0; i < n; i++ {
+		a := apps.Send(objc.RegisterName("objectAtIndex:"), i)
+		if objc.Send[int32](a, objc.RegisterName("processID")) == int32(pid) {
+			return a
+		}
+	}
+	return 0
+}
+
+// sckFilter makes the filter of a stream of the display id (0: the first)
+// from content, leaving out the windows of the process excluded (0: none).
+// The caller releases it.
+func sckFilter(content objc.ID, id uint32, excluded int) (objc.ID, error) {
+	displays := content.Send(objc.RegisterName("displays"))
+	n := objc.Send[int](displays, objc.RegisterName("count"))
+	if n == 0 {
+		return 0, errors.New("ScreenCaptureKit lists no display")
+	}
+	display := displays.Send(objc.RegisterName("objectAtIndex:"), 0)
+	if id != 0 {
+		display = 0
+		for i := 0; i < n; i++ {
+			d := displays.Send(objc.RegisterName("objectAtIndex:"), i)
+			if objc.Send[uint32](d, objc.RegisterName("displayID")) == id {
+				display = d
+				break
+			}
+		}
+		if display == 0 {
+			return 0, fmt.Errorf("ScreenCaptureKit does not list display %d", id)
+		}
+	}
+	empty := objc.ID(objc.GetClass("NSArray")).Send(objc.RegisterName("array"))
+	alloc := objc.ID(objc.GetClass("SCContentFilter")).Send(objc.RegisterName("alloc"))
+	if excluded == 0 {
+		return alloc.Send(objc.RegisterName("initWithDisplay:excludingWindows:"), display, empty), nil
+	}
+	app := sckApp(content, excluded)
+	if app == 0 && processGone(excluded) {
+		// The cover crashed and the host has not yet let go of it: it
+		// has no windows to leave out.
+		return alloc.Send(objc.RegisterName("initWithDisplay:excludingWindows:"), display, empty), nil
+	}
+	if app == 0 {
+		alloc.Send(objc.RegisterName("release"))
+		return 0, fmt.Errorf("ScreenCaptureKit does not list process %d", excluded)
+	}
+	apps := objc.ID(objc.GetClass("NSArray")).Send(objc.RegisterName("arrayWithObject:"), app)
+	return alloc.Send(objc.RegisterName("initWithDisplay:excludingApplications:exceptingWindows:"), display, apps, empty), nil
+}
+
+// sckSetExcluded leaves the windows of the process pid out of every
+// capture, the running ones and those started later (0: none). It returns
+// once every running stream has its new filter, or with the first error.
+func sckSetExcluded(pid int) error {
+	if err := sckLoad(); err != nil {
+		return err
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	pool := sckAutoreleasePoolPush()
+	defer sckAutoreleasePoolPop(pool)
+	sckFilterMu.Lock()
+	defer sckFilterMu.Unlock()
+	sckMu.Lock()
+	sckExcluded = pid
+	// Retained: a stream may be stopped and let go meanwhile (a picture
+	// stops in the background).
+	streams := map[objc.ID]uint32{}
+	for st, d := range sckDisplays {
+		if !sckEnded[st] {
+			st.Send(objc.RegisterName("retain"))
+			streams[st] = d
+		}
+	}
+	sckMu.Unlock()
+	defer func() {
+		for st := range streams {
+			st.Send(objc.RegisterName("release"))
+		}
+	}()
+	if len(streams) == 0 {
+		return nil
+	}
+	content, err := sckContentWith(pid)
+	if err != nil {
+		return err
+	}
+	defer content.Send(objc.RegisterName("release"))
+	for st, d := range streams {
+		filter, err := sckFilter(content, d, pid)
+		if err != nil {
+			return err
+		}
+		err = sckUpdateFilter(st, filter)
+		filter.Send(objc.RegisterName("release"))
+		if err != nil && sckRunning(st) {
+			return fmt.Errorf("ScreenCaptureKit: change the capture: %w", err)
+		}
+	}
+	return nil
+}
+
+// sckRunning reports whether stream is still registered and not stopped
+// by SCK: an error from a stream that has gone meanwhile does not count.
+func sckRunning(stream objc.ID) bool {
+	sckMu.Lock()
+	defer sckMu.Unlock()
+	_, ok := sckStreams[stream]
+	return ok && !sckEnded[stream]
+}
+
+// sckUpdateFilter gives a running stream a new filter and waits for SCK
+// to take it (updateContentFilter:completionHandler:, macOS 12.3).
+func sckUpdateFilter(stream, filter objc.ID) error {
+	ch := make(chan error, 1)
+	blk := objc.NewBlock(func(_ objc.Block, e objc.ID) {
+		var err error
+		if e != 0 {
+			err = errors.New(sckErrText(e))
+		}
+		select {
+		case ch <- err:
+		default:
+		}
+	})
+	defer blk.Release()
+	stream.Send(objc.RegisterName("updateContentFilter:completionHandler:"), filter, blk)
+	select {
+	case err := <-ch:
+		return err
+	case <-time.After(sckAnswer):
+		return errSCKNoAnswer
+	}
 }

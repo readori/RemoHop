@@ -117,8 +117,7 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 		// REMOHOP_MAC_CAPTURE=sck takes the picture with ScreenCaptureKit
 		// instead of AVFoundation (sck_picture_darwin.go), into the same
 		// hub output.
-		_, noFF := ffmpegPath()
-		if id := ds[idx].ID; id != 0 && (macCaptureSCK() || noFF != nil && noFFmpegScreen()) {
+		if id := ds[idx].ID; id != 0 && macSCKPicture() {
 			key = fmt.Sprintf("screencapturekit:%d", idx)
 			spec.attach = func(fps int, cursor bool, kf *keyForcer) (*os.File, func(), func() (int64, error), error) {
 				if _, err := ffmpegPath(); err != nil {
@@ -154,6 +153,17 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 			"enable remohop (or the terminal or agent it runs in) and restart remohop host"
 	}
 	return spec, nil
+}
+
+// macSCKPicture says whether the shared capture takes its picture with
+// ScreenCaptureKit: when REMOHOP_MAC_CAPTURE asks for it, or on a Mac
+// without ffmpeg that can share its screen without it.
+func macSCKPicture() bool {
+	if macCaptureSCK() {
+		return true
+	}
+	_, noFF := ffmpegPath()
+	return noFF != nil && noFFmpegScreen()
 }
 
 // macCaptureSCK says whether REMOHOP_MAC_CAPTURE asks for the
