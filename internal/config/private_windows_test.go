@@ -247,6 +247,85 @@ func TestMakePrivateMachineDirElevated(t *testing.T) {
 	}
 }
 
+// An elevated run (another administrator, or SYSTEM) pointed at a
+// directory in another account's profile keeps that account in the list:
+// on hardware, a run as SYSTEM with REMOHOP_CONFIG_DIR set to a user's
+// settings left only SYSTEM and Administrators, and the user's app could
+// no longer read its settings.
+func TestMakePrivateOtherProfileElevated(t *testing.T) {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("needs an elevated process")
+	}
+	base := os.Getenv("SystemDrive") + `\`
+	other, err := os.MkdirTemp(base, "remohop-profile-test-")
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(other) })
+	if isOwn(other) {
+		t.Skipf("%s counts as the user's own", other)
+	}
+	dir := filepath.Join(other, "AppData", "Roaming", "remohop")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const otherSID = "S-1-5-21-1111111111-2222222222-3333333333-1001"
+	saved := profileList
+	profileList = func() map[string]string {
+		return map[string]string{otherSID: other, "S-1-5-18": base}
+	}
+	t.Cleanup(func() { profileList = saved })
+
+	if err := MakePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := windows.StringToSid(otherSID)
+	if !hasPrivateACLAt(t, dir, []*windows.SID{want, wellKnown(t, windows.WinLocalSystemSid), wellKnown(t, windows.WinBuiltinAdministratorsSid)}, nil) {
+		sd, _ := aclOf(t, dir)
+		t.Errorf("the profile's account is not kept first: %s", sd)
+	}
+	// The elevated account itself is not added, and a directory in no
+	// profile still gets SYSTEM and Administrators only.
+	_, aces := aclOf(t, dir)
+	for _, a := range aces {
+		if a.SID != nil && a.SID.Equals(currentUser(t)) {
+			t.Errorf("the elevated account is in another account's directory: %+v", aces)
+		}
+	}
+	lone := filepath.Join(base, filepath.Base(other)+"-none")
+	if err := os.Mkdir(lone, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(lone) })
+	if err := MakePrivate(lone); err != nil {
+		t.Fatal(err)
+	}
+	if _, aces := aclOf(t, lone); len(aces) != 2 {
+		t.Errorf("a directory in no profile: %+v, want SYSTEM and Administrators", aces)
+	}
+}
+
+func TestProfileOwner(t *testing.T) {
+	saved := profileList
+	t.Cleanup(func() { profileList = saved })
+	profileList = func() map[string]string {
+		return map[string]string{
+			"S-1-5-21-1-2-3-1001": `C:\Users\other`,
+			"S-1-5-21-1-2-3-1002": `C:\Users\me`,
+			"S-1-5-18":            `C:\Windows\System32\config\systemprofile`,
+		}
+	}
+	me, _ := windows.StringToSid("S-1-5-21-1-2-3-1002")
+	if s := profileOwner(`C:\Users\other\AppData\Roaming\remohop`, me); s == nil || s.String() != "S-1-5-21-1-2-3-1001" {
+		t.Errorf("another account's profile: %v", s)
+	}
+	for _, dir := range []string{`C:\Users\me\AppData\Roaming\remohop`, `C:\ProgramData\RemoHop`, `C:\Windows\System32\config\systemprofile\AppData\remohop`, `C:\Users\otherwise`} {
+		if s := profileOwner(dir, me); s != nil {
+			t.Errorf("%s: %v, want none", dir, s)
+		}
+	}
+}
+
 // isOwn reports whether privateSIDs counts dir as the user's own.
 func isOwn(dir string) bool {
 	obj, err := openObject(dir)
