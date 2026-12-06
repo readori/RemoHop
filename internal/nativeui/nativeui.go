@@ -55,7 +55,9 @@ type App interface {
 }
 
 // Notifier is an App that can also show a notification from its tray
-// icon (a balloon or toast on Windows), for when its window may not be
+// icon (a balloon or toast on Windows, a notification from the
+// Notification Center on macOS or the desktop's notification service on
+// Linux), for when its window may not be
 // seen: hidden in the tray, or behind other windows because the system
 // does not let a background program come to the front.
 type Notifier interface {
