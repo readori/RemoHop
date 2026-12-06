@@ -95,6 +95,11 @@ func servePair(_ context.Context, c *peer.Conn, s peer.Stream, req json.RawMessa
 	// token replaced by Mint; the session now stands on the new one.
 	sess.setTokenID(tok.ID)
 	sess.host.log.Info("paired", "client", tok.Name, "identity", auth.Fingerprint(sess.Auth.ClientKey), "from", sess.Remote)
+	// A pairing is lasting access without the password: it goes in the
+	// audit log (`remohop log`), not only the host's log, so that the
+	// owner can see who got one and when (and remove it with `remohop
+	// host unpair`).
+	sess.host.audit.add("paired", sess.fields("pairing", tok.Name, "token", tok.ID)...)
 	return wire.WriteJSON(s, pairReply{Pairing: Pairing{TokenID: tok.ID, Token: tok.Secret}})
 }
 
