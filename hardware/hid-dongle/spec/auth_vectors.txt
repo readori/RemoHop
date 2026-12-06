@@ -1,0 +1,10 @@
+# Test vectors for the control service's challenge and response
+# (docs/design/hid-dongle.md, "Session start"), computed independently with
+# Python's hmac module. Checked by tools/hiddongle/proto (Go) and test/ (C).
+#
+#   app proof    = HMAC-SHA256(key, "RHD1 app"    | dongle nonce | app nonce)[:16]
+#   dongle proof = HMAC-SHA256(key, "RHD1 dongle" | app nonce | dongle nonce)[:16]
+#
+# name|key dongle-nonce app-nonce|app-proof dongle-proof
+counting|000102030405060708090a0b0c0d0e0f 101112131415161718191a1b1c1d1e1f 202122232425262728292a2b2c2d2e2f|37313d5e6f4694c0900ec0bbe90e513a 3e7e9c75fa8c9903cc8aedaf2416fc8d
+mixed|8f3a1c5e7b2d9046e1f0a3b5c7d9e2f4 ffffffffffffffffffffffffffffffff 00000000000000000000000000000000|b693b0114cff0b3d2d7c3ad16bdd7f77 a5d00f9816ccfd42018b842cbd4c3c94
