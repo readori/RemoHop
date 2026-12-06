@@ -163,6 +163,10 @@ func accessibilityHelp() string {
 		"terminal app or the agent's program - then restart remohop host. Screen capture needs Screen Recording in the same place"
 }
 
+// ErrNoDisplay: macOS reports no active display. The displays are asleep
+// (they count as inactive then), or no user is logged in to the desktop.
+var ErrNoDisplay = errors.New("no display available on the host: macOS reports no active display (the displays are asleep, or no user is logged in to the desktop)")
+
 // MacDisplays lists the active displays, main display first (the order of
 // CGGetActiveDisplayList, which is also the numbering of screencapture -D
 // and of AVFoundation's "Capture screen N", minus one).
@@ -176,7 +180,7 @@ func MacDisplays() ([]DisplayGeometry, error) {
 		return nil, fmt.Errorf("CGGetActiveDisplayList failed (error %d)", e)
 	}
 	if n == 0 {
-		return nil, errors.New("no display available on the host: macOS reports no active display (is a user logged in to the desktop?)")
+		return nil, ErrNoDisplay
 	}
 	main := cgMainDisplayID()
 	out := make([]DisplayGeometry, 0, n)

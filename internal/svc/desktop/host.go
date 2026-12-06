@@ -130,8 +130,12 @@ func serveDesktop(ctx context.Context, c *peer.Conn, s peer.Stream, raw json.Raw
 	if opts.Probe {
 		return serveProbe(ctx, s, opts, hostOff)
 	}
+	// The displays stay on while the session runs (macOS; a no-op
+	// elsewhere), and wake for it if they slept.
+	defer keepDisplayOn()()
 	h, err := newHostSession(ctx, s, opts, hostOff, pathSpeedOf(c))
 	if err != nil {
+		slog.Warn("desktop: the remote desktop did not open", "err", err)
 		writeFatal(s, err)
 		return err
 	}

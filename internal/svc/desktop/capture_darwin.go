@@ -49,7 +49,7 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 	if display > 0 {
 		idx = display - 1
 	}
-	ds, err := inject.MacDisplays()
+	ds, err := macDisplaysAwake()
 	if err != nil {
 		return captureSpec{}, err
 	}
