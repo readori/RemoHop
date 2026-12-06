@@ -25,7 +25,9 @@ import (
 // everything, the menu bar and the Dock included) on every display, which
 // ignores the mouse (injected clicks land on the windows below), and an
 // event tap that drops local key presses, mouse moves, button presses and
-// wheel turns while passing what the host injects. The host leaves the
+// wheel turns while passing what the host injects. macOS moves the pointer
+// before a tap sees the move, so the cover puts the pointer back where the
+// host last had it. The host leaves the
 // whole process out of its ScreenCaptureKit capture (sck_darwin.go), so the
 // viewer sees the desktop under the cover.
 //
@@ -97,6 +99,15 @@ func coverDrops(typ uint32, srcPID int64, hostPID int) bool {
 	return false
 }
 
+// coverMove: a move or drag, which moves the pointer.
+func coverMove(typ uint32) bool {
+	switch typ {
+	case cgEventMouseMoved, cgEventLeftMouseDragged, cgEventRightMouseDragged, cgEventOtherMouseDragged:
+		return true
+	}
+	return false
+}
+
 // coverEventMask is the events the tap sees: those coverDrops may drop.
 func coverEventMask() uint64 {
 	var m uint64
@@ -131,6 +142,10 @@ type macCover struct {
 	ended   bool
 
 	tap uintptr
+	// pointer is where the host last put the pointer (or where it was when
+	// the cover went up). Dropping a local move does not stop the pointer:
+	// macOS moves it before any tap sees the event. The cover puts it back.
+	pointer nsPoint
 
 	qmu   sync.Mutex
 	queue []func()
@@ -145,6 +160,10 @@ var (
 	cvEventTapCreate   func(tap, place, options uint32, mask uint64, cb, refcon uintptr) uintptr
 	cvEventTapEnable   func(tap uintptr, on bool)
 	cvEventGetField    func(ev uintptr, field uint32) int64
+	cvEventCreate      func(source uintptr) uintptr
+	cvEventLocation    func(ev uintptr) nsPoint
+	cvWarpPointer      func(to nsPoint) int32
+	cvCFRelease        func(uintptr)
 	cvMachPortSource   func(alloc, port uintptr, order int) uintptr
 	cvRunLoopGetMain   func() uintptr
 	cvRunLoopAddSource func(rl, src, mode uintptr)
@@ -214,6 +233,10 @@ func privacyCoverLoad() error {
 		{"cg", "CGEventTapCreate", &cvEventTapCreate},
 		{"cg", "CGEventTapEnable", &cvEventTapEnable},
 		{"cg", "CGEventGetIntegerValueField", &cvEventGetField},
+		{"cg", "CGEventCreate", &cvEventCreate},
+		{"cg", "CGEventGetLocation", &cvEventLocation},
+		{"cg", "CGWarpMouseCursorPosition", &cvWarpPointer},
+		{"cf", "CFRelease", &cvCFRelease},
 		{"cf", "CFMachPortCreateRunLoopSource", &cvMachPortSource},
 		{"cf", "CFRunLoopGetMain", &cvRunLoopGetMain},
 		{"cf", "CFRunLoopAddSource", &cvRunLoopAddSource},
@@ -330,6 +353,10 @@ func (c *macCover) show() {
 		return
 	}
 	c.shown = true
+	if ev := cvEventCreate(0); ev != 0 {
+		c.pointer = cvEventLocation(ev)
+		cvCFRelease(ev)
+	}
 	for _, w := range c.windows {
 		w.Send(csel("setAlphaValue:"), 1.0)
 		w.Send(csel("orderFrontRegardless"))
@@ -369,9 +396,15 @@ func (c *macCover) onEvent(typ uint32, ev uintptr) uintptr {
 	pid := cvEventGetField(ev, cgFieldSourcePID)
 	if coverDrops(typ, pid, c.hostPID) {
 		c.logf("drop type %d from pid %d", typ, pid)
+		if coverMove(typ) {
+			cvWarpPointer(c.pointer)
+		}
 		return 0
 	}
 	c.logf("pass type %d from pid %d", typ, pid)
+	if coverMove(typ) || typ == cgEventLeftMouseDown || typ == cgEventRightMouseDown || typ == cgEventOtherMouseDown {
+		c.pointer = cvEventLocation(ev)
+	}
 	return ev
 }
 

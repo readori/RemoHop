@@ -211,7 +211,10 @@ the fail-safe rule).
 - An event tap at `kCGHIDEventTap` drops local key presses, mouse moves,
   button presses and wheel turns, and passes what the host injects (the
   event's source process, `kCGEventSourceUnixProcessID`, is the host);
-  key and button releases and modifier changes always pass. A tap that
+  key and button releases and modifier changes always pass. macOS moves
+  the pointer before any tap sees a move, so dropping a local move does
+  not stop it: the cover puts the pointer back
+  (`CGWarpMouseCursorPosition`) where the host last had it. A tap that
   macOS switches off for being slow is switched on again. Making the tap
   needs the Accessibility permission, which injecting input needs anyway;
   without it the control fails.
