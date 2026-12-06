@@ -18,6 +18,7 @@ import (
 	"github.com/readori/RemoHop/internal/svc/screenshot"
 
 	"github.com/readori/RemoHop/internal/dpiaware"
+	"github.com/readori/RemoHop/internal/dxgi"
 	"github.com/readori/RemoHop/internal/wincursor"
 )
 
@@ -227,6 +228,10 @@ func (h *helper) serveRPC(c *pipeConn) {
 				defer cancel()
 				ds, err := screenshot.LocalDisplays(ctx)
 				rep.Displays = ds
+				return err
+			case opOutputs:
+				outs, err := dxgi.Outputs()
+				rep.Outputs = outs
 				return err
 			case opMetric:
 				rep.Value = int64(sys.Metric(req.Index))

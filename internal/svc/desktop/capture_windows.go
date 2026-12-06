@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"image"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -18,6 +19,7 @@ import (
 	"github.com/readori/RemoHop/internal/unattended"
 
 	"github.com/readori/RemoHop/internal/dpiaware"
+	"github.com/readori/RemoHop/internal/dxgi"
 )
 
 var (
@@ -40,18 +42,28 @@ func discoverCaptureMonitor(display, fps int) (captureSpec, error) {
 	// (GetSystemMetrics below and the monitor list would otherwise be
 	// scaled when nothing in the process had set the awareness yet).
 	dpiaware.Enable()
+	// idx numbers the monitor as the screenshot service does (gdigrab's
+	// area comes from that list); out is its Desktop Duplication output.
 	idx := 0
 	if display > 0 {
 		idx = display - 1
 	}
+	out, outErr := ddaOutput(windowsMonitors(), idx)
 	backend := strings.ToLower(os.Getenv("REMOHOP_WIN_CAPTURE"))
 	var ddaErr string
 	switch backend {
 	case "gdigrab":
 	case "ddagrab":
 		backend = "ddagrab"
+		if out < 0 {
+			out = idx // forced: as asked, and ffmpeg says if it fails
+		}
 	default:
 		backend = "ddagrab"
+		if out < 0 {
+			ddaErr, backend = outErr, "gdigrab"
+			break
+		}
 		// While the secure desktop is shown nothing can be duplicated;
 		// a probe now would keep the host on GDI for failedProbeLife.
 		// The session waits for the screen to come back instead.
@@ -59,7 +71,7 @@ func discoverCaptureMonitor(display, fps int) (captureSpec, error) {
 			break
 		}
 		if ffmpeg, err := ffmpegPath(); err == nil {
-			if ddaErr = ddagrabProblem(ffmpeg, idx); ddaErr != "" {
+			if ddaErr = ddagrabProblem(ffmpeg, out); ddaErr != "" {
 				backend = "gdigrab"
 			}
 		}
@@ -68,11 +80,11 @@ func discoverCaptureMonitor(display, fps int) (captureSpec, error) {
 		return gdigrabSpec(idx, fps, ddaErr)
 	}
 	spec := captureSpec{
-		input:     ddagrabInput(idx, fps, 1),
-		noCursor:  ddagrabInput(idx, fps, 0),
+		input:     ddagrabInput(out, fps, 1),
+		noCursor:  ddagrabInput(out, fps, 0),
 		filter:    "hwdownload,format=bgra",
-		gpu:       func(e *encoder, w, h int, crop Region) (string, bool) { return ddagrabGPUChain(idx, e, w, h, crop) },
-		gpuFailed: func(e *encoder) { forgetGPUChain(idx, e) },
+		gpu:       func(e *encoder, w, h int, crop Region) (string, bool) { return ddagrabGPUChain(out, e, w, h, crop) },
+		gpuFailed: func(e *encoder) { forgetGPUChain(out, e) },
 		backend:   "ddagrab",
 	}
 	if os.Getenv("REMOHOP_WIN_CAPTURE") == "" {
@@ -83,7 +95,7 @@ func discoverCaptureMonitor(display, fps int) (captureSpec, error) {
 		spec.fallback = func() (captureSpec, error) {
 			return gdigrabSpec(idx, fps, "it delivered no picture in this session")
 		}
-		spec.primaryFailed = func() { forgetDDAGrab(idx, "it delivered no picture in a session") }
+		spec.primaryFailed = func() { forgetDDAGrab(out, "it delivered no picture in a session") }
 	}
 	if idx == 0 {
 		// SM_CXSCREEN/SM_CYSCREEN: the primary monitor, which is what
@@ -93,6 +105,35 @@ func discoverCaptureMonitor(display, fps int) (captureSpec, error) {
 		spec.width, spec.height = int(w), int(h)
 	}
 	return spec, nil
+}
+
+// ddaOutput is the Desktop Duplication output (ddagrab's output_idx) that
+// shows monitor idx of ds (the screenshot service's list), or -1 and why
+// there is none: the monitor is on another graphics adapter than the
+// default one, which is the only one ddagrab duplicates from. Where the
+// outputs or the monitors cannot be listed it is idx, as the two lists
+// usually agree, and the test run says whether it works.
+func ddaOutput(ds []DisplayInfo, idx int) (int, string) {
+	outs, err := dxgi.Outputs()
+	if err != nil || idx >= len(ds) {
+		return idx, ""
+	}
+	return outputOf(outs, ds, idx)
+}
+
+// outputOf is ddaOutput with the outputs listed: outs from dxgi.Outputs,
+// in the same session as ds.
+func outputOf(outs []image.Rectangle, ds []DisplayInfo, idx int) (int, string) {
+	d := ds[idx]
+	if i := dxgi.Index(outs, image.Rect(d.X, d.Y, d.X+d.Width, d.Y+d.Height)); i >= 0 {
+		return i, ""
+	}
+	if len(ds) == 1 {
+		// One monitor, which the lists disagree about (scaling, a
+		// screen changing): as before, the test run decides.
+		return 0, ""
+	}
+	return -1, fmt.Sprintf("monitor %d is not an output of the default graphics adapter", idx+1)
 }
 
 func init() {
@@ -233,7 +274,7 @@ func ddagrabProblem(ffmpeg string, idx int) string {
 		// Once per probe (the result is cached for the sessions
 		// that follow): say why the host captures with GDI.
 		slog.Info("desktop: Desktop Duplication (ddagrab) failed its start-up probe; capturing with GDI (gdigrab)",
-			"monitor", idx+1, "reason", p.problem, "retry_after", failedProbeLife)
+			"output", idx, "reason", p.problem, "retry_after", failedProbeLife)
 	}
 	ddaCache[k] = p
 	return p.problem
