@@ -56,7 +56,8 @@ Reply like the other host controls. The Hello gains three fields:
 - `privacy_ended` (string): in the first Hello after the host ended this
   session's privacy mode on its own, why: `locked` (the session locked,
   logged off or lost the console), `secure` (a secure screen: the lock or
-  sign-in screen, Ctrl+Alt+Del, a UAC prompt) or `quiet` (the watchdog).
+  sign-in screen, Ctrl+Alt+Del, a UAC prompt), `quiet` (the watchdog) or,
+  on macOS, `cover` (the cover's process ended without being asked).
   The console says so; an unknown value gets a general message.
   The host sends it at once in a stats frame (`HostStats.privacy_ended`,
   not dropped under congestion), not with the next Hello: a Hello waits for
@@ -183,11 +184,46 @@ unsupported with that reason. Doing it means a helper connection that holds
 the cover while it is open (the helper ends with the service, which keeps
 the fail-safe rule).
 
-**macOS**: planned as a shielding-level window per display, excluded from
-the ScreenCaptureKit capture with an `SCContentFilter`. The Mac capture path
-is being changed (a separate pull request moves it to ScreenCaptureKit and
-VideoToolbox); the cover goes in after that lands. Until then macOS reports
-privacy mode unsupported.
+**macOS 12.3 and later**, with the ScreenCaptureKit picture:
+
+- The cover is a process of its own: the host's executable started again
+  with `REMOHOP_PRIVACY_COVER=1`, which package initialisation catches on
+  the main thread (`privacycover_darwin.go`). A window needs AppKit on the
+  main thread with its run loop running, which `remohop host` started from
+  a terminal does not have; a process of its own has it whatever runs the
+  host, and gives the fail-safe rule for free: its windows and its event
+  tap go with it, and it exits as soon as its standard input closes (the
+  host stopped it or is gone) or its parent changes.
+- One borderless black window per display (`NSScreen`), at the shielding
+  level (`CGShieldingWindowLevel`, above the menu bar, the Dock and
+  full-screen windows), on every Space, ignoring the mouse (injected clicks
+  land on the windows below). Every second it is ordered to the front
+  again, and made again when the displays change.
+- The host's ScreenCaptureKit streams leave the cover's process out
+  (`SCContentFilter initWithDisplay:excludingApplications:exceptingWindows:`),
+  the running ones through `updateContentFilter:completionHandler:` and
+  every stream started while the cover is up from the start
+  (`sckSetExcluded`). The cover starts transparent and says `ready`; the
+  host changes every capture, and only then tells it to `show`. If any
+  capture cannot be changed, the cover is taken down and the control fails.
+  When the cover comes down the process exits first, then the captures
+  stop leaving it out.
+- An event tap at `kCGHIDEventTap` drops local key presses, mouse moves,
+  button presses and wheel turns, and passes what the host injects (the
+  event's source process, `kCGEventSourceUnixProcessID`, is the host);
+  key and button releases and modifier changes always pass. A tap that
+  macOS switches off for being slow is switched on again. Making the tap
+  needs the Accessibility permission, which injecting input needs anyway;
+  without it the control fails.
+- The session's lock state (`CGSessionCopyCurrentDictionary`:
+  `CGSSessionScreenIsLocked`, and `kCGSSessionOnConsoleKey` false after
+  fast user switching) refuses switching on, and the cover checks it every
+  250 ms: it stops the tap, hides its windows, says `ended locked` and
+  exits (`locked`). A cover process that ends without being asked (it
+  crashed, someone killed it) ends privacy mode with the code `cover`.
+- The AVFoundation capture (the default where ffmpeg is installed) cannot
+  leave anything out, so a host that captures with it does not offer
+  privacy mode, and says to set `REMOHOP_MAC_CAPTURE=sck`.
 
 **Linux**: unsupported. On X11 whatever covers the screen is also what is
 captured, and grabbing the keyboard and pointer also swallows the injected
@@ -216,6 +252,9 @@ host takes the cover down.
   itself to the top can stay visible.
 - Other software that injects input (an on-screen keyboard, accessibility
   tools) passes the hooks like RemoHop's own input does.
+- On macOS the power button is not held back, and a system prompt such as
+  an administrator password dialog may open under the cover, where only the
+  viewer sees it.
 - Privacy mode hides the screen from someone looking at it; it is not a
   security boundary against the person at the computer, who can still
   unplug the network or switch the computer off.

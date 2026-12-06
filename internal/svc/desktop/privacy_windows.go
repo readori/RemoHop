@@ -428,16 +428,7 @@ func pvMakeFont(height, weight int32) uintptr {
 // language is Chinese, else in English.
 func pvText() [2]string {
 	lang, _, _ := pvGetUserDefaultUILanguage.Call()
-	if lang&0x3ff == 0x04 { // LANG_CHINESE
-		return [2]string{
-			"这台电脑正在被远程控制",
-			"RemoHop 隐私模式已开启：远程会话期间，屏幕被遮挡，本地键盘和鼠标暂停使用。会话结束后自动恢复。",
-		}
-	}
-	return [2]string{
-		"This computer is being controlled remotely",
-		"RemoHop privacy mode is on: the screen is covered and the local keyboard and mouse are paused during the remote session. Everything comes back when it ends.",
-	}
+	return privacyCoverText(lang&0x3ff == 0x04) // LANG_CHINESE
 }
 
 func pvWndProc(hwnd, msg, wp, lp uintptr) uintptr {

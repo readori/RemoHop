@@ -77,10 +77,13 @@ func (f *fakeCover) counts() (int, int) {
 func useFakeCover(t *testing.T) *fakeCover {
 	t.Helper()
 	f := &fakeCover{}
-	old := privacyPlatform
+	old, oldBlocked := privacyPlatform, privacyBlocked
 	privacyPlatform = f.platform
+	// The machine running the tests may be locked; a test that needs
+	// that sets privacyBlocked itself.
+	privacyBlocked = func() (string, string) { return "", "" }
 	t.Cleanup(func() {
-		privacyPlatform = old
+		privacyPlatform, privacyBlocked = old, oldBlocked
 		privacy.mu.Lock()
 		left := len(privacy.holders)
 		stop := privacy.stop
