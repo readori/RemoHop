@@ -206,7 +206,7 @@ func TestDesktopTabChat(t *testing.T) {
 	if d := res.ChatDrop; d.Hint || d.Panel {
 		t.Errorf("a file dropped on the chat panel: %+v", d)
 	}
-	if l := res.Other; l.Button || len(l.Items) != 0 || l.Badge != "" || l.Open {
+	if l := res.Other; !l.Button || !strings.HasPrefix(l.State, "d.chat.off") || !l.InputDisabled || len(l.Items) != 0 || l.Badge != "" || l.Open {
 		t.Errorf("another host with chat off: %+v", l)
 	}
 }

@@ -29,9 +29,11 @@
   }
   function setState(s) {
     state = s;
-    // The button shows once the host is known to have chat, and stays (with
-    // why it cannot be used) if that changes while the panel matters.
-    if (s === 'open') btn.hidden = false;
+    // The button shows once the host has answered about chat: with chat,
+    // or without it (an older host, a phone, chat switched off), so that
+    // the panel can say why there is none rather than the button being
+    // missing. It stays if that changes while the panel matters.
+    if (s === 'open' || s === 'no_chat' || s === 'chat_off') btn.hidden = false;
     const k = stateKey(s);
     SD.say($('d-chatstate'), k);
     $('d-chatstate').hidden = !k;

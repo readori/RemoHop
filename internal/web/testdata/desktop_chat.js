@@ -159,10 +159,11 @@ function fakeChat() {
       return {hint, panel: !document.getElementById('d-xfer').hidden};
     });
 
-    // Another host, with chat off: nothing carries over, no button.
+    // Another host, with chat off: nothing carries over. The button shows,
+    // and the panel says why there is no chat.
     await page.evaluate(() => { window.SD.tabs.desktop.hide(); window.SD.tabs.desktop.show('Q'); });
     await sleep(300);
-    out.other = await look();
+    out.other = await until(l => l.button && l.state, 'the button for a host with chat off');
     out.xss = await page.evaluate(() => !!window.__xss);
   } catch (e) {
     out.fatal = String(e && e.stack || e);
