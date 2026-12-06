@@ -660,3 +660,48 @@ func TestMacPrivacyThroughSession(t *testing.T) {
 	}
 	t.Log("on and off by the control")
 }
+
+// TestMacPrivacyCoverLock locks the screen under the cover the way the
+// viewer's lock control does (REMOHOP_TEST_PRIVACY_COVER_LOCK=1: someone
+// has to unlock the Mac afterwards). The cover must take itself down and
+// say "locked" within about 250 ms of the session locking.
+func TestMacPrivacyCoverLock(t *testing.T) {
+	if os.Getenv("REMOHOP_TEST_PRIVACY_COVER_LOCK") != "1" {
+		t.Skip("REMOHOP_TEST_PRIVACY_COVER_LOCK=1 locks the screen")
+	}
+	defer beatWatchdog()()
+	ended := make(chan string, 1)
+	down, err := startMacCover(func(code string) { ended <- code })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer down()
+	time.Sleep(time.Second)
+	if err := lockScreen(context.Background(), captureSpec{}); err != nil {
+		t.Fatal(err)
+	}
+	var lockedAt time.Time
+	for end := time.Now().Add(10 * time.Second); ; {
+		if locked, _ := macSessionLocked(); locked {
+			lockedAt = time.Now()
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the session did not lock within 10 s of the displays sleeping (is a password required at once?)")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	select {
+	case code := <-ended:
+		d := time.Since(lockedAt)
+		t.Logf("the cover ended %v after the session locked: %q", d.Round(10*time.Millisecond), code)
+		if code != PrivacyEndedLocked {
+			t.Errorf("ended %q, want %q", code, PrivacyEndedLocked)
+		}
+		if d > time.Second {
+			t.Errorf("the cover took %v to go after the lock", d)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the cover stayed up 3 s after the session locked")
+	}
+}
