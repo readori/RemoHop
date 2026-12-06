@@ -45,6 +45,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"regexp"
 	"strings"
@@ -175,13 +176,15 @@ const (
 	opStream   = "stream" // first request of a frame stream connection
 	opGrab     = "grab"   // first request of a one-shot capture connection
 	opDisplays = "displays"
-	opMetric   = "metric"
-	opCursor   = "cursor"
-	opVkScan   = "vkscan"
-	opMapVK    = "mapvk"
-	opInput    = "input"
-	opLock     = "lock"
-	opDesktop  = "desktop"
+	// The default graphics adapter's Desktop Duplication outputs (dxgi).
+	opOutputs = "outputs"
+	opMetric  = "metric"
+	opCursor  = "cursor"
+	opVkScan  = "vkscan"
+	opMapVK   = "mapvk"
+	opInput   = "input"
+	opLock    = "lock"
+	opDesktop = "desktop"
 	// The pointer (wincursor): where it is, whether it shows and its
 	// handle; the image of a handle.
 	opPointer      = "pointer"
@@ -197,6 +200,8 @@ type reply struct {
 	W        int                  `json:"w,omitempty"`
 	H        int                  `json:"h,omitempty"`
 	Displays []screenshot.Display `json:"displays,omitempty"`
+	// Outputs: dxgi.Outputs, in the console session.
+	Outputs []image.Rectangle `json:"outputs,omitempty"`
 	// Pointer: whether it shows and its handle; its image's hotspot
 	// (with W and H) and bitmaps (wincursor.Bitmaps).
 	Visible bool   `json:"visible,omitempty"`

@@ -474,6 +474,21 @@ func Displays(ctx context.Context) ([]screenshot.Display, error) {
 	return b.Displays(ctx)
 }
 
+// DDAOutputs lists the Desktop Duplication outputs of the console
+// session's default graphics adapter, as dxgi.Outputs does there: where
+// each one is on the virtual desktop, in ddagrab's output_idx order.
+func DDAOutputs(ctx context.Context) ([]image.Rectangle, error) {
+	b := current.Load()
+	if b == nil {
+		return nil, ErrNotActive
+	}
+	rep, err := b.call(request{Op: opOutputs})
+	if err != nil {
+		return nil, err
+	}
+	return rep.Outputs, nil
+}
+
 // Stream is a running capture of an area of the console session.
 type Stream struct {
 	// W, H is the size of each frame; frames are 32-bit BGRX pixels,
