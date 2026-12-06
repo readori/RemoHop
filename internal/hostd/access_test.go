@@ -552,13 +552,15 @@ func TestAuditLog(t *testing.T) {
 	if code != cli.ExitOK || json.Unmarshal([]byte(out), &entries) != nil {
 		t.Fatalf("remohop log --json: %d %s", code, out)
 	}
-	var refused, token bool
+	var refused, token, paired bool
 	for _, e := range entries {
+		paired = paired || e.Event == "paired" && e.Fields["token"] == pairing.TokenID && strings.Contains(e.Fields["pairing"], "name") &&
+			e.Fields["auth"] == "password" && e.Fields["from"] != "" && e.Fields["identity"] != ""
 		refused = refused || e.Event == "login" && e.Fields["result"] == "refused" && e.Fields["reason"] == "auth_failed" && e.Fields["from"] != ""
 		token = token || e.Event == "login" && e.Fields["auth"] == "token" && strings.Contains(e.Fields["name"], "name")
 	}
-	if !refused || !token {
-		t.Fatalf("audit log lacks the refused login or the token login:\n%s", out)
+	if !refused || !token || !paired {
+		t.Fatalf("audit log lacks the refused login, the token login or the pairing (%v %v %v):\n%s", refused, token, paired, out)
 	}
 	if code, out, _ := runCmd("log", "", "2"); code != cli.ExitOK || strings.Count(out, "\n") != 2 {
 		t.Fatalf("remohop log 2:\n%s", out)

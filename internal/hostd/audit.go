@@ -23,7 +23,7 @@ import (
 const (
 	// AuditFile is the host's audit log inside the config directory: one
 	// JSON object per line, mode 0600. It holds the records: accepted
-	// logins, approvals, feature use, grant actions, session ends.
+	// logins, approvals, pairings, feature use, grant actions, session ends.
 	AuditFile = "audit.jsonl"
 	// AuditRefusedFile holds refused logins and grant refusals, which
 	// anyone who can reach the host (or a granted session) can produce in
