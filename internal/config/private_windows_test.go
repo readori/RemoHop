@@ -744,3 +744,69 @@ func TestRepairAccessNotElevated(t *testing.T) {
 		t.Errorf("RepairAccess = %+v, want nothing done", r)
 	}
 }
+
+// The private list in another order (an icacls /grant appends the user
+// after SYSTEM and Administrators) counts as the private list, so that
+// MakePrivate does not set it again, walking everything inside, on every
+// start. A missing, extra, repeated or narrower entry does not count.
+func TestSamePrivateEntries(t *testing.T) {
+	user, system, admins := currentUser(t), wellKnown(t, windows.WinLocalSystemSid), wellKnown(t, windows.WinBuiltinAdministratorsSid)
+	full := func(sids ...*windows.SID) []ace {
+		var out []ace
+		for _, s := range sids {
+			out = append(out, ace{Type: windows.ACCESS_ALLOWED_ACE_TYPE, Flags: privateInherit, Mask: fileAllAccess, SID: s})
+		}
+		return out
+	}
+	want := []*windows.SID{user, system, admins}
+	if !samePrivateEntries(full(system, admins, user), want) {
+		t.Error("the same entries in another order do not count")
+	}
+	narrow := full(user, system, admins)
+	narrow[0].Mask = windows.GENERIC_READ
+	for name, aces := range map[string][]ace{
+		"missing":  full(system, admins),
+		"extra":    full(user, system, admins, user),
+		"repeated": full(user, user, admins),
+		"narrower": narrow,
+		"other":    full(wellKnown(t, windows.WinBuiltinUsersSid), system, admins),
+	} {
+		if samePrivateEntries(aces, want) {
+			t.Errorf("%s: counts as the private list", name)
+		}
+	}
+}
+
+// On disk: a protected list of the user, SYSTEM and Administrators in
+// another order is left as it is.
+func TestMakePrivateKeepsReorderedList(t *testing.T) {
+	dir := ownTempDir(t)
+	sids, _, err := privateSIDsOf(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := MakePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	reordered := append([]*windows.SID{}, sids[1:]...)
+	reordered = append(reordered, sids[0])
+	acl, err := windows.ACLFromEntries(privateEntries(reordered), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, before := aclOf(t, dir)
+	if err := MakePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	_, after := aclOf(t, dir)
+	if len(before) != len(after) || !before[0].SID.Equals(after[0].SID) {
+		t.Errorf("the list was set again: before %+v, after %+v", before, after)
+	}
+	if !samePrivateEntries(after, sids) {
+		t.Errorf("not the private list: %+v", after)
+	}
+}

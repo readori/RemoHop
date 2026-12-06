@@ -592,9 +592,11 @@ func grantsTo(aces []ace, sid *windows.SID) bool {
 	return false
 }
 
-// hasPrivateACL reports whether the access list of the object h is open on is protected and is
-// exactly privateEntries(sids), in that order, and (when owner is not nil)
-// whether owner owns it.
+// hasPrivateACL reports whether the access list of the object h is open
+// on is protected and is privateEntries(sids) in any order (an icacls
+// /grant appends, and lists written by other tools may be ordered
+// differently; setting the list again would walk everything inside for
+// nothing), and (when owner is not nil) whether owner owns it.
 func hasPrivateACL(h windows.Handle, sids []*windows.SID, owner *windows.SID) bool {
 	si := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.OWNER_SECURITY_INFORMATION)
 	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, si)
@@ -610,11 +612,31 @@ func hasPrivateACL(h windows.Handle, sids []*windows.SID, owner *windows.SID) bo
 		}
 	}
 	aces, err := readACEs(sd)
-	if err != nil || len(aces) != len(sids) {
+	if err != nil {
 		return false
 	}
-	for i, a := range aces {
-		if a.Type != windows.ACCESS_ALLOWED_ACE_TYPE || a.Flags != privateInherit || a.Mask != fileAllAccess || !a.SID.Equals(sids[i]) {
+	return samePrivateEntries(aces, sids)
+}
+
+// samePrivateEntries reports whether aces are exactly one full-access,
+// inherited-by-everything allow entry for each of sids, in any order.
+func samePrivateEntries(aces []ace, sids []*windows.SID) bool {
+	if len(aces) != len(sids) {
+		return false
+	}
+	seen := make([]bool, len(sids))
+	for _, a := range aces {
+		if a.Type != windows.ACCESS_ALLOWED_ACE_TYPE || a.Flags != privateInherit || a.Mask != fileAllAccess || a.SID == nil {
+			return false
+		}
+		found := false
+		for i, s := range sids {
+			if !seen[i] && a.SID.Equals(s) {
+				seen[i], found = true, true
+				break
+			}
+		}
+		if !found {
 			return false
 		}
 	}
