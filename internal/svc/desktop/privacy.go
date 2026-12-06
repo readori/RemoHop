@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -207,6 +208,11 @@ var (
 	privacyTick  = 500 * time.Millisecond
 )
 
+// privacyBeat is when a privacy watchdog last ran its loop (UnixNano): a
+// host whose watchdogs are stuck (a deadlock) has stopped looking after
+// the cover.
+var privacyBeat atomic.Int64
+
 // privacyWatch runs while h holds the cover (started by hostControl, under
 // injMu, at most once at a time). hostControl reads privacyTick and
 // privacyQuiet and passes them in, so the watchdog never reads the
@@ -228,6 +234,9 @@ func (h *hostSession) privacyWatch(tick, quietLimit time.Duration) {
 			h.injMu.Unlock()
 			return
 		}
+		// The watchdog is alive (macOS: the cover takes itself down when
+		// it stops hearing so, privacy_darwin.go).
+		privacyBeat.Store(time.Now().UnixNano())
 		quiet := time.Since(time.Unix(0, h.heard.Load()))
 		if quiet < quietLimit || h.ctlBusy.Load() {
 			h.injMu.Unlock()

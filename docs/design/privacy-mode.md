@@ -57,7 +57,8 @@ Reply like the other host controls. The Hello gains three fields:
   session's privacy mode on its own, why: `locked` (the session locked,
   logged off or lost the console), `secure` (a secure screen: the lock or
   sign-in screen, Ctrl+Alt+Del, a UAC prompt), `quiet` (the watchdog) or,
-  on macOS, `cover` (the cover's process ended without being asked).
+  on macOS, `cover` (the cover's process ended without being asked, or
+  took itself down because the host stopped looking after it).
   The console says so; an unknown value gets a general message.
   The host sends it at once in a stats frame (`HostStats.privacy_ended`,
   not dropped under congestion), not with the next Hello: a Hello waits for
@@ -193,7 +194,15 @@ the fail-safe rule).
   a terminal does not have; a process of its own has it whatever runs the
   host, and gives the fail-safe rule for free: its windows and its event
   tap go with it, and it exits as soon as its standard input closes (the
-  host stopped it or is gone) or its parent changes.
+  host stopped it or is gone) or its parent changes. It is a background-only
+  application (`NSApplicationActivationPolicyProhibited`): no Dock icon, no
+  menu bar, and it never becomes the active application, so the keyboard
+  stays with the application the viewer works in.
+- A host that hangs without exiting must not leave the cover up: with
+  nothing local getting past the tap, only the power button would be
+  left. While a privacy watchdog keeps running its loop the host writes
+  `alive` to the cover every second; a cover that hears nothing for 6 s
+  takes itself down (`ended cover`).
 - One borderless black window per display (`NSScreen`), at the shielding
   level (`CGShieldingWindowLevel`, above the menu bar, the Dock and
   full-screen windows), on every Space, ignoring the mouse (injected clicks
@@ -223,7 +232,10 @@ the fail-safe rule).
   fast user switching) refuses switching on, and the cover checks it every
   250 ms: it stops the tap, hides its windows, says `ended locked` and
   exits (`locked`). A cover process that ends without being asked (it
-  crashed, someone killed it) ends privacy mode with the code `cover`.
+  crashed, someone killed it, or the host stopped looking after it) ends
+  privacy mode with the code `cover`. A stream started after a cover
+  crashed, before the host let go of it, leaves nothing out: the process
+  has no windows any more.
 - The AVFoundation capture (the default where ffmpeg is installed) cannot
   leave anything out, so a host that captures with it does not offer
   privacy mode, and says to set `REMOHOP_MAC_CAPTURE=sck`.

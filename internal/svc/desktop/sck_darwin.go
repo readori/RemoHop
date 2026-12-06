@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -481,7 +482,7 @@ func sckContentWith(pid int) (objc.ID, error) {
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		content, err := sckShareableContent()
-		if err != nil || pid == 0 || sckApp(content, pid) != 0 {
+		if err != nil || pid == 0 || sckApp(content, pid) != 0 || processGone(pid) {
 			return content, err
 		}
 		content.Send(objc.RegisterName("release"))
@@ -490,6 +491,11 @@ func sckContentWith(pid int) (objc.ID, error) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+// processGone reports whether no process pid exists.
+func processGone(pid int) bool {
+	return syscall.Kill(pid, 0) == syscall.ESRCH
 }
 
 // sckApp is content's SCRunningApplication of the process pid, or 0.
@@ -534,6 +540,11 @@ func sckFilter(content objc.ID, id uint32, excluded int) (objc.ID, error) {
 		return alloc.Send(objc.RegisterName("initWithDisplay:excludingWindows:"), display, empty), nil
 	}
 	app := sckApp(content, excluded)
+	if app == 0 && processGone(excluded) {
+		// The cover crashed and the host has not yet let go of it: it
+		// has no windows to leave out.
+		return alloc.Send(objc.RegisterName("initWithDisplay:excludingWindows:"), display, empty), nil
+	}
 	if app == 0 {
 		alloc.Send(objc.RegisterName("release"))
 		return 0, fmt.Errorf("ScreenCaptureKit does not list process %d", excluded)

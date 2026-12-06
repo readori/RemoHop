@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -32,11 +33,14 @@ import (
 // viewer sees the desktop under the cover.
 //
 // It talks to the host in lines. The host writes "show" (on its standard
-// input) once its capture leaves the process out; the cover writes:
+// input) once its capture leaves the process out, then "alive" every second
+// while it looks after the cover; the cover writes:
 //
 //	ready          the windows are made, still transparent, and the tap is in place
 //	shown          the cover is visible and local input is blocked
 //	ended locked   the screen locked (or the session lost the console): the
+//	               cover took itself down and exits
+//	ended cover    the host wrote nothing for coverQuiet: it hangs, so the
 //	               cover took itself down and exits
 //	error TEXT     it could not start
 //
@@ -142,6 +146,8 @@ type macCover struct {
 	ended   bool
 
 	tap uintptr
+	// heard is when the host last wrote a line (UnixNano).
+	heard atomic.Int64
 	// pointer is where the host last put the pointer (or where it was when
 	// the cover went up). Dropping a local move does not stop the pointer:
 	// macOS moves it before any tap sees the event. The cover puts it back.
@@ -282,7 +288,10 @@ func privacyCoverMain() int {
 
 	pool := calloc("NSAutoreleasePool").Send(csel("init"))
 	app := ccls("NSApplication").Send(csel("sharedApplication"))
-	app.Send(csel("setActivationPolicy:"), 1) // accessory: no Dock icon, no menu bar
+	// prohibited: no Dock icon, no menu bar, and never the active
+	// application, so the keyboard stays with the one the viewer works in
+	// (accessory, 1, is made active when it starts).
+	app.Send(csel("setActivationPolicy:"), 2)
 	c.level = int(cvShieldingLevel())
 	c.text = privacyCoverText(macChinese())
 	c.makeWindows()
@@ -317,6 +326,7 @@ func privacyCoverMain() int {
 func (c *macCover) readHost() {
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
+		c.heard.Store(time.Now().UnixNano())
 		switch strings.TrimSpace(sc.Text()) {
 		case "show":
 			c.dispatch(c.show)
@@ -327,8 +337,19 @@ func (c *macCover) readHost() {
 	os.Exit(0)
 }
 
-// watch ends the cover when the screen locks or the host is gone, and keeps
-// it on top of every display.
+// coverQuiet: the host writes "alive" every second while it looks after
+// the cover (macCoverHeartbeat); a cover that has heard nothing from it
+// for this long since "show" takes itself down.
+const coverQuiet = 6 * time.Second
+
+// coverHostQuiet: heard (UnixNano, 0 before the first line) is too long
+// ago at now.
+func coverHostQuiet(heard int64, now time.Time) bool {
+	return heard != 0 && now.Sub(time.Unix(0, heard)) > coverQuiet
+}
+
+// watch ends the cover when the screen locks or the host is gone or hangs,
+// and keeps it on top of every display.
 func (c *macCover) watch() {
 	t := time.NewTicker(250 * time.Millisecond)
 	defer t.Stop()
@@ -339,6 +360,12 @@ func (c *macCover) watch() {
 		}
 		if locked, away := macSessionLocked(); locked || away {
 			c.dispatch(func() { c.end("locked") })
+			return
+		}
+		if coverHostQuiet(c.heard.Load(), time.Now()) {
+			// The host hangs: it no longer looks after the cover.
+			c.logf("nothing heard from the host for %s", coverQuiet)
+			c.dispatch(func() { c.end("cover") })
 			return
 		}
 		if n%4 == 3 {
