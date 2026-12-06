@@ -169,8 +169,8 @@ func unattendedCapture(display, fps int, compat bool) (spec captureSpec, ok bool
 			return pr, st.Close, fed, nil
 		},
 	}
-	if display != DisplayAll && len(ds) == 1 && !compat && unattendedCaptureMode() == "auto" {
-		dda, why, tell, secure := consoleDDAGrab(fps, spec)
+	if display != DisplayAll && !compat && unattendedCaptureMode() == "auto" {
+		dda, why, tell, secure := consoleDDAGrab(fps, spec, max(display-1, 0))
 		if why == "" {
 			return dda, true, nil
 		}
@@ -197,11 +197,11 @@ func unattendedCapture(display, fps int, compat bool) (spec captureSpec, ok bool
 // and the Administrators can change (it runs as LocalSystem in the user's
 // session), the user's desktop on the console (Desktop Duplication cannot
 // see the secure desktop of the lock screen or a UAC prompt), and a test
-// run there that works. One monitor only: the helper's monitor numbers are
-// not mapped to Desktop Duplication's outputs yet. why says why not; tell
+// run there that works. idx is the monitor (gdi.displays[idx]), which the
+// helper finds among Desktop Duplication's outputs. why says why not; tell
 // whether the viewer should hear it (not for the secure desktop, which
 // passes), secure that the secure desktop is why.
-func consoleDDAGrab(fps int, gdi captureSpec) (spec captureSpec, why string, tell, secure bool) {
+func consoleDDAGrab(fps int, gdi captureSpec, idx int) (spec captureSpec, why string, tell, secure bool) {
 	path, err := ffmpegPath()
 	if err != nil {
 		return spec, err.Error(), false, false
@@ -214,26 +214,51 @@ func consoleDDAGrab(fps int, gdi captureSpec) (spec captureSpec, why string, tel
 	} else if !strings.EqualFold(d, "Default") {
 		return spec, "the secure desktop (" + d + ") is shown", false, true
 	}
-	const idx = 0
-	if p := ddagrabProblem(path, idx); p != "" {
+	out, why, tell := consoleOutput(gdi.displays, idx)
+	if out < 0 {
+		return spec, why, tell, false
+	}
+	if p := ddagrabProblem(path, out); p != "" {
 		return spec, p, true, false
 	}
 	return captureSpec{
-		input:    ddagrabInput(idx, fps, 1),
-		noCursor: ddagrabInput(idx, fps, 0),
+		input:    ddagrabInput(out, fps, 1),
+		noCursor: ddagrabInput(out, fps, 0),
 		filter:   "hwdownload,format=bgra",
 		x:        gdi.x, y: gdi.y, width: gdi.width, height: gdi.height,
 		displays:  gdi.displays,
-		gpu:       func(e *encoder, w, h int, crop Region) (string, bool) { return ddagrabGPUChain(idx, e, w, h, crop) },
-		gpuFailed: func(e *encoder) { forgetGPUChain(idx, e) },
+		gpu:       func(e *encoder, w, h int, crop Region) (string, bool) { return ddagrabGPUChain(out, e, w, h, crop) },
+		gpuFailed: func(e *encoder) { forgetGPUChain(out, e) },
 		backend:   "ddagrab (console session)",
 		launch:    launchInConsole,
 		// A duplication that starts but delivers nothing in a session
 		// (stall.go) gives way to the helper's capture, for the session
 		// and, while the failure is remembered, the next ones.
 		fallback:      func() (captureSpec, error) { return gdi, nil },
-		primaryFailed: func() { forgetDDAGrab(idx, "it delivered no picture in a session") },
+		primaryFailed: func() { forgetDDAGrab(out, "it delivered no picture in a session") },
 	}, "", false, false
+}
+
+// consoleOutput is the Desktop Duplication output of monitor idx of the
+// console session (ds, as the helper lists them), as the helper sees the
+// outputs there, or -1 and why not. A helper that cannot say (one that
+// predates the question, or no DXGI) leaves a single monitor at output 0,
+// as before, and the others to GDI without a word to the viewer (tell).
+func consoleOutput(ds []DisplayInfo, idx int) (out int, why string, tell bool) {
+	if idx >= len(ds) {
+		return -1, fmt.Sprintf("monitor %d is not in the console session", idx+1), false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	outs, err := unattended.DDAOutputs(ctx)
+	if err != nil {
+		if len(ds) == 1 {
+			return 0, "", false
+		}
+		return -1, "its Desktop Duplication outputs are not known: " + err.Error(), false
+	}
+	out, why = outputOf(outs, ds, idx)
+	return out, why, out < 0
 }
 
 // launchInConsole starts the encoder in the console session
