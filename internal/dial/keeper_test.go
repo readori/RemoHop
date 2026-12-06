@@ -269,10 +269,17 @@ func TestSessionFallsBackToRelayAndReturns(t *testing.T) {
 	if !e.say("through the relay; ", 15*time.Second) {
 		t.Fatalf("the session did not move onto the relay (repairs: %q, %d failed)", r.how(), r.failed)
 	}
-	if in := InfoOf(conn); in.Path != PathRelayed || in.Remote.Addr() != netip.MustParseAddr("198.51.100.1") {
+	// The echo is back a moment before the repair has returned: the
+	// session's traffic moves onto the relay (keeper.sendTo) before the
+	// repair records the new path (keeper.moved).
+	relayed := func() bool {
+		in := InfoOf(conn)
+		return in.Path == PathRelayed && in.Remote.Addr() == netip.MustParseAddr("198.51.100.1")
+	}
+	if !waitUntil(3*time.Second, relayed) {
+		in := InfoOf(conn)
 		t.Fatalf("the session runs %s to %s, want relayed through the server", in.Path, in.Remote)
 	}
-	// (The echo is back a moment before the repair has returned.)
 	said := func() string {
 		nmu.Lock()
 		defer nmu.Unlock()
