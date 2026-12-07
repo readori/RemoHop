@@ -201,6 +201,20 @@ func (s *Server) routes() {
 		peers, errText := a.Peers(r.Context(), q.Refresh)
 		return map[string]any{"peers": peers, "error": errText}, nil
 	})
+	post("/api/sections", func(r *http.Request, _ req) (any, error) {
+		return map[string]any{"sections": a.Sections(r.Context())}, nil
+	})
+	s.Post("/api/section/run", true, func(r *http.Request, b json.RawMessage) (any, error) {
+		var q struct {
+			Section string            `json:"section"`
+			Action  string            `json:"action"`
+			Values  map[string]string `json:"values"`
+		}
+		if err := decode(b, &q); err != nil {
+			return nil, err
+		}
+		return a.RunSection(r.Context(), q.Section, q.Action, q.Values)
+	})
 	post("/api/lan", func(r *http.Request, _ req) (any, error) {
 		hosts, err := a.LAN(r.Context())
 		errText := ""

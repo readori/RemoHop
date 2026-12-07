@@ -77,6 +77,12 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 .eyebrow, .mlabel { font-family: var(--mono); font-size: 11px; line-height: 16px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
 .note { font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
 .note.bad { color: var(--bad); }
+.bad-t { color: var(--bad); }
+/* A section another package adds to Settings: its buttons, its last message. */
+.sec-acts { justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+/* Its rows have no icon tile: the rules between them, and the message, start at the text. */
+.group.ext .item + .item::before { left: 16px; }
+.group.ext .help.in.sec-msg { margin: 0 16px 12px; }
 .err { color: var(--bad); font-size: 12px; line-height: 16px; margin: 6px 0 0; }
 .err:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }

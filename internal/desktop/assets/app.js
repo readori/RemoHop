@@ -296,6 +296,7 @@
     sideLabel();
     homeDate();
     if (S && S.setup) { renderPeers(); renderLAN(); renderOut(); renderActivity(); }
+    if (renderSections.last) renderSections(renderSections.last);
     if (guide.lang && guide.lang !== lang) loadGuide();
   }
 
@@ -502,6 +503,7 @@
     if (S && S.update) renderUpdate(S.update);
     if (v === 'connect' || v === 'computer') loadPeers(false);
     if (v === 'connect') loadLAN();
+    if (v === 'settings') loadSections();
     if (v === 'guide' && guide.lang !== lang) loadGuide();
     if (v === 'sessions' && S) chatSeen(chatThread(S.chat));
     const h = v.startsWith('host:') && hosts.get(v.slice(5));
@@ -531,12 +533,118 @@
     $('home-date').textContent = d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en', {weekday: 'long', month: 'long', day: 'numeric'}) +
       ' · ' + d.toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en', {hour: '2-digit', minute: '2-digit'});
   }
-  setInterval(() => { homeDate(); if (S && S.setup) { sampleActivity(); renderActivity(); renderPeerTimes(); } }, 30000);
+  setInterval(() => { homeDate(); if (S && S.setup) { sampleActivity(); renderActivity(); renderPeerTimes(); if (view === 'settings') loadSections(); } }, 30000);
   // Settings' index scrolls to its group.
   for (const b of document.querySelectorAll('#set-index [data-sec]')) b.addEventListener('click', () => {
     const el = $(b.dataset.sec); el.scrollIntoView({block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth'});
   });
   const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---- sections other packages add to Settings (desktop.RegisterSection) ----
+  // Each says what it shows (lines, then buttons) in each language; an
+  // action with fields asks for them in a dialog first.
+  const tx = x => x ? (lang === 'zh' && x.zh ? x.zh : x.en) : '';
+  let sectionsBusy = false;
+  const sectionMsg = {};
+  async function loadSections() {
+    if (sectionsBusy || !S || !S.setup) return;
+    sectionsBusy = true;
+    try { renderSections((await api('sections')).sections || []); }
+    catch (e) { /* keep what is shown */ } finally { sectionsBusy = false; }
+  }
+  function renderSections(list) {
+    renderSections.last = list; // drawn again in another language
+    const box = $('ext-sections'); box.textContent = '';
+    for (const b of document.querySelectorAll('#set-index [data-ext]')) b.remove();
+    const before = document.querySelector('#set-index [data-sec="sg-upd"]');
+    for (const s of list) {
+      const hid = 'sg-x-' + s.id;
+      const nb = document.createElement('button'); nb.dataset.sec = hid; nb.dataset.ext = s.id; nb.textContent = tx(s.title);
+      nb.addEventListener('click', () => $(hid).scrollIntoView({block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth'}));
+      before.before(nb);
+      const h = document.createElement('h3'); h.className = 'gh'; h.id = hid; h.textContent = tx(s.title);
+      const g = document.createElement('div'); g.className = 'group ext';
+      for (const l of s.lines) {
+        const it = document.createElement('div'); it.className = 'item';
+        const lb = document.createElement('span'); lb.className = 'lbl' + (l.warn ? ' bad-t' : ''); lb.textContent = tx(l.label); it.append(lb);
+        if (l.value) { const v = document.createElement('span'); v.className = 'val'; v.textContent = l.value; v.title = l.value; it.append(v); }
+        g.append(it);
+      }
+      if (s.actions.length) {
+        const it = document.createElement('div'); it.className = 'item sec-acts';
+        for (const a of s.actions) {
+          const b = document.createElement('button'); b.className = 'btn sm ' + (a.danger ? 'danger' : 'tonal'); b.textContent = tx(a.label);
+          b.addEventListener('click', () => runSection(s, a));
+          it.append(b);
+        }
+        g.append(it);
+      }
+      if (sectionMsg[s.id]) { const m = document.createElement('p'); m.className = 'help in sec-msg'; m.textContent = tx(sectionMsg[s.id]); g.append(m); }
+      box.append(h, g);
+    }
+  }
+  async function runSection(s, a) {
+    let values = {};
+    if (a.fields && a.fields.length) {
+      values = await sectionDialog(s, a);
+      if (!values) return;
+    } else if (a.confirm) {
+      const ok = await sheet(tx(a.confirm), [{id: 'ok', label: tx(a.label)}]);
+      if (ok !== 'ok') return;
+    }
+    try { await sectionRun(s, a, values); }
+    catch (e) { snack(errText(e)); }
+  }
+  async function sectionRun(s, a, values) {
+    const r = await api('section/run', {section: s.id, action: a.id, values});
+    sectionMsg[s.id] = r && r.message ? r.message : null;
+    await loadSections();
+    loadPeers(true);
+  }
+  // sectionDialog asks for an action's fields; it runs the action itself,
+  // so that a failure shows in the dialog, and resolves to null after.
+  function sectionDialog(s, a) {
+    const d = document.createElement('dialog');
+    const f = document.createElement('form'); f.method = 'dialog'; f.className = 'dlg';
+    const h = document.createElement('h2'); h.textContent = tx(a.label); f.append(h);
+    const inputs = [];
+    for (const fd of a.fields) {
+      const lab = document.createElement('label');
+      const inp = document.createElement('input'); inp.name = fd.name;
+      if (fd.kind === 'check') {
+        lab.className = 'opt'; inp.type = 'checkbox'; inp.checked = fd.default === 'true';
+        const sp = document.createElement('span'); sp.className = 'grow';
+        const st = document.createElement('span'); st.className = 't'; st.textContent = tx(fd.label); sp.append(st);
+        lab.append(inp, sp);
+      } else {
+        lab.className = 'field mt8'; inp.value = fd.default || ''; inp.placeholder = fd.placeholder || '';
+        inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('autocapitalize', 'off');
+        const sp = document.createElement('span'); sp.className = 'lbl-sm'; sp.textContent = tx(fd.label);
+        lab.append(sp, inp);
+      }
+      inputs.push(inp); f.append(lab);
+      if (fd.help) { const hb = document.createElement('div'); hb.className = 'help'; hb.textContent = tx(fd.help); f.append(hb); }
+    }
+    const err = document.createElement('p'); err.className = 'err'; f.append(err);
+    const acts = document.createElement('div'); acts.className = 'acts';
+    const c = document.createElement('button'); c.className = 'btn text'; c.value = 'cancel'; c.textContent = t('cancel');
+    const ok = document.createElement('button'); ok.className = 'btn'; ok.value = 'ok'; ok.textContent = tx(a.label);
+    acts.append(c, ok); f.append(acts);
+    d.append(f); document.body.append(d);
+    return new Promise(res => {
+      ok.addEventListener('click', async ev => {
+        ev.preventDefault();
+        const values = {};
+        for (const i of inputs) values[i.name] = i.type === 'checkbox' ? String(i.checked) : i.value.trim();
+        ok.disabled = true; err.textContent = '';
+        try { await sectionRun(s, a, values); d.close(); }
+        catch (e) { err.textContent = errText(e); }
+        finally { ok.disabled = false; }
+      });
+      d.addEventListener('close', () => { d.remove(); res(null); }, {once: true});
+      d.showModal(); if (inputs[0] && inputs[0].type !== 'checkbox') inputs[0].focus();
+    });
+  }
 
   // reportLater reports an error like an uncaught one, without stopping
   // the caller.

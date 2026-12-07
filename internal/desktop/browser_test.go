@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -93,6 +94,39 @@ func TestPageInBrowser(t *testing.T) {
 		t.Skip("no node")
 	}
 	sig := testSignal(t)
+	// A section another package adds to Settings, as RemoHop Teams does.
+	var secMu sync.Mutex
+	joined := ""
+	RegisterSection(Section{ID: "test-team", Title: Text{En: "Team", Zh: "团队"},
+		State: func(context.Context, string) SectionState {
+			secMu.Lock()
+			defer secMu.Unlock()
+			if joined == "" {
+				return SectionState{Lines: []SectionLine{{Label: Text{En: "Not in a team", Zh: "未加入团队"}}},
+					Actions: []SectionAction{{ID: "join", Label: Text{En: "Join a team", Zh: "加入团队"}, Fields: []SectionField{
+						{Name: "code", Kind: "text", Label: Text{En: "Invitation"}, Placeholder: "https://"},
+						{Name: "list", Kind: "check", Label: Text{En: "List the team's computers"}, Default: "true", Help: &Text{En: "Under the team's name."}},
+					}}}}
+			}
+			return SectionState{Lines: []SectionLine{{Label: Text{En: "Team", Zh: "团队"}, Value: joined}},
+				Actions: []SectionAction{{ID: "leave", Label: Text{En: "Leave", Zh: "退出"}, Danger: true, Confirm: &Text{En: "Leave the team?"}}}}
+		},
+		Run: func(_ context.Context, _, action string, v map[string]string) (SectionResult, error) {
+			secMu.Lock()
+			defer secMu.Unlock()
+			switch action {
+			case "join":
+				if v["code"] == "" {
+					return SectionResult{}, errors.New("give the invitation")
+				}
+				joined = v["code"] + " list=" + v["list"]
+				return SectionResult{Message: &Text{En: "Joined."}}, nil
+			case "leave":
+				joined = ""
+				return SectionResult{}, nil
+			}
+			return SectionResult{}, errors.New("unknown action")
+		}})
 	// ffmpeg as the page sees it: found until /ffmpeg/missing, then
 	// installed by a fake download that waits for /ffmpeg/finish.
 	var ffMu sync.Mutex
