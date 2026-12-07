@@ -3,7 +3,8 @@
 Status: in progress, opt-in. Item 4 of the list of gaps against other
 remote desktop apps. A feasibility prototype ran in a container (results
 below). The Mutter backend (`REMOHOP_WAYLAND=mutter`) and the portal
-backend (`portal`, and `auto` to choose) are in the repository; the default
+backend (`portal`, and `auto` to choose) are in the repository, with input
+on wlroots compositors through their own protocols; the default
 is still X11 until the checks on real desktops (risks 1 to 5) pass.
 
 ## The problem
@@ -41,6 +42,13 @@ PipeWire stream:
    any process of the logged-in user can call it, as any X11 client can
    capture today. GNOME shows its "screen is being shared" indicator, from
    which the user can stop it. GNOME only.
+3. **The wlroots input protocols** (`zwlr_virtual_pointer_manager_v1` and
+   `zwp_virtual_keyboard_manager_v1`), Wayland protocols rather than
+   D-Bus. sway, Hyprland, river, labwc and the other wlroots compositors
+   let any of their clients make a virtual pointer and keyboard; `wtype`
+   and `wlrctl` use them. They carry input only, no picture. They matter
+   because the wlroots portal and Hyprland's offer ScreenCast but no
+   RemoteDesktop.
 
 ## Prototype results (2026-12-02, container, no GPU)
 
@@ -135,8 +143,11 @@ type Session interface {
     (`pipewiresrc fd=3 path=<node>`).
   - Version 1 records the one monitor the user picks in the dialog. The
     all-monitors view is reported as unsupported.
-  - The wlroots and Hyprland portals have ScreenCast only. There sessions
-    are view only, with "this compositor's portal offers no remote input".
+  - The wlroots and Hyprland portals have ScreenCast only. There input
+    goes through the compositor's own protocols ("Input on wlroots
+    compositors" below) where it offers them. Elsewhere sessions are view
+    only, with "this compositor's portal offers no remote input" and why
+    the compositor's protocols are not available.
   - Typed text the layout lacks is pasted through the portal's Clipboard
     interface where the portal offers it; elsewhere that fails with the
     reason. The clipboard code is shared with Mutter's, which has the same
@@ -226,6 +237,68 @@ A Wayland `hostInjector` behind the existing `injector` interface
 The same Mutter clipboard calls can later give the clip service a Wayland
 backend without `wl-clipboard`. That is outside this design.
 
+### Input on wlroots compositors
+
+When the portal session has no RemoteDesktop, the injector
+(`newPortalInjector`, `wayland_wlr_linux.go`) connects to the compositor
+and, if it offers both managers and a seat, makes a virtual pointer and a
+virtual keyboard (`wayland.WlrInput`). Otherwise the session stays view
+only, as before, and says why (no socket, a compositor without the
+protocols). Input is gated as for every other backend: the injector is made
+only for a session that may send input, and the virtual devices are
+removed when it closes. These protocols let any program of the desktop's
+user inject input; the host gains no reach beyond what a session with input
+permission already has.
+
+- **Connection.** `internal/wayland/wlclient` is a small Wayland client in
+  Go (no cgo, no libwayland): the wire format, descriptors with
+  SCM_RIGHTS, the registry, `wl_display.sync` round trips, `delete_id` and
+  `wl_display.error`. The socket is `$WAYLAND_DISPLAY` (a name in
+  `$XDG_RUNTIME_DIR`, or an absolute path). A host without the variable (a
+  user unit, ssh) takes the one `wayland-N` socket in the runtime
+  directory, as `onWayland` finds the desktop; with several it asks for
+  `WAYLAND_DISPLAY`.
+- **Pointer.** With version 2 of the manager the pointer is made with
+  `create_virtual_pointer_with_output` for the recorded monitor, and
+  `motion_absolute` takes the stream's pixels with the stream's size as the
+  extent. The compositor maps the extent onto that output in its logical
+  pixels, so a scaled monitor needs nothing more (checked at scale 2 on
+  sway). With version 1, the extent is the whole layout, worked out from
+  `zxdg_output_v1`'s logical positions and sizes. Buttons are evdev codes;
+  a wheel notch is `axis_source` wheel, `axis_discrete` with a value of 15
+  (libinput's), then `frame`.
+- **Which monitor.** The portal says the stream's size, and the wlroots
+  portal says position 0, 0 for every monitor. The monitor is the only one;
+  else the one whose pixel or logical size is the stream's; else, among
+  those, the one at the stream's position when that is not 0, 0.
+  `REMOHOP_WAYLAND_OUTPUT` (an output's name, such as `DP-1`) overrides it.
+  When two monitors of the same size cannot be told apart, pointer input
+  fails with that reason and the keyboard still works. Rotated monitors are
+  matched with their width and height swapped, but pointer input on one is
+  not tested.
+- **Keyboard.** A virtual keyboard brings its own XKB keymap, sent as a
+  memfd before any key. RemoHop sends a US keymap
+  (`internal/wayland/keymap_us.xkb`, compiled by libxkbcommon from
+  xkeyboard-config, MIT licensed). The viewer's evdev codes (`domToEvdev`)
+  go to `key`, so a key types what it types on a US keyboard, whatever the
+  host's own layout. The compositor does not work out modifiers from a
+  virtual keyboard's keys, so RemoHop sends `modifiers` after each modifier
+  key: Shift, Ctrl, Alt and Super held, Caps Lock and Num Lock locked.
+- **Typed text** (`TypeKeysyms`): characters of the US keyboard are typed
+  on their keys, with Shift where needed. Any other character is typed the
+  way `wtype` does it: a keymap is uploaded with the character's keysym
+  (Latin-1 as is, else U+XXXX as 0x01000000 + XXXX, `inject.RuneKeysym`) on
+  a key the US keymap leaves unbound, the key is pressed and released, and
+  the US keymap is put back at the end. There are 17 such keys below
+  keycode 256 (an X11 program under XWayland knows no higher one), so
+  longer runs of other characters take a new keymap every 17. Nothing goes
+  through the clipboard.
+- **Layouts.** Because the keymap is RemoHop's, a host whose own layout is
+  not US gets US key meanings for the viewer's key presses (the physical
+  positions of a US keyboard), and shortcuts follow the US layout. Text
+  typed in the viewer's text box goes through the Unicode path and arrives
+  as typed on any layout.
+
 ### Sound
 
 Sound does not depend on the display server. `audio_linux.go` records the
@@ -254,7 +327,9 @@ same on a Wayland session. It is unchanged.
   desktops.
 - What works where: GNOME, capture and input through Mutter; KDE Plasma,
   capture and input through the portal; sway, Hyprland and other wlroots
-  desktops, capture only (view only).
+  desktops, capture through the portal and input through the compositor's
+  virtual pointer and keyboard (view only where the compositor lacks
+  them).
 - `remohop doctor` says which backend runs and whether a portal token is
   stored. The session's Stats do not say it yet.
 
@@ -304,17 +379,35 @@ same on a Wayland session. It is unchanged.
   fake's PipeWire connection as the host reads a real portal's.
 - The desktop e2e tests (`desktop_linux_test.go`) get a Wayland variant on
   the same headless Mutter.
+- `wlclient`: the bytes of requests, events with each kind of argument,
+  descriptors both ways, the registry and binding, `wl_display.error`, and
+  the compositor going away, against a fake compositor on a socket pair.
+- The wlroots input against a headless sway (`waylandtest.StartSway`:
+  `WLR_BACKENDS=headless`, the pixman renderer, no input devices, skipped
+  when sway is not installed). A test client in Go
+  (`waylandtest.OpenWindow`) maps a window with a shared memory buffer and
+  records what its `wl_pointer` and `wl_keyboard` receive, reading key
+  codes through the keymap the compositor sent it. The tests check pointer
+  positions (absolute and relative), buttons, the wheel, keys with their
+  modifiers, and characters outside the US keyboard (é, €, 中, and more than
+  17 at once) arriving as their keysyms; a second monitor at scale 2 with
+  both manager versions; and, through the desktop service with the fake
+  portal, viewer input and typed text reaching the window and CheckScreen
+  saying input works. sway 1.9 (wlroots 0.17) here.
 - CI: a Linux job installs `mutter pipewire wireplumber
   gstreamer1.0-pipewire` on ubuntu-24.04 and runs those tests. The
   prototype shows this works without a GPU.
 - By hand, before phase 2: GNOME on Ubuntu 24.04 and Fedora 43, KDE Plasma
-  6 (portal), sway (portal, wlr).
+  6 (portal), sway (portal, wlr), Hyprland (its portal, and whether its
+  virtual pointer and keyboard behave as sway's: not tested at all yet).
 
 ## Dependencies
 
 `github.com/godbus/dbus/v5` (BSD-2-Clause, pure Go, the usual D-Bus library
 in Go, v5.1.0 in the prototype). It is used only on Linux. No cgo:
-GStreamer runs as a separate process, as ffmpeg does.
+GStreamer runs as a separate process, as ffmpeg does. The Wayland client
+for the wlroots input is RemoHop's own (`internal/wayland/wlclient`) and
+needs only `golang.org/x/sys` (memfd), which was a dependency already.
 
 ## Steps
 
@@ -329,7 +422,10 @@ GStreamer runs as a separate process, as ffmpeg does.
 6. The portal backend, behind `REMOHOP_WAYLAND=portal` and `auto`
    (done). By hand: KDE Plasma 6 (capture and input), sway (capture),
    whether the restore token skips the dialog on each.
-7. Phase 2 (`auto` as default).
+7. Input on wlroots compositors through the virtual pointer and keyboard
+   (done), tested on headless sway. By hand: sway and Hyprland with their
+   portals.
+8. Phase 2 (`auto` as default).
 
 No tag and no release until items 2 to 4 are merged and tested (the owner's
 decision for v1.0.11).

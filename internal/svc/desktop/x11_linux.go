@@ -148,9 +148,7 @@ func x11Monitors(c *xgb.Conn, root xproto.Window) ([]randr.MonitorInfo, error) {
 func newInjector(spec captureSpec) (injector, error) {
 	if spec.backend == waylandCaptureName {
 		if spec.wayland == portalKey {
-			if err := portalInputError(); err != nil {
-				return nil, err
-			}
+			return newPortalInjector(spec)
 		}
 		return newWaylandInjector(spec), nil
 	}

@@ -32,12 +32,14 @@ jobs:
       # The integration tests drive FUSE mounts, an X display, the clipboard
       # and the AV1 encoder, so they need these tools on the runner. The
       # Wayland tests (internal/wayland) start their own headless Mutter with
-      # PipeWire and read its picture through GStreamer.
+      # PipeWire and read its picture through GStreamer, and a headless sway
+      # for the wlroots virtual pointer and keyboard.
       - name: Install integration test dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y fuse3 xvfb xclip xsel ffmpeg \
-            mutter pipewire wireplumber gstreamer1.0-pipewire gstreamer1.0-tools
+            mutter pipewire wireplumber gstreamer1.0-pipewire gstreamer1.0-tools \
+            sway
 
       # The AV1 tests depend on encoder behaviour that differs between
       # releases, so record what this runner has.

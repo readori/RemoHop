@@ -10,4 +10,9 @@
 // desktop portal's (org.freedesktop.portal.ScreenCast and
 // .RemoteDesktop), which KDE Plasma, sway and Hyprland offer, and which
 // asks the user in a dialog.
+//
+// The wlroots and Hyprland portals record the screen but take no input.
+// On those compositors WlrInput sends input through their own Wayland
+// protocols (a virtual pointer and keyboard), over a Wayland connection of
+// its own (package wlclient).
 package wayland

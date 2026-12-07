@@ -155,3 +155,39 @@ func TestMutterInjectorWithoutCapture(t *testing.T) {
 	}
 	m.close()
 }
+
+// fakeTyper is a session that types any keysym itself, as the wlroots
+// virtual keyboard does.
+type fakeTyper struct {
+	fakeMutter
+	typed []uint32
+}
+
+func (f *fakeTyper) TypeKeysyms(syms []uint32, stop func() bool) error {
+	for _, s := range syms {
+		if stop() {
+			break
+		}
+		f.typed = append(f.typed, s)
+	}
+	return nil
+}
+
+// TestKeysymTyperTypes: a session that types any keysym gets the whole
+// text as keysyms, nothing is pasted, and control characters are skipped.
+func TestKeysymTyperTypes(t *testing.T) {
+	f := &fakeTyper{}
+	m := newWaylandInjector(captureSpec{width: 100, height: 100})
+	m.session = func() (waylandSession, error) { return f, nil }
+	err := m.typeText("aé中\x01\n", func() bool { return false })
+	if err == nil || !strings.Contains(err.Error(), "1 character(s)") {
+		t.Errorf("err %v", err)
+	}
+	want := []uint32{'a', 0xe9, 0x1004e2d, 0xff0d}
+	if fmt.Sprint(f.typed) != fmt.Sprint(want) {
+		t.Errorf("typed %#x, want %#x", f.typed, want)
+	}
+	if calls := f.take(); calls != "" {
+		t.Errorf("other calls: %s", calls)
+	}
+}
