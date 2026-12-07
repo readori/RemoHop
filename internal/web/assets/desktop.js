@@ -118,6 +118,12 @@
   // closed socket means off here too.
   const privacy = {on: false, busy: false};
   const PRIVACY_ENDED = {locked: 'd.privacy.ended.locked', secure: 'd.privacy.ended.secure', quiet: 'd.privacy.ended.quiet'};
+  // Drawing on the host's screen (hello.annotate; see "Drawing" below):
+  // on is draw mode, cur the stroke being drawn, strokes those the page
+  // shows itself until the video brings the host's copy.
+  const ann = {on: false, tool: 'pen', color: '#e53935', id: 0, cur: null, strokes: [], timer: 0, raf: 0};
+  const annCanvas = $('d-anncanvas'), ag = annCanvas.getContext('2d');
+  const ANN_CHUNK = 256, ANN_SEND_MS = 50, ANN_FADE_MS = 300;
   // toast shows key (with vars) for a few seconds: hints, never fine
   // print under the controls.
   let toastTimer = 0;
@@ -376,6 +382,7 @@
     shownRegion = null; base = null;
     hello = null; hostInput = false; cfg = null;
     viewBar();
+    ann.strokes = []; annButton();
     view.z = 1; view.x = 0; view.y = 0;
     src = {w: 16, h: 9};
     Object.assign(stats, {decoded: 0, skipped: 0, errors: 0, fps: 0, mbps: 0, latency: 0, rtt: 0, host: null, rt: null, wf: 0, wb: 0, bytes: 0});
@@ -394,6 +401,7 @@
     stopWaiting(); stopRestarting();
     if (ws) { try { ws.close(); } catch (e) { /* ignore */ } ws = null; }
     privacy.on = false; privacy.busy = false; privacyButton();
+    annMode(false); ann.strokes = []; annButton();
     roi.sent = null; clearTimeout(roi.timer);
     resetDecoder(); cfg = null; resetCursor(); stopSound();
     if (clear) msg(null);
@@ -412,6 +420,7 @@
     }
     else if (m.type === 'transport') { if (m.error) toast('d.transport.fail', {err: m.error}); }
     else if (m.type === 'privacy') onPrivacy(m);
+    else if (m.type === 'annotate') annFailed(m);
     else if (m.type === 'host_files') onHostFiles(m);
     else if (m.type === 'stats') {
       stats.host = m.host; stats.rtt = m.rtt_ms; stats.rt = m.realtime || null;
@@ -495,6 +504,7 @@
     if (cur.locked && (!inputOK() || !h.relative)) document.exitPointerLock();
     lockButtons();
     privacy.on = !!h.privacy_on; privacyButton();
+    annButton();
     if (h.privacy_ended) privacyEnded(h.privacy_ended);
     scheduleCursor();
     if (au.wanted && !sound.on && !au.requesting) setAudio(true);
@@ -651,6 +661,7 @@
     if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
     draw();
     scheduleCursor();
+    annPlace();
     viewChanged();
   }
   // WebKit (Safari, and the iPhone app's web view) ignores the source
@@ -1324,6 +1335,8 @@
     // The message's own controls (Retry, Cancel, ⓘ, Details) take taps.
     // So does the chat panel (its text box and buttons).
     if (e.target.closest && e.target.closest('#d-msg :is(button, summary), #d-chatbox')) return;
+    // Draw mode: a finger draws.
+    if (ann.on && (e.target === annCanvas || e.target.closest('#d-annbar'))) return;
     e.stopPropagation();
     if (e.cancelable) e.preventDefault();
     fn(e);
@@ -1390,7 +1403,7 @@
   stage.addEventListener('gestureend', e => e.preventDefault(), {passive: false});
   // Zoomed in, the picture follows the mouse to its edges.
   stage.addEventListener('pointermove', e => {
-    if (e.pointerType !== 'mouse' || view.z <= 1.001 || cur.locked) return;
+    if (e.pointerType !== 'mouse' || view.z <= 1.001 || cur.locked || ann.on) return;
     const r = canvas.getBoundingClientRect(), b = 24;
     const edge = (v, lo, hi) => v < lo + b ? lo + b - v : v > hi - b ? hi - b - v : 0;
     const dx = edge(e.clientX, r.left, r.right), dy = edge(e.clientY, r.top, r.bottom);
@@ -1416,7 +1429,7 @@
     if (viewOnly) releaseAll();
     send({type: 'view_only', on: viewOnly});
     if (viewOnly && cur.locked) document.exitPointerLock();
-    lockButtons(); privacyButton();
+    lockButtons(); privacyButton(); annButton();
     scheduleCursor();
   });
   // Privacy mode: offered only by a host whose hello sets privacy (it can
@@ -1510,6 +1523,186 @@
     privacy.busy = true; privacyButton();
     send({type: 'privacy', on});
     canvas.focus();
+  });
+  // ---- Drawing on the host's screen (hello.annotate) ----
+  // Draw mode turns the pointer into a pen: a stroke goes to the host in
+  // pieces of at most ANN_CHUNK points (fractions of the whole screen, as
+  // input is), the host draws it over its own screen, where the person
+  // there sees it, and the video brings it back. Meanwhile the page draws
+  // the stroke itself on a canvas over the picture, and fades it out once
+  // the host's copy has had time to arrive. Undo and Clear act on what this
+  // session drew; the host clears it all when the session ends.
+  function annAllowed() { return !!(hello && hello.annotate) && inputOK(); }
+  function annButton() {
+    const can = annAllowed();
+    if (!can && ann.on) annMode(false);
+    $('d-draw').hidden = !can;
+  }
+  function annMode(on) {
+    if (!on) annEnd();
+    ann.on = on;
+    $('d-draw').setAttribute('aria-pressed', String(on));
+    $('d-annbar').hidden = !on;
+    annCanvas.classList.toggle('drawing', on);
+    annPlace();
+  }
+  // annWidth is the line's width in host pixels: 4 on a 1080-line
+  // screen, in proportion on others; a highlight is five times as wide.
+  function annWidth(tool) {
+    const w = Math.max(2, Math.round(((hello && hello.screen_height) || src.h) / 1080 * 4));
+    return tool === 'highlight' ? w * 5 : w;
+  }
+  // annPlace lays the drawing canvas over the picture (it lives in the
+  // stage, like the remote pointer, so it scrolls and goes full screen
+  // with it) and redraws it.
+  function annPlace() {
+    const show = ann.on || ann.strokes.length > 0;
+    annCanvas.hidden = !show;
+    if (!show) return;
+    const st = $('d-stage'), r = canvas.getBoundingClientRect(), sr = st.getBoundingClientRect();
+    annCanvas.style.left = (r.left - sr.left - st.clientLeft + st.scrollLeft) + 'px';
+    annCanvas.style.top = (r.top - sr.top - st.clientTop + st.scrollTop) + 'px';
+    annCanvas.style.width = r.width + 'px'; annCanvas.style.height = r.height + 'px';
+    const bw = Math.max(1, Math.round(r.width * dpr())), bh = Math.max(1, Math.round(r.height * dpr()));
+    if (annCanvas.width !== bw || annCanvas.height !== bh) { annCanvas.width = bw; annCanvas.height = bh; }
+    annDraw();
+  }
+  // annXY is the screen point p (fractions) on the drawing canvas.
+  function annXY(p) { return [(p[0] * src.w - view.x) * annCanvas.width / view.sw, (p[1] * src.h - view.y) * annCanvas.height / view.sh]; }
+  function annDraw() {
+    cancelAnimationFrame(ann.raf); ann.raf = 0;
+    ag.clearRect(0, 0, annCanvas.width, annCanvas.height);
+    const now = performance.now();
+    ann.strokes = ann.strokes.filter(s => !s.fadeAt || now < s.fadeAt + ANN_FADE_MS);
+    for (const s of ann.strokes) {
+      let a = s.tool === 'highlight' ? 0.4 : 1;
+      if (s.fadeAt && now > s.fadeAt) a *= 1 - (now - s.fadeAt) / ANN_FADE_MS;
+      annStroke(s, a);
+    }
+    if (ann.strokes.some(s => s.fadeAt)) ann.raf = requestAnimationFrame(annDraw);
+    else if (!ann.strokes.length && !ann.on) annCanvas.hidden = true;
+  }
+  // annStroke draws s as the host does: round ends and joins, and for an
+  // arrow a head along the line's last stretch.
+  function annStroke(s, alpha) {
+    if (!s.pts.length) return;
+    const k = src.w / ((hello && hello.screen_width) || src.w) * annCanvas.width / view.sw;
+    const pts = s.pts.map(annXY), w = s.width * k;
+    ag.save();
+    ag.globalAlpha = alpha; ag.strokeStyle = ag.fillStyle = s.color;
+    ag.lineWidth = Math.max(1, w); ag.lineCap = 'round'; ag.lineJoin = 'round';
+    ag.beginPath(); ag.moveTo(pts[0][0], pts[0][1]);
+    for (const q of pts.slice(1)) ag.lineTo(q[0], q[1]);
+    if (pts.length === 1) ag.lineTo(pts[0][0] + 0.01, pts[0][1]);
+    ag.stroke();
+    if (s.tool === 'arrow' && pts.length > 1) {
+      const tip = pts[pts.length - 1], head = (3 * s.width + 10) * k;
+      let from = pts[0];
+      for (let i = pts.length - 2; i >= 0; i--) { from = pts[i]; if (Math.hypot(tip[0] - from[0], tip[1] - from[1]) >= head) break; }
+      const d = Math.hypot(tip[0] - from[0], tip[1] - from[1]);
+      if (d >= 1) {
+        const ux = (tip[0] - from[0]) / d, uy = (tip[1] - from[1]) / d, bx = tip[0] - ux * head, by = tip[1] - uy * head, sw = head * 0.55;
+        ag.beginPath(); ag.moveTo(tip[0], tip[1]); ag.lineTo(bx - uy * sw, by + ux * sw); ag.lineTo(bx + uy * sw, by - ux * sw); ag.closePath(); ag.fill();
+      }
+    }
+    ag.restore();
+  }
+  // annSend sends what the host has not had of the stroke being drawn;
+  // final ends it.
+  function annSend(final) {
+    clearTimeout(ann.timer); ann.timer = 0;
+    const s = ann.cur;
+    if (!s) return;
+    let ended = false;
+    while (s.sent < s.pts.length) {
+      const pts = s.pts.slice(s.sent, s.sent + ANN_CHUNK);
+      s.sent += pts.length;
+      ended = final && s.sent === s.pts.length;
+      send({type: 'annotate', ann: {op: 'stroke', id: s.id, tool: s.tool, color: s.color, width: s.width, pts, final: ended}});
+    }
+    if (final && !ended && s.sent) send({type: 'annotate', ann: {op: 'stroke', id: s.id, tool: s.tool, color: s.color, width: s.width, pts: [], final: true}});
+  }
+  function annAdd(e) {
+    const s = ann.cur, last = s.client;
+    if (last && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 1.5) return;
+    s.client = {x: e.clientX, y: e.clientY};
+    const p = toPicture(e.clientX, e.clientY);
+    s.pts.push([Math.round(p.x * 1e5) / 1e5, Math.round(p.y * 1e5) / 1e5]);
+    if (s.pts.length - s.sent >= ANN_CHUNK) annSend(false);
+    else if (!ann.timer) ann.timer = setTimeout(() => annSend(false), ANN_SEND_MS);
+    annDraw();
+  }
+  // annEnd finishes the stroke being drawn; the page's copy fades once
+  // the host's should be in the picture.
+  function annEnd() {
+    const s = ann.cur;
+    if (!s) return;
+    annSend(true);
+    ann.cur = null;
+    s.fadeAt = performance.now() + Math.min(3000, 400 + (stats.latency || 0) + (stats.rtt || 0));
+    annDraw();
+  }
+  function annFailed(m) {
+    ann.strokes = ann.strokes.filter(s => s.id !== m.id);
+    if (ann.cur && ann.cur.id === m.id) ann.cur = null;
+    annDraw();
+    if (m.error) toast('d.ann.fail', {err: m.error});
+  }
+  annCanvas.addEventListener('pointerdown', e => {
+    if (!ann.on || e.button !== 0) return;
+    e.preventDefault();
+    if (!annAllowed()) { annMode(false); return; }
+    annEnd();
+    try { annCanvas.setPointerCapture(e.pointerId); } catch (er) { /* gone */ }
+    ann.id = ann.id >= 0xffffffff ? 1 : ann.id + 1;
+    ann.cur = {id: ann.id, tool: ann.tool, color: ann.color, width: annWidth(ann.tool), pts: [], sent: 0, fadeAt: 0, pointer: e.pointerId, client: null};
+    ann.strokes.push(ann.cur);
+    annAdd(e);
+  });
+  annCanvas.addEventListener('pointermove', e => { if (ann.cur && e.pointerId === ann.cur.pointer) annAdd(e); });
+  for (const ev of ['pointerup', 'pointercancel']) annCanvas.addEventListener(ev, e => { if (ann.cur && e.pointerId === ann.cur.pointer) annEnd(); });
+  annCanvas.addEventListener('contextmenu', e => e.preventDefault());
+  $('d-draw').addEventListener('click', () => { if (annAllowed() || ann.on) annMode(!ann.on); if (!ann.on) canvas.focus(); });
+  for (const b of document.querySelectorAll('#d-annbar [data-tool]')) {
+    b.addEventListener('click', () => {
+      ann.tool = b.dataset.tool;
+      for (const o of document.querySelectorAll('#d-annbar [data-tool]')) o.setAttribute('aria-pressed', String(o === b));
+    });
+  }
+  for (const b of document.querySelectorAll('#d-annbar [data-color]')) {
+    b.addEventListener('click', () => {
+      ann.color = b.dataset.color;
+      for (const o of document.querySelectorAll('#d-annbar [data-color]')) o.setAttribute('aria-pressed', String(o === b));
+    });
+  }
+  $('d-annundo').addEventListener('click', () => {
+    annEnd();
+    send({type: 'annotate', ann: {op: 'undo'}});
+    ann.strokes.pop(); annDraw();
+  });
+  $('d-annclear').addEventListener('click', () => {
+    annEnd();
+    send({type: 'annotate', ann: {op: 'clear'}});
+    ann.strokes = []; annDraw();
+  });
+  $('d-anndone').addEventListener('click', () => { annMode(false); $('d-draw').focus(); });
+  // The tool bar is one stop for Tab; the arrow keys, Home and End move
+  // along it, and Esc leaves draw mode.
+  $('d-annbar').addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); annMode(false); $('d-draw').focus(); return; }
+    const bs = [...$('d-annbar').querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+    const j = {ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: bs.length - 1}[e.key];
+    if (i < 0 || j === undefined) return;
+    e.preventDefault();
+    annFocus(bs[(j + bs.length) % bs.length]);
+  });
+  function annFocus(b) {
+    for (const o of $('d-annbar').querySelectorAll('button')) o.tabIndex = o === b ? 0 : -1;
+    b.focus();
+  }
+  $('d-annbar').addEventListener('focusin', e => { if (e.target.tagName === 'BUTTON') annFocus(e.target); });
+  document.addEventListener('keydown', e => {
+    if (ann.on && e.key === 'Escape' && !keyTargets.includes(e.target) && !$('panel-desktop').hidden && !(e.target.closest && e.target.closest('#d-annbar, input, textarea'))) annMode(false);
   });
   // Zoomed in, Fit shows the whole picture again.
   $('d-fit').addEventListener('click', () => { if (fit && view.z > 1.001) { resetZoom(); return; } fit = !fit; $('d-fit').setAttribute('aria-pressed', String(fit)); SD.say($('d-fit'), fit ? 'd.fit' : 'd.actual'); layout(); });

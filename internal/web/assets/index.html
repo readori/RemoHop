@@ -98,6 +98,7 @@
         <button type="button" id="d-cad" title="Send Ctrl+Alt+Del" data-i18n-title="d.cad.title">Ctrl+Alt+Del</button>
         <button type="button" id="d-restart" hidden title="Restart the remote computer; this session comes back when it is up again" data-i18n-title="d.restart.tip" data-i18n="d.restart">Restart this computer…</button>
         <button type="button" id="d-privacy" aria-pressed="false" hidden title="Privacy mode: cover the remote computer's own screen and pause its local keyboard and mouse; you still see the desktop here" data-i18n-title="d.privacy.title" data-i18n="d.privacy">Privacy</button>
+        <button type="button" id="d-draw" aria-pressed="false" aria-controls="d-annbar" hidden title="Draw on the remote screen: the person there, and anyone watching or recording it, sees the strokes" data-i18n-title="d.ann.title" data-i18n="d.ann">Draw</button>
         <span class="tgroup"><button type="button" id="d-audio" aria-pressed="false" title="Play the remote computer's sound here" data-i18n-title="d.audio.title" data-i18n="d.audio">Audio</button>
         <button type="button" id="d-mute" aria-pressed="false" hidden title="Silence the sound without stopping it" data-i18n-title="d.mute.title" data-i18n="d.mute">Mute</button></span>
         <span class="tgroup" id="d-lockgroup"><button type="button" id="d-plock" aria-pressed="false" disabled title="Lock the mouse to the picture, for games and 3D apps (Ctrl+Alt+Shift+M; Esc releases it)" data-i18n-title="d.plock.title" data-i18n="d.plock">Lock mouse</button>
@@ -118,6 +119,18 @@
         <canvas id="d-canvas" tabindex="0" width="16" height="9" aria-label="Remote desktop. Keyboard and mouse go to the remote machine while this has focus." data-i18n-aria-label="d.canvas"></canvas>
         <input id="d-kbd" class="kbd-sink" type="password" autocomplete="off" tabindex="-1" aria-label="Remote desktop. Keyboard and mouse go to the remote machine while this has focus." data-i18n-aria-label="d.canvas" hidden>
         <canvas id="d-rcursor" width="1" height="1" hidden></canvas>
+        <canvas id="d-anncanvas" width="1" height="1" aria-hidden="true" hidden></canvas>
+        <div id="d-annbar" class="annbar" role="toolbar" aria-label="Drawing tools" data-i18n-aria-label="d.ann.tools" hidden>
+          <button type="button" data-tool="pen" aria-pressed="true" data-i18n="d.ann.pen">Pen</button>
+          <button type="button" data-tool="arrow" aria-pressed="false" tabindex="-1" data-i18n="d.ann.arrow">Arrow</button>
+          <button type="button" data-tool="highlight" aria-pressed="false" tabindex="-1" data-i18n="d.ann.highlight">Highlight</button>
+          <button type="button" class="annswatch" data-color="#e53935" aria-pressed="true" tabindex="-1" aria-label="Red" data-i18n-aria-label="d.ann.red" title="Red" data-i18n-title="d.ann.red"></button>
+          <button type="button" class="annswatch" data-color="#1e88e5" aria-pressed="false" tabindex="-1" aria-label="Blue" data-i18n-aria-label="d.ann.blue" title="Blue" data-i18n-title="d.ann.blue"></button>
+          <button type="button" class="annswatch" data-color="#fdd835" aria-pressed="false" tabindex="-1" aria-label="Yellow" data-i18n-aria-label="d.ann.yellow" title="Yellow" data-i18n-title="d.ann.yellow"></button>
+          <button type="button" id="d-annundo" tabindex="-1" data-i18n="d.ann.undo">Undo</button>
+          <button type="button" id="d-annclear" tabindex="-1" data-i18n="d.ann.clear">Clear</button>
+          <button type="button" id="d-anndone" tabindex="-1" data-i18n="d.ann.done">Done</button>
+        </div>
         <pre id="d-hud" class="hud" hidden></pre>
         <div id="d-toast" class="dtoast" role="status" aria-live="polite" hidden></div>
         <div id="d-msg" class="overlay" role="status" aria-live="polite" hidden><span id="d-msgtext"></span></div>
