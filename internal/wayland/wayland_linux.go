@@ -1,8 +1,11 @@
 package wayland
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
+	"sync"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -69,4 +72,74 @@ func hasName(c *dbus.Conn, name string) bool {
 	var has bool
 	err := c.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, name).Store(&has)
 	return err == nil && has
+}
+
+// busSession is what the sessions of both backends share: the signals
+// they watch on their bus connection, and how they ended.
+type busSession struct {
+	c       *dbus.Conn
+	sig     chan *dbus.Signal
+	matches [][]dbus.MatchOption
+	done    chan struct{}
+	endOnce sync.Once
+	mu      sync.Mutex // guards err, and fields of the session that embeds it
+	err     error
+}
+
+// start makes the session receive the signals of its connection.
+func (b *busSession) start(c *dbus.Conn) {
+	b.c, b.sig, b.done = c, make(chan *dbus.Signal, 32), make(chan struct{})
+	c.Signal(b.sig)
+}
+
+// match adds a match rule for signals the session needs.
+func (b *busSession) match(ctx context.Context, m ...dbus.MatchOption) error {
+	if err := b.c.AddMatchSignalContext(ctx, m...); err != nil {
+		return err
+	}
+	b.matches = append(b.matches, m)
+	return nil
+}
+
+func (b *busSession) end(err error) {
+	b.endOnce.Do(func() {
+		b.mu.Lock()
+		b.err = err
+		b.mu.Unlock()
+		b.unwatch()
+		close(b.done)
+	})
+}
+
+// unwatch removes the session's signal channel and match rules from the
+// connection.
+func (b *busSession) unwatch() {
+	b.c.RemoveSignal(b.sig)
+	for _, m := range b.matches {
+		b.c.RemoveMatchSignal(m...)
+	}
+}
+
+// Done is closed when the session ends; Err then says why (nil after
+// Close).
+func (b *busSession) Done() <-chan struct{} { return b.done }
+
+// Err is why the session ended, or nil while it runs or after Close.
+func (b *busSession) Err() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.err
+}
+
+// alive fails once the session has ended.
+func (b *busSession) alive() error {
+	select {
+	case <-b.done:
+		if err := b.Err(); err != nil {
+			return err
+		}
+		return errors.New("the remote desktop session is closed")
+	default:
+		return nil
+	}
 }

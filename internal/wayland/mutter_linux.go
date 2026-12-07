@@ -7,7 +7,6 @@ import (
 	"image"
 	"math"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -119,17 +118,11 @@ type Capture struct {
 // MutterSession is a running Mutter remote desktop session with one
 // recorded stream. Input sent through it reaches the whole desktop.
 type MutterSession struct {
-	c       *dbus.Conn
-	rd      dbus.BusObject
-	stream  dbus.ObjectPath
-	info    Stream
-	sig     chan *dbus.Signal
-	done    chan struct{}
-	endOnce sync.Once
-	mu      sync.Mutex
-	err     error
-	matches [][]dbus.MatchOption
-	clip    clipboard
+	busSession
+	rd     dbus.BusObject
+	stream dbus.ObjectPath
+	info   Stream
+	clip   *clipboard
 }
 
 // ErrEnded is the error of a session the desktop ended: the user stopped
@@ -143,9 +136,9 @@ var ErrEnded = errors.New("the screen sharing was stopped on the host")
 // Give each session a connection of its own and close it after the
 // session: Mutter refuses to stop a session that never started, so what a
 // failed start left behind in the compositor ends only with the connection.
-func StartMutter(ctx context.Context, c *dbus.Conn, cap Capture) (s *MutterSession, err error) {
-	s = &MutterSession{c: c, sig: make(chan *dbus.Signal, 16), done: make(chan struct{})}
-	c.Signal(s.sig)
+func StartMutter(ctx context.Context, c *dbus.Conn, cap Capture) (_ *MutterSession, err error) {
+	s := &MutterSession{}
+	s.start(c)
 	defer func() {
 		if err != nil {
 			s.unwatch()
@@ -156,10 +149,9 @@ func StartMutter(ctx context.Context, c *dbus.Conn, cap Capture) (s *MutterSessi
 		{dbus.WithMatchInterface(mutterRD + ".Session")},
 		{dbus.WithMatchInterface("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, mutterRD)},
 	} {
-		if err := c.AddMatchSignalContext(ctx, m...); err != nil {
+		if err := s.match(ctx, m...); err != nil {
 			return nil, fmt.Errorf("watch the compositor: %w", err)
 		}
-		s.matches = append(s.matches, m)
 	}
 
 	var rdPath dbus.ObjectPath
@@ -167,6 +159,15 @@ func StartMutter(ctx context.Context, c *dbus.Conn, cap Capture) (s *MutterSessi
 		return nil, fmt.Errorf("start a remote desktop session: %w", err)
 	}
 	s.rd = c.Object(mutterRD, rdPath)
+	s.clip = &clipboard{
+		call: func(ctx context.Context, method string, args ...any) *dbus.Call {
+			return s.rd.CallWithContext(ctx, mutterRD+".Session."+method, 0, args...)
+		},
+		enable: func(ctx context.Context) error {
+			return s.rd.CallWithContext(ctx, mutterRD+".Session.EnableClipboard", 0, map[string]dbus.Variant{}).Err
+		},
+		ownerKey: "session-is-owner", typesKey: "mime-types",
+	}
 	started := false
 	defer func() {
 		if err != nil {
@@ -291,38 +292,8 @@ func (s *MutterSession) watch() {
 	}
 }
 
-func (s *MutterSession) end(err error) {
-	s.endOnce.Do(func() {
-		s.mu.Lock()
-		s.err = err
-		s.mu.Unlock()
-		s.unwatch()
-		close(s.done)
-	})
-}
-
-// unwatch removes the session's signal channel and match rules from the
-// connection.
-func (s *MutterSession) unwatch() {
-	s.c.RemoveSignal(s.sig)
-	for _, m := range s.matches {
-		s.c.RemoveMatchSignal(m...)
-	}
-}
-
 // Stream is the recorded stream.
 func (s *MutterSession) Stream() Stream { return s.info }
-
-// Done is closed when the session ends; Err then says why (nil after
-// Close).
-func (s *MutterSession) Done() <-chan struct{} { return s.done }
-
-// Err is why the session ended, or nil while it runs or after Close.
-func (s *MutterSession) Err() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.err
-}
 
 // Close stops the session. It is safe to call more than once and after
 // the desktop ended the session.

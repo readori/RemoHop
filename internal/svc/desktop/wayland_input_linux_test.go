@@ -63,15 +63,15 @@ func (f *fakeMutter) take() string {
 	return s
 }
 
-func mutterFakeInjector(f *fakeMutter) *mutterInjector {
-	m := newMutterInjector(captureSpec{width: 1281, height: 721})
-	m.session = func() (mutterSession, error) { return f, nil }
+func waylandFakeInjector(f *fakeMutter) *waylandInjector {
+	m := newWaylandInjector(captureSpec{width: 1281, height: 721})
+	m.session = func() (waylandSession, error) { return f, nil }
 	return m
 }
 
 func TestMutterInjectorEvents(t *testing.T) {
 	f := &fakeMutter{}
-	m := mutterFakeInjector(f)
+	m := waylandFakeInjector(f)
 	for _, tc := range []struct {
 		ev   InputEvent
 		want string
@@ -116,7 +116,7 @@ func TestMutterInjectorEvents(t *testing.T) {
 
 func TestMutterInjectorTypes(t *testing.T) {
 	f := &fakeMutter{clip: "before", read: true}
-	m := mutterFakeInjector(f)
+	m := waylandFakeInjector(f)
 	m.inject(InputEvent{Kind: InputKey, Code: "ControlLeft", Down: true})
 	f.take()
 	if err := m.typeText("aB\n中文é!\x01", func() bool { return false }); err == nil || !strings.Contains(err.Error(), "1 character") {
@@ -131,7 +131,7 @@ func TestMutterInjectorTypes(t *testing.T) {
 	// An empty clipboard stays with the pasted text; the paste waits for
 	// the program at most pasteWait.
 	f = &fakeMutter{}
-	m = mutterFakeInjector(f)
+	m = waylandFakeInjector(f)
 	defer func(w time.Duration) { pasteWait = w }(pasteWait)
 	pasteWait = 50 * time.Millisecond
 	start := time.Now()
@@ -149,7 +149,7 @@ func TestMutterInjectorTypes(t *testing.T) {
 }
 
 func TestMutterInjectorWithoutCapture(t *testing.T) {
-	m := newMutterInjector(captureSpec{width: 100, height: 100, wayland: "mutter:none"})
+	m := newWaylandInjector(captureSpec{width: 100, height: 100, wayland: "mutter:none"})
 	if err := m.inject(InputEvent{Kind: InputMove}); err == nil || !strings.Contains(err.Error(), "not being recorded") {
 		t.Errorf("input without a capture: %v", err)
 	}

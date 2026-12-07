@@ -126,3 +126,21 @@ func TestDoctorTarget(t *testing.T) {
 		t.Fatalf("two targets: %d %s", code, errOut)
 	}
 }
+
+// TestWaylandText: the Wayland line says the backend and whether the portal's
+// permission is stored.
+func TestWaylandText(t *testing.T) {
+	for _, tc := range []struct {
+		s    ScreenReport
+		want string
+	}{
+		{ScreenReport{Wayland: "portal", WaylandSetting: "portal"}, "the desktop portal (REMOHOP_WAYLAND=portal); no portal permission stored yet"},
+		{ScreenReport{Wayland: "portal", WaylandSetting: "auto", PortalToken: true}, "the desktop portal (REMOHOP_WAYLAND=auto); the portal's permission is stored"},
+		{ScreenReport{Wayland: "mutter", WaylandSetting: "mutter"}, "GNOME's screen cast (REMOHOP_WAYLAND=mutter)"},
+		{ScreenReport{Wayland: "x11"}, "only XWayland's windows (REMOHOP_WAYLAND=auto uses"},
+	} {
+		if got := waylandText(tc.s); !strings.HasPrefix(got, tc.want) && !strings.Contains(got, tc.want) {
+			t.Errorf("%+v: %q, want %q", tc.s, got, tc.want)
+		}
+	}
+}

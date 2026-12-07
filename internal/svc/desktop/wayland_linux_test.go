@@ -20,7 +20,7 @@ import (
 )
 
 func TestGstArgs(t *testing.T) {
-	got := strings.Join(gstArgs(42, 30, 1280, 720), " ")
+	got := strings.Join(gstArgs(42, false, 30, 1280, 720), " ")
 	for _, want := range []string{
 		"pipewiresrc path=42 keepalive-time=133 always-copy=true !",
 		"video/x-raw,format=NV12,width=1280,height=720,colorimetry=bt709 !",
@@ -30,13 +30,18 @@ func TestGstArgs(t *testing.T) {
 			t.Errorf("pipeline %q lacks %q", got, want)
 		}
 	}
-	if got := strings.Join(gstArgs(1, 60, 2, 2), " "); !strings.Contains(got, "keepalive-time=100") {
+	if got := strings.Join(gstArgs(1, false, 60, 2, 2), " "); !strings.Contains(got, "keepalive-time=100") {
 		t.Errorf("at 60 fps the keepalive is at least 100 ms: %q", got)
+	}
+	// The portal's stream is read through its PipeWire connection, the
+	// child's first extra descriptor.
+	if got := strings.Join(gstArgs(7, true, 30, 640, 480), " "); !strings.Contains(got, "pipewiresrc fd=3 path=7 ") {
+		t.Errorf("pipeline through the portal's connection: %q", got)
 	}
 }
 
 func TestWaylandBackend(t *testing.T) {
-	for v, want := range map[string]string{"": "", "off": "", "mutter": "mutter", " Mutter ": "mutter", "portal": ""} {
+	for v, want := range map[string]string{"": "", "off": "", "x11": "", "mutter": "mutter", " Mutter ": "mutter", "portal": "portal", "AUTO": "auto"} {
 		t.Setenv("REMOHOP_WAYLAND", v)
 		if got := waylandBackend(); got != want {
 			t.Errorf("REMOHOP_WAYLAND=%q: %q, want %q", v, got, want)
@@ -92,8 +97,8 @@ func TestWaylandCapture(t *testing.T) {
 	}
 	if inj, err := newInjector(spec); err != nil {
 		t.Errorf("injector: %v", err)
-	} else if _, ok := inj.(*mutterInjector); !ok {
-		t.Errorf("injector %T, want the Mutter one", inj)
+	} else if _, ok := inj.(*waylandInjector); !ok {
+		t.Errorf("injector %T, want the Wayland one", inj)
 	}
 	if _, err := discoverCapture(2, 30); err == nil {
 		t.Error("a second display that does not exist was found")
@@ -273,7 +278,7 @@ func TestWaylandOddWidth(t *testing.T) {
 	}
 	defer s.Close()
 	const n = 5
-	args := gstArgs(s.Stream().Node, 30, 1364, 768)
+	args := gstArgs(s.Stream().Node, false, 30, 1364, 768)
 	i := slices.Index(args, "pipewiresrc")
 	args = slices.Insert(args, i+1, fmt.Sprintf("num-buffers=%d", n))
 	out, err := exec.CommandContext(ctx, "gst-launch-1.0", args...).Output()
@@ -305,10 +310,10 @@ func TestWaylandStopOnHost(t *testing.T) {
 	}
 	r.Close()
 	release()
-	if mutterEnded(spec.wayland, nil) {
+	if waylandEnded(spec.wayland, nil) {
 		t.Error("a session closed by the host counts as ended by the desktop")
 	}
-	if !mutterEnded(spec.wayland, wayland.ErrEnded) {
+	if !waylandEnded(spec.wayland, wayland.ErrEnded) {
 		t.Error("the user's Stop sharing does not end the run")
 	}
 	if _, _, _, err := spec.attach(15, true, nil); !errors.Is(err, errStoppedOnHost) {
