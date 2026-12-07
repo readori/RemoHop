@@ -317,6 +317,22 @@ func TestPageInBrowser(t *testing.T) {
 				http.Error(w, err.Error(), 500)
 			}
 			app.invalidatePeers()
+		case "/grouppeer":
+			// As RemoHop Teams saves a team's device.
+			st, err := dial.OpenStore("")
+			if err == nil {
+				err = st.Update("123456789", func(p *dial.Peer) error {
+					p.Group, p.Note = "Acme", "Alice · desktop, shell; an admin approves"
+					return nil
+				})
+			}
+			if err == nil {
+				err = st.SetAlias("123456789", "build-server")
+			}
+			if err != nil {
+				http.Error(w, err.Error(), 500)
+			}
+			app.invalidatePeers()
 		default:
 			http.NotFound(w, r)
 		}

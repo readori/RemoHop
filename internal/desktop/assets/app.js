@@ -53,7 +53,7 @@
       'help.pw': 'A random password is made each time RemoHop starts, and New replaces it. Your own password stays until you change it: at least 8 characters, with letters and digits. Either way, every connection still asks you first.',
       'c.target': 'Computer ID or address', 'c.connect': 'Connect', 'c.saved': 'Saved computers', 'c.none': 'No saved computers yet.',
       'help.saved': "Computers you connected to or paired with, and your account's devices. A paired computer needs no password.",
-      'p.online': 'Online', 'p.offline': 'Offline', 'p.unknown': 'Unknown', 'p.paired': 'Paired', 'p.account': 'Account',
+      'p.online': 'Online', 'p.offline': 'Offline', 'p.unknown': 'Unknown', 'p.paired': 'Paired', 'p.account': 'Account', 'p.others': 'Other computers',
       'p.savedpw': 'Password saved', 'p.showpw': 'Show saved password', 'p.forgetpw': 'Delete saved password', 'p.pw.t': 'Saved password of {t}',
       'p.forgetpw.done': 'Saved password deleted', 'close': 'Close', 'pw.show': 'Show password', 'pw.hide': 'Hide password',
       'p.rename': 'Rename', 'p.wake': 'Wake up', 'p.mac': 'Wake-on-LAN address', 'p.forget': 'Forget', 'p.woke': 'Wake-up packet sent',
@@ -186,7 +186,7 @@
       'help.pw': '随机密码在每次启动 RemoHop 时生成，“换一个”可以立即更换。你自己的密码一直不变，直到你修改：至少 8 位，包含字母和数字。无论哪种，每次有人连接都会先问你。',
       'c.target': '电脑 ID 或地址', 'c.connect': '连接', 'c.saved': '已保存的电脑', 'c.none': '还没有保存的电脑。',
       'help.saved': '连接过或配对过的电脑，以及账号下的设备。已配对的电脑不用再输密码。',
-      'p.online': '在线', 'p.offline': '离线', 'p.unknown': '未知', 'p.paired': '已配对', 'p.account': '账号',
+      'p.online': '在线', 'p.offline': '离线', 'p.unknown': '未知', 'p.paired': '已配对', 'p.account': '账号', 'p.others': '其他电脑',
       'p.savedpw': '已保存密码', 'p.showpw': '查看保存的密码', 'p.forgetpw': '删除保存的密码', 'p.pw.t': '{t} 的保存密码',
       'p.forgetpw.done': '已删除保存的密码', 'close': '关闭', 'pw.show': '显示密码', 'pw.hide': '隐藏密码',
       'p.rename': '重命名', 'p.wake': '唤醒', 'p.mac': '网络唤醒地址', 'p.forget': '移除', 'p.woke': '已发送唤醒包',
@@ -805,7 +805,7 @@
     if (peerFilter === 'paired' && p.login !== 'pairing') return false;
     const q = $('peer-q').value.trim().toLowerCase().replace(/\s+/g, '');
     if (!q) return true;
-    return [p.alias, p.name, p.target].some(x => x && x.toLowerCase().replace(/\s+/g, '').includes(q));
+    return [p.alias, p.name, p.target, p.group, p.note].some(x => x && x.toLowerCase().replace(/\s+/g, '').includes(q));
   }
   function renderPeers() {
     const box = $('peers'); box.textContent = '';
@@ -813,7 +813,18 @@
     const shown = peers.filter(peerMatches);
     $('peers-nomatch').hidden = !peers.length || shown.length > 0;
     $('peers-head').hidden = !shown.length;
-    for (const p of shown) {
+    // Hosts a program saved under a group (RemoHop Teams: a team's
+    // devices, under the team's name) are listed under its heading, after
+    // the others; without groups there are no headings.
+    const groups = [...new Set(shown.map(p => p.group || ''))].sort((x, y) => x === '' ? -1 : y === '' ? 1 : x.localeCompare(y));
+    const headed = groups.some(g => g !== '');
+    const rows = groups.flatMap(g => [...(headed ? [{heading: g}] : []), ...shown.filter(p => (p.group || '') === g)]);
+    for (const p of rows) {
+      if ('heading' in p) {
+        const h = document.createElement('div'); h.className = 'peer-group'; h.setAttribute('role', 'heading'); h.setAttribute('aria-level', '3');
+        h.textContent = p.heading || t('p.others'); box.append(h);
+        continue;
+      }
       const el = document.createElement('div'); el.className = 'peer';
       const av = avatar(peerTitle(p), p.presence === 'online');
       const txt = document.createElement('div'); txt.className = 'grow';
@@ -825,7 +836,8 @@
       if (p.login === 'pairing') bits.push(t('p.paired'));
       if (p.login === 'saved_password') bits.push(t('p.savedpw'));
       if (p.account) bits.push(t('p.account'));
-      b.textContent = bits.join(' · ');
+      if (p.note) bits.push(p.note);
+      b.textContent = bits.join(' · '); if (p.note) b.title = b.textContent;
       txt.append(a, b);
       const name = document.createElement('div'); name.className = 'pc-name'; name.append(av, txt);
       const plat = document.createElement('div'); plat.className = 'pc-col'; plat.textContent = platformName(p.platform);

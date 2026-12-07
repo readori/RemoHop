@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/readori/RemoHop/internal/auth"
 	"github.com/readori/RemoHop/internal/cli"
 	"github.com/readori/RemoHop/internal/dial"
 	"github.com/readori/RemoHop/internal/svc/wake"
@@ -23,6 +24,10 @@ type Peer struct {
 	Login    string     `json:"login"`
 	Presence string     `json:"presence"`
 	LastSeen *time.Time `json:"last_seen,omitempty"`
+	// Group and Note: what saved the host listed it under, and said about
+	// it (dial.Peer.Group, dial.Peer.Note).
+	Group string `json:"group,omitempty"`
+	Note  string `json:"note,omitempty"`
 	// Wake: a Wake-on-LAN address is saved for it.
 	Wake bool `json:"wake,omitempty"`
 }
@@ -69,13 +74,16 @@ func (a *App) Peers(ctx context.Context, refresh bool) ([]Peer, string) {
 			continue
 		}
 		p := Peer{Target: d.Target, Alias: clean(d.Alias), Name: clean(d.Name), Platform: clean(d.Platform), Account: d.Account,
-			Login: d.Login, Presence: d.Presence, LastSeen: d.LastSeen}
+			Login: d.Login, Presence: d.Presence, LastSeen: d.LastSeen, Group: clean(d.Group), Note: cleanNote(d.Note)}
 		p.Wake = macs[wakeName(d.Target, d.Alias)]
 		out = append(out, p)
 	}
 	a.peers, a.peersAt, a.peersErr = out, time.Now(), ""
 	return out, ""
 }
+
+// cleanNote is clean for a note, which may be longer than a name.
+func cleanNote(s string) string { return cli.Sanitize(auth.CleanText(s, 200)) }
 
 // wakeName is the name a peer's Wake-on-LAN address is saved under in the
 // shared wake store (`remohop wake NAME` works with it too): its alias, or
