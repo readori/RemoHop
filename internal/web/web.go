@@ -59,6 +59,7 @@
 //	GET    files/dest?c       where files dropped on the picture go (clipfiles.go)
 //	POST   files/clip/stage|set  files pasted into the picture (clipfiles.go)
 //	POST   clip/get|clip/set
+//	GET    print?c&v ; GET print/doc?t&c&id ; POST print/done  remote printing (print.go)
 //	POST   access            {c, features} ask the host's owner for more (embed.go)
 //	GET    info?c            ; GET screenshot?c&display
 //	GET    term/sessions?c   ; POST term/kill
@@ -587,6 +588,8 @@ func (s *Server) routes() *http.ServeMux {
 	api("POST /api/v1/clip/set", s.handleClipSet)
 	api("GET /api/v1/chat", s.handleChatPoll)
 	api("POST /api/v1/chat", s.handleChatSend)
+	api("GET /api/v1/print", s.handlePrintPoll)
+	api("POST /api/v1/print/done", s.handlePrintDone)
 	api("POST /api/v1/access", s.handleAccess)
 	api("GET /api/v1/restart", s.handleRestartInfo)
 	api("POST /api/v1/restart", s.handleRestart)
@@ -596,6 +599,7 @@ func (s *Server) routes() *http.ServeMux {
 	api("POST /api/v1/term/kill", s.handleTermKill)
 	// Ticket-authenticated: the browser cannot add headers to these.
 	m.HandleFunc("GET /api/v1/files/download", s.handleDownload)
+	m.HandleFunc("GET /api/v1/print/doc", s.handlePrintDoc)
 	m.HandleFunc("GET /api/v1/term/ws", s.handleTermWS)
 	m.HandleFunc("GET /api/v1/desktop/ws", s.handleDesktopWS)
 	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

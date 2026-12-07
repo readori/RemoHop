@@ -296,7 +296,7 @@ func runDesktopScript(t *testing.T, script string) string {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/desktop.js", "/style.css", "/i18n.js", "/xfer.js", "/chat.js":
+		case "/desktop.js", "/style.css", "/i18n.js", "/xfer.js", "/chat.js", "/print.js":
 			http.ServeFile(w, r, filepath.Join("assets", r.URL.Path[1:]))
 		case "/pointer.js", "/audio.js":
 			w.Header().Set("Content-Type", "text/javascript")
