@@ -1,6 +1,7 @@
 // Package waylandtest starts a private headless GNOME desktop for tests: a
 // session bus, PipeWire, WirePlumber and Mutter with one virtual monitor.
-// It is used by the tests of internal/wayland and of the desktop service.
+// It also has a fake desktop portal (FakePortal) for a private bus. It is
+// used by the tests of internal/wayland and of the desktop service.
 package waylandtest
 
 import (
@@ -27,8 +28,11 @@ type Desktop struct {
 	Mutter *exec.Cmd
 	// Width and Height are the virtual monitor's size.
 	Width, Height int
+	// Runtime is the desktop's runtime directory (XDG_RUNTIME_DIR).
+	Runtime string
 	// mutterLog is Mutter's output, with its input debugging on.
 	mutterLog string
+	dir       string
 }
 
 // Start starts a desktop with a 1280x720 monitor, stopped when the test
@@ -45,7 +49,64 @@ func StartSize(t testing.TB, width, height int) *Desktop {
 	if testing.Short() {
 		t.Skip("starts a headless desktop")
 	}
-	for _, p := range []string{"dbus-daemon", "pipewire", "wireplumber", "mutter"} {
+	d := startBus(t, true, "pipewire", "wireplumber", "mutter")
+	d.Width, d.Height = width, height
+	d.startPipeWire(t)
+	d.mutterLog = filepath.Join(d.dir, "mutter.log")
+	d.Mutter = d.start(t, "mutter", "--headless", "--wayland", "--no-x11", "--virtual-monitor", fmt.Sprintf("%dx%d", width, height))
+	WaitFor(t, "Mutter's API", func() (bool, bool) {
+		var has bool
+		err := d.Bus.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, "org.gnome.Mutter.ScreenCast").Store(&has)
+		return true, err == nil && has
+	})
+	return d
+}
+
+// StartBus starts only a private session bus, for a fake desktop service
+// such as FakePortal. The bus starts no service on demand, so a desktop
+// portal installed on the machine never answers in place of the fake. It
+// skips the test when dbus-daemon is not installed.
+func StartBus(t testing.TB) *Desktop {
+	t.Helper()
+	return startBus(t, false)
+}
+
+// StartPipeWire starts a private session bus with PipeWire and
+// WirePlumber, without a compositor. It skips the test with -short, or
+// when one of the programs is not installed.
+func StartPipeWire(t testing.TB) *Desktop {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("starts PipeWire")
+	}
+	d := startBus(t, false, "pipewire", "wireplumber")
+	d.startPipeWire(t)
+	return d
+}
+
+// busConfig is a session bus without the system's service directories:
+// nothing is started on demand.
+const busConfig = `<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>%s</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+`
+
+// startBus starts the session bus in a new runtime directory, after
+// checking that dbus-daemon and the programs in needs are installed. With
+// services, the bus has the system's session services (as a desktop's
+// does); without, it starts none on demand.
+func startBus(t testing.TB, services bool, needs ...string) *Desktop {
+	t.Helper()
+	for _, p := range append([]string{"dbus-daemon"}, needs...) {
 		if _, err := exec.LookPath(p); err != nil {
 			t.Skipf("%s is not installed", p)
 		}
@@ -65,55 +126,74 @@ func StartSize(t testing.TB, width, height int) *Desktop {
 	addr := "unix:path=" + filepath.Join(run, "bus")
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_RUNTIME_DIR=" + run,
 		"DBUS_SESSION_BUS_ADDRESS=" + addr, "XDG_SESSION_TYPE=wayland", "LANG=C.UTF-8"}
-	d := &Desktop{Env: env, Width: width, Height: height}
-	start := func(name string, args ...string) *exec.Cmd {
-		cmd := exec.Command(name, args...)
-		cmd.Env = env
-		if name == "mutter" {
-			// The input it receives, for MutterLog.
-			cmd.Env = append(append([]string(nil), env...), "MUTTER_DEBUG=input,input-events")
-		}
-		cmd.Dir = dir
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		log, err := os.Create(filepath.Join(dir, name+".log"))
-		if err != nil {
+	d := &Desktop{Env: env, dir: dir, Runtime: run}
+	config := "--session"
+	if !services {
+		path := filepath.Join(dir, "bus.conf")
+		if err := os.WriteFile(path, []byte(fmt.Sprintf(busConfig, addr)), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		cmd.Stdout, cmd.Stderr = log, log
-		if err := cmd.Start(); err != nil {
-			t.Fatalf("start %s: %v", name, err)
-		}
-		t.Cleanup(func() {
-			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			cmd.Wait()
-			log.Close()
-			if t.Failed() {
-				b, _ := os.ReadFile(log.Name())
-				t.Logf("%s's last output:\n%s", name, tail(b, 1500))
-			}
-		})
-		return cmd
+		config = "--config-file=" + path
 	}
-	start("dbus-daemon", "--session", "--nofork", "--nopidfile", "--address="+addr)
+	d.start(t, "dbus-daemon", config, "--nofork", "--nopidfile", "--address="+addr)
 	d.Bus = WaitFor(t, "the session bus", func() (*dbus.Conn, bool) {
 		c, err := dbus.Connect(addr)
 		return c, err == nil
 	})
 	t.Cleanup(func() { d.Bus.Close() })
-	start("pipewire")
+	return d
+}
+
+// Address is the desktop's session bus address.
+func (d *Desktop) Address() string {
+	for _, kv := range d.Env {
+		if v, ok := strings.CutPrefix(kv, "DBUS_SESSION_BUS_ADDRESS="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// startPipeWire starts PipeWire and WirePlumber on the desktop.
+func (d *Desktop) startPipeWire(t testing.TB) {
+	t.Helper()
+	d.start(t, "pipewire")
 	WaitFor(t, "PipeWire", func() (bool, bool) {
-		_, err := os.Stat(filepath.Join(run, "pipewire-0"))
+		_, err := os.Stat(filepath.Join(d.Runtime, "pipewire-0"))
 		return true, err == nil
 	})
-	start("wireplumber")
-	d.mutterLog = filepath.Join(dir, "mutter.log")
-	d.Mutter = start("mutter", "--headless", "--wayland", "--no-x11", "--virtual-monitor", fmt.Sprintf("%dx%d", width, height))
-	WaitFor(t, "Mutter's API", func() (bool, bool) {
-		var has bool
-		err := d.Bus.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, "org.gnome.Mutter.ScreenCast").Store(&has)
-		return true, err == nil && has
+	d.start(t, "wireplumber")
+}
+
+// start starts a program of the desktop, stopped when the test ends.
+func (d *Desktop) start(t testing.TB, name string, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command(name, args...)
+	cmd.Env = d.Env
+	if name == "mutter" {
+		// The input it receives, for MutterLog.
+		cmd.Env = append(append([]string(nil), d.Env...), "MUTTER_DEBUG=input,input-events")
+	}
+	cmd.Dir = d.dir
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	log, err := os.Create(filepath.Join(d.dir, name+".log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start %s: %v", name, err)
+	}
+	t.Cleanup(func() {
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		cmd.Wait()
+		log.Close()
+		if t.Failed() {
+			b, _ := os.ReadFile(log.Name())
+			t.Logf("%s's last output:\n%s", name, tail(b, 1500))
+		}
 	})
-	return d
+	return cmd
 }
 
 // WaitMutterLog waits until Mutter's output has a line containing each of

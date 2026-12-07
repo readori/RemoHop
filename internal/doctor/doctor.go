@@ -129,6 +129,15 @@ type ScreenReport struct {
 	Display       string `json:"display,omitempty"`
 	DisplayError  string `json:"display_error,omitempty"`
 	Warning       string `json:"warning,omitempty"`
+	// Wayland is how a Linux host reaches a Wayland desktop: "mutter",
+	// "portal" or "x11" (XWayland's windows only). It is empty when the
+	// desktop is not Wayland and REMOHOP_WAYLAND is not set.
+	// WaylandSetting is REMOHOP_WAYLAND.
+	Wayland        string `json:"wayland,omitempty"`
+	WaylandSetting string `json:"wayland_setting,omitempty"`
+	// PortalToken says the desktop portal's restore token is stored, so
+	// sessions may start without the portal's dialog.
+	PortalToken bool `json:"portal_token,omitempty"`
 }
 
 // TargetReport is a machine looked up with ` + "`remohop doctor TARGET`" + `.
@@ -293,6 +302,12 @@ func Collect(ctx context.Context, signalOverride string, offline bool) (*Report,
 		r.Screen.Display, r.Screen.Warning = found, warn
 	} else {
 		r.Screen.DisplayError = err.Error()
+	}
+	if wl := desktop.Wayland(); wl.Wayland || wl.Setting != "" || wl.PortalToken {
+		r.Screen.Wayland, r.Screen.WaylandSetting, r.Screen.PortalToken = wl.Backend, wl.Setting, wl.PortalToken
+		if wl.Backend == "" {
+			r.Screen.Wayland = "x11"
+		}
 	}
 	values, _ := config.AllIn(dir)
 	r.NetOn = config.Bool(values[mesh.SettingNet], false)
@@ -526,6 +541,9 @@ func Print(w io.Writer, r *Report) {
 	case r.Screen.DisplayError != "":
 		kv("screen", "not found from this process: "+r.Screen.DisplayError)
 	}
+	if r.Screen.Wayland != "" {
+		kv("wayland", waylandText(r.Screen))
+	}
 	if r.Screen.Warning != "" {
 		kv("note", r.Screen.Warning)
 	}
@@ -616,6 +634,30 @@ func Print(w io.Writer, r *Report) {
 			fmt.Fprintf(w, "  - %s\n", a)
 		}
 	}
+}
+
+// waylandText says how the host reaches a Wayland desktop, and whether the
+// desktop portal's permission is stored (never the token itself).
+func waylandText(s ScreenReport) string {
+	var t string
+	switch s.Wayland {
+	case "mutter":
+		t = "GNOME's screen cast"
+	case "portal":
+		t = "the desktop portal"
+	default:
+		t = "X11 capture, which sees only XWayland's windows (REMOHOP_WAYLAND=auto uses GNOME's screen cast or the desktop portal)"
+	}
+	if s.WaylandSetting != "" {
+		t += " (REMOHOP_WAYLAND=" + s.WaylandSetting + ")"
+	}
+	switch {
+	case s.PortalToken:
+		t += "; the portal's permission is stored, so sessions start without its dialog where the portal allows"
+	case s.Wayland == "portal":
+		t += "; no portal permission stored yet: the first session shows the portal's dialog on this machine"
+	}
+	return t
 }
 
 func natMeaning(t string) string {

@@ -22,6 +22,11 @@ func FindFFmpeg() (ffmpeg.Found, error) {
 // monitors"), a warning about it, or why there is none (no X display, no
 // permission, ...).
 func CheckScreen() (found, warning string, err error) {
+	if quietScreen != nil {
+		if found, warning, ok, err := quietScreen(); ok {
+			return found, warning, err
+		}
+	}
 	spec, err := discoverCapture(0, 30)
 	if err != nil {
 		return "", "", err
@@ -40,4 +45,37 @@ func CheckScreen() (found, warning string, err error) {
 		found += " through GNOME's screen cast (Wayland)"
 	}
 	return found, spec.warning, nil
+}
+
+// quietScreen, when set, answers CheckScreen without discovering the
+// capture, for a capture whose discovery would ask someone at the host
+// (the Wayland desktop portal shows a dialog); ok is false for any other.
+var quietScreen func() (found, warning string, ok bool, err error)
+
+// WaylandState says how a Linux host reaches a Wayland desktop
+// (docs/design/wayland-host.md).
+type WaylandState struct {
+	// Setting is REMOHOP_WAYLAND: "mutter", "portal", "auto", or "" for
+	// the X11 capture.
+	Setting string
+	// Wayland says the desktop runs Wayland.
+	Wayland bool
+	// Backend is what sessions use: "mutter", "portal", or "" for X11
+	// (on Wayland, XWayland's windows only).
+	Backend string
+	// PortalToken says the desktop portal's restore token is stored, so
+	// sessions may start without the portal's dialog.
+	PortalToken bool
+}
+
+// waylandState, when set, reports Wayland.
+var waylandState func() WaylandState
+
+// Wayland reports how this host reaches a Wayland desktop: the zero value
+// on systems without Wayland.
+func Wayland() WaylandState {
+	if waylandState == nil {
+		return WaylandState{}
+	}
+	return waylandState()
 }

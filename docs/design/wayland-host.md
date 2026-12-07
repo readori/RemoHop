@@ -1,8 +1,10 @@
 # Linux host on Wayland
 
-Status: proposal. Item 4 of the list of gaps against other remote desktop
-apps. A feasibility prototype ran in a container (results below); no code
-in the repository yet.
+Status: in progress, opt-in. Item 4 of the list of gaps against other
+remote desktop apps. A feasibility prototype ran in a container (results
+below). The Mutter backend (`REMOHOP_WAYLAND=mutter`) and the portal
+backend (`portal`, and `auto` to choose) are in the repository; the default
+is still X11 until the checks on real desktops (risks 1 to 5) pass.
 
 ## The problem
 
@@ -108,13 +110,37 @@ type Session interface {
   `org.gnome.Mutter.DisplayConfig.GetCurrentState`, then records one monitor
   with `RecordMonitor(connector)`. It records "all displays" (display 0) with
   `RecordArea` over their bounding box.
-- **Portal** (phase 2): CreateSession, SelectDevices (keyboard and pointer),
-  SelectSources (monitors, `persist_mode` 2, the stored `restore_token`),
-  Start, then OpenPipeWireRemote. The new `restore_token` is saved in the
-  host's config directory (mode 0600) after each start. The first start
-  needs someone at the desktop to confirm the dialog. The host says that in
-  the session's error, and `remohop doctor` says whether a token is
-  stored.
+- **Portal** (`internal/wayland/portal_linux.go`): CreateSession,
+  SelectDevices (keyboard and pointer, `persist_mode` 2, the stored
+  `restore_token`), SelectSources (one monitor, `cursor_mode` 2 where
+  offered), Start, then OpenPipeWireRemote. Each step that answers through
+  a Request subscribes to its `Response` signal first, at the path the
+  handle token gives. The portal refuses `persist_mode` in SelectSources of
+  a remote desktop session, so the token goes with the devices there, and
+  with the sources on a portal that has ScreenCast only. A response other
+  than 0 (the dialog cancelled) fails the start with that reason.
+  - The new `restore_token` (tokens are single use) replaces the old one
+    in `wayland-portal-token` in the host's config directory (mode 0600)
+    after each start. It is never logged. The first start needs someone at
+    the desktop to answer the dialog; discovery waits up to two minutes
+    and the session's error says so. `remohop doctor` says whether a token
+    is stored, without starting a session.
+  - The portal cannot list monitors before a session exists, and each new
+    session may show the dialog. So the host keeps one portal session:
+    discovery (a probe, a session start) starts it, the capture hub's runs
+    read its stream, and it is closed a minute after the last run. A run
+    the hub restarts takes the same session. Each run opens its own
+    PipeWire connection (OpenPipeWireRemote again), since a connection
+    serves one client; GStreamer gets it as descriptor 3
+    (`pipewiresrc fd=3 path=<node>`).
+  - Version 1 records the one monitor the user picks in the dialog. The
+    all-monitors view is reported as unsupported.
+  - The wlroots and Hyprland portals have ScreenCast only. There sessions
+    are view only, with "this compositor's portal offers no remote input".
+  - Typed text the layout lacks is pasted through the portal's Clipboard
+    interface where the portal offers it; elsewhere that fails with the
+    reason. The clipboard code is shared with Mutter's, which has the same
+    calls.
 
 The session bus is `$DBUS_SESSION_BUS_ADDRESS`, else
 `unix:path=/run/user/<uid>/bus`. A host started from ssh or a system unit
@@ -219,12 +245,18 @@ same on a Wayland session. It is unchanged.
 `REMOHOP_WAYLAND` = `off` | `mutter` | `portal` | `auto`.
 
 - **Phase 1, default `off`:** today's X11/XWayland behaviour. The warning
-  names the flag. `mutter` is opt-in for tests.
-- **Phase 2, default `auto`:** on a Wayland session (`XDG_SESSION_TYPE`,
-  `WAYLAND_DISPLAY`, or a socket in the runtime directory as
-  `screenshot.waylandSockets` finds), use Mutter when its ScreenCast name is
-  on the bus, else the portal. X11 is used when neither is available.
-- `remohop doctor` and the session's Stats say which backend runs.
+  names the flag. `mutter`, `portal` and `auto` are opt-in.
+- `auto`: on a Wayland session (`XDG_SESSION_TYPE`, `WAYLAND_DISPLAY`, or
+  a `wayland-*` socket in the runtime directory), use Mutter when its
+  ScreenCast name is on the bus, else the portal when it can record a
+  monitor. X11 is used when neither is available.
+- **Phase 2, default `auto`:** once the checks below pass on real
+  desktops.
+- What works where: GNOME, capture and input through Mutter; KDE Plasma,
+  capture and input through the portal; sway, Hyprland and other wlroots
+  desktops, capture only (view only).
+- `remohop doctor` says which backend runs and whether a portal token is
+  stored. The session's Stats do not say it yet.
 
 ## Risks and what to check first
 
@@ -263,8 +295,13 @@ same on a Wayland session. It is unchanged.
   paste does. Input reaching programs is checked by hand on a real GNOME
   (risk 1).
 - The portal backend against a fake portal exported with godbus on a
-  private bus: the request/response handshake, `restore_token` storage, and
-  the dialog-cancelled error.
+  private bus (`waylandtest.FakePortal`): the request/response handshake
+  (with the Response sent before the call's reply), `restore_token`
+  storage and its return, the dialog-cancelled error, a portal without
+  RemoteDesktop (view only), the input calls and their arguments, and the
+  clipboard. Where PipeWire, WirePlumber and GStreamer's PipeWire plugin
+  are installed, a `videotestsrc ! pipewiresink` node is read through the
+  fake's PipeWire connection as the host reads a real portal's.
 - The desktop e2e tests (`desktop_linux_test.go`) get a Wayland variant on
   the same headless Mutter.
 - CI: a Linux job installs `mutter pipewire wireplumber
@@ -289,7 +326,9 @@ GStreamer runs as a separate process, as ffmpeg does.
    through the clipboard.
 4. The CI job.
 5. Risks 1 to 5 on real desktops; numbers back into this document.
-6. The portal backend.
+6. The portal backend, behind `REMOHOP_WAYLAND=portal` and `auto`
+   (done). By hand: KDE Plasma 6 (capture and input), sway (capture),
+   whether the restore token skips the dialog on each.
 7. Phase 2 (`auto` as default).
 
 No tag and no release until items 2 to 4 are merged and tested (the owner's

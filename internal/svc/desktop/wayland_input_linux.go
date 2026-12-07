@@ -11,40 +11,41 @@ import (
 	"github.com/readori/RemoHop/internal/wayland"
 )
 
-// Input on a Wayland desktop recorded through Mutter goes through the
-// remote desktop session that records the screen: Mutter takes pointer
-// positions in the recorded stream's pixels, so input needs that session.
-// The capture hub starts one per run; mutterLive keeps the running one for
-// each capture.
-var mutterLive = struct {
+// Input on a Wayland desktop goes through the session that records the
+// screen (Mutter's remote desktop session, or the portal's): the
+// compositor takes pointer positions in the recorded stream's coordinates,
+// so input needs that session. The capture hub starts one per run (or, for
+// the portal, takes the one it keeps); waylandLive keeps the running one
+// for each capture.
+var waylandLive = struct {
 	sync.Mutex
-	m map[string]*wayland.MutterSession
-}{m: map[string]*wayland.MutterSession{}}
+	m map[string]waylandSession
+}{m: map[string]waylandSession{}}
 
-func setLiveMutter(key string, s *wayland.MutterSession) {
-	mutterLive.Lock()
-	mutterLive.m[key] = s
-	mutterLive.Unlock()
+func setLiveWayland(key string, s waylandSession) {
+	waylandLive.Lock()
+	waylandLive.m[key] = s
+	waylandLive.Unlock()
 }
 
-// clearLiveMutter forgets s, unless a newer run has replaced it already.
-func clearLiveMutter(key string, s *wayland.MutterSession) {
-	mutterLive.Lock()
-	if mutterLive.m[key] == s {
-		delete(mutterLive.m, key)
+// clearLiveWayland forgets s, unless a newer run has replaced it already.
+func clearLiveWayland(key string, s waylandSession) {
+	waylandLive.Lock()
+	if waylandLive.m[key] == s {
+		delete(waylandLive.m, key)
 	}
-	mutterLive.Unlock()
+	waylandLive.Unlock()
 }
 
-func liveMutter(key string) *wayland.MutterSession {
-	mutterLive.Lock()
-	defer mutterLive.Unlock()
-	return mutterLive.m[key]
+func liveWayland(key string) waylandSession {
+	waylandLive.Lock()
+	defer waylandLive.Unlock()
+	return waylandLive.m[key]
 }
 
-// mutterSession is what the injector needs of a Mutter session (a fake in
-// unit tests).
-type mutterSession interface {
+// waylandSession is what the injector needs of a Mutter or portal session
+// (a fake in unit tests).
+type waylandSession interface {
 	Pointer(x, y float64) error
 	PointerBy(dx, dy float64) error
 	Button(code int32, down bool) error
@@ -55,11 +56,16 @@ type mutterSession interface {
 	Clipboard(ctx context.Context) (string, error)
 }
 
-// mutterInjector is the injector of a Wayland desktop recorded through
-// Mutter.
-type mutterInjector struct {
+var (
+	_ waylandSession = (*wayland.MutterSession)(nil)
+	_ waylandSession = (*wayland.PortalSession)(nil)
+)
+
+// waylandInjector is the injector of a Wayland desktop recorded through
+// Mutter or the portal.
+type waylandInjector struct {
 	// session finds the session of the running capture.
-	session func() (mutterSession, error)
+	session func() (waylandSession, error)
 
 	mu      sync.Mutex
 	spec    captureSpec
@@ -69,13 +75,13 @@ type mutterInjector struct {
 	buttons map[int32]bool
 }
 
-func newMutterInjector(spec captureSpec) *mutterInjector {
-	m := &mutterInjector{spec: spec, keys: map[uint32]bool{}, buttons: map[int32]bool{}}
-	m.session = func() (mutterSession, error) {
+func newWaylandInjector(spec captureSpec) *waylandInjector {
+	m := &waylandInjector{spec: spec, keys: map[uint32]bool{}, buttons: map[int32]bool{}}
+	m.session = func() (waylandSession, error) {
 		m.mu.Lock()
 		key := m.spec.wayland
 		m.mu.Unlock()
-		if s := liveMutter(key); s != nil {
+		if s := liveWayland(key); s != nil {
 			return s, nil
 		}
 		return nil, errors.New("the screen is not being recorded, so input has no remote desktop session to go through")
@@ -107,7 +113,7 @@ func domButtonToEvdev(b int) (int32, bool) {
 }
 
 // point is nx, ny (fractions of the picture) in the stream's pixels.
-func (m *mutterInjector) point(nx, ny float64) (float64, float64, error) {
+func (m *waylandInjector) point(nx, ny float64) (float64, float64, error) {
 	m.mu.Lock()
 	w, h := m.spec.width, m.spec.height
 	m.mu.Unlock()
@@ -117,7 +123,7 @@ func (m *mutterInjector) point(nx, ny float64) (float64, float64, error) {
 	return float64(int(clamp01(nx)*float64(w-1) + 0.5)), float64(int(clamp01(ny)*float64(h-1) + 0.5)), nil
 }
 
-func (m *mutterInjector) moveTo(s mutterSession, nx, ny float64) error {
+func (m *waylandInjector) moveTo(s waylandSession, nx, ny float64) error {
 	x, y, err := m.point(nx, ny)
 	if err != nil {
 		return err
@@ -125,7 +131,7 @@ func (m *mutterInjector) moveTo(s mutterSession, nx, ny float64) error {
 	return s.Pointer(x, y)
 }
 
-func (m *mutterInjector) inject(ev InputEvent) error {
+func (m *waylandInjector) inject(ev InputEvent) error {
 	s, err := m.session()
 	if err != nil {
 		return err
@@ -182,7 +188,7 @@ func (m *mutterInjector) inject(ev InputEvent) error {
 	return fmt.Errorf("unknown input event %q", ev.Kind)
 }
 
-func (m *mutterInjector) key(s mutterSession, code uint32, down bool) error {
+func (m *waylandInjector) key(s waylandSession, code uint32, down bool) error {
 	if err := s.Key(code, down); err != nil {
 		return err
 	}
@@ -197,7 +203,7 @@ func (m *mutterInjector) key(s mutterSession, code uint32, down bool) error {
 }
 
 // releaseAll releases the keys and buttons this injector holds down.
-func (m *mutterInjector) releaseAll(s mutterSession) error {
+func (m *waylandInjector) releaseAll(s waylandSession) error {
 	m.mu.Lock()
 	keys, buttons := m.keys, m.buttons
 	m.keys, m.buttons = map[uint32]bool{}, map[int32]bool{}
@@ -227,7 +233,7 @@ func typable(r rune) bool {
 // password never goes through the clipboard when it need not), and runs of
 // other characters by pasting them with Ctrl+V. Control characters are
 // skipped, as on X11.
-func (m *mutterInjector) typeText(text string, stop func() bool) error {
+func (m *waylandInjector) typeText(text string, stop func() bool) error {
 	s, err := m.session()
 	if err != nil {
 		return err
@@ -287,7 +293,7 @@ var pasteWait = time.Second
 // pasteWait) the clipboard gets back the text it had. Putting it back right
 // after Ctrl+V would race the paste. Terminals paste with Ctrl+Shift+V, so
 // such text may not arrive in a terminal.
-func pasteText(s mutterSession, text string) error {
+func pasteText(s waylandSession, text string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	old, oldErr := s.Clipboard(ctx)
@@ -316,13 +322,13 @@ func pasteText(s mutterSession, text string) error {
 	return nil
 }
 
-func (m *mutterInjector) retarget(spec captureSpec) {
+func (m *waylandInjector) retarget(spec captureSpec) {
 	m.mu.Lock()
 	m.spec = spec
 	m.mu.Unlock()
 }
 
-func (m *mutterInjector) close() {
+func (m *waylandInjector) close() {
 	if s, err := m.session(); err == nil {
 		m.releaseAll(s)
 	}
