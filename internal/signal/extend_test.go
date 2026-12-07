@@ -275,6 +275,24 @@ func TestExtSourceLimit(t *testing.T) {
 	}
 }
 
+// The server refuses a request over the limit before it reads the body, and
+// stops reading. The client still gets the refusal, with its RetryAfter,
+// not "stream canceled", however much of the body it had left to send.
+func TestExtRefusedBeforeBody(t *testing.T) {
+	addr := startExt(t, ExtLimits{Burst: 1, RefillPerSecond: 1})
+	ctx := tctx(t)
+	a := dialFrom(t, "127.0.0.1:0", addr)
+	if _, err := a.Ext(ctx, "x-test-echo", nil, 1); err != nil {
+		t.Fatal(err)
+	}
+	// More than the stream's flow-control window, so the client is still
+	// sending when the server stops reading.
+	_, err := a.Ext(ctx, "x-test-echo", nil, strings.Repeat("x", 900<<10))
+	if CodeOf(err) != CodeRateLimited {
+		t.Fatalf("refused before the body: %v", err)
+	}
+}
+
 func TestExtConcurrencyLimit(t *testing.T) {
 	addr := startExt(t, ExtLimits{Burst: 100, MaxConcurrent: 2})
 	entered, release := resetBlock()
