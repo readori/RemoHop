@@ -4,7 +4,10 @@
 // compositor offers both itself, and hands the picture over as a PipeWire
 // stream. See docs/design/wayland-host.md.
 //
-// Only Linux has an implementation. The first one is GNOME's: Mutter's
+// Only Linux has an implementation, with two backends. GNOME's: Mutter's
 // org.gnome.Mutter.ScreenCast and org.gnome.Mutter.RemoteDesktop, which is
-// what GNOME's own portal backend and gnome-remote-desktop use.
+// what GNOME's own portal backend and gnome-remote-desktop use. And the
+// desktop portal's (org.freedesktop.portal.ScreenCast and
+// .RemoteDesktop), which KDE Plasma, sway and Hyprland offer, and which
+// asks the user in a dialog.
 package wayland
