@@ -411,6 +411,31 @@ func (s *Session) Privacy(ctx context.Context, on bool) error {
 	return s.hostControl(ctx, Control{Type: ctlPrivacy, On: true})
 }
 
+// Annotate draws on the host's screen (see Annotation): a piece of a
+// stroke, or clearing or undoing what this session drew. The pieces of a
+// stroke go in order without waiting; its last piece (Final), clear and
+// undo wait for the host's answer, which says whether the stroke was
+// taken. Only to a host whose Hello sets Annotate.
+func (s *Session) Annotate(ctx context.Context, a Annotation) error {
+	if s.ViewOnly() {
+		return ErrViewOnly
+	}
+	if h := s.Hello(); !h.Annotate {
+		if why := h.Unsupported[ControlAnnotate]; why != "" {
+			return errors.New("desktop: drawing on the screen: " + why)
+		}
+		return errors.New("desktop: the host does not offer drawing on its screen")
+	}
+	if err := a.check(); err != nil {
+		return fmt.Errorf("desktop: %w", err)
+	}
+	c := Control{Type: ctlAnnotate, Ann: &a}
+	if a.Op == AnnotStroke && !a.Final {
+		return s.send(c)
+	}
+	return s.call(ctx, c)
+}
+
 func (s *Session) hostControl(ctx context.Context, c Control) error {
 	if s.ViewOnly() {
 		return ErrViewOnly
@@ -672,7 +697,7 @@ func sanitizeReasons(m map[string]string) map[string]string {
 		return nil
 	}
 	out := map[string]string{}
-	for _, k := range []string{ControlType, ControlLock, ControlBlockInput, ControlBlackout, ControlPrivacy, ControlCtrlAltDel, ControlAllMonitors} {
+	for _, k := range []string{ControlType, ControlLock, ControlBlockInput, ControlBlackout, ControlPrivacy, ControlCtrlAltDel, ControlAllMonitors, ControlAnnotate} {
 		if v, ok := m[k]; ok {
 			if v = sanitize(v, 300); v == "" {
 				v = "not supported"

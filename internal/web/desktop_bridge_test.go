@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -86,6 +87,20 @@ func (f *fakeDesktop) serve(ctx context.Context, c *peer.Conn, s peer.Stream, re
 		case "privacy":
 			f.ctl <- ctl
 			b, _ := json.Marshal(desktop.Reply{ID: ctl.ID, Type: ctl.Type})
+			if err := wire.WriteFrame(s, 'R', b); err != nil {
+				return err
+			}
+		case "annotate":
+			f.ctl <- ctl
+			if ctl.ID == 0 {
+				continue
+			}
+			// Stroke 7 is one too many.
+			r := desktop.Reply{ID: ctl.ID, Type: ctl.Type}
+			if ctl.Ann != nil && ctl.Ann.ID == 7 {
+				r.Error = "annotate: at most 200 strokes can be drawn at once"
+			}
+			b, _ := json.Marshal(r)
 			if err := wire.WriteFrame(s, 'R', b); err != nil {
 				return err
 			}
@@ -249,6 +264,76 @@ func TestDesktopBridgePrivacy(t *testing.T) {
 	readControl(t, ws2, "hello")
 	sendTerm(t, ws2, map[string]any{"type": "privacy", "on": true})
 	if m := readControl(t, ws2, "privacy"); m["error"] == nil || !strings.Contains(m["error"].(string), "privacy") {
+		t.Fatalf("older host: %v", m)
+	}
+	select {
+	case c := <-old.ctl:
+		t.Fatalf("an older host was sent %+v", c)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// Drawing on the host's screen: the pieces of a stroke reach the host in
+// order, only the last waiting for an answer; a refusal comes back to the
+// page with the stroke's id, and so does a drawing the gateway's session
+// finds wrong or a host that does not offer it, which get nothing.
+func TestDesktopBridgeAnnotate(t *testing.T) {
+	f, reg := newFakeDesktop(t, desktop.Hello{Input: true, Annotate: true})
+	r := newRigServing(t, peertest.Options{}, reg)
+	ws := openDesk(t, r)
+	if m := readControl(t, ws, "hello"); m["annotate"] != true {
+		t.Fatalf("hello %v", m)
+	}
+	piece := func(id int, final bool, pts ...[2]float64) map[string]any {
+		return map[string]any{"type": "annotate", "ann": map[string]any{"op": "stroke", "id": id, "tool": "arrow", "color": "#00ff00", "width": 6, "pts": pts, "final": final}}
+	}
+	sendTerm(t, ws, piece(1, false, [2]float64{0.1, 0.2}, [2]float64{0.3, 0.4}))
+	sendTerm(t, ws, piece(1, false, [2]float64{0.5, 0.6}))
+	sendTerm(t, ws, piece(1, true))
+	sendTerm(t, ws, map[string]any{"type": "annotate", "ann": map[string]any{"op": "undo"}})
+	for i, want := range []string{"stroke 1 [[0.1 0.2] [0.3 0.4]] false", "stroke 1 [[0.5 0.6]] false", "stroke 1 [] true", "undo 0 [] false"} {
+		c := <-f.ctl
+		if c.Type != "annotate" || c.Ann == nil {
+			t.Fatalf("host got %+v", c)
+		}
+		a := c.Ann
+		got := fmt.Sprintf("%s %d %v %v", a.Op, a.ID, a.Pts, a.Final)
+		if a.Pts == nil {
+			got = fmt.Sprintf("%s %d [] %v", a.Op, a.ID, a.Final)
+		}
+		if got != want {
+			t.Errorf("control %d: %s, want %s", i, got, want)
+		}
+		if answered := c.ID != 0; answered != (a.Final || a.Op != "stroke") {
+			t.Errorf("control %d (%s) answered: %v", i, got, answered)
+		}
+		if a.Op == "stroke" && (a.Tool != "arrow" || a.Color != "#00ff00" || a.Width != 6) {
+			t.Errorf("control %d: %+v", i, a)
+		}
+	}
+	sendTerm(t, ws, piece(7, true, [2]float64{0.5, 0.5}))
+	<-f.ctl
+	if m := readControl(t, ws, "annotate"); m["id"] != float64(7) || !strings.Contains(fmt.Sprint(m["error"]), "200 strokes") {
+		t.Fatalf("refusal %v", m)
+	}
+	// Wrong in the gateway's session: not sent.
+	bad := piece(8, true, [2]float64{0.5, 1.5})
+	sendTerm(t, ws, bad)
+	if m := readControl(t, ws, "annotate"); m["id"] != float64(8) || m["error"] == nil {
+		t.Fatalf("a point off the screen: %v", m)
+	}
+	select {
+	case c := <-f.ctl:
+		t.Fatalf("the host was sent %+v", c)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	old, reg2 := newFakeDesktop(t, desktop.Hello{Input: true})
+	r2 := newRigServing(t, peertest.Options{}, reg2)
+	ws2 := openDesk(t, r2)
+	readControl(t, ws2, "hello")
+	sendTerm(t, ws2, piece(1, true, [2]float64{0.5, 0.5}))
+	if m := readControl(t, ws2, "annotate"); m["error"] == nil || !strings.Contains(m["error"].(string), "drawing") {
 		t.Fatalf("older host: %v", m)
 	}
 	select {

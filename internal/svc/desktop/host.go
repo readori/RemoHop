@@ -513,6 +513,9 @@ type hostSession struct {
 	// released its privacy cover: a "privacy" control that readControl
 	// still delivers after that must not put it up again.
 	privacyEnded bool
+	// annotEnded is the same for the session's drawing (annotate.go): a
+	// late "annotate" control must not draw again.
+	annotEnded bool
 	// privacyWatching says privacyWatch runs (under injMu); heard is
 	// when the last message from the client arrived (Unix nanoseconds),
 	// which the watchdog reads; privacyLost tells run that the watchdog
@@ -908,6 +911,8 @@ func (h *hostSession) setHostInput(allowed bool) {
 		// Privacy mode needs control of the host: without input it
 		// ends, and the Hello that announces the change says so.
 		privacy.release(h)
+		// So does the drawing: the viewer could not undo it now.
+		annot.release(h)
 	}
 	h.injMu.Unlock()
 	if changed {
@@ -1356,6 +1361,7 @@ func (h *hostSession) setSpec(spec captureSpec) {
 	}
 	h.spec = spec
 	h.cursorAt.Store(&image.Point{spec.x, spec.y})
+	annot.setArea(h, specArea(spec))
 	h.injMu.Lock()
 	h.ctlSpec = spec
 	if h.inj != nil {
@@ -1558,9 +1564,12 @@ func (h *hostSession) run() error {
 			h.inj.close()
 			h.inj = nil
 		}
-		// However the session ends, a cover it put up comes down.
+		// However the session ends, a cover it put up comes down,
+		// and what it drew goes.
 		h.privacyEnded = true
 		privacy.release(h)
+		h.annotEnded = true
+		annot.release(h)
 		h.injMu.Unlock()
 	}()
 	if err := h.startEncoder(); err != nil {
@@ -2001,6 +2010,7 @@ func (h *hostSession) sendHello() bool {
 		CaptureMode:     h.captureMode(),
 		Privacy:         unsupported[ControlPrivacy] == "",
 		PrivacyOn:       privacy.holds(h),
+		Annotate:        unsupported[ControlAnnotate] == "",
 	}
 	if why := h.privacyWhy.Swap(nil); why != nil {
 		hello.PrivacyEnded = *why
@@ -2961,7 +2971,8 @@ func (h *hostSession) readControl() {
 				}
 			}
 			h.injMu.Unlock()
-		case c.Type == ctlType || c.Type == ctlLock || c.Type == ctlBlockInput || c.Type == ctlBlackout || c.Type == ctlPrivacy:
+		case c.Type == ctlType || c.Type == ctlLock || c.Type == ctlBlockInput || c.Type == ctlBlackout || c.Type == ctlPrivacy ||
+			c.Type == ctlAnnotate:
 			h.ctlBusy.Store(true)
 			err := h.hostControl(c)
 			h.heard.Store(time.Now().UnixNano())
@@ -3099,6 +3110,9 @@ func (h *hostSession) hostControl(c Control) error {
 		// to the session's input meanwhile.
 		return privacy.set(h, false, nil)
 	}
+	if c.Type == ctlAnnotate {
+		return h.annotate(c.Ann)
+	}
 	h.injMu.Lock()
 	reason := unsupportedControls(h.inErr)[c.Type]
 	if reason == "" && c.Type == ctlPrivacy {
@@ -3156,6 +3170,31 @@ func (h *hostSession) hostControl(c Control) error {
 	return fmt.Errorf("unknown control %q", c.Type)
 }
 
+// annotate runs an "annotate" control: drawing on the host's screen
+// (annotate.go). Like the other host controls it needs the session to
+// have input.
+func (h *hostSession) annotate(ann *Annotation) error {
+	if ann == nil {
+		return errors.New("annotate: nothing to draw")
+	}
+	a := *ann
+	if err := a.check(); err != nil {
+		return err
+	}
+	// Under injMu, so that neither the owner switching input off nor
+	// the session's teardown can slip between this check and the
+	// stroke: both clear the session's drawing under the lock.
+	h.injMu.Lock()
+	defer h.injMu.Unlock()
+	if reason := unsupportedControls(h.inErr)[ControlAnnotate]; reason != "" {
+		return errors.New(reason)
+	}
+	if h.annotEnded {
+		return errors.New("the session has ended")
+	}
+	return annot.apply(h, specArea(h.ctlSpec), h.ctlSpec, a)
+}
+
 // unsupportedControls lists the controls this host cannot offer to a
 // session, with the reason: those the platform lacks (platformUnsupported)
 // and, when the session has no input (inputErr says why), all the others.
@@ -3170,8 +3209,11 @@ func unsupportedControls(inputErr string) map[string]string {
 	if why := privacyUnsupported(); why != "" {
 		out[ControlPrivacy] = why
 	}
+	if why := annotUnsupported(); why != "" {
+		out[ControlAnnotate] = why
+	}
 	if inputErr != "" {
-		for _, k := range []string{ControlType, ControlLock, ControlCtrlAltDel, ControlBlockInput, ControlBlackout, ControlPrivacy} {
+		for _, k := range []string{ControlType, ControlLock, ControlCtrlAltDel, ControlBlockInput, ControlBlackout, ControlPrivacy, ControlAnnotate} {
 			if out[k] == "" {
 				out[k] = "input is off for this session: " + inputErr
 			}

@@ -28,3 +28,20 @@ func EnableRandR(c *xgb.Conn) error {
 	c.ExtLock.Unlock()
 	return nil
 }
+
+// EnableShape enables SHAPE requests on c, for the same reason as
+// EnableRandR: shape.Init would also write xgb's process-wide event and
+// error tables without a lock.
+func EnableShape(c *xgb.Conn) error {
+	rep, err := xproto.QueryExtension(c, 5, "SHAPE").Reply()
+	if err != nil {
+		return err
+	}
+	if !rep.Present {
+		return errors.New("no SHAPE extension")
+	}
+	c.ExtLock.Lock()
+	c.Extensions["SHAPE"] = rep.MajorOpcode
+	c.ExtLock.Unlock()
+	return nil
+}
