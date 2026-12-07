@@ -26,8 +26,10 @@ import (
 // the same session, without a dialog.
 //
 // This version records the one monitor the user picks in the dialog; the
-// all-monitors view is not offered. On a portal without RemoteDesktop
-// (wlroots, Hyprland) sessions are view only.
+// all-monitors view is not offered. A portal without RemoteDesktop
+// (wlroots, Hyprland) takes no input; there input goes through the
+// compositor's virtual pointer and keyboard where it offers them
+// (wayland_wlr_linux.go), and sessions are view only where it does not.
 
 // portalKey is the producer key, and captureSpec.wayland, of the portal
 // capture.
@@ -305,7 +307,11 @@ func checkPortal() (found, warning string, ok bool, err error) {
 		found = fmt.Sprintf("%dx%d through the desktop portal (Wayland)", st.Width, st.Height)
 	}
 	if !p.Input() {
-		warning = wayland.ErrNoRemoteInput.Error() + ": sessions are view only"
+		if err := wlrInputError(); err != nil {
+			warning = err.Error() + ": sessions are view only"
+		} else {
+			found += "; input through the compositor's virtual pointer and keyboard"
+		}
 	}
 	return found, warning, true, nil
 }

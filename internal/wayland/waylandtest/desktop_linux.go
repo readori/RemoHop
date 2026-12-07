@@ -1,7 +1,9 @@
 // Package waylandtest starts a private headless GNOME desktop for tests: a
 // session bus, PipeWire, WirePlumber and Mutter with one virtual monitor.
-// It also has a fake desktop portal (FakePortal) for a private bus. It is
-// used by the tests of internal/wayland and of the desktop service.
+// It also has a fake desktop portal (FakePortal) for a private bus, and a
+// headless sway (StartSway) with a test window that records its input
+// (OpenWindow). It is used by the tests of internal/wayland and of the
+// desktop service.
 package waylandtest
 
 import (

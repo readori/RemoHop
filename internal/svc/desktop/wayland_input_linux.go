@@ -59,13 +59,25 @@ type waylandSession interface {
 var (
 	_ waylandSession = (*wayland.MutterSession)(nil)
 	_ waylandSession = (*wayland.PortalSession)(nil)
+	_ waylandSession = (*wayland.WlrInput)(nil)
+	_ keysymTyper    = (*wayland.WlrInput)(nil)
 )
+
+// keysymTyper is a session that types any keysym itself (the wlroots
+// virtual keyboard), so typed text never goes through the clipboard.
+type keysymTyper interface {
+	TypeKeysyms(syms []uint32, stop func() bool) error
+}
 
 // waylandInjector is the injector of a Wayland desktop recorded through
 // Mutter or the portal.
 type waylandInjector struct {
 	// session finds the session of the running capture.
 	session func() (waylandSession, error)
+	// wlr, when not nil, is the session: the compositor's virtual pointer
+	// and keyboard, for a portal without remote input
+	// (wayland_wlr_linux.go). The injector closes it.
+	wlr *wayland.WlrInput
 
 	mu      sync.Mutex
 	spec    captureSpec
@@ -242,6 +254,9 @@ func (m *waylandInjector) typeText(text string, stop func() bool) error {
 	if err := m.releaseAll(s); err != nil {
 		return err
 	}
+	if t, ok := s.(keysymTyper); ok {
+		return typeKeysyms(t, text, stop)
+	}
 	var skipped int
 	var run []rune
 	flush := func() error {
@@ -276,6 +291,29 @@ func (m *waylandInjector) typeText(text string, stop func() bool) error {
 		run = append(run, r)
 	}
 	if err := flush(); err != nil {
+		return err
+	}
+	if skipped > 0 {
+		return fmt.Errorf("%d character(s) cannot be typed (control characters) and were skipped", skipped)
+	}
+	return nil
+}
+
+// typeKeysyms types text through a session that types any keysym itself:
+// every character key by key, none pasted. Control characters are
+// skipped, as on X11.
+func typeKeysyms(t keysymTyper, text string, stop func() bool) error {
+	var syms []uint32
+	var skipped int
+	for _, r := range text {
+		sym, ok := inject.RuneKeysym(r)
+		if !ok {
+			skipped++
+			continue
+		}
+		syms = append(syms, uint32(sym))
+	}
+	if err := t.TypeKeysyms(syms, stop); err != nil {
 		return err
 	}
 	if skipped > 0 {
@@ -326,10 +364,16 @@ func (m *waylandInjector) retarget(spec captureSpec) {
 	m.mu.Lock()
 	m.spec = spec
 	m.mu.Unlock()
+	if m.wlr != nil {
+		m.wlr.Target(specStream(spec))
+	}
 }
 
 func (m *waylandInjector) close() {
 	if s, err := m.session(); err == nil {
 		m.releaseAll(s)
+	}
+	if m.wlr != nil {
+		m.wlr.Close()
 	}
 }
