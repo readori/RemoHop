@@ -433,6 +433,28 @@ try {
   await p.eval(`document.getElementById('tab-settings').click()`);
   check(await p.waitFor(`!document.getElementById('v-settings').hidden && document.querySelector('input[name=srv][value=custom]').checked`), 'Settings show the server choice');
   await p.shot('settings');
+  // A section another package adds (desktop.RegisterSection): in the
+  // index and the body; its action asks for its fields, shows a failure in
+  // the dialog, runs, and the section shows its new state and message.
+  {
+    const sec = '#sg-x-test-team + .group';
+    const btn = label => `[...document.querySelectorAll('${sec} button')].find(b => b.textContent === '${label}')`;
+    const dlgBtn = v => `[...document.querySelectorAll('dialog[open] button')].find(b => b.value === '${v}')`;
+    check(await p.waitFor(`!!document.querySelector('#set-index [data-ext=test-team]') && !!document.querySelector('${sec}')`), 'an added section shows in Settings and its index');
+    await p.eval(`${btn('Join a team')}.click()`);
+    check(await p.waitFor(`!!document.querySelector('dialog[open] input[name=code]') && document.querySelector('dialog[open] input[name=list]').checked && document.querySelector('dialog[open] .help').textContent === "Under the team's name."`), 'its action asks for the fields, with their defaults and help');
+    await p.eval(`${dlgBtn('ok')}.click()`);
+    check(await p.waitFor(`(document.querySelector('dialog[open] .err') || {}).textContent.includes('give the invitation')`), 'a failure shows in the dialog');
+    await p.eval(`document.querySelector('dialog[open] input[name=code]').value = 'ACME-1'; document.querySelector('dialog[open] input[name=list]').checked = false; ${dlgBtn('ok')}.click()`);
+    check(await p.waitFor(`!document.querySelector('dialog[open]') && (document.querySelector('${sec} .val') || {}).textContent === 'ACME-1 list=false'`), 'the action runs with the values, and the section shows its new state');
+    check(await p.eval(`document.querySelector('${sec} .sec-msg').textContent === 'Joined.'`), 'with its message');
+    await p.eval(`document.querySelector('#sg-x-test-team').scrollIntoView()`);
+    await p.shot('settings-section');
+    await p.eval(`${btn('Leave')}.click()`);
+    check(await p.waitFor(`!!document.querySelector('dialog[open]')`), 'a dangerous action asks first');
+    await p.eval(`${dlgBtn('ok')}.click()`);
+    check(await p.waitFor(`!!(${btn('Join a team')})`), 'and runs when confirmed');
+  }
   // Export saves the report at once; with unattended access on, a dialog
   // first offers the service's log too. (The page's call is caught here:
   // no file is written.)
