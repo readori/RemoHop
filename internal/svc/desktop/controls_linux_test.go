@@ -122,7 +122,7 @@ func TestControlsNeedInputXvfb(t *testing.T) {
 	}
 	defer sess.Close()
 	h := sess.Hello()
-	for _, k := range []string{ControlType, ControlLock, ControlCtrlAltDel, ControlBlockInput, ControlBlackout} {
+	for _, k := range []string{ControlType, ControlLock, ControlCtrlAltDel, ControlBlockInput, ControlBlackout, ControlAnnotate} {
 		if h.Unsupported[k] == "" {
 			t.Errorf("hello does not mark %s unavailable: %v", k, h.Unsupported)
 		}

@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image/color"
 	"math"
 	"slices"
 	"strconv"
@@ -33,7 +34,8 @@ import (
 //	client -> host: wire JSON messages (Control)
 //	  ack, keyframe, behind, config, ping, cursor, decode_error, roi,
 //	  input events, and the host controls type, lock, block_input,
-//	  blackout and privacy (only to a host whose Hello sets Privacy)
+//	  blackout, privacy (only to a host whose Hello sets Privacy) and
+//	  annotate (only to a host whose Hello sets Annotate)
 //
 // A request with Probe set is answered with one 'I' frame (JSON HostInfo)
 // and nothing is captured.
@@ -382,6 +384,8 @@ const (
 	ControlPrivacy = "privacy"
 	// ControlAllMonitors is the all-monitors view (DisplayAll).
 	ControlAllMonitors = "all_monitors"
+	// ControlAnnotate is drawing on the host's screen (annotate.go).
+	ControlAnnotate = "annotate"
 )
 
 // HostInfo is the answer to a probe: what a session on this host would
@@ -490,6 +494,10 @@ type Hello struct {
 	// PrivacyEndedSecure or PrivacyEndedQuiet (others may come; show a
 	// general message for those).
 	PrivacyEnded string `json:"privacy_ended,omitempty"`
+	// Annotate says the host takes the "annotate" control on this
+	// session: the viewer can draw on the host's screen (annotate.go). It
+	// is false whenever Unsupported names it; older hosts never set it.
+	Annotate bool `json:"annotate,omitempty"`
 	// Region, when set, is the part of the screen the frames after this
 	// Hello show, in host screen pixels: that part scaled to Width x
 	// Height. nil means the whole screen.
@@ -684,8 +692,9 @@ type Control struct {
 	H float64 `json:"h,omitempty"`
 
 	// host controls
-	Text string `json:"text,omitempty"` // type
-	On   bool   `json:"on,omitempty"`   // block_input, blackout, privacy
+	Text string      `json:"text,omitempty"` // type
+	On   bool        `json:"on,omitempty"`   // block_input, blackout, privacy
+	Ann  *Annotation `json:"ann,omitempty"`  // annotate
 
 	// input; see InputEvent
 	X      float64 `json:"x,omitempty"`
@@ -729,10 +738,124 @@ const (
 	ctlBlockInput = ControlBlockInput
 	ctlBlackout   = ControlBlackout
 	ctlPrivacy    = ControlPrivacy
+	ctlAnnotate   = ControlAnnotate
 )
 
 // maxTypeText bounds the text of one "type" control, in bytes.
 const maxTypeText = 16 << 10
+
+// Annotation is one "annotate" control: a piece of a stroke drawn on the
+// host's screen, or clearing or undoing the session's own strokes (see
+// annotate.go).
+type Annotation struct {
+	// Op is AnnotStroke, AnnotClear or AnnotUndo.
+	Op string `json:"op"`
+	// ID names the stroke (not zero): the client picks it, unique within
+	// its session, and every piece of one stroke carries it.
+	ID uint32 `json:"id,omitempty"`
+	// Tool is AnnotPen, AnnotArrow or AnnotHighlight, Color is "#rrggbb"
+	// and Width the line's width in host screen pixels (brought into
+	// 1..annotMaxWidth). The stroke's first piece sets them.
+	Tool  string  `json:"tool,omitempty"`
+	Color string  `json:"color,omitempty"`
+	Width float64 `json:"width,omitempty"`
+	// Pts are the points this piece adds, as fractions (0..1) of the
+	// whole captured area from its top-left, like InputEvent's X and Y;
+	// at most AnnotMaxChunk of them.
+	Pts [][2]float64 `json:"pts,omitempty"`
+	// Final says the stroke is complete: nothing more is added to it.
+	Final bool `json:"final,omitempty"`
+}
+
+// Annotation ops and tools.
+const (
+	AnnotStroke = "stroke"
+	AnnotClear  = "clear"
+	AnnotUndo   = "undo"
+
+	AnnotPen       = "pen"
+	AnnotArrow     = "arrow"
+	AnnotHighlight = "highlight"
+)
+
+// AnnotMaxChunk bounds the points of one piece of a stroke.
+const AnnotMaxChunk = 256
+
+// annotMaxWidth bounds a stroke's width, in host screen pixels.
+const annotMaxWidth = 64
+
+// check validates an annotation from the network and brings its width
+// into range.
+func (a *Annotation) check() error {
+	switch a.Op {
+	case AnnotStroke:
+	case AnnotClear, AnnotUndo:
+		if len(a.Pts) > 0 {
+			return fmt.Errorf("annotate: %s carries no points", a.Op)
+		}
+		return nil
+	default:
+		return fmt.Errorf("annotate: unknown op %q (want stroke, clear or undo)", a.Op)
+	}
+	if a.ID == 0 {
+		return errors.New("annotate: a stroke needs an id")
+	}
+	switch a.Tool {
+	case AnnotPen, AnnotArrow, AnnotHighlight:
+	default:
+		return fmt.Errorf("annotate: unknown tool %q (want pen, arrow or highlight)", a.Tool)
+	}
+	if _, err := parseAnnotColor(a.Color); err != nil {
+		return err
+	}
+	if math.IsNaN(a.Width) || math.IsInf(a.Width, 0) {
+		return errors.New("annotate: the width is not a number")
+	}
+	a.Width = min(max(a.Width, 1), annotMaxWidth)
+	if len(a.Pts) > AnnotMaxChunk {
+		return fmt.Errorf("annotate: %d points in one piece (at most %d)", len(a.Pts), AnnotMaxChunk)
+	}
+	if len(a.Pts) == 0 && !a.Final {
+		return errors.New("annotate: a piece of a stroke without points")
+	}
+	for _, p := range a.Pts {
+		// NaN fails both comparisons.
+		if !(p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1) {
+			return errors.New("annotate: a point outside the screen (want fractions 0..1)")
+		}
+	}
+	return nil
+}
+
+// parseAnnotColor reads "#rrggbb", nothing else.
+func parseAnnotColor(s string) (color.RGBA, error) {
+	bad := fmt.Errorf("annotate: colour %q is not #rrggbb", s)
+	if len(s) != 7 || s[0] != '#' {
+		return color.RGBA{}, bad
+	}
+	var v [3]uint8
+	for i := range v {
+		hi, ok1 := hexDigit(s[1+2*i])
+		lo, ok2 := hexDigit(s[2+2*i])
+		if !ok1 || !ok2 {
+			return color.RGBA{}, bad
+		}
+		v[i] = hi<<4 | lo
+	}
+	return color.RGBA{v[0], v[1], v[2], 255}, nil
+}
+
+func hexDigit(c byte) (uint8, bool) {
+	switch {
+	case c >= '0' && c <= '9':
+		return c - '0', true
+	case c >= 'a' && c <= 'f':
+		return c - 'a' + 10, true
+	case c >= 'A' && c <= 'F':
+		return c - 'A' + 10, true
+	}
+	return 0, false
+}
 
 // Input event kinds (InputEvent.Kind and Control.Type).
 const (

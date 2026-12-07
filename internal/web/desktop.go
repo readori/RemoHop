@@ -64,7 +64,10 @@ import (
 //	    {"type":"transport","transport","error"}; privacy{on}: privacy mode
 //	    (docs/design/privacy-mode.md; only to a host whose hello sets
 //	    privacy), answered with {"type":"privacy","on","error"}, where on is
-//	    the state asked for when there is no error; host_files{on}: tell the
+//	    the state asked for when there is no error; annotate{ann}: draw on
+//	    the host's screen (desktop.Annotation; only to a host whose hello
+//	    sets annotate), answered only when it fails, with
+//	    {"type":"annotate","op","id","error"}; host_files{on}: tell the
 //	    page about files copied on the host while on, answered with
 //	    {"type":"host_files","files":[{name,path,size,dir}]} at each change
 //	    or {"type":"host_files","error","code"} once (see clipfiles.go)
@@ -109,6 +112,8 @@ type deskCtl struct {
 	Capture   string  `json:"capture"`
 	W         float64 `json:"w"`
 	H         float64 `json:"h"`
+	// Ann is an "annotate" message's drawing.
+	Ann *desktop.Annotation `json:"ann"`
 }
 
 type deskHello struct {
@@ -238,6 +243,26 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 
 	aud := newDeskAudio(ctx, conn, sess, c)
 	hostFiles := &hostFilesWatch{ctx: ctx, conn: conn, send: c.sendJSON}
+	// Drawing on the host's screen: the pieces of a stroke must reach
+	// the host in order, and its last piece waits for the host's answer,
+	// so they all go through one goroutine.
+	anns := make(chan desktop.Annotation, 64)
+	go func() {
+		for {
+			var a desktop.Annotation
+			select {
+			case a = <-anns:
+			case <-ctx.Done():
+				return
+			}
+			actx, acancel := context.WithTimeout(ctx, 15*time.Second)
+			err := sess.Annotate(actx, a)
+			acancel()
+			if err != nil {
+				c.sendJSON(map[string]any{"type": "annotate", "op": a.Op, "id": a.ID, "error": cli.Sanitize(err.Error())})
+			}
+		}
+	}()
 
 	go func() { // page -> host
 		for {
@@ -307,6 +332,15 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 					}
 					c.sendJSON(msg)
 				}()
+			case "annotate":
+				if m.Ann == nil || viewOnly.Load() {
+					continue
+				}
+				select {
+				case anns <- *m.Ann:
+				default:
+					c.sendJSON(map[string]any{"type": "annotate", "op": m.Ann.Op, "id": m.Ann.ID, "error": "too many drawing messages at once"})
+				}
 			case "display":
 				if m.Display != nil && *m.Display >= desktop.DisplayAll && *m.Display <= 64 {
 					sess.Configure(desktop.Config{Display: m.Display})
