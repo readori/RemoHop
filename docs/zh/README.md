@@ -20,7 +20,7 @@
 - [网状网络与 Tailscale](mesh-and-tailscale.md)
 - [串口与 USB 设备](serial-and-usb.md)
 - [剪贴板](clipboard.md)
-- [屏幕与远程桌面](remote-desktop.md)：截图、远程桌面、音频、多显示器、图形界面自动化。
+- [屏幕与远程桌面](remote-desktop.md)：截图、远程桌面、音频、多显示器、远程打印、图形界面自动化。
 - [浏览器客户端](web-gateway.md)：`remohop web`，以及通过 Cloudflare Tunnel 对外提供。
 - [账号](accounts.md)
 - [AI 代理](ai-agents.md)：MCP 服务器、Agent Skills、授权。

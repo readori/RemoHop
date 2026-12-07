@@ -111,6 +111,7 @@
         <select id="d-display" hidden></select>
         <button type="button" id="d-stats" aria-pressed="false" data-i18n="d.stats">Stats</button>
         <button type="button" id="d-hostfiles" hidden aria-expanded="false" aria-controls="d-hf" title="Files copied on the host: download them here" data-i18n-title="d.hf.tip"></button>
+        <button type="button" id="d-print" hidden aria-expanded="false" aria-controls="d-pr" title="Documents printed on the host’s RemoHop printer" data-i18n-title="d.pr.tip"></button>
         <button type="button" id="d-reconnect" hidden data-i18n="d.reconnect">Reconnect</button>
         <button type="button" id="d-chat" hidden aria-expanded="false" aria-controls="d-chatbox" aria-label="Chat" data-i18n-aria-label="d.chat" title="Chat with the person at the host" data-i18n-title="d.chat.tip"><span data-i18n="d.chat">Chat</span><span id="d-chatbadge" class="cbadge" aria-hidden="true" hidden></span></button>
       </div>
@@ -141,6 +142,11 @@
           <ul id="d-xferlist" class="uploads"></ul>
           <p id="d-xfermsg" class="hint" role="status" aria-live="polite"></p>
           <div id="d-xferact" class="xact"></div>
+        </div>
+        <div id="d-pr" class="xferbox hfbox prbox" role="region" aria-label="Printed on the host" data-i18n-aria-label="d.pr.title" hidden>
+          <div class="xhead"><strong data-i18n="d.pr.title">Printed on the host</strong><button type="button" id="d-prclose" class="xclose" aria-label="Close" data-i18n-aria-label="d.x.close" title="Close" data-i18n-title="d.x.close">×</button></div>
+          <ul id="d-prlist" class="hflist prlist"></ul>
+          <p id="d-prerr" class="err" role="alert"></p>
         </div>
         <div id="d-hf" class="xferbox hfbox" role="region" aria-label="Files copied on the host" data-i18n-aria-label="d.hf.title" hidden>
           <div class="xhead"><strong data-i18n="d.hf.title">Files copied on the host</strong><button type="button" id="d-hfclose" class="xclose" aria-label="Close" data-i18n-aria-label="d.x.close" title="Close" data-i18n-title="d.x.close">×</button></div>
@@ -274,6 +280,7 @@
 <script src="assets/xfer.js"></script>
 <script src="assets/desktop.js"></script>
 <script src="assets/chat.js"></script>
+<script src="assets/print.js"></script>
 <script src="assets/files.js"></script>
 </body>
 </html>

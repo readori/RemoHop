@@ -190,6 +190,20 @@ Windows 服务（无人值守访问）以 LocalSystem 身份运行，使用自�
 
 服务的副本不是从用户的副本复制来的，而是以管理员身份重新下载并校验。它的目录属于 Administrators，只有 SYSTEM 和 Administrators 能打开，和 `%ProgramData%\RemoHop` 的其余部分一样；那里如果已有别人创建的目录，或其中有链接，会先被移到一旁。服务本身也只在这一点仍然成立时才运行这份副本。如果下载被关闭（用户或系统环境中的 `REMOHOP_FFMPEG_DOWNLOAD=off`、用户的设置，或服务自己的设置：以管理员身份运行 `set REMOHOP_CONFIG_DIR=%ProgramData%\RemoHop & remohop config set ffmpeg-download off`），就不会为它安装。在 macOS 和 Linux 上，无人值守访问的服务以用户身份运行、使用用户的目录，因此用的就是用户的副本。
 
+## 远程打印
+
+被控端可以有一台名为 **RemoHop** 的打印机：在它上面打印的内容会从你用来连接的电脑上出来。在被控端上添加一次即可：
+
+```bash
+remohop host printer install
+```
+
+它是一台 CUPS 打印机（Linux 和 macOS），把文档以 PDF 交给同一台电脑上运行的被控端（`remohop host` 或 RemoHop 应用）。添加打印机需要管理打印机的权限：在大多数 Linux 系统上是 `lpadmin` 组的成员，在 macOS 上是管理员。没有这个权限时，`install` 会给出需要运行的 `sudo lpadmin` 命令。`remohop host printer status` 显示打印机是否已安装、有多少文档在等待；`remohop host printer remove` 删除打印机。
+
+文档会在被控端等待，直到有查看者取走它。在浏览器客户端的“桌面”标签页中，**已打印**按钮显示等待中的文档数，你正在查看时打印的文档会自动打开列表。**打开并打印**在新标签页中显示文档，用浏览器自带的查看器在你的打印机上打印；**保存**下载它；**移除**从被控端删除它。没有人取走的文档三天后删除；同时最多等待 20 个文档，每个最大 100 MB。
+
+打印属于 `file` 功能：被控端允许使用文件的每个查看者都能取走文档，授权（grant）不能。打印机只在 127.0.0.1 上监听，地址中有一段随机内容；同一台电脑的其他用户可以用 `lpstat -v` 看到这个地址，因此也能向它发送文档。暂不支持从 Windows 被控端打印。
+
 ## 图形界面自动化
 
 下面的命令操作远程的鼠标和键盘。坐标是所选显示器在原尺寸截图中的像素，左上角为 0,0：

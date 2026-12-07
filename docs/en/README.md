@@ -20,7 +20,7 @@ Every remote command has the form `remohop <ID> <command>`. The pages use `dev` 
 - [Mesh network and Tailscale](mesh-and-tailscale.md)
 - [Serial ports and USB devices](serial-and-usb.md)
 - [Clipboard](clipboard.md)
-- [Screen and remote desktop](remote-desktop.md): screenshots, remote desktop, audio, monitors, GUI automation.
+- [Screen and remote desktop](remote-desktop.md): screenshots, remote desktop, audio, monitors, remote printing, GUI automation.
 - [Browser client](web-gateway.md): `remohop web`, and exposing it through Cloudflare Tunnel.
 - [Accounts](accounts.md)
 - [AI agents](ai-agents.md): MCP server, Agent Skills, grants.

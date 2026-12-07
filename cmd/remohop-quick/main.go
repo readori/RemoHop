@@ -37,6 +37,7 @@ import (
 	_ "github.com/readori/RemoHop/internal/svc/forward"
 	_ "github.com/readori/RemoHop/internal/svc/fs"
 	_ "github.com/readori/RemoHop/internal/svc/input"
+	_ "github.com/readori/RemoHop/internal/svc/printq"
 	_ "github.com/readori/RemoHop/internal/svc/screenshot"
 	_ "github.com/readori/RemoHop/internal/svc/serial"
 	_ "github.com/readori/RemoHop/internal/svc/shell"

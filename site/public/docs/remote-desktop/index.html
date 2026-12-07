@@ -304,6 +304,12 @@ remohop dev desktop --transport stream</code></pre>
 <p>在统一管理的电脑上，可以在环境变量中设置 <code>REMOHOP_FFMPEG_DOWNLOAD=off</code>（或运行 <code>remohop config set ffmpeg-download off</code>）关闭下载：窗口会说明这一点，不再显示按钮。已经存在的副本仍会被使用。</p>
 <p>Windows 服务（无人值守访问）以 LocalSystem 身份运行，使用自己的目录 <code>%ProgramData%\RemoHop</code>，不会使用某个用户配置文件里的副本：那个用户可以把它换成别的程序，服务就会以 LocalSystem 身份运行它。服务按同样的顺序、用自己的环境查找 ffmpeg：服务环境中的 <code>REMOHOP_FFMPEG</code>，系统的 <code>PATH</code>（不是某个用户的），然后是它自己在 <code>%ProgramData%\RemoHop\ffmpeg</code> 里的副本。桌面应用会为它装好这份副本：开启<strong>无人值守访问</strong>时，如果服务没有 ffmpeg，安装服务的那一步管理员操作会再次下载固定的版本、以同样方式校验，并安装到那里（完成前开关下显示“处理中…”）。如果无人值守访问已经开着，点<strong>安装屏幕共享组件</strong>时会再请求一次管理员授权，同时为服务安装一份。在管理员命令提示符中，<code>remohop ffmpeg install --service</code> 做的是同一件事，<code>remohop ffmpeg</code> 会显示服务使用哪个 ffmpeg。新版 RemoHop 固定了另一个版本时，服务的副本会在用户下一次本来就要做的管理员操作中替换：应用自我升级后的<strong>同时更新无人值守访问服务</strong>（固定版本的是服务自己的程序，它也只在这一步更新）、开启无人值守访问，或 <code>remohop ffmpeg install --service</code>。应用绝不会只为这件事请求管理员授权。</p>
 <p>服务的副本不是从用户的副本复制来的，而是以管理员身份重新下载并校验。它的目录属于 Administrators，只有 SYSTEM&nbsp;和&nbsp;Administrators 能打开，和 <code>%ProgramData%\RemoHop</code> 的其余部分一样；那里如果已有别人创建的目录，或其中有链接，会先被移到一旁。服务本身也只在这一点仍然成立时才运行这份副本。如果下载被关闭（用户或系统环境中的 <code>REMOHOP_FFMPEG_DOWNLOAD=off</code>、用户的设置，或服务自己的设置：以管理员身份运行 <code>set REMOHOP_CONFIG_DIR=%ProgramData%\RemoHop &amp; remohop config set ffmpeg-download off</code>），就不会为它安装。在 macOS&nbsp;和&nbsp;Linux 上，无人值守访问的服务以用户身份运行、使用用户的目录，因此用的就是用户的副本。</p>
+<h2 id="远程打印">远程打印</h2>
+<p>被控端可以有一台名为 <strong>RemoHop</strong> 的打印机：在它上面打印的内容会从你用来连接的电脑上出来。在被控端上添加一次即可：</p>
+<pre tabindex="0"><code class="language-bash">remohop host printer install</code></pre>
+<p>它是一台 CUPS 打印机（Linux&nbsp;和&nbsp;macOS），把文档以 PDF 交给同一台电脑上运行的被控端（<code>remohop host</code> 或 RemoHop 应用）。添加打印机需要管理打印机的权限：在大多数 Linux 系统上是 <code>lpadmin</code> 组的成员，在 macOS 上是管理员。没有这个权限时，<code>install</code> 会给出需要运行的 <code>sudo lpadmin</code> 命令。<code>remohop host printer status</code> 显示打印机是否已安装、有多少文档在等待；<code>remohop host printer remove</code> 删除打印机。</p>
+<p>文档会在被控端等待，直到有查看者取走它。在浏览器客户端的“桌面”标签页中，<strong>已打印</strong>按钮显示等待中的文档数，你正在查看时打印的文档会自动打开列表。<strong>打开并打印</strong>在新标签页中显示文档，用浏览器自带的查看器在你的打印机上打印；<strong>保存</strong>下载它；<strong>移除</strong>从被控端删除它。没有人取走的文档三天后删除；同时最多等待 20&nbsp;个文档，每个最大 100&nbsp;MB。</p>
+<p>打印属于 <code>file</code> 功能：被控端允许使用文件的每个查看者都能取走文档，授权（grant）不能。打印机只在 127.0.0.1 上监听，地址中有一段随机内容；同一台电脑的其他用户可以用 <code>lpstat -v</code> 看到这个地址，因此也能向它发送文档。暂不支持从 Windows 被控端打印。</p>
 <h2 id="图形界面自动化">图形界面自动化</h2>
 <p>下面的命令操作远程的鼠标和键盘。坐标是所选显示器在原尺寸截图中的像素，左上角为 0,0：</p>
 <pre tabindex="0"><code class="language-bash">remohop dev click 412 230

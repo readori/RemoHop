@@ -266,6 +266,9 @@ html.pseudo-fs, html.pseudo-fs body { overflow: hidden; }
 .xferbox { position: absolute; z-index: 4; right: 10px; bottom: 10px; width: min(380px, calc(100% - 20px)); max-height: calc(100% - 20px); overflow: auto; padding: 8px 12px 10px; border-radius: 8px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 4px 18px rgba(0, 0, 0, .35); font-size: .9rem; }
 .xferbox[hidden] { display: none; }
 .xferbox.hfbox { top: 10px; bottom: auto; }
+/* Documents printed on the host (print.js). */
+.prlist li { flex-wrap: wrap; }
+.prlist .practs { display: flex; gap: 6px; flex-basis: 100%; justify-content: flex-end; }
 /* Chat with the host (chat.js): a panel on the picture, and an unread
    count on the toolbar button. */
 .xferbox.chatbox { display: flex; flex-direction: column; gap: 6px; height: min(420px, calc(100% - 20px)); }
