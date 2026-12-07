@@ -358,6 +358,10 @@ svg.dm g:hover rect:not(.nd) { stroke: var(--text); stroke-width: 1; }
 .peer { padding: 10px 12px 10px 16px; border-top: 1px solid var(--line); min-width: 0; }
 .peer:first-child { border-top: 0; }
 .peer:hover { background: var(--card-2); }
+/* A group's heading (a team's devices, saved under the team's name). */
+.peer-group { padding: 14px 16px 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-2); border-top: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peer-group:first-child { border-top: 0; }
+.peer-group + .peer { border-top: 0; }
 .pc-name { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .pc-col { color: var(--text-2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pc-acts { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }

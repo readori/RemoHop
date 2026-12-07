@@ -312,6 +312,19 @@ try {
   await p.eval(`document.getElementById('tab-connect').click()`);
   await p.shot('connect');
   check((await p.eval(columns)).length === 0, 'the address book\'s columns line up with their heads', await p.eval(columns));
+  // A host saved under a group (RemoHop Teams: a team's device) is listed
+  // under the group's heading, after the others, with its note.
+  await control('/grouppeer');
+  await p.eval(`document.getElementById('peers-refresh').click()`);
+  check(await p.waitFor(`document.querySelectorAll('#peers .peer').length === 2`), 'the grouped computer is listed');
+  {
+    const rows = await p.eval(`[...document.getElementById('peers').children].map(e => e.classList.contains('peer-group') ? '# ' + e.textContent : e.querySelector('.t').textContent).join(' | ')`);
+    check(rows === '# Other computers | Office-PC | # Acme | build-server', 'under its group\'s heading, after the others', rows);
+  }
+  check(await p.eval(`document.querySelectorAll('#peers .peer .s')[1].textContent.includes('Alice · desktop, shell; an admin approves')`), 'with its note');
+  check(await p.eval(`(() => { const q = document.getElementById('peer-q'); q.value = 'acme'; q.dispatchEvent(new Event('input')); const n = document.querySelectorAll('#peers .peer').length; q.value = ''; q.dispatchEvent(new Event('input')); return n === 1; })()`), 'searching finds it by its group');
+  check((await p.eval(columns)).length === 0, 'the columns still line up under groups', await p.eval(columns));
+  await p.shot('connect-groups');
   await p.eval(`document.querySelector('#peers .peer .btn').click()`);
   check(await p.waitFor(`document.querySelectorAll('#tabs .tab.host').length === 1 && !document.querySelector('#hostviews .view').hidden`), 'Connect opens a tab');
   check(await p.eval(`document.querySelectorAll('#out-list .list-row').length === 1`), 'Sessions lists the open computer');

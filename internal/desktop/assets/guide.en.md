@@ -74,7 +74,7 @@ The RemoHop app and Quick Support then ask the person at that computer, who sees
 
 ### Saved computers {#saved}
 
-Every computer you connected to or paired with is listed under **Saved computers**, with whether it is online. **Paired** ones need no password. Its menu (**⋮**) can **Rename** it, show or delete a saved password, **Forget** it, and wake it from sleep on the same network (**Wake up**, once you gave it a **Wake-on-LAN address**).
+Every computer you connected to or paired with is listed under **Saved computers**, with whether it is online. **Paired** ones need no password. Its menu (**⋮**) can **Rename** it, show or delete a saved password, **Forget** it, and wake it from sleep on the same network (**Wake up**, once you gave it a **Wake-on-LAN address**). Computers saved for you by something else, such as your team's devices, are listed under its heading after the others, with a line about each, such as whose it is and what you may do there.
 
 ### An open computer {#connect-open}
 

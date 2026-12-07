@@ -1587,6 +1587,25 @@ func TestDevices(t *testing.T) {
 	if code := cli.Lookup("devices").Run(ctx, env, nil); code != cli.ExitOK || !strings.Contains(out.String(), "online") || !strings.Contains(out.String(), "not checked") {
 		t.Fatalf("devices: %d\n%s", code, out.String())
 	}
+
+	// A host saved under a group, with a note (as RemoHop Teams saves a
+	// team's devices): both are listed, and the group is its KIND.
+	store.Update("123456780", func(p *Peer) error { p.Group, p.Note = "Acme", "desktop, shell"; return nil })
+	list, err = Devices(ctx, DevicesOptions{Options: opts, Offline: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range list {
+		if (d.Target == "123456780") != (d.Group == "Acme" && d.Note == "desktop, shell") {
+			t.Fatalf("group and note: %+v", d)
+		}
+	}
+	env, out, _ = cliEnv("", "", opts)
+	env.Globals.Signal = sig
+	if code := cli.Lookup("devices").Run(ctx, env, []string{"--offline"}); code != cli.ExitOK || !strings.Contains(out.String(), "KIND") ||
+		!regexp.MustCompile(`(?m)^Acme +123 456 780 `).MatchString(out.String()) {
+		t.Fatalf("devices with a group: %d\n%s", code, out.String())
+	}
 }
 
 func TestKeyCommands(t *testing.T) {

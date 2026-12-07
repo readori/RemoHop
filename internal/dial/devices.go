@@ -90,6 +90,9 @@ type Device struct {
 	Error        string     `json:"error,omitempty"`
 	LastSeen     *time.Time `json:"last_seen,omitempty"`
 	HostIdentity string     `json:"host_identity,omitempty"`
+	// Group and Note are the saved host's (Peer.Group, Peer.Note).
+	Group string `json:"group,omitempty"`
+	Note  string `json:"note,omitempty"`
 	// Running lists the kinds of background commands (vpn, forward, ...)
 	// this machine has running to the device.
 	Running []string `json:"running,omitempty"`
@@ -127,7 +130,7 @@ func Devices(ctx context.Context, opts DevicesOptions) ([]Device, error) {
 		if inAccount[p.Target] {
 			continue
 		}
-		d := Device{Target: p.Target, Alias: p.Alias, Login: "password", Presence: "not_checked", LastSeen: p.LastSeen}
+		d := Device{Target: p.Target, Alias: p.Alias, Group: p.Group, Note: p.Note, Login: "password", Presence: "not_checked", LastSeen: p.LastSeen}
 		switch {
 		case p.Paired():
 			d.Login, d.Grant = "pairing", p.Grant
@@ -320,9 +323,10 @@ func runDevices(ctx context.Context, env *cli.Env, args []string) int {
 		return cli.ExitOK
 	}
 	tw := tabwriter.NewWriter(env.Stdout, 0, 4, 2, ' ', 0)
+	// KIND is "account", the group a host was saved under, or "saved".
 	withAccount := false
 	for _, d := range list {
-		withAccount = withAccount || d.Account
+		withAccount = withAccount || d.Account || d.Group != ""
 	}
 	if withAccount {
 		fmt.Fprintln(tw, "KIND\tDEVICE\tNAME\tALIAS\tLOGIN\tGRANT\tPRESENCE\tLAST SEEN\tPLATFORM\tRUNNING")
@@ -355,6 +359,8 @@ func runDevices(ctx context.Context, env *cli.Env, args []string) int {
 		kind, target, name, platform := "saved", displayTarget(d.Target), d.Name, d.Platform
 		if d.Account {
 			kind = "account"
+		} else if d.Group != "" {
+			kind = d.Group
 		}
 		if target == "" {
 			target = "-"
@@ -368,7 +374,7 @@ func runDevices(ctx context.Context, env *cli.Env, args []string) int {
 		if platform == "" {
 			platform = "-"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", kind, cli.Sanitize(target), cli.Sanitize(name), cli.Sanitize(alias), d.Login, grant,
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", cli.Sanitize(kind), cli.Sanitize(target), cli.Sanitize(name), cli.Sanitize(alias), d.Login, grant,
 			presence, seen, cli.Sanitize(platform), cli.Sanitize(running))
 	}
 	tw.Flush()

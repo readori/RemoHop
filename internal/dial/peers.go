@@ -47,6 +47,12 @@ type Peer struct {
 	// and is dropped when the host rejects it. Like the tokens, it is a
 	// login credential: the file is 0600.
 	Password string `json:"password,omitempty"`
+	// Group and Note are set by whatever saved the host, for the desktop
+	// app's list: Group is the heading it is listed under (RemoHop Teams
+	// saves a team's devices under the team's name), Note a short line
+	// about it. Both empty for a host saved by hand.
+	Group string `json:"group,omitempty"`
+	Note  string `json:"note,omitempty"`
 	// FirstSeen is when the host key was pinned.
 	FirstSeen time.Time `json:"first_seen"`
 	// LastSeen is when this machine last found the host online: a
