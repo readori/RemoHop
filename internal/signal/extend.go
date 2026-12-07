@@ -239,6 +239,14 @@ type extBody struct {
 	Ext json.RawMessage `json:"ext,omitempty"`
 }
 
+// stoppedByServer reports whether a write failed because the server
+// stopped reading the stream (STOP_SENDING), which leaves its answer
+// readable.
+func stoppedByServer(err error) bool {
+	var se *quic.StreamError
+	return errors.As(err, &se) && se.Remote
+}
+
 // handleExt serves an extension request.
 func (s *Server) handleExt(c *serverConn, st *quic.Stream, req *request, fail failFunc) {
 	h, ok := extHandler(req.T)
@@ -338,10 +346,14 @@ func (c *Client) Ext(ctx context.Context, t string, id *auth.Identity, payload a
 	}
 	var out json.RawMessage
 	err = c.roundTrip(ctx, func(st *quic.Stream) error {
-		if err := writeMsg(st, req); err != nil {
-			return err
+		// The server refuses some requests (over a rate limit, chiefly)
+		// before it reads the body, and then stops reading: the refusal is
+		// on its way, so a write it stopped is no reason not to read it.
+		err := writeMsg(st, req)
+		if err == nil {
+			err = writeMsgN(st, extBody{Ext: b}, MaxExtMsg+64)
 		}
-		if err := writeMsgN(st, extBody{Ext: b}, MaxExtMsg+64); err != nil {
+		if err != nil && !stoppedByServer(err) {
 			return err
 		}
 		// The reply is either an extReply or, on failure, a response.
