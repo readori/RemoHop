@@ -189,6 +189,20 @@ The Windows service (unattended access) runs as LocalSystem with its own directo
 
 The service's copy is not copied from the user's: it is downloaded and checked anew, as the administrator. Its directory belongs to the Administrators and only SYSTEM and the Administrators can open it, like the rest of `%ProgramData%\RemoHop`; a directory there that someone else made, or that contains links, is moved aside first. The service itself runs its copy only when that is still so. Downloads switched off by `REMOHOP_FFMPEG_DOWNLOAD=off` (in the user's or the machine's environment), by the user's setting or by the service's own (`set REMOHOP_CONFIG_DIR=%ProgramData%\RemoHop & remohop config set ffmpeg-download off`, elevated) install nothing for it. On macOS and Linux the unattended-access service runs as the user, with the user's directory, and uses the user's copy.
 
+## Remote printing
+
+A host can have a printer named **RemoHop**: what is printed on it comes out on the computer you connect from. Add it on the host once:
+
+```bash
+remohop host printer install
+```
+
+It is a CUPS printer (Linux and macOS) that hands the document, as PDF, to the host running on the same computer (`remohop host`, or the RemoHop app). Adding a printer takes the right to manage printers: a member of the `lpadmin` group on most Linux systems, an administrator on macOS. Without it, `install` prints the `sudo lpadmin` command to run. `remohop host printer status` says whether the printer is installed and how many documents wait; `remohop host printer remove` takes it away.
+
+The document waits in the host until a viewer takes it. In the browser client's Desktop tab, a **Printed** button counts the documents waiting, and a document printed while you watch opens the list. **Open to print** shows it in a new tab, where the browser's own viewer prints it on your printer; **Save** downloads it; **Remove** deletes it from the host. A document nobody takes is deleted after three days, and at most 20 wait at a time, of up to 100 MB each.
+
+Printing belongs to the `file` feature: every viewer the host lets use files can take the documents, and a grant cannot. The printer listens on 127.0.0.1 only, at an address with a random part; other users of the same computer can see that address with `lpstat -v`, and so could send it documents. Printing from a Windows host is not available yet.
+
 ## GUI automation
 
 These commands drive the remote pointer and keyboard. Coordinates are pixels of the selected display as a full-size screenshot shows it, with 0,0 at the top left:
