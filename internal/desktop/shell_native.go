@@ -92,6 +92,7 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 			Sessions: sh.setBanner,
 			Restart:  sh.restart,
 			Chat:     sh.chat,
+			Talk:     sh.talk,
 			Lang:     func(string) { ui.Dispatch(sh.refreshTray) },
 		})
 		log.Info("window open", "engine", info.Engine, "version", info.Version, "tray", sh.tray)
@@ -229,6 +230,17 @@ func (sh *nativeShell) chat(name string) {
 		return
 	}
 	text := chatNote(sh.app, name)
+	sh.ui.Dispatch(func() { n.Notify("RemoHop", text) })
+}
+
+// talk says from the tray that a viewer started talking through this
+// computer's speakers: the voice may come while the window is hidden.
+func (sh *nativeShell) talk(name string) {
+	n, ok := sh.ui.(nativeui.Notifier)
+	if !ok || !sh.tray {
+		return
+	}
+	text := talkNote(sh.app, name)
 	sh.ui.Dispatch(func() { n.Notify("RemoHop", text) })
 }
 

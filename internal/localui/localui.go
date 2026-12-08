@@ -205,7 +205,14 @@ func (s *Server) setHeaders(w http.ResponseWriter) {
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
-	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+	// The page itself never uses the microphone; the console in its
+	// frame may (Talk in the Desktop tab), which the frame's allow
+	// attribute asks for and this list must let it have.
+	mic := "()"
+	if frames != "" && !strings.ContainsAny(frames, "\" \t\r\n,;()") {
+		mic = `("` + frames + `")`
+	}
+	h.Set("Permissions-Policy", "camera=(), microphone="+mic+", geolocation=(), payment=(), usb=()")
 	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "+
 		"connect-src 'self'; frame-src "+src+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 }

@@ -2011,6 +2011,7 @@ func (h *hostSession) sendHello() bool {
 		Privacy:         unsupported[ControlPrivacy] == "",
 		PrivacyOn:       privacy.holds(h),
 		Annotate:        unsupported[ControlAnnotate] == "",
+		Talk:            unsupported[ControlTalk] == "",
 	}
 	if why := h.privacyWhy.Swap(nil); why != nil {
 		hello.PrivacyEnded = *why
@@ -3212,8 +3213,11 @@ func unsupportedControls(inputErr string) map[string]string {
 	if why := annotUnsupported(); why != "" {
 		out[ControlAnnotate] = why
 	}
+	if why := talkUnsupported(); why != "" {
+		out[ControlTalk] = why
+	}
 	if inputErr != "" {
-		for _, k := range []string{ControlType, ControlLock, ControlCtrlAltDel, ControlBlockInput, ControlBlackout, ControlPrivacy, ControlAnnotate} {
+		for _, k := range []string{ControlType, ControlLock, ControlCtrlAltDel, ControlBlockInput, ControlBlackout, ControlPrivacy, ControlAnnotate, ControlTalk} {
 			if out[k] == "" {
 				out[k] = "input is off for this session: " + inputErr
 			}

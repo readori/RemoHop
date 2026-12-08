@@ -676,7 +676,7 @@ func featureHelp(f perm.Feature) string {
 	case perm.Screen:
 		return "screenshots and viewing the desktop"
 	case perm.Input:
-		return "keyboard and mouse control, and restarting the computer"
+		return "keyboard and mouse control, talking through the speakers, and restarting the computer"
 	case perm.Info:
 		return "system information"
 	case perm.VPN:

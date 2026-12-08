@@ -38,3 +38,23 @@ func (c *wsConn) recvText() (string, error) {
 	err := websocket.Message.Receive(c.ws, &msg)
 	return msg, err
 }
+
+// wsMessage is a message with its kind: websocket.Message hands text and
+// binary messages over alike.
+type wsMessage struct {
+	data   []byte
+	binary bool
+}
+
+var wsMessageCodec = websocket.Codec{Unmarshal: func(data []byte, payloadType byte, v any) error {
+	m := v.(*wsMessage)
+	m.data, m.binary = data, payloadType == websocket.BinaryFrame
+	return nil
+}}
+
+// recv reads the next message, text or binary.
+func (c *wsConn) recv() (wsMessage, error) {
+	var m wsMessage
+	err := wsMessageCodec.Receive(c.ws, &m)
+	return m, err
+}
