@@ -1,15 +1,21 @@
 package printq
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/readori/RemoHop/internal/cli"
 	"github.com/readori/RemoHop/internal/config"
@@ -82,11 +88,10 @@ func lpadminCmd(ctx context.Context, args ...string) error {
 	return nil
 }
 
+// goos is the system the printer is added to; the tests change it.
+var goos = runtime.GOOS
+
 func install(ctx context.Context, env *cli.Env, dir string) int {
-	if runtime.GOOS == "windows" {
-		env.Errorf("host printer: remote printing from a Windows host is not available yet")
-		return cli.ExitError
-	}
 	c, err := LoadConfig(dir)
 	if err != nil {
 		env.Errorf("host printer: %v", err)
@@ -108,13 +113,16 @@ func install(ctx context.Context, env *cli.Env, dir string) int {
 		}
 		c = &nc
 	}
+	if goos == "windows" {
+		return installWindows(ctx, env, dir, c)
+	}
 	ppd := filepath.Join(dir, "remohop.ppd")
 	if err := os.WriteFile(ppd, []byte(ppdFile), 0o644); err != nil {
 		env.Errorf("host printer: %v", err)
 		return cli.ExitError
 	}
 	args := []string{"-p", PrinterName, "-E", "-v", c.URI(), "-P", ppd,
-		"-D", "RemoHop", "-L", "Prints on the computer you connect from", "-o", "printer-is-shared=false"}
+		"-D", "RemoHop", "-L", printerInfo, "-o", "printer-is-shared=false"}
 	if err := lpadmin(ctx, args...); err != nil {
 		env.Errorf("host printer: could not add the printer: %v", err)
 		fmt.Fprintf(env.Stderr, "Run this as an administrator, then `remohop host printer status`:\n  sudo lpadmin %s\n", shellJoin(args))
@@ -135,7 +143,13 @@ func remove(ctx context.Context, env *cli.Env, dir string) int {
 		fmt.Fprintln(env.Stdout, "The RemoHop printer is not installed.")
 		return cli.ExitOK
 	}
-	if err := lpadmin(ctx, "-x", PrinterName); err != nil {
+	if goos == "windows" {
+		if err := winRemove(ctx); err != nil {
+			env.Errorf("host printer: could not remove the printer: %v", err)
+			fmt.Fprintln(env.Stderr, adminHint("remove"))
+			return cli.ExitError
+		}
+	} else if err := lpadmin(ctx, "-x", PrinterName); err != nil {
 		env.Errorf("host printer: could not remove the printer: %v", err)
 		fmt.Fprintf(env.Stderr, "Run this as an administrator, then `remohop host printer remove` again:\n  sudo lpadmin -x %s\n", PrinterName)
 		return cli.ExitError
@@ -149,7 +163,7 @@ func remove(ctx context.Context, env *cli.Env, dir string) int {
 	return cli.ExitOK
 }
 
-func status(_ context.Context, env *cli.Env, dir string) int {
+func status(ctx context.Context, env *cli.Env, dir string) int {
 	c, err := LoadConfig(dir)
 	if err != nil {
 		env.Errorf("host printer: %v", err)
@@ -157,8 +171,15 @@ func status(_ context.Context, env *cli.Env, dir string) int {
 	}
 	if c == nil {
 		fmt.Fprintln(env.Stdout, "The RemoHop printer is not installed: `remohop host printer install` adds it.")
-	} else {
+	} else if goos != "windows" {
 		fmt.Fprintf(env.Stdout, "The RemoHop printer is installed, at %s.\n", c.URI())
+	} else if ok, err := winInstalled(ctx); err != nil {
+		env.Errorf("host printer: cannot ask Windows about its printers: %v", err)
+		return cli.ExitError
+	} else if ok {
+		fmt.Fprintf(env.Stdout, "The RemoHop printer is installed, at %s.\n", c.URI())
+	} else {
+		fmt.Fprintf(env.Stdout, "Windows has no printer named %s any more: `remohop host printer install` adds it again.\n", PrinterName)
 	}
 	q, err := OpenQueue(filepath.Join(dir, QueueDir))
 	if err != nil {
@@ -174,6 +195,75 @@ func status(_ context.Context, env *cli.Env, dir string) int {
 		fmt.Fprintf(env.Stdout, "%d documents are waiting for a viewer.\n", n)
 	}
 	return cli.ExitOK
+}
+
+// installWindows adds the printer to the Windows print spooler. Windows
+// asks the printer what it can do while it adds it, so the printer's IPP
+// server must answer then: the host's, if it runs, else one this command
+// runs for the time being.
+func installWindows(ctx context.Context, env *cli.Env, dir string, c *Config) int {
+	q, err := OpenQueue(filepath.Join(dir, QueueDir))
+	if err != nil {
+		env.Errorf("host printer: %v", err)
+		return cli.ExitError
+	}
+	if stop, err := serveIPP(c, q, slog.New(slog.DiscardHandler)); err == nil {
+		defer stop()
+	} else if !waitIPP(ctx, c, 10*time.Second) {
+		env.Errorf("host printer: the printer's port %d on 127.0.0.1 is taken by another program", c.Port)
+		return cli.ExitError
+	}
+	if err := winInstall(ctx, c); err != nil {
+		env.Errorf("host printer: could not add the printer: %v", err)
+		fmt.Fprintln(env.Stderr, adminHint("install"))
+		return cli.ExitError
+	}
+	fmt.Fprintf(env.Stdout, "Added the printer %s. What is printed on it goes to the viewer connected to this computer.\n", PrinterName)
+	fmt.Fprintln(env.Stdout, "The host (remohop host, or the RemoHop app) must be running to take documents.")
+	return cli.ExitOK
+}
+
+func adminHint(cmd string) string {
+	return "Managing printers on Windows takes an administrator: open a terminal with \"Run as administrator\" and run `remohop host printer " + cmd + "` there."
+}
+
+// waitIPP waits until the printer's IPP server answers, for at most d.
+func waitIPP(ctx context.Context, c *Config, d time.Duration) bool {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	for {
+		if ippAnswers(ctx, c) {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+// ippAnswers says whether the printer's IPP server answers at its address.
+func ippAnswers(ctx context.Context, c *Config) bool {
+	req := []byte{1, 1, 0, opGetPrinterAttribute >> 8, opGetPrinterAttribute & 0xff, 0, 0, 0, 1, tagOperation}
+	req = appendAttr(req, tagCharset, "attributes-charset", "utf-8")
+	req = appendAttr(req, tagLanguage, "attributes-natural-language", "en")
+	req = append(req, tagEnd)
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:"+strconv.Itoa(c.Port)+c.Path(), bytes.NewReader(req))
+	if err != nil {
+		return false
+	}
+	hr.Header.Set("Content-Type", "application/ipp")
+	resp, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}}).Do(hr)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	m, err := readMessage(bufio.NewReader(resp.Body))
+	return err == nil && m.code == statusOK
 }
 
 // shellJoin quotes args for a POSIX shell.

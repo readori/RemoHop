@@ -145,8 +145,9 @@ func follow(ctx context.Context, dir string, q *Queue, log *slog.Logger) {
 	setActive(q, false)
 	defer setActive(nil, false)
 	var (
-		cur  *Config
-		stop func()
+		cur    *Config
+		stop   func()
+		failed bool // the last start of the printer failed
 	)
 	defer func() {
 		if stop != nil {
@@ -167,13 +168,18 @@ func follow(ctx context.Context, dir string, q *Queue, log *slog.Logger) {
 				stop = nil
 			}
 			cur = c
-			if c != nil {
-				stop, err = serveIPP(c, q, log)
-				if err != nil {
-					log.Warn("print: cannot start the printer", "port", c.Port, "err", err)
-				}
-			}
+			failed = false
 			setActive(q, c != nil)
+		}
+		// Started here, and again after a failure: the port may be held a
+		// moment by `remohop host printer install`, which answers the
+		// printing system itself while it adds the printer (Windows).
+		if cur != nil && stop == nil {
+			stop, err = serveIPP(cur, q, log)
+			if err != nil && !failed {
+				log.Warn("print: cannot start the printer", "port", cur.Port, "err", err)
+			}
+			failed = err != nil
 		}
 		if time.Since(lastExpire) > time.Hour {
 			q.expire()
@@ -187,13 +193,17 @@ func follow(ctx context.Context, dir string, q *Queue, log *slog.Logger) {
 	}
 }
 
+// ippTrace, when set (by the tests), sees each IPP request of the printers
+// started from then on.
+var ippTrace func(*http.Request, *ippMessage)
+
 func serveIPP(c *Config, q *Queue, log *slog.Logger) (stop func(), err error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(c.Port))
 	if err != nil {
 		return nil, err
 	}
 	srv := &http.Server{
-		Handler:           &ippServer{q: q, path: c.Path(), start: time.Now(), log: log},
+		Handler:           &ippServer{q: q, path: c.Path(), start: time.Now(), log: log, trace: ippTrace},
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       time.Minute,
 	}
@@ -208,6 +218,7 @@ type ippServer struct {
 	path  string
 	start time.Time
 	log   *slog.Logger
+	trace func(*http.Request, *ippMessage) // the tests' view of the requests, or nil
 
 	mu    sync.Mutex
 	jobID int32 // the last job's IPP job-id
@@ -233,6 +244,9 @@ func (s *ippServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+	if s.trace != nil {
+		s.trace(r, req)
 	}
 	resp := s.handle(req, body, "ipp://"+r.Host+s.path)
 	w.Header().Set("Content-Type", "application/ipp")
@@ -329,7 +343,7 @@ func (s *ippServer) printerAttrs(r *response, uri string) {
 	r.str(tagKeyword, "uri-authentication-supported", "none")
 	r.str(tagKeyword, "uri-security-supported", "none")
 	r.str(tagName, "printer-name", PrinterName)
-	r.str(tagText, "printer-info", "Prints on the computer you connect from")
+	r.str(tagText, "printer-info", printerInfo)
 	r.str(tagText, "printer-make-and-model", "RemoHop")
 	r.ints(tagEnum, "printer-state", 3) // idle
 	r.str(tagKeyword, "printer-state-reasons", "none")

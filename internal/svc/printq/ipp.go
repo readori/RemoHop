@@ -186,6 +186,15 @@ func (r *response) raw(tag byte, name string, vals ...[]byte) {
 	}
 }
 
+// appendAttr appends an attribute with one value to an IPP message.
+func appendAttr(b []byte, tag byte, name, val string) []byte {
+	b = append(b, tag)
+	b = binary.BigEndian.AppendUint16(b, uint16(len(name)))
+	b = append(b, name...)
+	b = binary.BigEndian.AppendUint16(b, uint16(len(val)))
+	return append(b, val...)
+}
+
 func (r *response) str(tag byte, name string, vals ...string) {
 	b := make([][]byte, len(vals))
 	for i, v := range vals {
