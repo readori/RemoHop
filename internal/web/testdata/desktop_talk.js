@@ -152,6 +152,14 @@ const opus20 = p => p.length >= 2 && p[0] === 84 && [1, 5, 9, 13, 15, 19, 23, 27
     await sleep(100);
     out.inApp = await look();
     await page.evaluate(() => document.documentElement.classList.remove('app'));
+    // Nor the desktop app (the console embedded) where its web engine
+    // cannot give the microphone: everywhere but Windows. This browser's
+    // user agent is Linux.
+    await page.evaluate(() => document.documentElement.classList.add('embed'));
+    await deliver(hello({talk: true}));
+    await sleep(100);
+    out.embedded = await look();
+    await page.evaluate(() => document.documentElement.classList.remove('embed'));
     out.zh = await page.evaluate(() => { window.SDI18n.set('zh'); return [window.SDI18n.t('d.talk'), window.SDI18n.t('d.talk.nocontrol')]; });
   } catch (e) {
     out.fatal = String(e && e.stack || e);

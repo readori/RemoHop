@@ -115,8 +115,10 @@ packet was sent.
   unit-tested on Linux.
 - The desktop app's web engines: WebView2 asks for the microphone as Edge
   does; WebKitGTK (Linux) and WKWebView (macOS) are not set up to grant it,
-  and the macOS app has no microphone usage description, so Talk will most
-  likely fail there with "the microphone is blocked".
+  and the macOS app has no microphone usage description (asking without
+  one can get the app stopped). So the page offers Talk in the desktop app
+  only on Windows: embedded (`embed=1`) with a user agent that is not
+  Windows, the button stays hidden.
 - The host plays on its clock, the page records on its own: over a long
   talk the two drift apart by a fraction of a percent, which the 200 ms lead
   absorbs by dropping a packet now and then.

@@ -1113,7 +1113,11 @@
   // goes away. Packets go only while the socket keeps up: a slow link
   // drops them rather than queueing sound to play late.
   const inApp = () => document.documentElement.classList.contains('app');
-  function talkAllowed() { return !!(TK && hello && hello.talk && hostInput && !viewOnly && !inApp()); }
+  // In the desktop app (the console embedded) only WebView2, on Windows,
+  // can give the page the microphone; the app on macOS does not declare
+  // microphone use, and asking there could get it stopped by the system.
+  const noMicHere = () => document.documentElement.classList.contains('embed') && !/Windows/.test(navigator.userAgent);
+  function talkAllowed() { return !!(TK && hello && hello.talk && hostInput && !viewOnly && !inApp() && !noMicHere()); }
   function talkButton() {
     const b = $('d-talk');
     if (!b) return;

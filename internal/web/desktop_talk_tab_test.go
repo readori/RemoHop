@@ -37,6 +37,7 @@ func TestDesktopTabTalk(t *testing.T) {
 		Older, NoInput, Offered, Asking, On, Off         look
 		HostEnded, Refused, ViewOnly, InputOff, Ended    look
 		OtherHost, BeforeDrop, Dropped, NoEncoder, InApp look
+		Embedded                                         look
 		Asked                                            struct{ Audio map[string]any }
 		BinBefore, Packets, BinAfterOff, NoEncoderMics   int
 		AllOpus                                          bool
@@ -105,6 +106,9 @@ func TestDesktopTabTalk(t *testing.T) {
 	}
 	if res.InApp.Shown {
 		t.Errorf("offered in the phone app: %+v", res.InApp)
+	}
+	if res.Embedded.Shown {
+		t.Errorf("offered in the desktop app off Windows: %+v", res.Embedded)
 	}
 	if strings.Join(res.ZH, "|") != "对讲|无法对讲：此会话不能控制远程电脑。" {
 		t.Errorf("zh: %q", res.ZH)
