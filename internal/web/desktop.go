@@ -70,7 +70,11 @@ import (
 //	    {"type":"annotate","op","id","error"}; host_files{on}: tell the
 //	    page about files copied on the host while on, answered with
 //	    {"type":"host_files","files":[{name,path,size,dir}]} at each change
-//	    or {"type":"host_files","error","code"} once (see clipfiles.go)
+//	    or {"type":"host_files","error","code"} once (see clipfiles.go);
+//	    talk{on,sample_rate,channels}: the page's microphone on the host's
+//	    speakers, answered as desktop_talk.go says
+//	page -> server, binary: 'T' and one Opus packet of a talk that is on
+//	    (desktop_talk.go); nothing else
 //
 // The pointer. A page that asks with cursor=1 draws it (a CSS cursor that
 // moves at the local mouse's rate): a host that can then leaves it out of
@@ -114,6 +118,9 @@ type deskCtl struct {
 	H         float64 `json:"h"`
 	// Ann is an "annotate" message's drawing.
 	Ann *desktop.Annotation `json:"ann"`
+	// SampleRate and Channels describe a "talk" message's sound.
+	SampleRate int `json:"sample_rate"`
+	Channels   int `json:"channels"`
 }
 
 type deskHello struct {
@@ -170,7 +177,7 @@ func (s *Server) handleDesktopWS(w http.ResponseWriter, r *http.Request) {
 		Handshake: func(*websocket.Config, *http.Request) error { return nil },
 		Handler: func(c *websocket.Conn) {
 			defer c.Close()
-			c.MaxPayloadBytes = 64 << 10 // the page sends small JSON only
+			c.MaxPayloadBytes = 64 << 10 // the page sends small JSON and Opus packets only
 			wc := &wsConn{ws: c}
 			if aerr != nil {
 				// Said on the socket, which the page reads, rather than
@@ -193,16 +200,25 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 	// The page is read from the start: one that goes away while the host
 	// is still starting cancels the wait (Open went on waiting for the
 	// host before). What it sends before the session is open waits for it.
+	// Binary messages are the page's talk packets, which go to the host
+	// as they come, once a talk is open (desktop_talk.go).
 	in := make(chan string, 64)
+	var talk atomic.Pointer[deskTalk]
 	go func() {
 		defer cancel()
 		for {
-			msg, err := c.recvText()
+			m, err := c.recv()
 			if err != nil {
 				return
 			}
+			if m.binary {
+				if t := talk.Load(); t != nil && len(m.data) > 1 && m.data[0] == frameTalkTag {
+					t.push(m.data[1:])
+				}
+				continue
+			}
 			select {
-			case in <- msg:
+			case in <- string(m.data):
 			case <-ctx.Done():
 				return
 			}
@@ -242,6 +258,8 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 	}
 
 	aud := newDeskAudio(ctx, conn, sess, c)
+	tk := newDeskTalk(ctx, conn, c, viewOnly.Load)
+	talk.Store(tk)
 	hostFiles := &hostFilesWatch{ctx: ctx, conn: conn, send: c.sendJSON}
 	// Drawing on the host's screen: the pieces of a stroke must reach
 	// the host in order, and its last piece waits for the host's answer,
@@ -347,10 +365,16 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 				}
 			case "audio":
 				aud.request(m.On)
+			case "talk":
+				tk.request(m.On, desktop.TalkOptions{SampleRate: m.SampleRate, Channels: m.Channels})
 			case "host_files":
 				hostFiles.set(m.On)
 			case "view_only":
 				viewOnly.Store(m.On)
+				if m.On {
+					// Talking is input: a view-only session does not.
+					tk.request(false, desktop.TalkOptions{})
+				}
 				// The session refuses input too (and lets go of what is
 				// held), whatever reaches SendInput.
 				sess.SetViewOnly(m.On)

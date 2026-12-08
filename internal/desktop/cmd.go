@@ -301,11 +301,13 @@ var shellText = map[string]map[string]string{
 	"en": {"show": "Show RemoHop", "quit": "Quit RemoHop", "tip": "RemoHop", "controlled": "RemoHop: %s is connected to this computer", "banner": "RemoHop: being controlled",
 		"ask": "%s asks to connect to this computer.", "askmore": "%s asks for more access.", "unnamed": "Unnamed device %s",
 		"restart": "%s is restarting this computer. It restarts in %d seconds; save your work.",
-		"chat":    "%s sent you a message.", "chatanon": "A viewer sent you a message."},
+		"chat":    "%s sent you a message.", "chatanon": "A viewer sent you a message.",
+		"talk": "%s is talking to you through this computer's speakers.", "talkanon": "A viewer is talking to you through this computer's speakers."},
 	"zh": {"show": "显示 RemoHop", "quit": "退出 RemoHop", "tip": "RemoHop", "controlled": "RemoHop：%s 正连接到这台电脑", "banner": "RemoHop：正在被控制",
 		"ask": "%s 请求连接这台电脑。", "askmore": "%s 请求更多权限。", "unnamed": "未命名设备 %s",
 		"restart": "%s 正在重启这台电脑，将在 %d 秒后重启，请保存你的工作。",
-		"chat":    "%s 给你发了一条消息。", "chatanon": "有观看者给你发了一条消息。"},
+		"chat":    "%s 给你发了一条消息。", "chatanon": "有观看者给你发了一条消息。",
+		"talk": "%s 正在通过这台电脑的扬声器和你说话。", "talkanon": "有观看者正在通过这台电脑的扬声器和你说话。"},
 }
 
 func st(a *App, key string) string { return shellText[uiLang(a)][key] }
@@ -327,6 +329,15 @@ func chatNote(a *App, name string) string {
 		return st(a, "chatanon")
 	}
 	return fmt.Sprintf(st(a, "chat"), name)
+}
+
+// talkNote is the notification that a viewer talks through the speakers:
+// who, never what.
+func talkNote(a *App, name string) string {
+	if name = clean(name); name == "" {
+		return st(a, "talkanon")
+	}
+	return fmt.Sprintf(st(a, "talk"), name)
 }
 
 // requestNote is the notification for a connection request: who asks

@@ -20,7 +20,8 @@ import (
 )
 
 // desktopPage is the desktop panel of index.html with desktop.js, a stub
-// window.SD and a fake WebSocket that records what the page sends.
+// window.SD and a fake WebSocket that records what the page sends: text
+// messages in window.__sent, binary ones (Talk's packets) in window.__bin.
 func desktopPage(t *testing.T) string {
 	t.Helper()
 	index, err := os.ReadFile("assets/index.html")
@@ -38,14 +39,14 @@ func desktopPage(t *testing.T) string {
 	// (html.fill): the picture takes the window's height.
 	return `<!doctype html><html class="fill"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><main><section id="workspace">` + panel + `</section></main>
 <script>
-window.__sent = []; window.__wss = [];
-window.WebSocket = class { constructor(url) { this.url = url; this.readyState = 1; window.__wss.push(this); }
-  send(d) { if (this === window.__wss[window.__wss.length - 1]) window.__sent.push(JSON.parse(d)); } close() { this.readyState = 3; } };
+window.__sent = []; window.__bin = []; window.__wss = [];
+window.WebSocket = class { constructor(url) { this.url = url; this.readyState = 1; this.bufferedAmount = 0; window.__wss.push(this); }
+  send(d) { if (this !== window.__wss[window.__wss.length - 1]) return; if (typeof d === 'string') window.__sent.push(JSON.parse(d)); else window.__bin.push(Array.from(new Uint8Array(d.buffer || d, d.byteOffset || 0, d.byteLength))); } close() { this.readyState = 3; } };
 window.SD = {tabs: {}, t: k => k, ticket: async () => 'tk', errVar: e => String(e),
   wsURL: (p, q) => 'ws://gw/' + p + '?' + new URLSearchParams(q),
   say: (el, k, v) => { if (!el) return; el.textContent = !k ? '' : k === 'raw' ? v.s : k + (v ? ' ' + JSON.stringify(v) : ''); },
   sayAttr: (el, a, k) => { if (el) el.setAttribute(a, k); }};
-</script><script src="/i18n.js"></script><script src="/pointer.js"></script><script src="/audio.js"></script><script src="/xfer.js"></script><script src="/desktop.js"></script></body></html>`
+</script><script src="/i18n.js"></script><script src="/pointer.js"></script><script src="/audio.js"></script><script src="/talk.js"></script><script src="/xfer.js"></script><script src="/desktop.js"></script></body></html>`
 }
 
 // The web console's desktop tab in a real browser: view-only and the
@@ -296,7 +297,7 @@ func runDesktopScript(t *testing.T, script string) string {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/desktop.js", "/style.css", "/i18n.js", "/xfer.js", "/chat.js", "/print.js":
+		case "/desktop.js", "/style.css", "/i18n.js", "/xfer.js", "/chat.js", "/print.js", "/talk.js", "/talk_worklet.js":
 			http.ServeFile(w, r, filepath.Join("assets", r.URL.Path[1:]))
 		case "/pointer.js", "/audio.js":
 			w.Header().Set("Content-Type", "text/javascript")

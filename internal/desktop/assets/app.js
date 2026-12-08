@@ -1142,7 +1142,7 @@
     $('host-tabs').append(tab);
     const v = document.createElement('section'); v.className = 'view host'; v.setAttribute('aria-label', h.title);
     const f = document.createElement('iframe');
-    f.title = h.title; f.allow = 'fullscreen; clipboard-read; clipboard-write; autoplay';
+    f.title = h.title; f.allow = 'fullscreen; clipboard-read; clipboard-write; autoplay; microphone';
     f.src = url;
     v.append(f); $('hostviews').append(v);
     Object.assign(h, {tab, dot, name, letter, viewEl: v, iframe: f});

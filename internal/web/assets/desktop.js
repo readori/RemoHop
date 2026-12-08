@@ -7,6 +7,7 @@
   const SD = window.SD;
   const P = window.RemoHopPointer; // pointer.js, shared with the standalone viewer
   const A = window.RemoHopAudio;   // audio.js, likewise
+  const TK = window.RemoHopTalk;   // talk.js: the microphone for Talk
   const canvas = $('d-canvas'), g = canvas.getContext('2d', {alpha: false, desynchronized: true});
   // Wall-clock microseconds, the clock the gateway stamps capture times
   // with. performance.timeOrigin + performance.now() is not that clock: the
@@ -63,7 +64,8 @@
   const stats = {decoded: 0, skipped: 0, errors: 0, fps: 0, mbps: 0, latency: 0, rtt: 0, decodeMs: 0, presentMs: 0, host: null, rt: null, wf: 0, wb: 0, ws: performance.now(), bytes: 0};
   window.remohopDesktop = {stats: () => Object.assign({}, stats, {hello, configured: !!decoder && decoder.state === 'configured'}),
                           cursor: () => cursorInfo(),
-                          audio: () => Object.assign({}, sound.stats(), {on: sound.on, muted: sound.muted, wanted: au.wanted, ctxState: sound.ctxState()})};
+                          audio: () => Object.assign({}, sound.stats(), {on: sound.on, muted: sound.muted, wanted: au.wanted, ctxState: sound.ctxState()}),
+                          talk: () => ({on: talk.on, busy: talk.busy, mic: !!talk.mic, sent: talk.sent, dropped: talk.dropped})};
   // How long a connect may go without the host's hello: after soft the
   // page offers Retry and Cancel, after hard it gives up (see "Connecting").
   // Tests shorten them through window.remohopDesktop.timings.
@@ -117,6 +119,11 @@
   // answered. A session that ends takes the cover down on the host, so a
   // closed socket means off here too.
   const privacy = {on: false, busy: false};
+  // Talk (see "Talk" below): on once the host plays what the microphone
+  // says, busy while the microphone or the host is being asked; mic is
+  // the open microphone (talk.js); gen tells a stale answer from the
+  // current one.
+  const talk = {on: false, busy: false, mic: null, gen: 0, sent: 0, dropped: 0};
   const PRIVACY_ENDED = {locked: 'd.privacy.ended.locked', secure: 'd.privacy.ended.secure', quiet: 'd.privacy.ended.quiet'};
   // Drawing on the host's screen (hello.annotate; see "Drawing" below):
   // on is draw mode, cur the stroke being drawn, strokes those the page
@@ -349,7 +356,7 @@
     };
     sock.onclose = () => {
       if (my !== gen) return;
-      stopWaiting(); releaseAll(); resetDecoder(); resetCursor(); stopSound();
+      stopWaiting(); releaseAll(); resetDecoder(); resetCursor(); stopSound(); talkStop(false);
       if (ended) return;
       msg('d.disconnected', null, true);
       // The host session itself may have gone: the app's state follows.
@@ -382,7 +389,7 @@
     shownRegion = null; base = null;
     hello = null; hostInput = false; cfg = null;
     viewBar();
-    ann.strokes = []; annButton();
+    ann.strokes = []; annButton(); talkButton();
     view.z = 1; view.x = 0; view.y = 0;
     src = {w: 16, h: 9};
     Object.assign(stats, {decoded: 0, skipped: 0, errors: 0, fps: 0, mbps: 0, latency: 0, rtt: 0, host: null, rt: null, wf: 0, wb: 0, bytes: 0});
@@ -402,6 +409,7 @@
     if (ws) { try { ws.close(); } catch (e) { /* ignore */ } ws = null; }
     privacy.on = false; privacy.busy = false; privacyButton();
     annMode(false); ann.strokes = []; annButton();
+    talkStop(true);
     roi.sent = null; clearTimeout(roi.timer);
     resetDecoder(); cfg = null; resetCursor(); stopSound();
     if (clear) msg(null);
@@ -420,6 +428,8 @@
     }
     else if (m.type === 'transport') { if (m.error) toast('d.transport.fail', {err: m.error}); }
     else if (m.type === 'privacy') onPrivacy(m);
+    else if (m.type === 'talk') onTalk(m);
+    else if (m.type === 'talk_end') talkEnded(m);
     else if (m.type === 'annotate') annFailed(m);
     else if (m.type === 'host_files') onHostFiles(m);
     else if (m.type === 'stats') {
@@ -438,7 +448,7 @@
       // dropped; reconnecting, it is being re-established; host_disconnected
       // and disconnected, the host session is over; timeout, the host did
       // not start in time.
-      ended = true; stopWaiting();
+      ended = true; stopWaiting(); talkStop(false);
       $('d-paused').hidden = true;
       const drop = m.code === 'conn_lost' || m.code === 'reconnecting';
       gone = m.code === 'host_disconnected' || m.code === 'disconnected';
@@ -504,7 +514,7 @@
     if (cur.locked && (!inputOK() || !h.relative)) document.exitPointerLock();
     lockButtons();
     privacy.on = !!h.privacy_on; privacyButton();
-    annButton();
+    annButton(); talkButton();
     if (h.privacy_ended) privacyEnded(h.privacy_ended);
     scheduleCursor();
     if (au.wanted && !sound.on && !au.requesting) setAudio(true);
@@ -1093,6 +1103,87 @@
   function stopSound() { sound.reset(); au.requesting = false; audioButtons(); }
   $('d-audio').addEventListener('click', () => { setAudio(!(sound.on || au.requesting)); canvas.focus(); });
   $('d-mute').addEventListener('click', () => { sound.mute(!sound.muted); audioButtons(); canvas.focus(); });
+
+  // ---- Talk: the microphone on the host's speakers (talk.js;
+  // docs/design/talk.md). A toggle, offered to a session that may control
+  // a host whose hello sets talk; not in the phone apps, which do not give
+  // their page the microphone. The microphone is open only while the
+  // button is on: it stops when the button is clicked again, the session
+  // ends, drops or goes view-only, another host is shown, or the page
+  // goes away. Packets go only while the socket keeps up: a slow link
+  // drops them rather than queueing sound to play late.
+  const inApp = () => document.documentElement.classList.contains('app');
+  // In the desktop app (the console embedded) only WebView2, on Windows,
+  // can give the page the microphone; the app on macOS does not declare
+  // microphone use, and asking there could get it stopped by the system.
+  const noMicHere = () => document.documentElement.classList.contains('embed') && !/Windows/.test(navigator.userAgent);
+  function talkAllowed() { return !!(TK && hello && hello.talk && hostInput && !viewOnly && !inApp() && !noMicHere()); }
+  function talkButton() {
+    const b = $('d-talk');
+    if (!b) return;
+    if (!talkAllowed() && (talk.on || talk.busy)) talkStop(true);
+    b.hidden = !talkAllowed();
+    b.setAttribute('aria-pressed', String(talk.on || talk.busy));
+    SD.say(b, talk.on ? 'd.talk.on' : talk.busy ? 'd.talk.starting' : 'd.talk');
+  }
+  // talkStop closes the microphone; tell: say so to the gateway (not
+  // needed when the socket or the host's talk is gone).
+  function talkStop(tell) {
+    talk.gen++;
+    if (talk.mic) { talk.mic.stop(); talk.mic = null; }
+    const was = talk.on || talk.busy;
+    talk.on = false; talk.busy = false;
+    if (tell && was) send({type: 'talk', on: false});
+    talkButton();
+  }
+  function talkPacket(b) {
+    if (!talk.on) return;
+    if (ws && ws.readyState === 1 && ws.bufferedAmount < 32768) { ws.send(b); talk.sent++; } else talk.dropped++;
+  }
+  // The host's and the gateway's refusals in the page's words.
+  const TALK_CODES = {no_control: 'd.talk.nocontrol', off: 'd.talk.off', busy: 'd.talk.busy', unsupported: 'd.talk.unsupported'};
+  const talkSay = (m, key) => toast(TALK_CODES[m.code] || key, {err: m.error || {k: 'd.closed'}});
+  async function talkStart() {
+    const my = ++talk.gen;
+    talk.busy = true; talkButton();
+    const why = await TK.unsupported();
+    if (my !== talk.gen) return;
+    if (why) { talk.busy = false; talkButton(); toast(why === 'insecure' ? 'd.talk.insecure' : 'd.talk.noencoder'); return; }
+    let mic;
+    try {
+      mic = await TK.start(talkPacket, e => {
+        if (my !== talk.gen) return;
+        talkStop(true);
+        toast('d.talk.nomic', {err: String((e && e.message) || e)});
+      });
+    } catch (e) {
+      if (my !== talk.gen) return;
+      talk.busy = false; talkButton();
+      if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) toast('d.talk.denied');
+      else toast('d.talk.nomic', {err: String((e && e.message) || e)});
+      return;
+    }
+    if (my !== talk.gen) { mic.stop(); return; }
+    talk.mic = mic;
+    send({type: 'talk', on: true, sample_rate: mic.sampleRate, channels: mic.channels});
+  }
+  function onTalk(m) {
+    if (!talk.busy || !talk.mic) return; // the answer to a talk stopped since
+    if (!m.on) { talkStop(false); talkSay(m, 'd.talk.failed'); return; }
+    talk.busy = false; talk.on = true; talkButton();
+    toast('d.talk.started');
+  }
+  function talkEnded(m) {
+    if (!talk.on && !talk.busy) return;
+    talkStop(false);
+    talkSay(m, 'd.talk.ended');
+  }
+  $('d-talk').addEventListener('click', () => {
+    if (talk.on || talk.busy) talkStop(true);
+    else if (talkAllowed()) talkStart();
+    canvas.focus();
+  });
+  addEventListener('pagehide', () => talkStop(true));
   document.addEventListener('fullscreenchange', () => {
     if (!document.fullscreenElement && navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock();
     layout();
@@ -1429,7 +1520,7 @@
     if (viewOnly) releaseAll();
     send({type: 'view_only', on: viewOnly});
     if (viewOnly && cur.locked) document.exitPointerLock();
-    lockButtons(); privacyButton(); annButton();
+    lockButtons(); privacyButton(); annButton(); talkButton();
     scheduleCursor();
   });
   // Privacy mode: offered only by a host whose hello sets privacy (it can

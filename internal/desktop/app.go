@@ -106,6 +106,9 @@ type Hooks struct {
 	Restart func(n hostd.RestartNotice)
 	// Chat: a viewer wrote while the window is hidden; name is who.
 	Chat func(name string)
+	// Talk: a viewer started talking through this computer's speakers
+	// (the shell says so from the tray); name is who.
+	Talk func(name string)
 }
 
 // App is the desktop app's state and logic: this computer's host, the
@@ -426,6 +429,7 @@ func (a *App) startHost() {
 		Logger:     a.log,
 		OnApproval: a.onApproval,
 		OnRestart:  a.onRestart,
+		OnNotice:   a.onNotice,
 		Overrides:  &hostd.Overrides{AskAll: true, TempPasswordOnly: true},
 	}
 	a.mu.Lock()
@@ -576,6 +580,27 @@ func (a *App) onRestart(n hostd.RestartNotice) {
 	a.log.Info("a controller is restarting this computer", "client", n.Who, "at", n.At)
 	if hook != nil {
 		hook(n)
+	}
+}
+
+// onNotice runs when a session starts or stops doing something the
+// person at the computer should know of while it goes on: a viewer
+// talking through the speakers. The shell says so from the tray when it
+// starts (the window may be hidden); the host's audit log has both ends.
+func (a *App) onNotice(n hostd.Notice) {
+	if n.Kind != hostd.NoticeTalk {
+		return
+	}
+	if !n.On {
+		a.log.Info("a viewer stopped talking through this computer's speakers", "client", n.Who)
+		return
+	}
+	a.log.Info("a viewer is talking through this computer's speakers", "client", n.Who)
+	a.mu.Lock()
+	hook := a.hooks.Talk
+	a.mu.Unlock()
+	if hook != nil {
+		hook(n.Who)
 	}
 }
 

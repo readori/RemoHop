@@ -145,6 +145,11 @@ type Config struct {
 	Restarter    Restarter
 	RestartDelay time.Duration
 	OnRestart    func(RestartNotice)
+	// OnNotice, if set, is told of what a session does that the people at
+	// the computer should know while it goes on (notice.go): a viewer
+	// talking through its speakers. The desktop app shows it from its
+	// tray. It must not block.
+	OnNotice func(Notice)
 	// BootID, if set, replaces the name of the computer's boot that
 	// clients compare to tell that it restarted (PingInfo.Boot). Tests
 	// that stand a new host in for a restarted one set it.
