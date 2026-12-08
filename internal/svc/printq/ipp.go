@@ -44,9 +44,14 @@ const (
 
 // Value tags.
 const (
-	tagInteger  = 0x21
-	tagBoolean  = 0x22
-	tagEnum     = 0x23
+	tagInteger    = 0x21
+	tagBoolean    = 0x22
+	tagEnum       = 0x23
+	tagResolution = 0x32
+	tagRange      = 0x33
+	tagBeginCol   = 0x34
+	tagEndCol     = 0x37
+	tagMemberName = 0x4A
 	tagText     = 0x41
 	tagName     = 0x42
 	tagKeyword  = 0x44
@@ -174,15 +179,11 @@ func (r *response) begin(group byte) {
 
 func (r *response) raw(tag byte, name string, vals ...[]byte) {
 	for i, v := range vals {
-		r.buf = append(r.buf, tag)
 		n := name
 		if i > 0 {
 			n = ""
 		}
-		r.buf = binary.BigEndian.AppendUint16(r.buf, uint16(len(n)))
-		r.buf = append(r.buf, n...)
-		r.buf = binary.BigEndian.AppendUint16(r.buf, uint16(len(v)))
-		r.buf = append(r.buf, v...)
+		r.field(tag, n, v)
 	}
 }
 
@@ -193,6 +194,73 @@ func appendAttr(b []byte, tag byte, name, val string) []byte {
 	b = append(b, name...)
 	b = binary.BigEndian.AppendUint16(b, uint16(len(val)))
 	return append(b, val...)
+}
+
+// member is a member of a collection: a value, or (sub) a collection.
+type member struct {
+	name string
+	tag  byte
+	val  []byte
+	sub  []member
+}
+
+func intMember(name string, v int32) member {
+	return member{name: name, tag: tagInteger, val: binary.BigEndian.AppendUint32(nil, uint32(v))}
+}
+
+// field appends one attribute or value.
+func (r *response) field(tag byte, name string, val []byte) {
+	r.buf = append(r.buf, tag)
+	r.buf = binary.BigEndian.AppendUint16(r.buf, uint16(len(name)))
+	r.buf = append(r.buf, name...)
+	r.buf = binary.BigEndian.AppendUint16(r.buf, uint16(len(val)))
+	r.buf = append(r.buf, val...)
+}
+
+// collection appends an attribute whose values are collections (RFC 8010
+// section 3.1.6).
+func (r *response) collection(name string, vals ...[]member) {
+	for i, ms := range vals {
+		n := name
+		if i > 0 {
+			n = ""
+		}
+		r.field(tagBeginCol, n, nil)
+		r.members(ms)
+		r.field(tagEndCol, "", nil)
+	}
+}
+
+func (r *response) members(ms []member) {
+	for _, m := range ms {
+		r.field(tagMemberName, "", []byte(m.name))
+		if m.sub != nil {
+			r.field(tagBeginCol, "", nil)
+			r.members(m.sub)
+			r.field(tagEndCol, "", nil)
+			continue
+		}
+		r.field(m.tag, "", m.val)
+	}
+}
+
+// rangeInt appends a rangeOfInteger attribute.
+func (r *response) rangeInt(name string, lo, hi int32) {
+	v := binary.BigEndian.AppendUint32(nil, uint32(lo))
+	r.field(tagRange, name, binary.BigEndian.AppendUint32(v, uint32(hi)))
+}
+
+// resolution appends a resolution attribute, in dots per inch.
+func (r *response) resolution(name string, dpi ...int32) {
+	for i, d := range dpi {
+		n := name
+		if i > 0 {
+			n = ""
+		}
+		v := binary.BigEndian.AppendUint32(nil, uint32(d))
+		v = binary.BigEndian.AppendUint32(v, uint32(d))
+		r.field(tagResolution, n, append(v, 3))
+	}
 }
 
 func (r *response) str(tag byte, name string, vals ...string) {

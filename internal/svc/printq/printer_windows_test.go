@@ -57,7 +57,7 @@ Get-Service Spooler | Format-List Status,StartType | Out-String
 	// What the printing system asks the printer, without the address.
 	var mu sync.Mutex
 	var seen []string
-	ippTrace = func(r *http.Request, m *ippMessage) {
+	ippTrace = func(r *http.Request, m *ippMessage, status uint16) {
 		var b strings.Builder
 		b.WriteString("op 0x" + strconv.FormatUint(uint64(m.code), 16) + " IPP " + strconv.Itoa(int(m.major)) + "." + strconv.Itoa(int(m.minor)))
 		b.WriteString(" ua=" + r.UserAgent())
@@ -73,6 +73,7 @@ Get-Service Spooler | Format-List Status,StartType | Out-String
 				b.WriteString(" " + a.name)
 			}
 		}
+		b.WriteString(" -> status 0x" + strconv.FormatUint(uint64(status), 16))
 		mu.Lock()
 		seen = append(seen, b.String())
 		mu.Unlock()
@@ -124,6 +125,7 @@ Get-Service Spooler | Format-List Status,StartType | Out-String
 		}
 	}()
 	if code != 0 {
+		t.Logf("print service events:\n%s", redact(ps(`Get-WinEvent -LogName Microsoft-Windows-PrintService/Admin -MaxEvents 15 -ErrorAction SilentlyContinue | Format-List TimeCreated,Id,Message | Out-String`)))
 		t.Logf("RESULT windows-printer FAIL install")
 		t.FailNow()
 	}

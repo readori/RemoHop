@@ -51,7 +51,9 @@ func powershellExe() string {
 }
 
 // psPrologue makes a script stop at the first error and report only its
-// message, on the error output, with exit status 1.
+// message, on the error output, with exit status 1. The scripts end with
+// "exit 0": otherwise an error a command was told to ignore (Get-Printer
+// of a printer that is not there) would still make the status 1.
 const psPrologue = `$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
@@ -73,15 +75,17 @@ if ($old) {
 // address $env:REMOHOP_PRINTER_URL, replacing one of the same name.
 const winInstallScript = psPrologue + winRemoveOld + `Add-Printer -Name $env:REMOHOP_PRINTER -IppURL $env:REMOHOP_PRINTER_URL
 Set-Printer -Name $env:REMOHOP_PRINTER -Comment $env:REMOHOP_PRINTER_INFO -Shared $false
+exit 0
 `
 
 // winRemoveScript removes the printer $env:REMOHOP_PRINTER, if there is
 // one.
-const winRemoveScript = psPrologue + winRemoveOld
+const winRemoveScript = psPrologue + winRemoveOld + "exit 0\n"
 
 // winStatusScript writes "yes" if the printer $env:REMOHOP_PRINTER
 // exists, "no" if not.
 const winStatusScript = psPrologue + `if (Get-Printer -Name $env:REMOHOP_PRINTER -ErrorAction SilentlyContinue) { 'yes' } else { 'no' }
+exit 0
 `
 
 // printerInfo is the printer's description, in CUPS and in Windows.

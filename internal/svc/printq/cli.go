@@ -245,7 +245,7 @@ func waitIPP(ctx context.Context, c *Config, d time.Duration) bool {
 
 // ippAnswers says whether the printer's IPP server answers at its address.
 func ippAnswers(ctx context.Context, c *Config) bool {
-	req := []byte{1, 1, 0, opGetPrinterAttribute >> 8, opGetPrinterAttribute & 0xff, 0, 0, 0, 1, tagOperation}
+	req := []byte{1, 1, opGetPrinterAttribute >> 8, opGetPrinterAttribute & 0xff, 0, 0, 0, 1, tagOperation}
 	req = appendAttr(req, tagCharset, "attributes-charset", "utf-8")
 	req = appendAttr(req, tagLanguage, "attributes-natural-language", "en")
 	req = append(req, tagEnd)
