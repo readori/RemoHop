@@ -36,10 +36,14 @@ Desktop tab, where it can be printed on the viewer's own printer, saved or
 opened. Every viewer allowed the "file" feature can take it. A document
 nobody takes is deleted after three days.
 
-The printer is a CUPS printer (Linux and macOS) that sends PDF to the host
-on 127.0.0.1. Adding it takes the right to manage printers: a member of the
-lpadmin group on most Linux systems, an administrator on macOS. Without it,
-install says which command to run as an administrator.`
+The printer sends PDF to the host on 127.0.0.1. On Linux and macOS it is a
+CUPS printer; adding it takes the right to manage printers (a member of
+the lpadmin group on most Linux systems, an administrator on macOS), and
+without it install says which command to run as an administrator. On
+Windows (11, or Server 2025) it is a printer with the IPP class driver
+that comes with Windows; install and remove must run as an administrator.
+The printer belongs to the host whose config directory the command uses:
+for the Windows service, set REMOHOP_CONFIG_DIR=%ProgramData%\RemoHop.`
 
 func init() {
 	hostd.RegisterSubcommand("printer", runHostPrinter)
@@ -146,7 +150,9 @@ func remove(ctx context.Context, env *cli.Env, dir string) int {
 	if goos == "windows" {
 		if err := winRemove(ctx); err != nil {
 			env.Errorf("host printer: could not remove the printer: %v", err)
-			fmt.Fprintln(env.Stderr, adminHint("remove"))
+			if !elevated() {
+				fmt.Fprintln(env.Stderr, adminHint("remove"))
+			}
 			return cli.ExitError
 		}
 	} else if err := lpadmin(ctx, "-x", PrinterName); err != nil {
@@ -215,7 +221,9 @@ func installWindows(ctx context.Context, env *cli.Env, dir string, c *Config) in
 	}
 	if err := winInstall(ctx, c); err != nil {
 		env.Errorf("host printer: could not add the printer: %v", err)
-		fmt.Fprintln(env.Stderr, adminHint("install"))
+		if !elevated() {
+			fmt.Fprintln(env.Stderr, adminHint("install"))
+		}
 		return cli.ExitError
 	}
 	fmt.Fprintf(env.Stdout, "Added the printer %s. What is printed on it goes to the viewer connected to this computer.\n", PrinterName)

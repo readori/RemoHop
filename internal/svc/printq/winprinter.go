@@ -15,17 +15,25 @@ import (
 // 127.0.0.1 that CUPS uses on Linux and macOS. Nothing is installed but
 // the printer itself: no driver, no port monitor.
 //
+// Windows makes the printer's port (a "WSD" port of the WSD Port Monitor,
+// described as "IPP Port") itself, and asks the printer what it can do
+// both when it is added and before each job: see ippServer.printerAttrs.
+//
 // The printer is managed with the PrintManagement module of Windows
-// PowerShell, which every Windows that has the IPP class driver has. The
-// scripts are fixed text: the values they need (the printer's name and
-// address) reach them as environment variables, never spliced into the
-// script.
+// PowerShell. Add-Printer takes -IppURL on Windows 11 and Windows Server
+// 2025; on an older Windows install says that it cannot. The scripts are
+// fixed text: the values they need (the printer's name and address) reach
+// them as environment variables, never spliced into the script.
 
 // psRun runs a Windows PowerShell script with extra environment variables
 // and returns what it wrote to its standard output; on failure the error
 // is the message the script wrote to its error output. The tests replace
 // it.
 var psRun = psRunCmd
+
+// elevated says whether this process runs as an administrator; the tests
+// replace it.
+var elevated = processElevated
 
 func psRunCmd(ctx context.Context, script string, env []string) (string, error) {
 	cmd := exec.CommandContext(ctx, powershellExe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
@@ -73,7 +81,10 @@ if ($old) {
 
 // winInstallScript adds the printer $env:REMOHOP_PRINTER at the IPP
 // address $env:REMOHOP_PRINTER_URL, replacing one of the same name.
-const winInstallScript = psPrologue + winRemoveOld + `Add-Printer -Name $env:REMOHOP_PRINTER -IppURL $env:REMOHOP_PRINTER_URL
+const winInstallScript = psPrologue + `if (-not (Get-Command Add-Printer).Parameters.ContainsKey('IppURL')) {
+  throw 'this Windows cannot add an IPP printer (Add-Printer has no -IppURL); Windows 11 and Windows Server 2025 can'
+}
+` + winRemoveOld + `Add-Printer -Name $env:REMOHOP_PRINTER -IppURL $env:REMOHOP_PRINTER_URL
 Set-Printer -Name $env:REMOHOP_PRINTER -Comment $env:REMOHOP_PRINTER_INFO -Shared $false
 exit 0
 `

@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -114,6 +113,7 @@ Get-Service Spooler | Format-List Status,StartType | Out-String
 	t.Logf("install: exit %d in %v\n%s%s", code, time.Since(start).Round(time.Millisecond), redact(out.String()), redact(errOut.String()))
 	dumpIPP()
 	defer func() {
+		port := ps(`(Get-Printer -Name RemoHop -ErrorAction SilentlyContinue).PortName`)
 		env, out, errOut := testEnv()
 		code := runHostPrinter(context.Background(), env, []string{"remove"})
 		t.Logf("remove: exit %d\n%s%s", code, redact(out.String()), redact(errOut.String()))
@@ -122,6 +122,9 @@ Get-Service Spooler | Format-List Status,StartType | Out-String
 		}
 		if left := ps(`if (Get-Printer -Name RemoHop -ErrorAction SilentlyContinue) { 'yes' } else { 'no' }`); left != "no" {
 			t.Errorf("after remove, a RemoHop printer is still there: %s", left)
+		}
+		if port != "" {
+			t.Logf("after remove, its port is there: %s", ps(`if (Get-PrinterPort -Name '`+port+`' -ErrorAction SilentlyContinue) { 'yes' } else { 'no' }`))
 		}
 	}()
 	if code != 0 {
@@ -167,45 +170,4 @@ Get-WinEvent -LogName Microsoft-Windows-PrintService/Admin -MaxEvents 15 -ErrorA
 		t.FailNow()
 	}
 	t.Logf("RESULT windows-printer PASS: a document printed on RemoHop reached the host's queue as a %d-byte PDF", j.Size)
-}
-
-// The fallback the design doc mentions: the "Microsoft Print To PDF"
-// driver on a raw TCP port of 127.0.0.1. Only run by hand, to compare.
-func TestWinPrinterRawProbe(t *testing.T) {
-	if os.Getenv("REMOHOP_PRINT_RAW_PROBE") != "1" {
-		t.Skip("set REMOHOP_PRINT_RAW_PROBE=1")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	got := make(chan []byte, 1)
-	go func() {
-		conn, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		conn.SetDeadline(time.Now().Add(time.Minute))
-		b, _ := io.ReadAll(conn)
-		got <- b
-	}()
-	port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
-	out, err := psRunCmd(ctx, psPrologue+`
-Add-PrinterPort -Name RemoHopProbePort -PrinterHostAddress 127.0.0.1 -PortNumber $env:P
-Add-Printer -Name RemoHopProbe -DriverName 'Microsoft Print To PDF' -PortName RemoHopProbePort
-"Hello from the raw probe." | Out-Printer -Name RemoHopProbe
-`, []string{"P=" + port})
-	t.Logf("add and print: %s %v", out, err)
-	defer psRunCmd(context.Background(), psPrologue+`Remove-Printer -Name RemoHopProbe; Remove-PrinterPort -Name RemoHopProbePort`, nil)
-	select {
-	case b := <-got:
-		n := min(len(b), 16)
-		t.Logf("RESULT raw-probe %d bytes, starts %q", len(b), b[:n])
-	case <-time.After(90 * time.Second):
-		t.Logf("RESULT raw-probe nothing within 90s")
-	}
 }

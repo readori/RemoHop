@@ -2,7 +2,7 @@
 // printer comes out on the viewer's computer.
 //
 // The host side is a printer (printer.go): an IPP server on the loopback
-// address that CUPS sends documents to, which keeps them in a queue
+// address that CUPS or the Windows print spooler sends documents to, which keeps them in a queue
 // (queue.go). The print service hands them to viewers.
 package printq
 

@@ -50,6 +50,8 @@ func TestInstallAndRemoveWindows(t *testing.T) {
 		return "", nil
 	}
 	t.Cleanup(func() { psRun = psRunCmd })
+	elevated = func() bool { return false }
+	t.Cleanup(func() { elevated = processElevated })
 	lpadmin = func(context.Context, ...string) error { t.Error("lpadmin on Windows"); return nil }
 	t.Cleanup(func() { lpadmin = lpadminCmd })
 
@@ -146,5 +148,37 @@ func TestInstallWindowsWithHostRunning(t *testing.T) {
 	}
 	if !ippAnswers(context.Background(), &c) {
 		t.Fatal("install stopped the host's printer")
+	}
+}
+
+// A collection as RFC 8010 section 3.1.6 writes it, and the other value
+// types the printer's attributes use.
+func TestCollectionEncoding(t *testing.T) {
+	r := &response{}
+	r.collection("media-col", []member{
+		{name: "media-size", sub: []member{intMember("x-dimension", 21000)}},
+		{name: "media-type", tag: tagKeyword, val: []byte("stationery")},
+	})
+	field := func(tag byte, name, val string) []byte { return appendAttr(nil, tag, name, val) }
+	var want []byte
+	want = append(want, field(tagBeginCol, "media-col", "")...)
+	want = append(want, field(tagMemberName, "", "media-size")...)
+	want = append(want, field(tagBeginCol, "", "")...)
+	want = append(want, field(tagMemberName, "", "x-dimension")...)
+	want = append(want, field(tagInteger, "", "\x00\x00\x52\x08")...)
+	want = append(want, field(tagEndCol, "", "")...)
+	want = append(want, field(tagMemberName, "", "media-type")...)
+	want = append(want, field(tagKeyword, "", "stationery")...)
+	want = append(want, field(tagEndCol, "", "")...)
+	if string(r.buf) != string(want) {
+		t.Fatalf("got  %x\nwant %x", r.buf, want)
+	}
+	r = &response{}
+	r.resolution("printer-resolution-default", 600)
+	r.rangeInt("copies-supported", 1, 1)
+	want = append(field(tagResolution, "printer-resolution-default", "\x00\x00\x02\x58\x00\x00\x02\x58\x03"),
+		field(tagRange, "copies-supported", "\x00\x00\x00\x01\x00\x00\x00\x01")...)
+	if string(r.buf) != string(want) {
+		t.Fatalf("got  %x\nwant %x", r.buf, want)
 	}
 }

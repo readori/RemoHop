@@ -9,7 +9,8 @@ import (
 )
 
 // The little of IPP (RFC 8010, 8011) the host's printer speaks: enough for
-// the CUPS "ipp" backend, and any other IPP client, to send it a document.
+// the CUPS "ipp" backend, the IPP class driver of Windows and any other IPP
+// client to send it a document.
 
 // Operations.
 const (
@@ -52,13 +53,13 @@ const (
 	tagBeginCol   = 0x34
 	tagEndCol     = 0x37
 	tagMemberName = 0x4A
-	tagText     = 0x41
-	tagName     = 0x42
-	tagKeyword  = 0x44
-	tagURI      = 0x45
-	tagCharset  = 0x47
-	tagLanguage = 0x48
-	tagMIME     = 0x49
+	tagText       = 0x41
+	tagName       = 0x42
+	tagKeyword    = 0x44
+	tagURI        = 0x45
+	tagCharset    = 0x47
+	tagLanguage   = 0x48
+	tagMIME       = 0x49
 )
 
 // maxAttrBytes bounds the attributes of a request, before the document.

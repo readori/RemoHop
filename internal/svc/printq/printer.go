@@ -28,11 +28,12 @@ import (
 // The host's printer.
 //
 // `remohop host printer install` adds a printer named RemoHop to the
-// computer's printing system (CUPS), which sends what is printed on it to
-// a small IPP server the host runs on the loopback address. The document
-// then waits in the host's print queue (a folder in its config directory)
-// until a viewer takes it with the print service and prints, saves or
-// opens it on their own computer.
+// computer's printing system (CUPS on Linux and macOS, the print spooler
+// with its IPP class driver on Windows: winprinter.go), which sends what
+// is printed on it, as PDF, to a small IPP server the host runs on the
+// loopback address. The document then waits in the host's print queue (a
+// folder in its config directory) until a viewer takes it with the print
+// service and prints, saves or opens it on their own computer.
 
 // ConfigFile, in the host's config directory, says that the printer is
 // installed and where its IPP server listens.
@@ -41,7 +42,7 @@ const ConfigFile = "printer.json"
 // QueueDir, in the host's config directory, holds the documents.
 const QueueDir = "print-jobs"
 
-// PrinterName is the printer's name in CUPS.
+// PrinterName is the printer's name in CUPS and in Windows.
 const PrinterName = "RemoHop"
 
 // Config is the printer's configuration.
@@ -50,14 +51,14 @@ type Config struct {
 	Port int `json:"port"`
 	// Token is the secret part of the printer's address, so that a web page
 	// cannot guess it. It is not hidden from the computer's other users:
-	// `lpstat -v` shows it.
+	// `lpstat -v` shows it, and Windows keeps it in its printer settings.
 	Token string `json:"token"`
 }
 
 // Path is the IPP server's path for the printer.
 func (c Config) Path() string { return "/ipp/print/" + c.Token }
 
-// URI is the printer's address, which CUPS sends documents to.
+// URI is the printer's address, which CUPS or Windows sends documents to.
 func (c Config) URI() string {
 	return "ipp://127.0.0.1:" + strconv.Itoa(c.Port) + c.Path()
 }
