@@ -199,11 +199,14 @@ A host can have a printer named **RemoHop**: what is printed on it comes out on 
 remohop host printer install
 ```
 
-It is a CUPS printer (Linux and macOS) that hands the document, as PDF, to the host running on the same computer (`remohop host`, or the RemoHop app). Adding a printer takes the right to manage printers: a member of the `lpadmin` group on most Linux systems, an administrator on macOS. Without it, `install` prints the `sudo lpadmin` command to run. `remohop host printer status` says whether the printer is installed and how many documents wait; `remohop host printer remove` takes it away.
+The printer hands the document, as PDF, to the host running on the same computer (`remohop host`, or the RemoHop app). `remohop host printer status` says whether the printer is installed and how many documents wait; `remohop host printer remove` takes it away.
+
+- **Linux and macOS**: it is a CUPS printer. Adding it takes the right to manage printers: a member of the `lpadmin` group on most Linux systems, an administrator on macOS. Without it, `install` prints the `sudo lpadmin` command to run.
+- **Windows** (Windows 11 or Windows Server 2025): it is a printer with the IPP class driver that comes with Windows, so nothing else is installed. Run `install` and `remove` in a terminal opened with **Run as administrator**. Windows asks the printer what it can do when it adds it: `install` answers for the host if the host is not running. The printer belongs to the host whose directory the command uses; for the unattended-access service, run `set REMOHOP_CONFIG_DIR=%ProgramData%\RemoHop & remohop host printer install` in an elevated Command Prompt.
 
 The document waits in the host until a viewer takes it. In the browser client's Desktop tab, a **Printed** button counts the documents waiting, and a document printed while you watch opens the list. **Open to print** shows it in a new tab, where the browser's own viewer prints it on your printer; **Save** downloads it; **Remove** deletes it from the host. A document nobody takes is deleted after three days, and at most 20 wait at a time, of up to 100 MB each.
 
-Printing belongs to the `file` feature: every viewer the host lets use files can take the documents, and a grant cannot. The printer listens on 127.0.0.1 only, at an address with a random part; other users of the same computer can see that address with `lpstat -v`, and so could send it documents. Printing from a Windows host is not available yet.
+Printing belongs to the `file` feature: every viewer the host lets use files can take the documents, and a grant cannot. The printer listens on 127.0.0.1 only, at an address with a random part; other users of the same computer can see that address (with `lpstat -v`, or in the Windows printer's settings), and so could send it documents. Any user of the computer can print on it, as on any printer of the computer. Design: [remote-printing.md](../design/remote-printing.md).
 
 ## GUI automation
 

@@ -199,11 +199,14 @@ Windows 服务（无人值守访问）以 LocalSystem 身份运行，使用自�
 remohop host printer install
 ```
 
-它是一台 CUPS 打印机（Linux 和 macOS），把文档以 PDF 交给同一台电脑上运行的被控端（`remohop host` 或 RemoHop 应用）。添加打印机需要管理打印机的权限：在大多数 Linux 系统上是 `lpadmin` 组的成员，在 macOS 上是管理员。没有这个权限时，`install` 会给出需要运行的 `sudo lpadmin` 命令。`remohop host printer status` 显示打印机是否已安装、有多少文档在等待；`remohop host printer remove` 删除打印机。
+打印机把文档以 PDF 交给同一台电脑上运行的被控端（`remohop host` 或 RemoHop 应用）。`remohop host printer status` 显示打印机是否已安装、有多少文档在等待；`remohop host printer remove` 删除打印机。
+
+- **Linux 和 macOS**：它是一台 CUPS 打印机。添加打印机需要管理打印机的权限：在大多数 Linux 系统上是 `lpadmin` 组的成员，在 macOS 上是管理员。没有这个权限时，`install` 会给出需要运行的 `sudo lpadmin` 命令。
+- **Windows**（Windows 11 或 Windows Server 2025）：它是一台使用 Windows 自带 IPP 类驱动程序的打印机，不需要安装其他东西。请在用"以管理员身份运行"打开的终端里运行 `install` 和 `remove`。Windows 添加打印机时会询问打印机的能力：被控端没有运行时，由 `install` 代为回答。打印机属于命令所用目录的被控端；如果要给无人值守服务用，请在管理员命令提示符里运行 `set REMOHOP_CONFIG_DIR=%ProgramData%\RemoHop & remohop host printer install`。
 
 文档会在被控端等待，直到有查看者取走它。在浏览器客户端的“桌面”标签页中，**已打印**按钮显示等待中的文档数，你正在查看时打印的文档会自动打开列表。**打开并打印**在新标签页中显示文档，用浏览器自带的查看器在你的打印机上打印；**保存**下载它；**移除**从被控端删除它。没有人取走的文档三天后删除；同时最多等待 20 个文档，每个最大 100 MB。
 
-打印属于 `file` 功能：被控端允许使用文件的每个查看者都能取走文档，授权（grant）不能。打印机只在 127.0.0.1 上监听，地址中有一段随机内容；同一台电脑的其他用户可以用 `lpstat -v` 看到这个地址，因此也能向它发送文档。暂不支持从 Windows 被控端打印。
+打印属于 `file` 功能：被控端允许使用文件的每个查看者都能取走文档，授权（grant）不能。打印机只在 127.0.0.1 上监听，地址中有一段随机内容；同一台电脑的其他用户可以看到这个地址（用 `lpstat -v`，或在 Windows 打印机的设置里），因此也能向它发送文档。和电脑上的其他打印机一样，这台电脑的任何用户都能用它打印。设计：[remote-printing.md](../design/remote-printing.md)。
 
 ## 图形界面自动化
 

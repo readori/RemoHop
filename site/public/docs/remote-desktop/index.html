@@ -310,9 +310,13 @@ remohop dev desktop --transport stream</code></pre>
 <h2 id="远程打印">远程打印</h2>
 <p>被控端可以有一台名为 <strong>RemoHop</strong> 的打印机：在它上面打印的内容会从你用来连接的电脑上出来。在被控端上添加一次即可：</p>
 <pre tabindex="0"><code class="language-bash">remohop host printer install</code></pre>
-<p>它是一台 CUPS 打印机（Linux&nbsp;和&nbsp;macOS），把文档以 PDF 交给同一台电脑上运行的被控端（<code>remohop host</code> 或 RemoHop 应用）。添加打印机需要管理打印机的权限：在大多数 Linux 系统上是 <code>lpadmin</code> 组的成员，在 macOS 上是管理员。没有这个权限时，<code>install</code> 会给出需要运行的 <code>sudo lpadmin</code> 命令。<code>remohop host printer status</code> 显示打印机是否已安装、有多少文档在等待；<code>remohop host printer remove</code> 删除打印机。</p>
+<p>打印机把文档以 PDF 交给同一台电脑上运行的被控端（<code>remohop host</code> 或 RemoHop 应用）。<code>remohop host printer status</code> 显示打印机是否已安装、有多少文档在等待；<code>remohop host printer remove</code> 删除打印机。</p>
+<ul>
+<li><strong>Linux&nbsp;和&nbsp;macOS</strong>：它是一台 CUPS 打印机。添加打印机需要管理打印机的权限：在大多数 Linux 系统上是 <code>lpadmin</code> 组的成员，在 macOS 上是管理员。没有这个权限时，<code>install</code> 会给出需要运行的 <code>sudo lpadmin</code> 命令。</li>
+<li><strong>Windows</strong>（Windows&nbsp;11 或 Windows Server 2025）：它是一台使用 Windows 自带 IPP 类驱动程序的打印机，不需要安装其他东西。请在用"以管理员身份运行"打开的终端里运行 <code>install</code> 和 <code>remove</code>。Windows 添加打印机时会询问打印机的能力：被控端没有运行时，由 <code>install</code> 代为回答。打印机属于命令所用目录的被控端；如果要给无人值守服务用，请在管理员命令提示符里运行 <code>set REMOHOP_CONFIG_DIR=%ProgramData%\RemoHop &amp; remohop host printer install</code>。</li>
+</ul>
 <p>文档会在被控端等待，直到有查看者取走它。在浏览器客户端的“桌面”标签页中，<strong>已打印</strong>按钮显示等待中的文档数，你正在查看时打印的文档会自动打开列表。<strong>打开并打印</strong>在新标签页中显示文档，用浏览器自带的查看器在你的打印机上打印；<strong>保存</strong>下载它；<strong>移除</strong>从被控端删除它。没有人取走的文档三天后删除；同时最多等待 20&nbsp;个文档，每个最大 100&nbsp;MB。</p>
-<p>打印属于 <code>file</code> 功能：被控端允许使用文件的每个查看者都能取走文档，授权（grant）不能。打印机只在 127.0.0.1 上监听，地址中有一段随机内容；同一台电脑的其他用户可以用 <code>lpstat -v</code> 看到这个地址，因此也能向它发送文档。暂不支持从 Windows 被控端打印。</p>
+<p>打印属于 <code>file</code> 功能：被控端允许使用文件的每个查看者都能取走文档，授权（grant）不能。打印机只在 127.0.0.1 上监听，地址中有一段随机内容；同一台电脑的其他用户可以看到这个地址（用 <code>lpstat -v</code>，或在 Windows 打印机的设置里），因此也能向它发送文档。和电脑上的其他打印机一样，这台电脑的任何用户都能用它打印。设计：<a href="https://github.com/readori/RemoHop/blob/main/docs/design/remote-printing.md">remote-printing.md</a>。</p>
 <h2 id="图形界面自动化">图形界面自动化</h2>
 <p>下面的命令操作远程的鼠标和键盘。坐标是所选显示器在原尺寸截图中的像素，左上角为 0,0：</p>
 <pre tabindex="0"><code class="language-bash">remohop dev click 412 230

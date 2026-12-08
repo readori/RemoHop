@@ -240,6 +240,22 @@ jobs:
           go test -count=1 -v -timeout 10m -run 'AnnotOverlayE2E|AnnotPlatform|UIThread' ./internal/svc/desktop/ 2>&1 | tee "$RUNNER_TEMP/annotate.log"
           grep -qE -- '--- PASS: Test(Win|Mac)AnnotOverlayE2E ' "$RUNNER_TEMP/annotate.log" || { echo '::error::the drawing test did not pass'; exit 1; }
 
+      # Remote printing from a Windows host, on the runner's real print
+      # spooler: `remohop host printer install` adds the RemoHop printer, a
+      # document printed on it with no window reaches the host's queue as a
+      # PDF, and remove takes the printer away (TestWinPrinterE2E). A skip is
+      # not a pass.
+      - name: Remote printing
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
+        shell: bash
+        env:
+          REMOHOP_PRINT_E2E: "1"
+        run: |
+          set -o pipefail
+          go test -count=1 -v -timeout 10m -run 'WinPrinter' ./internal/svc/printq/ 2>&1 | tee "$RUNNER_TEMP/print.log"
+          grep -qE -- '--- PASS: TestWinPrinterE2E ' "$RUNNER_TEMP/print.log" && grep -q 'RESULT windows-printer PASS' "$RUNNER_TEMP/print.log" ||
+            { echo '::error::the printing test did not pass'; exit 1; }
+
   cross:
     name: build ${{ matrix.target }}
     runs-on: ubuntu-24.04

@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -212,6 +213,23 @@ func TestIPPPrintJob(t *testing.T) {
 	}
 	if ops := m.find(tagPrinter, "operations-supported"); len(ops) != 6 {
 		t.Fatalf("operations: %d", len(ops))
+	}
+	// What the Windows IPP class driver needs besides.
+	uuid := m.find(tagPrinter, "printer-uuid")
+	if len(uuid) != 1 || !regexp.MustCompile(`^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).Match(uuid[0]) ||
+		strings.Contains(string(uuid[0]), strings.Repeat("ab", 4)) {
+		t.Fatalf("printer-uuid: %q", uuid)
+	}
+	if string(uuid[0]) != printerUUID(s.path) || printerUUID(s.path) == printerUUID("/ipp/print/other") {
+		t.Fatal("printer-uuid does not follow the address")
+	}
+	if p := m.find(tagPrinter, "document-format-preferred"); len(p) != 1 || string(p[0]) != "application/pdf" {
+		t.Fatalf("document-format-preferred: %q", p)
+	}
+	for _, name := range []string{"printer-device-id", "media-supported", "media-col-database", "media-col-default", "sides-supported", "printer-resolution-supported", "copies-supported"} {
+		if len(m.find(tagPrinter, name)) == 0 {
+			t.Errorf("no %s", name)
+		}
 	}
 
 	req := newIPPReq(opPrintJob, 2).add(tagURI, "printer-uri", "ipp://x").
