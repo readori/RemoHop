@@ -55,64 +55,11 @@ var macCoverExe = os.Executable
 // startMacCover starts the cover process, has the capture leave it out,
 // then lets it show itself.
 func startMacCover(ended func(code string)) (func(), error) {
-	exe, err := macCoverExe()
+	child, err := startMacChild(privacyCoverEnv, "privacy cover")
 	if err != nil {
 		return nil, fmt.Errorf("privacy mode: %w", err)
 	}
-	cmd := exec.Command(exe)
-	cmd.Env = append(os.Environ(), privacyCoverEnv+"=1")
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	// Pipes of our own, not StdoutPipe: Wait would close those, and the
-	// cover's last line (why it ended) could be lost.
-	stdout, outW, err := os.Pipe()
-	if err != nil {
-		return nil, err
-	}
-	stderr, errW, err := os.Pipe()
-	if err != nil {
-		stdout.Close()
-		outW.Close()
-		return nil, err
-	}
-	cmd.Stdout, cmd.Stderr = outW, errW
-	err = cmd.Start()
-	outW.Close()
-	errW.Close()
-	if err != nil {
-		stdout.Close()
-		stderr.Close()
-		return nil, fmt.Errorf("privacy mode: start the cover: %w", err)
-	}
-	go func() {
-		defer stderr.Close()
-		sc := bufio.NewScanner(stderr)
-		for sc.Scan() {
-			slog.Debug("desktop: privacy cover", "says", sc.Text())
-		}
-	}()
-	exited := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(exited) }()
-	lines := make(chan string, 8)
-	go func() {
-		defer close(lines)
-		defer stdout.Close()
-		sc := bufio.NewScanner(stdout)
-		for sc.Scan() {
-			lines <- strings.TrimSpace(sc.Text())
-		}
-	}()
-	kill := func() {
-		stdin.Close()
-		select {
-		case <-exited:
-		case <-time.After(macCoverStop):
-			_ = cmd.Process.Kill()
-			<-exited
-		}
-	}
+	cmd, stdin, lines, exited, kill := child.cmd, child.stdin, child.lines, child.exited, child.kill
 	// wait waits for the line want; anything else ends the start.
 	wait := func(want string) error {
 		select {
@@ -214,6 +161,87 @@ func macCoverHeartbeat(w io.Writer, since time.Time, quit <-chan struct{}) {
 		if _, err := io.WriteString(w, "alive\n"); err != nil {
 			return
 		}
+	}
+}
+
+// macChild is a process of the host's own on macOS (the privacy cover,
+// the drawing overlay): this program started again with an environment
+// variable that makes it that process, since AppKit needs a main thread
+// with its run loop, which the host does not have to give. It reads lines
+// from the host on its standard input and exits when that closes (the host
+// ended or is gone); it writes lines back on its standard output.
+type macChild struct {
+	cmd   *exec.Cmd
+	stdin io.WriteCloser
+	// lines are what it writes, closed once it closed its output.
+	lines chan string
+	// exited is closed once it exited.
+	exited chan struct{}
+}
+
+// startMacChild starts this program (macCoverExe) with env=1. What it
+// writes on its standard error is logged at debug level, as name's.
+func startMacChild(env, name string) (*macChild, error) {
+	exe, err := macCoverExe()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(exe)
+	cmd.Env = append(os.Environ(), env+"=1")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	// Pipes of our own, not StdoutPipe: Wait would close those, and the
+	// process's last line (why it ended) could be lost.
+	stdout, outW, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	stderr, errW, err := os.Pipe()
+	if err != nil {
+		stdout.Close()
+		outW.Close()
+		return nil, err
+	}
+	cmd.Stdout, cmd.Stderr = outW, errW
+	err = cmd.Start()
+	outW.Close()
+	errW.Close()
+	if err != nil {
+		stdout.Close()
+		stderr.Close()
+		return nil, fmt.Errorf("start the %s: %w", name, err)
+	}
+	go func() {
+		defer stderr.Close()
+		sc := bufio.NewScanner(stderr)
+		for sc.Scan() {
+			slog.Debug("desktop: "+name, "says", sc.Text())
+		}
+	}()
+	c := &macChild{cmd: cmd, stdin: stdin, lines: make(chan string, 8), exited: make(chan struct{})}
+	go func() { _ = cmd.Wait(); close(c.exited) }()
+	go func() {
+		defer close(c.lines)
+		defer stdout.Close()
+		sc := bufio.NewScanner(stdout)
+		for sc.Scan() {
+			c.lines <- strings.TrimSpace(sc.Text())
+		}
+	}()
+	return c, nil
+}
+
+// kill closes the process's input, which ends it, and kills it if it has
+// not exited within macCoverStop.
+func (c *macChild) kill() {
+	c.stdin.Close()
+	select {
+	case <-c.exited:
+	case <-time.After(macCoverStop):
+		_ = c.cmd.Process.Kill()
+		<-c.exited
 	}
 }
 

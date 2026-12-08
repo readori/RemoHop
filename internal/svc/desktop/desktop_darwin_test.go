@@ -114,13 +114,20 @@ type macPattern struct {
 // startMacPattern builds and shows the test window.
 func startMacPattern(t *testing.T) *macPattern {
 	t.Helper()
+	return startMacWindow(t, macPatternSource)
+}
+
+// startMacWindow builds and shows a test window from Swift source that
+// prints a READY line as macPatternSource does, and its mouse presses.
+func startMacWindow(t *testing.T, source string) *macPattern {
+	t.Helper()
 	swiftc, err := exec.LookPath("swiftc")
 	if err != nil {
 		t.Fatalf("swiftc not found (the test window needs Xcode or its command-line tools): %v", err)
 	}
 	dir := t.TempDir()
 	src, bin := filepath.Join(dir, "pattern.swift"), filepath.Join(dir, "remohop-e2e-pattern")
-	if err := os.WriteFile(src, []byte(macPatternSource), 0o600); err != nil {
+	if err := os.WriteFile(src, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
