@@ -203,6 +203,9 @@ remohop dev desktop --transport stream</code></pre>
 <p>被控机上的 <code>REMOHOP_DESKTOP_AUDIO_SOURCE</code> 可指定其他音源（PulseAudio 源、DirectShow 设备、AVFoundation 设备名或序号）。</p>
 </li>
 <li>
+<p><strong>和被控机前的人说话。</strong> 控制被控机时，网页控制台工具栏上的<strong>对讲</strong>（桌面应用的远程桌面标签页里也有）会把你的麦克风声音在被控机的扬声器上播放，直到你再点一次，这样不用另打电话就能一边操作一边告诉电脑前的人你在做什么。第一次使用时浏览器会询问麦克风权限；麦克风只在对讲开启时打开，你再点一次、会话结束或断开、切换到仅查看、被控机的主人关闭输入或关闭页面时都会停止。声音以 32&nbsp;kbit/s 的 Opus 编码，并启用浏览器的回声消除和降噪，在良好的链路上说话后约十分之一秒就能听到；链路较慢时，页面和被控端会丢掉会迟到的声音，而不是越拖越久。对讲属于输入：它需要被控机的 <code>input</code> 功能，不会提供给仅查看的会话或不含输入的授权。被控端会把对讲的开始和结束以及是谁在说话写进审计日志和日志，那边的桌面应用会显示一条写有你名字的通知。被控机上的 <code>REMOHOP_DESKTOP_TALK=off</code> 可以单独关闭对讲。被控端用 ffmpeg 在默认输出上播放：Linux 上用 PulseAudio&nbsp;或&nbsp;PipeWire（<code>pipewire-pulse</code>），否则用 ALSA（已在 PipeWire 上测试）；macOS 上用 AudioToolbox；Windows 上由 <code>remohop</code> 通过 waveOut 播放 ffmpeg 解码出的声音。macOS&nbsp;和&nbsp;Windows 部分在 Linux 上交叉编译并做了单元测试，尚未在真实的 Mac&nbsp;或&nbsp;Windows 电脑上运行。浏览器需要支持 WebCodecs 的 Opus 编码器（Chrome&nbsp;和&nbsp;Edge、较新的 Firefox；Safari 要看版本），目前只在 Chromium 上测试过；不支持的浏览器会给出说明。手机应用不提供对讲；Linux&nbsp;和&nbsp;macOS 上的桌面应用可能无法从其网页引擎获得麦克风。设计：<a href="https://github.com/readori/RemoHop/blob/main/docs/design/talk.md">talk.md</a>。</p>
+</li>
+<li>
 <p><strong>显示器。</strong> 页面的显示器菜单可在会话进行中切换：单个显示器，或<strong>全部显示器</strong>（整个虚拟桌面合成一幅画面，显示器大小和位置不同也可以，空隙为黑色）。指针输入会映射到当前显示的区域。<code>--display all</code> 或 <code>--display N</code> 指定起始画面；命令会列出被控机的显示器。Linux 上“全部显示器”就是整个 X11 根窗口；Windows 上是用 GDI 采集虚拟桌面的外接矩形（Desktop Duplication 一次只处理一个显示器，所以这个视图更耗 CPU；未在多显示器的 Windows 机器上验证）。macOS 没有“全部显示器”：AVFoundation 一次只采集一个显示器，被控机会如实报告而不是假装提供。</p>
 </li>
 <li>

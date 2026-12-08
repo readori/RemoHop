@@ -478,6 +478,16 @@ func (s *Server) Close() {
 	s.wg.Wait()
 }
 
+// permissionsPolicy keeps every response's document away from the camera,
+// the microphone and the rest; consolePolicy is the console page's, which
+// may use the microphone itself (Talk in the Desktop tab, desktop_talk.go)
+// but gives it to no frame of another origin. The desktop app frames the
+// console: its own page lets that frame have the microphone (localui).
+const (
+	permissionsPolicy = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+	consolePolicy     = "camera=(), microphone=(self), geolocation=(), payment=(), usb=()"
+)
+
 func (s *Server) setHeaders(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
@@ -488,7 +498,7 @@ func (s *Server) setHeaders(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
-	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+	h.Set("Permissions-Policy", permissionsPolicy)
 	ws := "ws://" + r.Host
 	if s.secure(r) {
 		ws = "wss://" + r.Host
@@ -533,6 +543,7 @@ func (s *Server) routes() *http.ServeMux {
 	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := fs.ReadFile(assets, "index.html")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Permissions-Policy", consolePolicy)
 		w.Write(b)
 	})
 	// The pointer drawn by the page, shared with the standalone viewer.

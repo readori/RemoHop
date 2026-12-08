@@ -386,6 +386,9 @@ const (
 	ControlAllMonitors = "all_monitors"
 	// ControlAnnotate is drawing on the host's screen (annotate.go).
 	ControlAnnotate = "annotate"
+	// ControlTalk is talking to the host: the viewer's microphone on the
+	// host's speakers (the "desktop.talk" service, talk.go).
+	ControlTalk = "talk"
 )
 
 // HostInfo is the answer to a probe: what a session on this host would
@@ -498,6 +501,11 @@ type Hello struct {
 	// session: the viewer can draw on the host's screen (annotate.go). It
 	// is false whenever Unsupported names it; older hosts never set it.
 	Annotate bool `json:"annotate,omitempty"`
+	// Talk says the host serves "desktop.talk" (talk.go) and, as far as
+	// it knows without starting a player, can play what this session
+	// says; it is false whenever Unsupported names it. Older hosts never
+	// set it.
+	Talk bool `json:"talk,omitempty"`
 	// Region, when set, is the part of the screen the frames after this
 	// Hello show, in host screen pixels: that part scaled to Width x
 	// Height. nil means the whole screen.

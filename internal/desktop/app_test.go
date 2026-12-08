@@ -285,6 +285,11 @@ func TestServerAndConsole(t *testing.T) {
 	if !strings.Contains(csp, "frame-ancestors "+srv.Origin()+";") || resp.Header.Get("X-Frame-Options") != "" {
 		t.Fatalf("gateway CSP %q", csp)
 	}
+	// The console may use the microphone (Talk), and nothing else of
+	// the kind.
+	if pp := resp.Header.Get("Permissions-Policy"); !strings.Contains(pp, "microphone=(self)") || !strings.Contains(pp, "camera=()") {
+		t.Fatalf("console Permissions-Policy %q", pp)
+	}
 	resp, err = http.Get(srv.URL())
 	if err != nil {
 		t.Fatal(err)
@@ -294,6 +299,11 @@ func TestServerAndConsole(t *testing.T) {
 	gwOrigin := gw[:strings.Index(gw[7:], "/")+7]
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-src "+gwOrigin+";") {
 		t.Fatalf("page CSP %q (gateway %s)", csp, gwOrigin)
+	}
+	// The app's page lets the console in its frame have the microphone,
+	// and takes none itself.
+	if pp := resp.Header.Get("Permissions-Policy"); !strings.Contains(pp, `microphone=("`+gwOrigin+`")`) || !strings.Contains(pp, "camera=()") {
+		t.Fatalf("page Permissions-Policy %q (gateway %s)", pp, gwOrigin)
 	}
 	if _, err := a.ConsoleURL("bad/target"); err == nil {
 		t.Fatal("bad target accepted")
