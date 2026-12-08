@@ -3,8 +3,8 @@ package desktop
 import (
 	"fmt"
 	"log/slog"
-	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -197,11 +197,9 @@ func platformPrivacy() (privacyStart, string) {
 // sync.Once).
 var (
 	pvCallbacks sync.Once
-	pvWndProcCB uintptr
 	pvKbdCB     uintptr
 	pvMouseCB   uintptr
-	pvClass     *uint16
-	pvClassErr  error
+	pvClass     = &winClass{name: "RemoHopPrivacyCover", proc: pvWndProc, brush: pvBlackBrush}
 
 	pvHwnd  uintptr
 	pvHooks []uintptr
@@ -215,66 +213,31 @@ var (
 	pvVX      int32
 	pvVY      int32
 	pvLines   [2]string
+
+	// pvShownHwnd is the cover's window while it is up, for other
+	// threads: the drawing overlay keeps its windows under it.
+	pvShownHwnd atomic.Uintptr
 )
 
-// startPrivacyCover puts the cover up on a thread of its own and returns
-// once it is up (or failed), with the function that takes it down. ended is
-// called when the cover ends privacy mode on its own (the session locked, a
-// secure screen came up), after the hooks are already gone.
+// startPrivacyCover puts the cover up on a thread of its own (a uiThread)
+// and returns once it is up (or failed), with the function that takes it
+// down. ended is called when the cover ends privacy mode on its own (the
+// session locked, a secure screen came up), after the hooks are already
+// gone.
 func startPrivacyCover(ended func(code string)) (func(), error) {
-	type started struct {
-		tid uint32
-		err error
-	}
-	ready := make(chan started, 1)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
-		tid := windows.GetCurrentThreadId()
+	ui, err := startUIThread(func() (func(), error) {
 		pvEnded, pvEndedCB = false, ended
-		cleanup, err := pvSetUp()
-		ready <- started{tid, err}
-		if err != nil {
-			return
-		}
-		defer cleanup()
-		var m pvMsg
-		for {
-			r, _, _ := pvGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
-			if int32(r) <= 0 || m.Message == pvWmApp {
-				return
-			}
-			pvTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
-			pvDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
-		}
-	}()
-	s := <-ready
-	if s.err != nil {
-		<-done
-		return nil, s.err
+		return pvSetUp()
+	})
+	if err != nil {
+		return nil, err
 	}
-	var once sync.Once
 	return func() {
-		once.Do(func() {
-			// The thread has its message queue (made with the
-			// window, before ready was sent), so the post cannot
-			// be lost. Retry briefly should the queue be full.
-			for range 50 {
-				if r, _, _ := pvPostThreadMessageW.Call(uintptr(s.tid), pvWmApp, 0, 0); r != 0 {
-					break
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
-			select {
-			case <-done:
-			case <-time.After(5 * time.Second):
-				// The cover goes with the process at the
-				// latest; say so rather than wait for ever.
-				slog.Warn("desktop: the privacy cover did not confirm it was taken down within 5 s")
-			}
-		})
+		// The cover goes with the process at the latest; say so
+		// rather than wait for ever.
+		if !ui.stop(5 * time.Second) {
+			slog.Warn("desktop: the privacy cover did not confirm it was taken down within 5 s")
+		}
 	}, nil
 }
 
@@ -284,35 +247,20 @@ func startPrivacyCover(ended func(code string)) (func(), error) {
 func pvSetUp() (func(), error) {
 	dpiaware.Enable() // the window must cover physical pixels
 	pvCallbacks.Do(func() {
-		pvWndProcCB = windows.NewCallback(pvWndProc)
 		pvKbdCB = windows.NewCallback(pvKbdHook)
 		pvMouseCB = windows.NewCallback(pvMouseHook)
-		pvClass, pvClassErr = windows.UTF16PtrFromString("RemoHopPrivacyCover")
-		if pvClassErr != nil {
-			return
-		}
-		var inst windows.Handle
-		windows.GetModuleHandleEx(0, nil, &inst)
-		brush, _, _ := pvGetStockObject.Call(pvBlackBrush)
-		wc := pvWndClassEx{WndProc: pvWndProcCB, Instance: inst, ClassName: pvClass, Background: windows.Handle(brush)}
-		wc.Size = uint32(unsafe.Sizeof(wc))
-		if r, _, err := pvRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
-			pvClassErr = fmt.Errorf("RegisterClassExW: %v", err)
-		}
 	})
-	if pvClassErr != nil {
-		return nil, fmt.Errorf("privacy cover: %w", pvClassErr)
+	class, err := pvClass.register()
+	if err != nil {
+		return nil, fmt.Errorf("privacy cover: %w", err)
 	}
 	pvLines = pvText()
-	// Creating the window also gives the thread its message queue, so
-	// that a stop posted once this returns cannot be lost.
-	var inst windows.Handle
-	windows.GetModuleHandleEx(0, nil, &inst)
+	inst := moduleHandle()
 	x, y, w, h := pvVirtualScreen()
 	pvVX, pvVY = x, y
 	hwnd, _, err := pvCreateWindowExW.Call(
 		pvWsExTopmost|pvWsExTransparent|pvWsExToolWindow|pvWsExLayered|pvWsExNoActivate,
-		uintptr(unsafe.Pointer(pvClass)), 0, pvWsPopup,
+		uintptr(unsafe.Pointer(class)), 0, pvWsPopup,
 		uintptr(x), uintptr(y), uintptr(w), uintptr(h), 0, 0, uintptr(inst), 0)
 	if hwnd == 0 {
 		return nil, fmt.Errorf("privacy cover: CreateWindowExW: %v", err)
@@ -335,6 +283,7 @@ func pvSetUp() (func(), error) {
 	pvFont = pvMakeFont(-40, 600)
 	pvSmall = pvMakeFont(-22, 400)
 	pvShowWindow.Call(hwnd, pvSwShowNoActivate)
+	pvShownHwnd.Store(hwnd)
 	pvSetWindowPos.Call(hwnd, pvHwndTopmost, 0, 0, 0, 0, pvSwpNoMove|pvSwpNoSize|pvSwpNoActivate|pvSwpShowWindow)
 	pvSetTimer.Call(hwnd, pvTimerID, uintptr(pvTimerEvery.Milliseconds()), 0)
 	pvSetTimer.Call(hwnd, pvDeskTimerID, uintptr(pvDeskTimerEvery.Milliseconds()), 0)
@@ -368,6 +317,7 @@ func pvSetUp() (func(), error) {
 			pvWTSUnRegister.Call(pvHwnd)
 		}
 		pvEndedCB = nil
+		pvShownHwnd.Store(0)
 		pvDestroyWindow.Call(pvHwnd)
 		pvHwnd = 0
 		for _, f := range []*uintptr{&pvFont, &pvSmall} {
@@ -397,6 +347,7 @@ func pvEnd(code string) {
 	pvEnded = true
 	pvUnhook()
 	if pvHwnd != 0 {
+		pvShownHwnd.Store(0)
 		pvShowWindow.Call(pvHwnd, pvSwHide)
 	}
 	if pvEndedCB != nil {

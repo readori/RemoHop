@@ -153,9 +153,6 @@ type macCover struct {
 	// macOS moves it before any tap sees the event. The cover puts it back.
 	pointer nsPoint
 
-	qmu   sync.Mutex
-	queue []func()
-
 	debug bool
 }
 
@@ -196,26 +193,41 @@ func (c *macCover) logf(format string, args ...any) {
 }
 
 // dispatch runs fn on the main thread.
-func (c *macCover) dispatch(fn func()) {
-	c.qmu.Lock()
-	c.queue = append(c.queue, fn)
-	c.qmu.Unlock()
+func (c *macCover) dispatch(fn func()) { macMain.dispatch(fn) }
+
+// macMainQueue runs functions on the main thread of a process of the
+// host's own (the privacy cover, the drawing overlay), in order, through
+// libdispatch's main queue, which the application's run loop drains.
+type macMainQueue struct {
+	mu  sync.Mutex
+	fns []func()
+}
+
+var (
+	macMain   macMainQueue
+	cvDrainCB uintptr
+)
+
+func (q *macMainQueue) dispatch(fn func()) {
+	q.mu.Lock()
+	q.fns = append(q.fns, fn)
+	q.mu.Unlock()
 	cvDispatchAsyncF(cvMainQueue, 0, cvDrainCB)
 }
 
-func (c *macCover) drain() {
-	c.qmu.Lock()
-	q := c.queue
-	c.queue = nil
-	c.qmu.Unlock()
-	for _, fn := range q {
+func (q *macMainQueue) drain() {
+	q.mu.Lock()
+	fns := q.fns
+	q.fns = nil
+	q.mu.Unlock()
+	for _, fn := range fns {
 		fn()
 	}
 }
 
-var cvDrainCB uintptr
-
-func privacyCoverLoad() error {
+// macUILoad loads what the host's own AppKit processes call, and makes
+// macMain work.
+func macUILoad() error {
 	libs := map[string]string{
 		"appkit": "/System/Library/Frameworks/AppKit.framework/AppKit",
 		"cg":     "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
@@ -263,6 +275,10 @@ func privacyCoverLoad() error {
 		return err
 	}
 	cvCommonModes = **(**uintptr)(unsafe.Pointer(&modes)) // the CFStringRef stored at the symbol
+	cvDrainCB = purego.NewCallback(func(ctx uintptr) uintptr {
+		macMain.drain()
+		return 0
+	})
 	return nil
 }
 
@@ -270,14 +286,10 @@ func privacyCoverLoad() error {
 func privacyCoverMain() int {
 	c := &macCover{hostPID: os.Getppid(), out: os.Stdout, debug: os.Getenv("REMOHOP_PRIVACY_COVER_DEBUG") == "1"}
 	theCover = c
-	if err := privacyCoverLoad(); err != nil {
+	if err := macUILoad(); err != nil {
 		c.say("error " + err.Error())
 		return 1
 	}
-	cvDrainCB = purego.NewCallback(func(ctx uintptr) uintptr {
-		theCover.drain()
-		return 0
-	})
 	tapCB := purego.NewCallback(func(proxy uintptr, typ uint32, ev uintptr, refcon uintptr) uintptr {
 		return theCover.onEvent(typ, ev)
 	})

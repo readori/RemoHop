@@ -1,16 +1,9 @@
-//go:build !linux
+//go:build !linux && !windows && !darwin
 
 package desktop
 
-import "runtime"
-
-// platformAnnot: only X11 hosts show a drawing so far.
+// platformAnnot: X11, Windows and macOS hosts show a drawing; other
+// systems do not yet.
 func platformAnnot() (annotOpen, string) {
-	switch runtime.GOOS {
-	case "windows":
-		return nil, "not supported on Windows hosts yet"
-	case "darwin":
-		return nil, "not supported on macOS hosts yet"
-	}
 	return nil, "not supported on this host's operating system"
 }
