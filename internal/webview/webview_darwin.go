@@ -243,6 +243,24 @@ func registerClasses() error {
 					}
 					callBlock(done, uintptr(urls))
 				}},
+			// Talk (macOS 12 and later): the microphone, for the app's own
+			// loopback pages only, and only in a bundle whose Info.plist says
+			// why it is wanted (without that, macOS ends the process when the
+			// page opens the microphone). macOS asks the user the first time.
+			{Cmd: sel("webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:"),
+				Fn: func(self objc.ID, _ objc.SEL, view, origin, frame objc.ID, kind int, done objc.Block) {
+					decision := uintptr(2) // WKPermissionDecisionDeny
+					var fo objc.ID
+					if frame != 0 {
+						fo = frame.Send(sel("securityOrigin"))
+					}
+					if origin != 0 && fo != 0 && hasMicUsage() &&
+						micAllowed(goStr(origin.Send(sel("protocol"))), goStr(origin.Send(sel("host"))),
+							goStr(fo.Send(sel("protocol"))), goStr(fo.Send(sel("host"))), kind) {
+						decision = 1 // WKPermissionDecisionGrant
+					}
+					callBlock(done, decision)
+				}},
 			{Cmd: sel("webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:"),
 				Fn: func(self objc.ID, _ objc.SEL, view, conf, action, features objc.ID) objc.ID {
 					if u := action.Send(sel("request")).Send(sel("URL")); u != 0 {
@@ -293,6 +311,13 @@ func registerClasses() error {
 		classesErr = err
 	})
 	return classesErr
+}
+
+// hasMicUsage says whether the running bundle's Info.plist explains the
+// microphone (RemoHop.app does; the remohop command has no bundle).
+func hasMicUsage() bool {
+	b := cls("NSBundle").Send(sel("mainBundle"))
+	return b != 0 && b.Send(sel("objectForInfoDictionaryKey:"), nsStr("NSMicrophoneUsageDescription")) != 0
 }
 
 func isAttachment(resp objc.ID) bool {

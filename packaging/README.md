@@ -88,7 +88,8 @@ is stored anywhere.
   `scripts/verify-macos-release.sh` rebuilds the darwin binaries and `RemoHop.app` from the tagged commit (Go builds
   are reproducible: same source, Go and flags give the same bytes on any host) and `scripts/machocmp` requires each
   signed slice to be byte for byte the rebuild before the code signature, with nothing added but that signature,
-  whose code directories must cover exactly that code with matching page hashes, carry no entitlements, have the
+  whose code directories must cover exactly that code with matching page hashes, carry no entitlements (the two apps exactly
+  `packaging/quick/RemoHop.entitlements`, the microphone for Talk, in both its XML and DER forms), have the
   hardened runtime, the identifier `com.remohop.cli` (`com.remohop.quick` for the app) and the team
   `APPLE_TEAM_ID`. The app must hold exactly the rebuilt files plus its signature and stapled ticket, and the disk
   image (read with 7-Zip) exactly that app and the `/Applications` link. The certificate chain and the
@@ -97,7 +98,7 @@ is stored anywhere.
   layout once more and copies the zip unchanged. A compromise of the CI repository can therefore at worst ship this
   commit's code with a broken signature (which macOS refuses), not other code. The CI repository should still
   protect `main` and its workflow file (branch protection, required review). The same run signs
-  `RemoHop.app` as a whole (hardened runtime, timestamp, no entitlements, identifier `com.remohop.quick` from
+  `RemoHop.app` as a whole (hardened runtime, timestamp, `--entitlements packaging/quick/RemoHop.entitlements`, identifier `com.remohop.quick` from
   `Info.plist`), notarizes it, staples it, and checks a quarantined copy unpacked from the zip with `spctl`, its UI
   server, and a LaunchServices start. Requests that do not set `upload` upload nothing.
 - *Alternative:* turn the CI workflow into a reusable workflow (`on: workflow_call`) and call it from

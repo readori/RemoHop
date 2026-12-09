@@ -152,6 +152,18 @@ func bundleVersion(v string) string {
 // uses have none (quick support's window is a browser page), and a Dock icon
 // for a program that never opens one would bounce and then read as "not
 // responding".
+// micUsage is what macOS shows when Talk first opens the microphone;
+// zh_CN.lproj/InfoPlist.strings has it in Chinese.
+const (
+	micUsage   = "RemoHop uses the microphone only while Talk is on, to play your voice on the computer you control."
+	micUsageZh = "仅在“对讲”打开时使用麦克风，把你的声音播放到你正在控制的电脑上。"
+)
+
+// infoPlistStrings is Contents/Resources/zh_CN.lproj/InfoPlist.strings.
+func infoPlistStrings() []byte {
+	return []byte("\"NSMicrophoneUsageDescription\" = \"" + micUsageZh + "\";\n")
+}
+
 func infoPlist(version string, kind appKind) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -190,6 +202,8 @@ func infoPlist(version string, kind appKind) string {
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>` + micUsage + `</string>
 </dict>
 </plist>
 `
@@ -202,6 +216,7 @@ func infoPlist(version string, kind appKind) string {
 //	Contents/PkgInfo
 //	Contents/MacOS/RemoHop       the program (cmd/remohop-quick built for darwin)
 //	Contents/Resources/RemoHop.icns
+//	Contents/Resources/zh_CN.lproj/InfoPlist.strings
 func writeApp(app, binary, version string, kind appKind) error {
 	if !strings.HasSuffix(app, ".app") {
 		return errors.New("-app must name a directory ending in .app")
@@ -225,6 +240,7 @@ func writeApp(app, binary, version string, kind appKind) error {
 		{"Contents/PkgInfo", []byte("APPL????"), 0o644},
 		{"Contents/MacOS/" + kind.Exe, program, 0o755},
 		{"Contents/Resources/RemoHop.icns", icnsFile(), 0o644},
+		{"Contents/Resources/zh_CN.lproj/InfoPlist.strings", infoPlistStrings(), 0o644},
 	}
 	for _, f := range files {
 		p := filepath.Join(app, filepath.FromSlash(f.path))

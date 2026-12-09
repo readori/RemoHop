@@ -15,7 +15,8 @@
 //     the __LINKEDIT segment that holds the signature;
 //   - nothing follows the signature (but what the rebuild had there);
 //   - the signature's code directories cover exactly that code, their page
-//     hashes match it, it carries no entitlements, and (when asked) the
+//     hashes match it, it carries no entitlements (or, with -entitlements,
+//     exactly those, in both its XML and DER forms), and (when asked) the
 //     hardened runtime flag, the signing identifier and the Apple team ID
 //     are the expected ones.
 //
@@ -36,7 +37,8 @@
 //	    the two trees hold the same files with the same bytes (no symlinks).
 //
 // Flags: -team ID (Apple team identifier), -id IDENTIFIER (signing
-// identifier), -runtime (require the hardened runtime).
+// identifier), -runtime (require the hardened runtime), -entitlements FILE
+// (the entitlements, a property list of keys that are true).
 package main
 
 import (
@@ -61,6 +63,7 @@ type want struct {
 	team    string
 	ident   string
 	runtime bool
+	ents    map[string]bool // nil: no entitlements allowed
 }
 
 func main() {
@@ -70,6 +73,7 @@ func main() {
 	flag.StringVar(&w.team, "team", "", "required Apple team identifier")
 	flag.StringVar(&w.ident, "id", "", "required signing identifier")
 	flag.BoolVar(&w.runtime, "runtime", false, "require the hardened runtime")
+	entFile := flag.String("entitlements", "", "a property list of the entitlements the signature must carry (exactly those)")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: machocmp [-team ID] [-id IDENT] [-runtime] SIGNED REF...\n       machocmp [flags] -app SIGNED.app REF.app\n       machocmp -same DIR1 DIR2")
 		flag.PrintDefaults()
@@ -77,6 +81,12 @@ func main() {
 	flag.Parse()
 	args := flag.Args()
 	var err error
+	if *entFile != "" {
+		if w.ents, err = readEntitlements(*entFile); err != nil {
+			fmt.Fprintln(os.Stderr, "machocmp:", err)
+			os.Exit(2)
+		}
+	}
 	switch {
 	case *app && *same:
 		err = errors.New("-app and -same are exclusive")
@@ -367,6 +377,28 @@ func checkSignature(sig, code []byte, w want) (int, error) {
 		return 0, errors.New("malformed code signature")
 	}
 	sig = sig[:length]
+	// The entitlement blobs first: the code directories must cover them.
+	special := map[int][]byte{}
+	for i := 0; i < count; i++ {
+		typ, off := be.Uint32(sig[12+i*8:]), int(be.Uint32(sig[16+i*8:]))
+		if typ != csSlotEntitlements && typ != csSlotDEREntitlements {
+			continue
+		}
+		if off+8 > length || int(be.Uint32(sig[off+4:])) < 8 || off+int(be.Uint32(sig[off+4:])) > length {
+			return 0, errors.New("signature blob outside the signature")
+		}
+		if special[int(typ)] != nil {
+			return 0, errors.New("the signature has two entitlement blobs of one kind")
+		}
+		blob := sig[off : off+int(be.Uint32(sig[off+4:]))]
+		if err := checkEntitlementBlob(blob, typ == csSlotDEREntitlements, w.ents); err != nil {
+			return 0, err
+		}
+		special[int(typ)] = blob
+	}
+	if w.ents != nil && special[csSlotEntitlements] == nil {
+		return 0, errors.New("the signature carries no entitlements")
+	}
 	cds := 0
 	for i := 0; i < count; i++ {
 		typ, off := be.Uint32(sig[12+i*8:]), int(be.Uint32(sig[16+i*8:]))
@@ -379,10 +411,8 @@ func checkSignature(sig, code []byte, w want) (int, error) {
 		}
 		blob := sig[off : off+blen]
 		switch {
-		case typ == csSlotEntitlements || typ == csSlotDEREntitlements:
-			return 0, errors.New("the signature carries entitlements; the release is signed without any")
 		case typ == csSlotCodeDirectory || (typ >= csSlotAlternateFirst && typ <= csSlotAlternateLast):
-			if err := checkCodeDirectory(blob, code, w); err != nil {
+			if err := checkCodeDirectory(blob, code, special, w); err != nil {
 				return 0, err
 			}
 			cds++
@@ -394,7 +424,7 @@ func checkSignature(sig, code []byte, w want) (int, error) {
 	return length, nil
 }
 
-func checkCodeDirectory(cd, code []byte, w want) error {
+func checkCodeDirectory(cd, code []byte, special map[int][]byte, w want) error {
 	be := binary.BigEndian
 	if len(cd) < 44 || be.Uint32(cd) != csMagicCodeDirectory {
 		return errors.New("bad code directory")
@@ -452,10 +482,27 @@ func checkCodeDirectory(cd, code []byte, w want) error {
 	if hashSize == 0 || hashSize > h().Size() || hashOff < nSpecial*hashSize || hashOff+nCode*hashSize > len(cd) {
 		return errors.New("bad code directory hash table")
 	}
-	// Entitlement slots must be empty as well as their blobs absent.
+	// An entitlement slot holds the hash of its blob, or is empty (or
+	// beyond the special slots) when there is no blob.
 	for _, slot := range []int{csSlotEntitlements, csSlotDEREntitlements} {
-		if slot <= nSpecial && !allZero(cd[hashOff-slot*hashSize:hashOff-(slot-1)*hashSize]) {
-			return errors.New("the signature refers to entitlements")
+		blob := special[slot]
+		if slot > nSpecial {
+			if blob != nil {
+				return errors.New("the code directory does not cover the entitlements")
+			}
+			continue
+		}
+		entry := cd[hashOff-slot*hashSize : hashOff-(slot-1)*hashSize]
+		if blob == nil {
+			if !allZero(entry) {
+				return errors.New("the signature refers to entitlements")
+			}
+			continue
+		}
+		d := h()
+		d.Write(blob)
+		if !bytes.Equal(d.Sum(nil)[:hashSize], entry) {
+			return errors.New("the entitlements do not match their hash in the signature")
 		}
 	}
 	for i := 0; i < nCode; i++ {

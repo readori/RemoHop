@@ -248,8 +248,9 @@ jobs:
 
       # The files crossed repositories. Go builds are reproducible, so build the same binaries
       # and RemoHop.app here from the tagged commit and accept the signed ones only if they are
-      # that code plus an Apple signature of APPLE_TEAM_ID (no entitlements, hardened runtime,
-      # page hashes matching), and the disk image only if it holds exactly that app. The
+      # that code plus an Apple signature of APPLE_TEAM_ID (hardened runtime, page hashes
+      # matching, no entitlements on remohop and exactly packaging/quick/RemoHop.entitlements
+      # on the two apps), and the disk image only if it holds exactly that app. The
       # certificate chain and notarization were checked by codesign, spctl and stapler in the
       # signing run, and Gatekeeper checks them again on every Mac.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2

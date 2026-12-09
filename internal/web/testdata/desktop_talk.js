@@ -152,13 +152,18 @@ const opus20 = p => p.length >= 2 && p[0] === 84 && [1, 5, 9, 13, 15, 19, 23, 27
     await sleep(100);
     out.inApp = await look();
     await page.evaluate(() => document.documentElement.classList.remove('app'));
-    // Nor the desktop app (the console embedded) where its web engine
-    // cannot give the microphone: everywhere but Windows. This browser's
-    // user agent is Linux.
+    // Nor the desktop app (the console embedded) on Linux, whose web
+    // engine cannot give the microphone. This browser's user agent is Linux.
     await page.evaluate(() => document.documentElement.classList.add('embed'));
     await deliver(hello({talk: true}));
     await sleep(100);
     out.embedded = await look();
+    // The app on macOS (WKWebView) offers it.
+    await page.evaluate(() => Object.defineProperty(navigator, 'userAgent', {configurable: true, get: () => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)'}));
+    await deliver(hello({talk: true}));
+    await sleep(100);
+    out.embeddedMac = await look();
+    await page.evaluate(() => { delete navigator.userAgent; });
     await page.evaluate(() => document.documentElement.classList.remove('embed'));
     out.zh = await page.evaluate(() => { window.SDI18n.set('zh'); return [window.SDI18n.t('d.talk'), window.SDI18n.t('d.talk.nocontrol')]; });
   } catch (e) {

@@ -16,8 +16,10 @@
 #     signature of the expected team, identifier com.remohop.cli, hardened
 #     runtime, no entitlements, page hashes matching the code;
 #   - RemoHop.app (in the zip): the rebuilt bundle (packaging/quick/build.sh),
-#     every file identical, the executable compared as above (com.remohop.quick),
-#     plus only the signature and the stapled ticket;
+#     every file identical, the executable compared as above (com.remohop.quick)
+#     except that it carries exactly the entitlements in
+#     packaging/quick/RemoHop.entitlements (the microphone, for Talk), plus
+#     only the signature and the stapled ticket;
 #   - "RemoHop Quick Support.app" (in RemoHop-QuickSupport-macos.zip): likewise,
 #     identifier com.remohop.quicksupport (the same program under the name that
 #     starts quick support);
@@ -63,14 +65,14 @@ cmp=("$tmp/machocmp" -runtime -team "$TEAM_ID")
 mkdir "$tmp/zip"
 unzip -q "$dir/RemoHop-macos.zip" -d "$tmp/zip"
 [[ "$(ls -A "$tmp/zip")" == RemoHop.app ]] || fail "RemoHop-macos.zip holds more than RemoHop.app: $(ls -A "$tmp/zip" | tr '\n' ' ')"
-"${cmp[@]}" -id com.remohop.quick -app "$tmp/zip/RemoHop.app" "$tmp/quick/macos/RemoHop.app" ||
+"${cmp[@]}" -id com.remohop.quick -entitlements packaging/quick/RemoHop.entitlements -app "$tmp/zip/RemoHop.app" "$tmp/quick/macos/RemoHop.app" ||
 	fail "RemoHop.app in RemoHop-macos.zip is not the rebuilt bundle with a Developer ID signature of team $TEAM_ID"
 
 # 3b. "RemoHop Quick Support.app" from its zip.
 mkdir "$tmp/qzip"
 unzip -q "$dir/RemoHop-QuickSupport-macos.zip" -d "$tmp/qzip"
 [[ "$(ls -A "$tmp/qzip")" == "RemoHop Quick Support.app" ]] || fail "RemoHop-QuickSupport-macos.zip holds more than RemoHop Quick Support.app: $(ls -A "$tmp/qzip" | tr '\n' ' ')"
-"${cmp[@]}" -id com.remohop.quicksupport -app "$tmp/qzip/RemoHop Quick Support.app" "$tmp/quick/macos/RemoHop Quick Support.app" ||
+"${cmp[@]}" -id com.remohop.quicksupport -entitlements packaging/quick/RemoHop.entitlements -app "$tmp/qzip/RemoHop Quick Support.app" "$tmp/quick/macos/RemoHop Quick Support.app" ||
 	fail "RemoHop Quick Support.app in RemoHop-QuickSupport-macos.zip is not the rebuilt bundle with a Developer ID signature of team $TEAM_ID"
 
 # 4. The disk image: list it, allow only the app, the /Applications link and
