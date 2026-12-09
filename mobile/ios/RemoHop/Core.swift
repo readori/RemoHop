@@ -200,6 +200,25 @@ enum Core {
         return (obj["code"] as? String ?? "error", obj["error"] as? String ?? "")
     }
 
+    /// The rendezvous server choice (ServerChoiceJSON): official, custom,
+    /// none, or unset when nothing was chosen yet.
+    static func serverChoice() throws -> ServerChoice {
+        var err: NSError?
+        let s = RemohopcoreServerChoiceJSON(&err)
+        if let err { throw err }
+        return ServerChoice(json: s)
+    }
+
+    /// Chooses the rendezvous server (SetServerJSON): nil when saved, else
+    /// the core's code (no_address, bad_address, bad_mode, error) and its
+    /// text for the log.
+    static func setServer(_ mode: ServerMode, _ addr: String = "") -> (code: String, message: String)? {
+        var err: NSError?
+        let s = RemohopcoreSetServerJSON(mode.rawValue, addr, &err)
+        if let err { return ("error", err.localizedDescription) }
+        return ServerChoice.failure(s)
+    }
+
     static func identity() throws -> String {
         var err: NSError?
         let s = RemohopcoreIdentity(&err)

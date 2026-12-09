@@ -56,7 +56,42 @@ class SettingsLifecycleTest {
 
     private fun rendezvous() = ActivityScenario.launch<SettingsActivity>(
         Intent(ctx, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_RENDEZVOUS)
+            .putExtra(SettingsActivity.EXTRA_SERVER_MODE, SettingsActivity.SERVER_CUSTOM)
     )
+
+    private fun click(a: Activity, id: Int) { a.findViewById<View>(id).performClick() }
+
+    @Test fun theThreeChoices() {
+        TestServer.unset()
+        ActivityScenario.launch<SettingsActivity>(
+            Intent(ctx, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_RENDEZVOUS)
+        ).use { s ->
+            idle()
+            // Nothing chosen: no address field until "My own server".
+            s.onActivity { a -> assertEquals(null, a.findViewById<EditText>(R.id.field_signal)) }
+            s.onActivity { a -> click(a, R.id.server_official) }
+            assertTrue("the official server is saved", waitUntil(5_000) { TestServer.mode() == SettingsActivity.SERVER_OFFICIAL })
+            assertEquals(Remohopcore.officialServer(), Remohopcore.getSetting("signal"))
+            idle()
+            s.onActivity { a -> click(a, R.id.server_none) }
+            assertTrue("no server is saved", waitUntil(5_000) { TestServer.mode() == SettingsActivity.SERVER_NONE })
+            assertEquals("", Remohopcore.getSetting("signal"))
+            idle()
+            // My own server: its fields show, and nothing is saved until it has an address.
+            s.onActivity { a -> click(a, R.id.server_custom) }
+            idle()
+            s.onActivity { a -> a.findViewById<EditText>(R.id.field_signal).setText("own.example.net") }
+            assertEquals(SettingsActivity.SERVER_NONE, TestServer.mode())
+            s.onActivity { a ->
+                val row = texts(a.window.decorView).first { it.text.toString() == a.getString(R.string.test_connection) }
+                var v: View = row
+                while (!v.isClickable && v.parent is View) v = v.parent as View
+                v.performClick()
+            }
+            assertTrue("the user's own server is saved", waitUntil(5_000) { TestServer.mode() == SettingsActivity.SERVER_CUSTOM })
+            assertEquals("own.example.net", Remohopcore.getSetting("signal"))
+        }
+    }
 
     private fun texts(v: View, out: MutableList<TextView> = mutableListOf()): List<TextView> {
         if (v is TextView && v.isShown) out += v

@@ -430,6 +430,7 @@ class HostSessionTest {
     @Test
     fun hostSessionEndToEnd() {
         val cfg = config() ?: return
+        TestServer.chosen()
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             waitFor(s, "!!document.getElementById('connect') && !document.getElementById('connect').hidden", "connect form loads", 60)
             waitFor(s, "typeof window.remohopNative==='object' && typeof window.remohopMobile==='object'", "injected script and native bridge present", 30)

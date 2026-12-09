@@ -1,3 +1,4 @@
+import Remohopcore
 import XCTest
 @testable import RemoHop
 
@@ -80,5 +81,153 @@ final class AppInfoTests: XCTestCase {
         XCTAssertEqual(bad?.status, .unreachable)
         XCTAssertEqual(bad?.key, "")
         XCTAssertNil(RendezvousCheck.parse("not json"))
+    }
+}
+
+/// The rendezvous server choice: the core's JSON in the app's terms, the
+/// Settings row, the first-start question and the error texts.
+@MainActor
+final class ServerChoiceTests: XCTestCase {
+    func testChoiceJSON() {
+        let c = ServerChoice(json: #"{"mode":"official","addr":"signal.remohop.com","official":"signal.remohop.com"}"#)
+        XCTAssertEqual(c, ServerChoice(mode: .official, addr: "signal.remohop.com", official: "signal.remohop.com"))
+        XCTAssertEqual(ServerChoice(json: #"{"mode":"custom","addr":" r.example.net:21116 ","official":"o"}"#).addr, "r.example.net:21116")
+        XCTAssertEqual(ServerChoice(json: #"{"mode":"none","addr":"","official":"o"}"#).mode, .none)
+        XCTAssertEqual(ServerChoice(json: #"{"mode":"unset","addr":"","official":"o"}"#).mode, .unset)
+        // Anything the app does not know is asked about again.
+        XCTAssertEqual(ServerChoice(json: #"{"mode":"later"}"#).mode, .unset)
+        XCTAssertEqual(ServerChoice(json: "not json").mode, .unset)
+    }
+
+    func testSetOutcome() {
+        XCTAssertNil(ServerChoice.failure(#"{"ok":true,"mode":"none","addr":""}"#))
+        let f = ServerChoice.failure(#"{"ok":false,"code":"bad_address","error":"no"}"#)
+        XCTAssertEqual(f?.code, "bad_address")
+        XCTAssertEqual(f?.message, "no")
+        XCTAssertEqual(ServerChoice.failure(#"{"ok":false}"#)?.code, "error")
+        XCTAssertEqual(ServerChoice.failure("")?.code, "error")
+    }
+
+    func testModesInOrderWithTheDesktopWords() {
+        XCTAssertEqual(ServerMode.choices, [.official, .custom, .none])
+        XCTAssertEqual(L10n.text("Official server", lang: "zh"), "官方服务器")
+        XCTAssertEqual(L10n.text("My own server", lang: "zh"), "我自己的服务器")
+        XCTAssertEqual(L10n.text("No server", lang: "zh"), "不用服务器")
+    }
+
+    func testSummary() {
+        XCTAssertEqual(ServerChoice.summary(mode: .unset, addr: "", status: nil), L("Not set"))
+        XCTAssertEqual(ServerChoice.summary(mode: .none, addr: "", status: nil), L("No server"))
+        XCTAssertEqual(ServerChoice.summary(mode: .official, addr: "signal.remohop.com", status: .ok), L("Official server") + " · " + L("Working"))
+        XCTAssertEqual(ServerChoice.summary(mode: .official, addr: "signal.remohop.com", status: nil), L("Official server"))
+        XCTAssertEqual(ServerChoice.summary(mode: .custom, addr: "r.example.net", status: nil), "r.example.net")
+        XCTAssertEqual(ServerChoice.summary(mode: .custom, addr: "r.example.net", status: .unreachable), "r.example.net · " + L("Problem"))
+    }
+
+    func testAskedOnlyWhenUnsetAndNotUnderTest() {
+        let plain: [String: String] = [:]
+        XCTAssertTrue(ServerChoice.shouldAsk(.unset, environment: plain, arguments: ["RemoHop"]))
+        for m in [ServerMode.official, .custom, .none] {
+            XCTAssertFalse(ServerChoice.shouldAsk(m, environment: plain, arguments: ["RemoHop"]), m.rawValue)
+        }
+        XCTAssertFalse(ServerChoice.shouldAsk(nil, environment: plain, arguments: ["RemoHop"]))
+        XCTAssertFalse(ServerChoice.shouldAsk(.unset, environment: ["XCTestConfigurationFilePath": "/x"], arguments: ["RemoHop"]))
+        XCTAssertFalse(ServerChoice.shouldAsk(.unset, environment: plain, arguments: ["RemoHop", ServerChoice.noPromptArgument]))
+        // These tests are hosted by the app: it must not have asked.
+        XCTAssertFalse(ServerChoice.shouldAsk(.unset))
+    }
+
+    func testErrorTexts() {
+        XCTAssertEqual(L10n.serverError(code: "no_address"), L("Enter the server's address."))
+        XCTAssertEqual(L10n.serverError(code: "bad_address"), L10n.settingError(code: "bad_address"))
+        XCTAssertEqual(L10n.serverError(code: "bad_mode"), L("The setting could not be saved."))
+        XCTAssertEqual(L10n.serverError(code: "something new"), L("The setting could not be saved."))
+        for (_, english) in L10n.serverErrors { XCTAssertNotNil(L10n.zh[english], english) }
+    }
+
+    /// The real core (the app hosting these tests has started it): each
+    /// choice is saved and read back; the choice found is put back after.
+    func testCoreRoundTrip() throws {
+        try Core.initialize(deviceName: "test", appVersion: "test")
+        let before = try Core.serverChoice()
+        let pinBefore = (try Core.settings())["signal-pin"] ?? ""
+        defer {
+            switch before.mode {
+            case .official, .none: _ = Core.setServer(before.mode)
+            case .custom: _ = Core.setServer(.custom, before.addr); try? Core.setSetting("signal-pin", pinBefore)
+            case .unset: try? Core.setSetting("signal", "") // "none" stays remembered: the closest there is
+            }
+        }
+        XCTAssertEqual(RemohopcoreOfficialServer(), "signal.remohop.com")
+        XCTAssertEqual(before.official, RemohopcoreOfficialServer())
+
+        XCTAssertNil(Core.setServer(.official))
+        var c = try Core.serverChoice()
+        XCTAssertEqual(c.mode, .official)
+        XCTAssertEqual(c.addr, RemohopcoreOfficialServer())
+
+        XCTAssertEqual(Core.setServer(.custom, "")?.code, "no_address")
+        XCTAssertEqual(Core.setServer(.custom, "not a server!")?.code, "bad_address")
+        XCTAssertEqual(Core.setServer(.unset)?.code, "bad_mode")
+        XCTAssertEqual(try Core.serverChoice().mode, .official, "a refused choice changes nothing")
+
+        XCTAssertNil(Core.setServer(.custom, "rendezvous.example.net:21116"))
+        c = try Core.serverChoice()
+        XCTAssertEqual(c.mode, .custom)
+        XCTAssertEqual(c.addr, "rendezvous.example.net:21116")
+        XCTAssertEqual((try Core.settings())["signal"], "rendezvous.example.net:21116")
+
+        XCTAssertNil(Core.setServer(.none))
+        c = try Core.serverChoice()
+        XCTAssertEqual(c.mode, .none)
+        XCTAssertEqual(c.addr, "")
+    }
+
+    /// The model behind Settings → Rendezvous server follows the core.
+    func testSettingsModelChooses() async throws {
+        try Core.initialize(deviceName: "test", appVersion: "test")
+        let before = try Core.serverChoice()
+        defer {
+            switch before.mode {
+            case .official, .none: _ = Core.setServer(before.mode)
+            case .custom: _ = Core.setServer(.custom, before.addr)
+            case .unset: try? Core.setSetting("signal", "")
+            }
+        }
+        let m = SettingsModel()
+        m.chooseMode(.none)
+        try await waitFor { m.savedMode == .none }
+        XCTAssertEqual(m.rendezvousSummary, L("No server"))
+        // My own server without an address: shown, nothing saved yet.
+        m.signal = ""
+        m.chooseMode(.custom)
+        XCTAssertEqual(m.serverMode, .custom)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(m.savedMode, .none)
+        // Typed and committed: saved as the own server.
+        m.signal = "rendezvous.example.net"
+        m.commit(.signal)
+        try await waitFor { m.savedMode == .custom }
+        XCTAssertEqual(m.savedAddr, "rendezvous.example.net")
+        // Official keeps the typed own address for a later switch back.
+        m.chooseMode(.official)
+        try await waitFor { m.savedMode == .official }
+        XCTAssertEqual(m.signal, "rendezvous.example.net")
+        XCTAssertEqual(m.officialAddr, RemohopcoreOfficialServer())
+        XCTAssertTrue(m.rendezvousSummary.hasPrefix(L("Official server")))
+        // A bad own address is refused in the app's words.
+        m.signal = "not a server!"
+        m.chooseMode(.custom)
+        try await waitFor { !m.fieldError.isEmpty }
+        XCTAssertEqual(m.savedMode, .official, "a refused address changes nothing")
+        XCTAssertEqual(m.fieldError, L10n.serverError(code: "bad_address"))
+    }
+
+    private func waitFor(_ cond: @escaping @MainActor () -> Bool, timeout: Double = 5) async throws {
+        let end = Date().addingTimeInterval(timeout)
+        while !cond() {
+            if Date() > end { XCTFail("timed out"); return }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
     }
 }

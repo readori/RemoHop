@@ -25,6 +25,7 @@ class NativeDialogTest {
     )
 
     @Test fun promptOpensAndReturnsTheText() {
+        TestServer.chosen()
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             var answer: DialogAnswer? = null
             s.onActivity { a ->
@@ -42,6 +43,7 @@ class NativeDialogTest {
     }
 
     @Test fun confirmAndActionsOpenAndAnswerOnce() {
+        TestServer.chosen()
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             val answers = mutableListOf<DialogAnswer>()
             s.onActivity { a ->

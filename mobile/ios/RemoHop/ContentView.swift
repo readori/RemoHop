@@ -43,6 +43,13 @@ struct ContentView: View {
         .sheet(isPresented: $model.showSettings, onDismiss: { model.settingsClosed() }) {
             SettingsView(initialPage: model.settingsPage) { target in model.pendingConnect = target }
         }
+        // First start: which rendezvous server (asked once, see ServerChoice.shouldAsk).
+        .background(
+            Color.clear.sheet(isPresented: $model.showServerChoice) {
+                ServerChoiceSheet { model.serverChosen() }
+                    .environment(\.locale, L10n.locale(lang))
+            }
+        )
     }
 }
 

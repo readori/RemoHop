@@ -49,6 +49,7 @@ class SmokeTest {
         Remohopcore.disconnectAll()
         Remohopcore.stopGateway()
         java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "remohop/open-sessions.json").delete()
+        TestServer.chosen()
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             assertTrue("connect form", waitFor(s, "!!document.getElementById('connect') && !document.getElementById('connect').hidden"))
             assertTrue("injected script", waitFor(s, "typeof window.remohopMobile === 'object'"))

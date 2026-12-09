@@ -125,6 +125,72 @@ class MainActivity : Activity(), BridgeHost {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { handleBack() }
         }
         startGateway()
+        askServerIfUnset()
+    }
+
+    /** The question below was shown by this activity already. */
+    private var serverAsked = false
+    /** The question while it shows (tests answer it). */
+    internal var serverQuestion: androidx.appcompat.app.AlertDialog? = null
+
+    /**
+     * The first start asks which rendezvous server to use, as the desktop
+     * app does: the official one, the user's own, or none. So does a start
+     * after an update when no server was set and "none" was not chosen.
+     */
+    private fun askServerIfUnset() {
+        if (serverAsked) return
+        bg.execute {
+            val mode = runCatching {
+                Core.init(this)
+                JSONObject(com.remohop.app.core.remohopcore.Remohopcore.serverChoiceJSON()).optString("mode")
+            }.getOrDefault("")
+            runOnUiThread { if (!isDestroyed && !isFinishing && !serverAsked && mode == SettingsActivity.SERVER_UNSET) showServerQuestion() }
+        }
+    }
+
+    private fun showServerQuestion() {
+        serverAsked = true
+        val official = runCatching { com.remohop.app.core.remohopcore.Remohopcore.officialServer() }.getOrDefault("")
+        val dp = { v: Int -> (v * resources.displayMetrics.density).toInt() }
+        // The Settings theme (Material 3), as NativeDialog uses.
+        val ctx = android.view.ContextThemeWrapper(this, R.style.Theme_RemoHop_Settings)
+        val box = android.widget.LinearLayout(ctx).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0) }
+        box.addView(TextView(ctx).apply {
+            text = str(R.string.srv_ask_help)
+            androidx.core.widget.TextViewCompat.setTextAppearance(this, com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+        })
+        val group = android.widget.RadioGroup(ctx).apply { setPadding(0, dp(12), 0, 0) }
+        val modes = listOf(SettingsActivity.SERVER_OFFICIAL, SettingsActivity.SERVER_CUSTOM, SettingsActivity.SERVER_NONE)
+        val labels = listOf(str(R.string.srv_official) + "\n" + official, str(R.string.srv_custom), str(R.string.srv_none))
+        val ids = listOf(R.id.server_official, R.id.server_custom, R.id.server_none)
+        modes.indices.forEach { i ->
+            group.addView(com.google.android.material.radiobutton.MaterialRadioButton(ctx).apply {
+                id = ids[i]; text = labels[i]; minHeight = dp(48)
+            })
+        }
+        group.check(R.id.server_official)
+        box.addView(group)
+        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
+            .setTitle(str(R.string.srv_ask_title))
+            .setView(box)
+            .setCancelable(false)
+            .setPositiveButton(str(R.string.srv_continue)) { _, _ ->
+                val mode = modes[ids.indexOf(group.checkedRadioButtonId).coerceAtLeast(0)]
+                if (mode == SettingsActivity.SERVER_CUSTOM) {
+                    // The address is typed on the settings page; until it is, nothing is saved.
+                    startActivity(Intent(this, SettingsActivity::class.java)
+                        .putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_RENDEZVOUS)
+                        .putExtra(SettingsActivity.EXTRA_SERVER_MODE, SettingsActivity.SERVER_CUSTOM))
+                } else bg.execute {
+                    val out = runCatching { JSONObject(com.remohop.app.core.remohopcore.Remohopcore.setServerJSON(mode, "")) }.getOrNull()
+                    if (out == null || !out.optBoolean("ok")) Diag.log("server choice $mode not saved: ${out?.optString("code")}")
+                    else Diag.log("rendezvous server choice: $mode")
+                }
+            }
+            .setOnDismissListener { serverQuestion = null }
+            .show()
+        serverQuestion = dialog
     }
 
     private fun startGateway() {

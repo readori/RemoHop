@@ -87,6 +87,17 @@ func SetSetting(key, value string) error { return mobile.SetSetting(key, value) 
 // SetSettingJSON is SetSetting with a JSON outcome carrying a code.
 func SetSettingJSON(key, value string) (string, error) { return mobile.SetSettingJSON(key, value) }
 
+// OfficialServer is the official rendezvous server's address.
+func OfficialServer() string { return mobile.OfficialServer() }
+
+// ServerChoiceJSON reports the rendezvous server choice as JSON
+// {"mode","addr","official"}; mode is official, custom, none or unset.
+func ServerChoiceJSON() (string, error) { return mobile.ServerChoiceJSON() }
+
+// SetServerJSON chooses the rendezvous server ("official", "custom" with
+// addr, or "none") and reports the outcome as JSON with a code.
+func SetServerJSON(mode, addr string) (string, error) { return mobile.SetServerJSON(mode, addr) }
+
 // PendingConnections counts connection attempts that have not finished.
 func PendingConnections() int { return mobile.PendingConnections() }
 
