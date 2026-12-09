@@ -5,6 +5,7 @@
 仓库里有两个移动端应用：`mobile/android`（Android）和 `mobile/ios`（iOS）。它们都是**控制端**：一个原生外壳加一个 WebView，WebView 显示进程内运行的 `remohop web` 网关（Go 核心通过 gomobile 绑定）。Android 应用还可以让手机本身被其他 RemoHop 设备观看，经你允许后还能被控制，见[本机作为被控端](#本机作为被控端android)。iOS 应用可以共享 iPhone 或 iPad 的屏幕，仅供观看，见[共享此屏幕](#共享此屏幕ios)。
 
 - iOS 不允许任何应用控制设备：iPhone 和 iPad 可以被观看，但不能被控制。
+- 汇合服务器（iOS）：和桌面应用一样，第一次启动时会问用哪个：**官方服务器**（`signal.remohop.com`，由 RemoHop 运营，无需设置）、**我自己的服务器**（填地址，有密钥的话也填上），或**不用服务器**（只按地址 `host:port` 连接）。之后可在 设置 → 汇合服务器 中更改。从旧版本更新上来、之前没有设置服务器的应用会问一次。Android 应用目前仍在设置里填写地址。
 - iOS 应用可以从 [App Store](https://apps.apple.com/app/id6838609056) 安装。Android 应用已提交 Google Play 审核，审核通过之前需要自己构建。
 - Android：运行 `mobile/android/build.sh`（需要 Go、JDK 17+、Android SDK 和 NDK，`ANDROID_HOME` 要设置），默认生成 debug APK 并运行 JVM 单元测试。
 - iOS：在 macOS 上先运行 `mobile/ios/build-xcframework.sh` 生成 `Remohopcore.xcframework`，再用 Xcode 构建 `mobile/ios/RemoHop.xcodeproj`。
