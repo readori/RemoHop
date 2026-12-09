@@ -3,6 +3,7 @@ package dial
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -12,6 +13,7 @@ import (
 	"github.com/readori/RemoHop/internal/cli"
 	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/peer"
+	"github.com/readori/RemoHop/internal/peer/peertest"
 )
 
 // cliRestarter is the host's restart in these tests: it never restarts
@@ -246,5 +248,27 @@ func TestRestartCommandUsage(t *testing.T) {
 	}
 	if code := runRestart(testCtx(t), env, []string{"extra"}); code != cli.ExitUsage {
 		t.Fatalf("extra argument: %d", code)
+	}
+}
+
+// The last login before the limit may start just before it and be cut
+// short by it. That must not hide what the attempts before it found: the
+// host kept answering as it was (it failed this way under load in CI).
+func TestWaitBackLastAttemptCutShort(t *testing.T) {
+	sched := restartWait{first: 10 * time.Millisecond, every: 10 * time.Millisecond, limit: 200 * time.Millisecond}
+	asked := time.Now()
+	deadline := asked.Add(sched.limit)
+	login := func(ctx context.Context) (*peer.Conn, error) {
+		if time.Until(deadline) < 40*time.Millisecond {
+			<-ctx.Done() // the attempt the limit cuts short
+			return nil, fmt.Errorf("login failed: %w", ctx.Err())
+		}
+		a, _ := peertest.Pair(t)
+		return a, nil
+	}
+	same := func(context.Context, *peer.Conn) (bool, error) { return false, nil }
+	_, err := waitBack(context.Background(), asked, sched, login, same)
+	if !errors.Is(err, errRestartTimeout) || !strings.Contains(err.Error(), errNotRestarted.Error()) {
+		t.Fatalf("err = %v, want a timeout that says the host has not restarted", err)
 	}
 }
