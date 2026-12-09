@@ -44,7 +44,9 @@
       "Liberation Mono", "Noto Sans Mono CJK SC", monospace;
 
     --page: 72rem;
-    --prose: 43rem;
+    /* Running text uses the whole width of the page's column, like the
+       tables and cards around it, so a page reads as one block. */
+    --prose: 100%;
     --gap: clamp(1rem, 0.6rem + 2vw, 2.5rem);
 
     /* The visual layer: type scale, shapes, cards, labels, sections and the
@@ -128,10 +130,15 @@
   p, ul, ol, dl, pre, figure, table, .table-wrap, .note { margin-block: 0 1.05rem; }
   p, li, dt, dd, td, th, figcaption, blockquote { text-wrap: pretty; }
   /* Chinese running text is justified, as Chinese is usually set, so both
-     edges of a paragraph line up. "pretty" wrapping is for English only:
-     Safari's version shortens CJK lines and leaves a ragged gap on the
-     right. This is the base layer, so a centred or aligned component still wins. */
-  :lang(zh-CN) :where(p, li, dd, figcaption, blockquote) { text-wrap: wrap; text-align: justify; }
+     edges of a paragraph line up. It keeps "pretty" wrapping too, so a
+     paragraph does not end on one or two characters ("码。" alone on the
+     last line); where a browser shortens a line for that, justification
+     spreads it back to the full width. This is the base layer, so a
+     centred or aligned component still wins. */
+  :lang(zh-CN) :where(p, li, dd, figcaption, blockquote) { text-align: justify; }
+  /* In a narrow box (a diagram node, a card, a table cell) a justified line
+     has too few characters to spread, so its gaps grow: align to the start. */
+  :lang(zh-CN) :where(.node, .card, .cards, .tier, .task, .panel, td, th, .h-stat) :where(p, li, dd) { text-align: start; }
   /* Chinese: headings, buttons and labels break only at spaces and
      punctuation, so a word is never split across lines ("控 / 制"). A run
      too long for its box still breaks (overflow-wrap on body). Running
@@ -179,7 +186,7 @@
   main.home { padding-block: 0; }
   main:focus { outline: none; }
   .prose > :where(p, ul, ol, dl, h2, h3, h4, .note, blockquote) { max-inline-size: var(--prose); }
-  .prose > h1 { max-inline-size: 22em; }
+  .prose > h1 { max-inline-size: var(--prose); }
 
   /* Header: brand, navigation, language. The navigation drops to its own
      row on narrow screens. */
@@ -642,7 +649,7 @@
 
   /* ---- Teams and pricing pages ---- */
   .prose > .kicker + h1 { margin-block-start: 0.5rem; }
-  .prose > .lede { font-size: var(--fs-lede); color: var(--ink-2); max-inline-size: 42rem; margin-block: 1.1rem 0; }
+  .prose > .lede { font-size: var(--fs-lede); color: var(--ink-2); max-inline-size: var(--prose); margin-block: 1.1rem 0; }
   .prose > .actions { margin-block: 1.4rem 0; }
   .prose > h2 + .section-lede { margin-block: -0.3rem 1.2rem; }
   .feat-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); margin-block: 1.2rem 1.4rem; }
@@ -739,7 +746,7 @@
   .hiw .sprite { position: absolute; inline-size: 0; block-size: 0; overflow: hidden; }
   .hiw .ic { inline-size: 1.25em; block-size: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .hiw-head { margin-block-end: 1.4rem; }
-  .hiw-head h1 { max-inline-size: 24em; }
+  .hiw-head h1 { max-inline-size: var(--prose); }
   .hiw-head .lede { color: var(--ink-2); font-size: 1.06rem; max-inline-size: var(--prose); margin-block: 0.9rem 0; }
   .hiw-overview { display: flex; gap: 0.9rem; align-items: flex-start; max-inline-size: none; padding: 1rem 1.2rem; }
   .hiw-overview > .ic { inline-size: 1.6rem; block-size: 1.6rem; color: var(--accent); margin-block-start: 0.1rem; }
