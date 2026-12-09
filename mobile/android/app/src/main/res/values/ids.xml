@@ -3,6 +3,9 @@
      user typed survives the activity being recreated. -->
 <resources>
     <item name="field_signal" type="id" />
+    <item name="server_official" type="id" />
+    <item name="server_custom" type="id" />
+    <item name="server_none" type="id" />
     <item name="field_signal_pin" type="id" />
     <item name="field_name" type="id" />
     <item name="field_pair_target" type="id" />

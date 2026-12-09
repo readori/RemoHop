@@ -23,6 +23,16 @@
     <string name="sec_support">支持</string>
     <string name="rendezvous_heading">汇合服务器</string>
     <string name="server">服务器</string>
+    <string name="srv_official">官方服务器</string>
+    <string name="srv_custom">我自己的服务器</string>
+    <string name="srv_none">不用服务器</string>
+    <string name="srv_official_sum">%1$s · 由 RemoHop 运营，无需设置</string>
+    <string name="srv_custom_sum">你或你的管理员运行的服务器</string>
+    <string name="srv_none_sum">只按地址（host:port）连接</string>
+    <string name="srv_ask_title">使用哪个汇合服务器？</string>
+    <string name="srv_ask_help">它按 ID 把本设备介绍给你的电脑。官方服务器由 RemoHop 运营，无需设置。不用服务器时，只能在同一网络中按地址连接。连接是端到端加密的，服务器看不到内容。之后可以在设置中更改。</string>
+    <string name="srv_continue">继续</string>
+    <string name="set_err_no_address">请填写服务器地址。</string>
     <string name="server_address">地址</string>
     <string name="rendezvous_key">服务器密钥</string>
     <string name="relay_short">无法直连时使用中继</string>
@@ -32,7 +42,7 @@
     <string name="rv_unreachable">无法连接</string>
     <string name="rv_key_mismatch">密钥不匹配</string>
     <string name="rv_failed">检查失败</string>
-    <string name="info_rendezvous">汇合服务器是互联网上的一个小“碰头点”：它凭 9 位 ID 把本设备介绍给你的电脑，并帮两者找到直连路径。RemoHop 不提供默认服务器，请填写你或管理员搭建的服务器地址。没有汇合服务器时，仍可以通过地址（host:port）连接，例如同一网络中的电脑。</string>
+    <string name="info_rendezvous">汇合服务器是互联网上的一个小“碰头点”：它凭 9 位 ID 把本设备介绍给你的电脑，并帮两者找到直连路径。可以用 RemoHop 运营的官方服务器，也可以填写你或管理员搭建的服务器地址。没有汇合服务器时，仍可以通过地址（host:port）连接，例如同一网络中的电脑。</string>
     <string name="info_rendezvous_key">服务器的公钥，用于让本设备只接受这台服务器。留空则信任该地址。</string>
     <string name="info_relay">无法直连时，连接经由服务器中转。仍然端到端加密，只是速度较慢。</string>
     <string name="info_admin_title">给管理员</string>

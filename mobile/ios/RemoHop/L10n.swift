@@ -69,6 +69,18 @@ enum L10n {
         text(settingErrors[code ?? ""] ?? "The setting could not be saved.")
     }
 
+    /// A server choice the core refused (SetServerJSON's code), in the app's words.
+    static func serverError(code: String?) -> String {
+        text(serverErrors[code ?? ""] ?? "The setting could not be saved.")
+    }
+
+    static let serverErrors: [String: String] = [
+        "no_address": "Enter the server's address.",
+        "bad_address": "Enter the server's name or IP address, optionally with a port, for example rendezvous.example.net:21116.",
+        "bad_mode": "The setting could not be saved.",
+        "error": "The setting could not be saved.",
+    ]
+
     static let settingErrors: [String: String] = [
         "bad_address": "Enter the server's name or IP address, optionally with a port, for example rendezvous.example.net:21116.",
         "bad_key": "This is not a server key. Paste the key the server's administrator gave you.",
@@ -222,7 +234,7 @@ enum L10n {
         "Optional": "可选",
         "Test connection": "测试连接",
         "Relay when there is no direct path": "无法直连时使用中继",
-        "A rendezvous server is a small meeting point on the internet: it introduces this device to your computers by their 9-digit ID and helps the two find a direct path. RemoHop has no default server; enter the address of the one you or your administrator run. Without one you can still connect by address (host:port), for example to a computer on the same network.": "汇合服务器是互联网上的一个小“碰头点”：它凭 9 位 ID 把本设备介绍给你的电脑，并帮两者找到直连路径。RemoHop 不提供默认服务器，请填写你或管理员搭建的服务器地址。没有汇合服务器时，仍可以通过地址（host:port）连接，例如同一网络中的电脑。",
+        "A rendezvous server is a small meeting point on the internet: it introduces this device to your computers by their 9-digit ID and helps the two find a direct path. The official server is run by RemoHop, with nothing to set up. You can use your own server instead, or the one your administrator runs. Without a server you connect by address (host:port), for example to a computer on the same network. Connections are end-to-end encrypted; the server never sees them.": "汇合服务器是互联网上的一个小“碰头点”：它凭 9 位 ID 把本设备介绍给你的电脑，并帮两者找到直连路径。官方服务器由 RemoHop 运营，无需设置；也可以改用你自己或管理员搭建的服务器。不用服务器时，按地址（host:port）连接，例如同一网络中的电脑。连接是端到端加密的，服务器看不到内容。",
         "The server's public key, if you want this device to accept only that server. Leave it empty to trust the address.": "服务器的公钥，用于让本设备只接受这台服务器。留空则信任该地址。",
         "Relay": "中继",
         "When no direct path works, the connection goes through the server. It stays end-to-end encrypted, but is slower.": "无法直连时，连接经由服务器中转。仍然端到端加密，只是速度较慢。",
@@ -263,7 +275,7 @@ enum L10n {
         "Diagnostic logs stay here unless you share them": "诊断日志留在本设备，除非你主动分享",
         "Privacy policy": "隐私政策",
         "What the app talks to": "应用会连接谁",
-        "Only the hosts you connect to, the devices you let connect to this one, and the rendezvous server you set. No RemoHop server is involved, and nothing is sent to us.": "只连接你要控制的被控端、你允许连接这台设备的设备，以及你设置的汇合服务器。不经过 RemoHop 的服务器，也不会向我们发送任何数据。",
+        "Only the hosts you connect to, the devices you let connect to this one, and the rendezvous server you chose. If that is the official server, run by RemoHop, it processes the devices' IDs and IP addresses as RemoHop's privacy policy describes, never what passes between them. Nothing else is sent to us.": "只连接你要控制的被控端、你允许连接这台设备的设备，以及你选择的汇合服务器。如果选的是由 RemoHop 运营的官方服务器，它会按 RemoHop 隐私政策所述处理设备的 ID 和 IP 地址，但看不到设备之间传输的内容。除此之外不会向我们发送任何数据。",
         "The local gateway": "本地网关",
         "The app runs its remote-control page on a gateway inside the app itself (127.0.0.1). Only the app's own page, holding a random token made at each launch, can use it.": "应用的远程控制页面运行在应用内部的网关上（127.0.0.1）。只有应用自己的页面（持有每次启动时随机生成的令牌）才能使用它。",
         "Off by default. When you turn them on they stay on this device, with passwords and tokens removed, and leave it only when you share them.": "默认关闭。开启后日志只保存在本设备上，并去除密码和令牌；只有你分享时才会离开本设备。",
@@ -409,6 +421,17 @@ enum L10n {
         "Use at least 8 characters, with at least two of: letters, digits, other characters.": "至少 8 位，且包含字母、数字、其他字符中的两种。",
         "The password could not be saved.": "无法保存密码。",
         "label|My own password": "固定密码",
+        // Rendezvous server choice (as on the desktop app)
+        "Official server": "官方服务器",
+        "My own server": "我自己的服务器",
+        "No server": "不用服务器",
+        "IDs need a rendezvous server. Without one, connect to a host by its address (host:port), for example on the same network.": "按 ID 连接需要汇合服务器。不用服务器时，请按地址（host:port）连接被控端，例如同一网络中的电脑。",
+        "It introduces computers to each other by ID. The official server is run by RemoHop, with nothing to set up. Without a server, computers connect by address, on the same network. Connections are end-to-end encrypted; the server never sees them.": "它按 ID 为电脑牵线。官方服务器由 RemoHop 运营，无需设置。不用服务器时，只能在同一网络中按地址连接。连接是端到端加密的，服务器看不到内容。",
+        "You can change this later in Settings → Rendezvous server.": "之后可以在“设置 → 汇合服务器”中更改。",
+        "Continue": "继续",
+        "One you or your administrator run": "你自己或管理员搭建的服务器",
+        "Connect by address (host:port) only": "只按地址（host:port）连接",
+        "Enter the server's address.": "请输入服务器地址。",
     ]
 
     /// The English keys of the screen-sharing page, for the test that each
@@ -538,7 +561,7 @@ enum L10n {
         "Optional",
         "Test connection",
         "Relay when there is no direct path",
-        "A rendezvous server is a small meeting point on the internet: it introduces this device to your computers by their 9-digit ID and helps the two find a direct path. RemoHop has no default server; enter the address of the one you or your administrator run. Without one you can still connect by address (host:port), for example to a computer on the same network.",
+        "A rendezvous server is a small meeting point on the internet: it introduces this device to your computers by their 9-digit ID and helps the two find a direct path. The official server is run by RemoHop, with nothing to set up. You can use your own server instead, or the one your administrator runs. Without a server you connect by address (host:port), for example to a computer on the same network. Connections are end-to-end encrypted; the server never sees them.",
         "The server's public key, if you want this device to accept only that server. Leave it empty to trust the address.",
         "Relay",
         "When no direct path works, the connection goes through the server. It stays end-to-end encrypted, but is slower.",
@@ -580,7 +603,7 @@ enum L10n {
         "Diagnostic logs stay here unless you share them",
         "Privacy policy",
         "What the app talks to",
-        "Only the hosts you connect to, the devices you let connect to this one, and the rendezvous server you set. No RemoHop server is involved, and nothing is sent to us.",
+        "Only the hosts you connect to, the devices you let connect to this one, and the rendezvous server you chose. If that is the official server, run by RemoHop, it processes the devices' IDs and IP addresses as RemoHop's privacy policy describes, never what passes between them. Nothing else is sent to us.",
         "The local gateway",
         "The app runs its remote-control page on a gateway inside the app itself (127.0.0.1). Only the app's own page, holding a random token made at each launch, can use it.",
         "Off by default. When you turn them on they stay on this device, with passwords and tokens removed, and leave it only when you share them.",
@@ -636,6 +659,16 @@ enum L10n {
         "The saved password could not be read.",
         "The saved password could not be deleted.",
         "This computer does not pair, so when you chose to remember it, RemoHop saved the password you typed. It stays on this device only and is used when you connect. Delete it and the computer needs its password again.",
+        "Official server",
+        "My own server",
+        "No server",
+        "IDs need a rendezvous server. Without one, connect to a host by its address (host:port), for example on the same network.",
+        "It introduces computers to each other by ID. The official server is run by RemoHop, with nothing to set up. Without a server, computers connect by address, on the same network. Connections are end-to-end encrypted; the server never sees them.",
+        "You can change this later in Settings → Rendezvous server.",
+        "Continue",
+        "One you or your administrator run",
+        "Connect by address (host:port) only",
+        "Enter the server's address.",
     ]
 }
 

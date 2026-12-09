@@ -1,3 +1,4 @@
+import Remohopcore
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -67,71 +68,56 @@ struct SavedMark: View {
 @MainActor
 struct RendezvousView: View {
     @ObservedObject var m: SettingsModel
-    private enum Focus { case signal, pin }
-    @FocusState private var focus: Focus?
+    enum Focus { case signal, pin }
+    @FocusState var focus: Focus?
     @State private var lastFocus: Focus?
 
     init(m: SettingsModel) { self.m = m }
 
     var body: some View {
         Form {
-            Section(L("Server")) {
-                HStack {
-                    TextField(L("Address"), text: $m.signal, prompt: Text(verbatim: "rendezvous.example.net:21116"))
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .focused($focus, equals: .signal)
-                        .onSubmit { m.commit(.signal) }
-                    SavedMark(shown: m.saved == .signal)
+            // Official / My own / No server, as on the desktop app.
+            Section {
+                ForEach(ServerMode.choices) { mode in
+                    Button { focus = nil; m.chooseMode(mode) } label: {
+                        HStack {
+                            Text(mode.title).foregroundStyle(Color.primary)
+                            Spacer()
+                            if m.serverMode == mode {
+                                Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("server-\(mode.rawValue)")
+                    .accessibilityAddTraits(m.serverMode == mode ? .isSelected : [])
                 }
-                HStack {
-                    TextField(L("Server key"), text: $m.pin, prompt: Text(L("Optional")))
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .focused($focus, equals: .pin)
-                        .onSubmit { m.commit(.pin) }
-                    SavedMark(shown: m.saved == .pin)
+            }
+            switch m.serverMode {
+            case .official:
+                Section(L("Server")) {
+                    LabeledContent(L("Address")) {
+                        Text(verbatim: m.officialAddr).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                    .accessibilityIdentifier("server-official-address")
                 }
+                if m.savedMode == .official { testSection }
+            case .custom:
+                customSections
+            case .none:
+                Section {
+                    Label {
+                        Text(L("IDs need a rendezvous server. Without one, connect to a host by its address (host:port), for example on the same network."))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } icon: {
+                        Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(.secondary)
+                    }
+                }
+            case .unset:
+                EmptyView()
             }
             if !m.fieldError.isEmpty {
                 Section { Label(m.fieldError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
-            }
-            // No key: the first connection trusts whichever server answers
-            // (trust on first use). Say so, and offer the key it presented.
-            if !m.signal.isEmpty && m.pin.trimmingCharacters(in: .whitespaces).isEmpty {
-                Section {
-                    Label {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(L("No server key set")).font(.subheadline.weight(.semibold))
-                            Text(markdown: L("Without the key, this device trusts whichever server answers at this address the first time it connects (trust on first use). Paste the key your server's administrator gave you, or use the one this server presented after comparing it."))
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: "exclamationmark.shield").foregroundStyle(.orange)
-                    }
-                    if m.rendezvousStatus == .ok && !m.rendezvousKey.isEmpty {
-                        Button { m.useServerKey() } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(L("Use this key"))
-                                Text(verbatim: m.rendezvousKey).font(.system(.footnote, design: .monospaced)).foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                            }
-                        }
-                        .accessibilityHint(Text(m.rendezvousKey))
-                    }
-                }
-            }
-            if RendezvousCheck.available && !m.signal.isEmpty {
-                Section {
-                    Button { focus = nil; m.testRendezvous() } label: {
-                        HStack {
-                            Text(L("Test connection"))
-                            Spacer()
-                            if m.checking { ProgressView() } else if let s = m.rendezvousStatus { RendezvousStatusView(status: s) }
-                        }
-                    }
-                    .disabled(m.checking)
-                }
             }
             Section {
                 HStack {
@@ -145,7 +131,7 @@ struct RendezvousView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 InfoButton(title: L("Rendezvous server"), items: [
-                    InfoItem(title: L("Rendezvous server"), text: L("A rendezvous server is a small meeting point on the internet: it introduces this device to your computers by their 9-digit ID and helps the two find a direct path. RemoHop has no default server; enter the address of the one you or your administrator run. Without one you can still connect by address (host:port), for example to a computer on the same network.")),
+                    InfoItem(title: L("Rendezvous server"), text: L("A rendezvous server is a small meeting point on the internet: it introduces this device to your computers by their 9-digit ID and helps the two find a direct path. The official server is run by RemoHop, with nothing to set up. You can use your own server instead, or the one your administrator runs. Without a server you connect by address (host:port), for example to a computer on the same network. Connections are end-to-end encrypted; the server never sees them.")),
                     InfoItem(title: L("Server key"), text: L("The server's public key, if you want this device to accept only that server. Leave it empty to trust the address.")),
                     InfoItem(title: L("Relay"), text: L("When no direct path works, the connection goes through the server. It stays end-to-end encrypted, but is slower.")),
                     InfoItem(title: L("For administrators"), text: L("Ask whoever set up RemoHop on your computers for the server's address and key. To run your own, see \"Rendezvous server\" on the RemoHop website.")),
@@ -163,6 +149,74 @@ struct RendezvousView: View {
     }
 }
 
+extension RendezvousView {
+    /// My own server: the address and key fields, the trust-on-first-use
+    /// notice and Test connection.
+    @ViewBuilder var customSections: some View {
+        Section(L("Server")) {
+            HStack {
+                TextField(L("Address"), text: $m.signal, prompt: Text(verbatim: "rendezvous.example.net:21116"))
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($focus, equals: .signal)
+                    .onSubmit { m.commit(.signal) }
+                    .accessibilityIdentifier("server-custom-address")
+                SavedMark(shown: m.saved == .signal)
+            }
+            HStack {
+                TextField(L("Server key"), text: $m.pin, prompt: Text(L("Optional")))
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($focus, equals: .pin)
+                    .onSubmit { m.commit(.pin) }
+                SavedMark(shown: m.saved == .pin)
+            }
+        }
+        // No key: the first connection trusts whichever server answers
+        // (trust on first use). Say so, and offer the key it presented.
+        if m.savedMode == .custom && !m.signal.isEmpty && m.pin.trimmingCharacters(in: .whitespaces).isEmpty {
+            Section {
+                Label {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L("No server key set")).font(.subheadline.weight(.semibold))
+                        Text(markdown: L("Without the key, this device trusts whichever server answers at this address the first time it connects (trust on first use). Paste the key your server's administrator gave you, or use the one this server presented after comparing it."))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "exclamationmark.shield").foregroundStyle(.orange)
+                }
+                if m.rendezvousStatus == .ok && !m.rendezvousKey.isEmpty {
+                    Button { m.useServerKey() } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(L("Use this key"))
+                            Text(verbatim: m.rendezvousKey).font(.system(.footnote, design: .monospaced)).foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .accessibilityHint(Text(m.rendezvousKey))
+                }
+            }
+        }
+        if !m.signal.isEmpty { testSection }
+    }
+
+    /// Test connection: checks the saved server (a typed change is saved first).
+    @ViewBuilder var testSection: some View {
+        if RendezvousCheck.available {
+            Section {
+                Button { focus = nil; m.testRendezvous() } label: {
+                    HStack {
+                        Text(L("Test connection"))
+                        Spacer()
+                        if m.checking { ProgressView() } else if let s = m.rendezvousStatus { RendezvousStatusView(status: s) }
+                    }
+                }
+                .disabled(m.checking)
+            }
+        }
+    }
+}
+
 struct RendezvousStatusView: View {
     let status: RendezvousStatus
     var body: some View {
@@ -173,6 +227,109 @@ struct RendezvousStatusView: View {
         case .unreachable: Label(L("Unreachable"), systemImage: "xmark.circle.fill").foregroundStyle(.red)
         case .keyMismatch: Label(L("Key does not match"), systemImage: "exclamationmark.shield.fill").foregroundStyle(.red)
         case .failed(let s): Text(s).foregroundStyle(.red).lineLimit(2)
+        }
+    }
+}
+
+// MARK: First start: the server choice
+
+/// Shown once at start while no server was chosen (ServerChoice.shouldAsk):
+/// the same three choices as Settings → Rendezvous server, Official
+/// preselected. Choosing saves it, so it does not come back.
+@MainActor
+struct ServerChoiceSheet: View {
+    /// Called once the choice was saved.
+    var done: () -> Void
+    @State private var mode: ServerMode = .official
+    @State private var addr = ""
+    @State private var official = RemohopcoreOfficialServer()
+    @State private var saving = false
+    @State private var error = ""
+    @FocusState private var addrFocused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(L("It introduces computers to each other by ID. The official server is run by RemoHop, with nothing to set up. Without a server, computers connect by address, on the same network. Connections are end-to-end encrypted; the server never sees them."))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .listRowBackground(Color.clear)
+                }
+                Section {
+                    ForEach(ServerMode.choices) { m in
+                        Button { mode = m; error = ""; if m == .custom { addrFocused = true } else { addrFocused = false } } label: {
+                            HStack(alignment: .firstTextBaseline) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(m.title).foregroundStyle(Color.primary)
+                                    Text(verbatim: detail(m)).font(.footnote).foregroundStyle(Color.secondary)
+                                }
+                                Spacer()
+                                if mode == m {
+                                    Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("first-server-\(m.rawValue)")
+                        .accessibilityAddTraits(mode == m ? .isSelected : [])
+                        // The own server's address, right under its row.
+                        if m == .custom && mode == .custom {
+                            TextField(L("Address"), text: $addr, prompt: Text(verbatim: "rendezvous.example.net:21116"))
+                                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .submitLabel(.done)
+                                .focused($addrFocused)
+                                .onSubmit { save() }
+                                .accessibilityIdentifier("first-server-address")
+                        }
+                    }
+                } footer: {
+                    Text(L("You can change this later in Settings → Rendezvous server."))
+                }
+                if !error.isEmpty {
+                    Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+                }
+            }
+            .navigationTitle(L("Rendezvous server"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving { ProgressView() } else {
+                        Button(L("Continue")) { save() }
+                            .accessibilityIdentifier("first-server-continue")
+                    }
+                }
+            }
+        }
+        // A choice is needed: Official is one tap away.
+        .interactiveDismissDisabled()
+    }
+
+    private func detail(_ m: ServerMode) -> String {
+        switch m {
+        case .official: return official
+        case .custom: return L("One you or your administrator run")
+        case .none, .unset: return L("Connect by address (host:port) only")
+        }
+    }
+
+    private func save() {
+        guard !saving else { return }
+        let m = mode, a = addr.trimmingCharacters(in: .whitespaces)
+        saving = true
+        error = ""
+        Task.detached {
+            let failure = Core.setServer(m, m == .custom ? a : "")
+            await MainActor.run {
+                saving = false
+                if let failure {
+                    Diag.log("first server choice \(m.rawValue) not saved: \(failure.code) \(failure.message)")
+                    error = L10n.serverError(code: failure.code)
+                    return
+                }
+                Diag.log("first server choice: \(m.rawValue)")
+                done()
+            }
         }
     }
 }
@@ -776,7 +933,7 @@ struct PrivacyView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 InfoButton(title: L("Privacy"), items: [
-                    InfoItem(title: L("What the app talks to"), text: L("Only the hosts you connect to, the devices you let connect to this one, and the rendezvous server you set. No RemoHop server is involved, and nothing is sent to us.")),
+                    InfoItem(title: L("What the app talks to"), text: L("Only the hosts you connect to, the devices you let connect to this one, and the rendezvous server you chose. If that is the official server, run by RemoHop, it processes the devices' IDs and IP addresses as RemoHop's privacy policy describes, never what passes between them. Nothing else is sent to us.")),
                     InfoItem(title: L("The local gateway"), text: L("The app runs its remote-control page on a gateway inside the app itself (127.0.0.1). Only the app's own page, holding a random token made at each launch, can use it.")),
                     InfoItem(title: L("Diagnostic logs"), text: L("Off by default. When you turn them on they stay on this device, with passwords and tokens removed, and leave it only when you share them.")),
                 ])
