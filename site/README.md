@@ -35,8 +35,8 @@ with guardrails (the hero shows a real `remohop host grant` and the refusal an
 agent gets; then a grant explained flag by flag), one tool instead of several
 (the browser client with the connection request floating over it, and what it
 does), trust you can check (the animated picture of how a connection is made,
-what is protected and, folded, what is not done yet), and fair pricing (the
-plans). Then the downloads and links. Everything else lives on
+what is protected and, folded, what is not done yet), and fair pricing (one
+sentence and a link: the plans themselves are only on `pricing/`). Then the downloads and links. Everything else lives on
 `features/` (commands, the browser client, how a connection is made,
 platforms, install, limits) and the other pages.
 
