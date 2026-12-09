@@ -204,6 +204,11 @@ class ControlDisclosureActivity : AppCompatActivity() {
         val vc = ViewConfiguration.get(this)
         val v = AgreeGuard.verdict(readToEnd, sinceScroll, moved, vc.scaledTouchSlop, press, ViewConfiguration.getLongPressTimeout().toLong())
         Diag.log("control: Agree pressed: ${v.name.lowercase()} (read to the end $readToEnd, ${if (sinceScroll == Long.MAX_VALUE) "no scroll" else "${sinceScroll} ms after scrolling"}, held ${press} ms, moved ${moved.toInt()} px)")
+        // This press is used up. A click with no touch of its own (Switch
+        // Access, an accessibility action) must not be judged by an earlier
+        // press's hold or movement.
+        downAt = 0L
+        moved = 0f
         when (v) {
             AgreeGuard.Verdict.AGREE -> agree()
             // Not read yet: the button takes the owner on through the text.
