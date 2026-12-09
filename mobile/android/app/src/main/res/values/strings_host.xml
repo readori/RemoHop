@@ -118,6 +118,7 @@
     <string name="hm_ax_turn_off_withdraw">Turn off and withdraw consent</string>
     <!-- The service in Android's accessibility settings. -->
     <string name="hm_ax_label">RemoHop remote control</string>
+    <string name="hm_ax_label_test">RemoHop remote control (test)</string>
     <string name="hm_ax_description">Lets a device you approve in RemoHop control this phone: taps, swipes, scrolling, Back, Home and typing. It can read the screen\'s content; RemoHop uses that only to find and edit the focused text field when the other device types, and pastes typed text through the clipboard. Nothing it reads is collected, stored or sent off the phone. It acts only during a session you approved with Control, and only after you agreed in RemoHop. Switch it off here at any time.</string>
 
     <!-- The approval dialog and its notification -->

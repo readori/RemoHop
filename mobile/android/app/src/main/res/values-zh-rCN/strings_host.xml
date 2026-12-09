@@ -108,6 +108,7 @@
     <string name="hm_ax_turn_off_withdraw">关闭并撤回同意</string>
     <!-- The service in Android's accessibility settings. -->
     <string name="hm_ax_label">RemoHop 远程控制</string>
+    <string name="hm_ax_label_test">RemoHop 远程控制（测试版）</string>
     <string name="hm_ax_description">让你在 RemoHop 里批准的设备控制这台手机：点按、滑动、滚动、返回、主屏幕和文字输入。它能读取屏幕内容；RemoHop 只在对方输入文字时用它找到并编辑获得焦点的输入框，并可能通过剪贴板粘贴。它读取的内容不会被收集、保存或发送出这台手机。它只在你勾选“控制”批准的会话期间、并且你在 RemoHop 里同意之后才起作用。你随时可以在这里关闭它。</string>
 
     <string name="hm_channel_requests">连接请求</string>

@@ -212,4 +212,5 @@
     <string name="savedpw_read_failed">无法读取保存的密码。</string>
     <string name="savedpw_delete_failed">无法删除保存的密码。</string>
     <string name="info_host_savedpw">这台电脑不接受配对，所以你选择记住它时，RemoHop 保存了你输入的密码。密码只保存在本设备上，连接时自动使用。删除后，连接这台电脑需要再次输入密码。</string>
+    <string name="app_name_test">RemoHop（测试版）</string>
 </resources>
