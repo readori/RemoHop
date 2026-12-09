@@ -11,7 +11,7 @@ Key facts:
 - Beyond remote desktop: shells and background jobs, files (copy, sync, mount), TCP/UDP port forwarding, VPN, a mesh network, serial and USB, clipboard, remote printing.
 - Compared with network tools such as Tailscale, ZeroTier or frp: RemoHop makes the connection itself (NAT hole punching) and carries the remote desktop, shell, files and forwards, so remote access needs no separate VPN; its mesh network is much smaller than Tailscale's and works alongside a tailnet.
 - RemoHop Teams: self-hosted team edition, free up to 5 users, then $3 per user per month.
-- Latest desktop release: v1.0.14.
+- Latest desktop release: v1.0.15.
 
 ## Pages (English)
 
