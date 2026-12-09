@@ -208,6 +208,19 @@ func TestRegistryBind(t *testing.T) {
 	if _, err := c.Bind(c.Find("wl_seat")[0], 8, nil); err == nil {
 		t.Error("bound a version the compositor does not offer")
 	}
+	// The start's roundtrip ends with the callback's done; the delete_id
+	// that frees its id comes after it and may not have been read yet.
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		c.mu.Lock()
+		freed := len(c.free) > 0
+		c.mu.Unlock()
+		if freed {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the start's callback id was never freed")
+		}
+	}
 	id, err := c.Bind(c.Find("wl_seat")[0], 5, nil)
 	if err != nil {
 		t.Fatal(err)

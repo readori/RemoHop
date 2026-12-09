@@ -43,6 +43,18 @@ android {
     lint { abortOnError = true; warningsAsErrors = false }
 }
 
+// The store app's ID. A build under any other (a test build installed next
+// to the store app) names itself and its accessibility service "(test)", so
+// that the system's lists never show two entries the owner cannot tell
+// apart, and the one switched on is the one meant.
+val storeAppId = "com.remohop.app"
+androidComponents {
+    onVariants { v ->
+        v.manifestPlaceholders.put("appLabel", v.applicationId.map { if (it == storeAppId) "@string/app_name" else "@string/app_name_test" })
+        v.manifestPlaceholders.put("controlLabel", v.applicationId.map { if (it == storeAppId) "@string/hm_ax_label" else "@string/hm_ax_label_test" })
+    }
+}
+
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }

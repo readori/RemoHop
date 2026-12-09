@@ -65,9 +65,7 @@ func must(t *testing.T, err error) {
 func TestWlrInputSway(t *testing.T) {
 	s := waylandtest.StartSway(t, 1, "output HEADLESS-1 mode 1280x720 position 0 0")
 	win := waylandtest.OpenWindow(t, s)
-	if w, h := win.Size(); w != 1280 || h != 720 {
-		t.Fatalf("the window is %dx%d, not the monitor's 1280x720", w, h)
-	}
+	win.WaitSize(t, 1280, 720) // the monitor's
 	in := openWlr(t, s, win, Stream{Width: 1280, Height: 720})
 
 	must(t, in.Pointer(640, 360))
@@ -221,9 +219,7 @@ func TestWlrInputScaledOutput(t *testing.T) {
 	s := waylandtest.StartSway(t, 2, "output HEADLESS-1 mode 1280x720 position 0 0\noutput HEADLESS-2 mode 1600x900 position 1280 0 scale 2")
 	s.Msg(t, "focus output HEADLESS-2")
 	win := waylandtest.OpenWindow(t, s)
-	if w, h := win.Size(); w != 800 || h != 450 {
-		t.Fatalf("the window is %dx%d, not the scaled monitor's 800x450", w, h)
-	}
+	win.WaitSize(t, 800, 450) // the scaled monitor's
 	// wlroots' portal says 0, 0 for every monitor, and its pixels.
 	st := Stream{Width: 1600, Height: 900}
 	for _, version := range []uint32{2, 1} {

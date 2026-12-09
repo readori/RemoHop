@@ -439,6 +439,24 @@ func (w *Window) Size() (int, int) {
 	return int(w.bufW), int(w.bufH)
 }
 
+// WaitSize waits until the window has its buffer at width×height. Its
+// first configure may leave the size to the window; the compositor tiles
+// it to the output's size with a later one.
+func (w *Window) WaitSize(t testing.TB, width, height int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		gw, gh := w.Size()
+		if gw == width && gh == height {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the window is %dx%d, not %dx%d", gw, gh, width, height)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // Take returns the events received since the last Take.
 func (w *Window) Take() []Input {
 	w.mu.Lock()

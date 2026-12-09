@@ -321,7 +321,12 @@ func waitBack(ctx context.Context, asked time.Time, sched restartWait, login fun
 			if restartFinal(err) {
 				return nil, err
 			}
-			last = err
+			// An attempt that the limit cut short says nothing new: keep
+			// what the attempts before it found (the host answering as it
+			// was, most usefully).
+			if last == nil || time.Now().Before(deadline) {
+				last = err
+			}
 		}
 		next = time.Now().Add(sched.every + rand.N(sched.jitter+1))
 	}

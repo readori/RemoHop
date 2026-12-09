@@ -3,6 +3,7 @@
 package shell
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"regexp"
@@ -50,12 +51,31 @@ func startTermClient(t *testing.T, conn *peer.Conn, rows, cols int, args ...stri
 // waitAttached waits until the CLI has attached session name; by then the
 // local terminal is in raw mode, so the test's keystrokes are no longer
 // echoed locally (which could fake expected output).
+//
+// On a timeout it says what it can about why: whether the CLI has
+// exited (and how), what it wrote to stderr, and the session as the
+// host lists it. This failed once in CI with no clue.
 func (tc *termClient) waitAttached(conn *peer.Conn, name string) {
 	tc.t.Helper()
-	waitFor(tc.t, "session "+name+" to be attached", 10*time.Second, func() bool {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
 		s := findSession(tc.t, conn, name)
-		return s != nil && s.Attached
-	})
+		if s != nil && s.Attached {
+			return
+		}
+		if time.Now().After(deadline) {
+			cli := "still running"
+			select {
+			case c := <-tc.code:
+				cli = fmt.Sprintf("exited with %d", c)
+				tc.code <- c
+			default:
+			}
+			tc.t.Fatalf("timed out waiting for session %s to be attached: the CLI is %s; its stderr: %q; the host lists %+v",
+				name, cli, tc.stderr.String(), s)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func (tc *termClient) close() {
