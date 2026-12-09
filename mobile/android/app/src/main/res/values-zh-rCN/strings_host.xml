@@ -82,7 +82,7 @@
     <string name="hm_ax_what_t">这项服务做什么</string>
     <string name="hm_ax_what">当你勾选“控制”批准的设备连接时，这项服务在这台手机上替它执行操作：点按、长按、滑动和拖动、滚动和双指缩放、返回键、主屏幕键和最近任务键、打开通知栏和快捷设置，以及输入文字。</string>
     <string name="hm_ax_data_t">它访问哪些数据</string>
-    <string name="hm_ax_data">因为它能操作应用，Android 允许这项服务读取屏幕上的内容（前台应用的内容）。RemoHop 只在对方输入文字时用到这一点：找到当前获得焦点的输入框，读取其中的文字，以便添加或删除字符。如果输入框不能直接接收文字，RemoHop 会把要输入的文字放到剪贴板再粘贴，这会替换剪贴板里原来的内容。RemoHop 不读取剪贴板。</string>
+    <string name="hm_ax_data">因为它能操作应用，Android 允许这项服务读取屏幕上的内容（前台应用的内容）。RemoHop 只在对方输入文字时用到这一点：找到当前获得焦点的输入框，读取其中的文字，以便添加或删除字符。如果输入框不能直接接收文字，RemoHop 会把要输入的文字放到剪贴板再粘贴，这会替换剪贴板里原来的内容。这项服务不读取剪贴板（只有你在“剪贴板”页主动发送本机剪贴板时，RemoHop 才会读取）。</string>
     <string name="hm_ax_use_t">数据如何使用和分享</string>
     <string name="hm_ax_use">它读取的文字只留在这台手机上，只用于输入。RemoHop 不收集、不保存、不记录这些文字，也不会把它发送给对方设备、RemoHop 或任何其他人。这项服务不会把任何数据发送出这台手机。\n\n对方看到的画面来自屏幕共享，Android 每次都会另外请你允许。画面只发给你批准的设备，并且端到端加密。</string>
     <string name="hm_ax_when_t">什么时候起作用</string>
