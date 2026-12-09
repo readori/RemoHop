@@ -316,7 +316,8 @@ func (a *App) Stop() {
 }
 
 func (a *App) startGateway() error {
-	wc := web.Config{Listen: "127.0.0.1:0", ConfigDir: a.cfg.Dir, Persistent: true, Logger: a.log, FrameAncestor: a.cfg.UIOrigin}
+	wc := web.Config{Listen: "127.0.0.1:0", ConfigDir: a.cfg.Dir, Persistent: true, Logger: a.log, FrameAncestor: a.cfg.UIOrigin,
+		OpenDocument: a.openPrinted}
 	if a.cfg.Gateway != nil {
 		a.cfg.Gateway(&wc)
 	}

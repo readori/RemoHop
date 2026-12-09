@@ -1,6 +1,8 @@
 package web
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -21,6 +23,9 @@ import (
 //	GET  print?c&v=N           -> {state, printer, jobs, v}, once v is not N
 //	GET  print/doc?t&c&id      -> the PDF (ticket "dl"); save=1 to download it
 //	POST print/done {c, id}    -> {ok}: the document leaves the host
+//	POST print/open {c, id}    -> {ok}: opened with this computer's PDF
+//	                              viewer (Config.OpenDocument; the
+//	                              desktop app), where "here" says so
 //
 // state is "open" while the host's documents are watched, "" before the
 // first answer, "no_print" for a host without remote printing,
@@ -49,6 +54,9 @@ type printPage struct {
 	Printer bool      `json:"printer"`
 	Jobs    []pageJob `json:"jobs"`
 	V       uint64    `json:"v"`
+	// Here: Open opens the document with this computer's PDF viewer
+	// (print/open) rather than in a new tab.
+	Here bool `json:"here,omitempty"`
 }
 
 // gwPrint is the printing of one host session.
@@ -154,6 +162,7 @@ func (s *Server) handlePrintPoll(w http.ResponseWriter, r *http.Request, ws *web
 		g.mu.Lock()
 		pg, changed := g.page, g.changed
 		g.mu.Unlock()
+		pg.Here = s.cfg.OpenDocument != nil
 		if pg.V != v || q.Get("wait") == "0" {
 			writeJSON(w, http.StatusOK, pg)
 			return
@@ -250,6 +259,52 @@ func (s *Server) handlePrintDone(w http.ResponseWriter, r *http.Request, ws *web
 	}
 	if err := printq.DoneJob(r.Context(), conn, req.ID); err != nil {
 		writeErr(w, printErr(err))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handlePrintOpen answers POST /api/v1/print/open {c, id}: the document
+// opened with this computer's own PDF viewer (Config.OpenDocument).
+func (s *Server) handlePrintOpen(w http.ResponseWriter, r *http.Request, ws *webSession) {
+	if s.cfg.OpenDocument == nil {
+		writeErr(w, &apiError{Status: http.StatusNotFound, Code: "not_found", Message: "documents are opened in the browser here"})
+		return
+	}
+	var req struct {
+		C  string `json:"c"`
+		ID string `json:"id"`
+	}
+	if aerr := readJSON(w, r, &req, 1024); aerr != nil {
+		writeErr(w, aerr)
+		return
+	}
+	p, release, ok := s.conn(w, ws, req.C)
+	if !ok {
+		return
+	}
+	defer release()
+	conn := p.current()
+	if conn == nil {
+		writeErr(w, &apiError{Status: http.StatusConflict, Code: "not_connected", Message: "not connected to the host"})
+		return
+	}
+	job, rd, err := printq.OpenJob(r.Context(), conn, req.ID)
+	if err != nil {
+		writeErr(w, printErr(err))
+		return
+	}
+	defer rd.Close()
+	// Only a PDF goes to the PDF viewer, whatever the host says: the
+	// host's queue takes only PDF, but this side does not rely on it.
+	br := bufio.NewReaderSize(io.LimitReader(rd, min(job.Size, printq.MaxJobSize)), 1024)
+	head, _ := br.Peek(1024)
+	if !bytes.Contains(head, []byte("%PDF-")) {
+		writeErr(w, &apiError{Status: http.StatusConflict, Code: "not_pdf", Message: "the host sent a document that is not a PDF"})
+		return
+	}
+	if err := s.cfg.OpenDocument(display(job.Title), br); err != nil {
+		writeErr(w, &apiError{Status: http.StatusInternalServerError, Code: "open_failed", Message: err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
