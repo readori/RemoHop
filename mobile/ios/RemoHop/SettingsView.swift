@@ -243,8 +243,17 @@ struct SavedHostRef: Hashable {
 final class SettingsModel: ObservableObject {
     enum Field: String { case signal, pin = "signal-pin", relay, name }
 
+    /// The address typed for "My own server" (kept while another choice is shown).
     @Published var signal = ""
     @Published var pin = ""
+    /// The server choice shown (Official / My own / None); `savedMode` and
+    /// `savedAddr` are what the core has. They differ while "My own server"
+    /// is chosen and no address was saved for it yet.
+    @Published var serverMode: ServerMode = .unset
+    @Published var savedMode: ServerMode = .unset
+    @Published var savedAddr = ""
+    /// The official server's address, from the core (never written here).
+    @Published var officialAddr = ""
     @Published var relay = true
     @Published var name = ""
     @Published var fingerprint = ""
@@ -276,13 +285,11 @@ final class SettingsModel: ObservableObject {
     var defaultName: String { RemohopcoreDefaultDeviceName() }
 
     var rendezvousSummary: String {
-        if signal.isEmpty { return L("Not set") }
-        switch rendezvousStatus {
-        case .ok?: return signal + " · " + L("Working")
-        case .some: return signal + " · " + L("Problem")
-        case nil: return signal
-        }
+        ServerChoice.summary(mode: savedMode, addr: savedAddr, status: rendezvousStatus)
     }
+
+    /// A server is saved (official or own): it can be checked.
+    var hasServer: Bool { (savedMode == .official || savedMode == .custom) && !savedAddr.isEmpty }
 
     var shortFingerprint: String {
         let parts = fingerprint.split(separator: ":")
@@ -300,10 +307,13 @@ final class SettingsModel: ObservableObject {
     func load() {
         Task.detached {
             let s = (try? Core.settings()) ?? [:]
+            let choice = try? Core.serverChoice()
             let fp = (try? Core.identity()) ?? ""
             let on = Diag.enabled, size = Diag.size
             await MainActor.run {
-                self.signal = s["signal"] ?? ""
+                self.applyChoice(choice)
+                self.serverMode = self.savedMode
+                self.signal = self.savedMode == .custom ? self.savedAddr : ""
                 self.pin = s["signal-pin"] ?? ""
                 self.relay = (s["relay"] ?? "on") != "off"
                 self.name = s["name"] ?? ""
@@ -325,14 +335,75 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    private func applyChoice(_ c: ServerChoice?) {
+        officialAddr = c?.official ?? ""
+        if officialAddr.isEmpty { officialAddr = RemohopcoreOfficialServer() }
+        savedMode = c?.mode ?? .unset
+        savedAddr = c?.addr ?? ""
+    }
+
+    /// The choice was tapped: Official and None are saved at once, My own
+    /// server once it has an address (the one typed before, if any).
+    func chooseMode(_ mode: ServerMode) {
+        guard mode != .unset else { return }
+        serverMode = mode
+        fieldError = ""
+        switch mode {
+        case .custom:
+            let v = value(.signal)
+            if !v.isEmpty && !(savedMode == .custom && savedAddr == v) { saveServer(.custom, v) }
+        default:
+            if savedMode != mode { saveServer(mode, "") }
+        }
+    }
+
+    /// Saves the server choice through the core (SetServerJSON), which drops
+    /// the old server's key when the server changes. A server is checked
+    /// right away.
+    private func saveServer(_ mode: ServerMode, _ addr: String) {
+        Task.detached {
+            let failure = Core.setServer(mode, addr)
+            let choice = try? Core.serverChoice()
+            let s = (try? Core.settings()) ?? [:]
+            await MainActor.run {
+                if let failure {
+                    Diag.log("server choice \(mode.rawValue) not saved: \(failure.code) \(failure.message)")
+                    self.fieldError = L10n.serverError(code: failure.code)
+                    // Official or None not saved: show what is.
+                    if mode != .custom { self.serverMode = self.savedMode }
+                    return
+                }
+                self.fieldError = ""
+                self.applyChoice(choice)
+                if self.savedMode == .custom { self.stored[.signal] = self.savedAddr }
+                self.pin = s["signal-pin"] ?? ""
+                self.stored[.pin] = self.pin
+                self.rendezvousStatus = nil
+                self.rendezvousKey = ""
+                Diag.log("server choice changed: \(self.savedMode.rawValue)")
+                self.flashSaved(.signal)
+                self.checkRendezvous()
+            }
+        }
+    }
+
     /// Saves one field if it changed; the core validates it. A changed
     /// rendezvous server is checked right away.
     func commit(_ f: Field) {
         let v = value(f)
+        if f == .signal {
+            // The own server's address: saved as the choice "My own server".
+            guard serverMode == .custom else { return }
+            if v.isEmpty {
+                if savedMode == .custom { fieldError = L10n.serverError(code: "no_address") }
+                return
+            }
+            if !(savedMode == .custom && savedAddr == v) { saveServer(.custom, v) }
+            return
+        }
         guard stored[f] != v else { return }
         Task.detached {
             let failure = Core.setSettingCode(f.rawValue, v)
-            let s = (try? Core.settings()) ?? [:]
             await MainActor.run {
                 if let failure {
                     // In the app's words; the core's text goes to the log.
@@ -342,12 +413,11 @@ final class SettingsModel: ObservableObject {
                 }
                 self.fieldError = ""
                 self.stored[f] = v
-                // A new server address clears the key of the old one.
-                if f == .signal { self.pin = s["signal-pin"] ?? ""; self.stored[.pin] = self.pin; self.rendezvousStatus = nil; self.rendezvousKey = "" }
+                // A new key: the server is checked against it.
                 if f == .pin { self.rendezvousStatus = nil; self.rendezvousKey = "" }
                 Diag.log("setting \(f.rawValue) changed")
                 self.flashSaved(f)
-                if (f == .signal || f == .pin) && !self.signal.isEmpty { self.checkRendezvous() }
+                if f == .pin { self.checkRendezvous() }
             }
         }
     }
@@ -360,7 +430,7 @@ final class SettingsModel: ObservableObject {
     /// saved first (a saved change is checked right away); otherwise the
     /// saved server is checked again.
     func testRendezvous() {
-        if stored[.signal] != value(.signal) {
+        if serverMode == .custom && !(savedMode == .custom && savedAddr == value(.signal)) {
             commit(.signal) // a new address drops the old server's key
         } else if stored[.pin] != value(.pin) {
             commit(.pin)
@@ -381,7 +451,7 @@ final class SettingsModel: ObservableObject {
     /// Asks the core whether the rendezvous server answers as one (see
     /// RendezvousCheck); nothing happens while the core has no check.
     func checkRendezvous() {
-        guard RendezvousCheck.available, !signal.isEmpty else { return }
+        guard RendezvousCheck.available, hasServer else { return }
         checking = true
         Task.detached {
             let r = RendezvousCheck.run()
@@ -547,4 +617,88 @@ enum RendezvousCheck {
         let key = code == "ok" ? (obj["key"] as? String ?? "").trimmingCharacters(in: .whitespaces) : ""
         return (RendezvousStatus(code: code, message: obj["error"] as? String ?? ""), key)
     }
+}
+
+/// How this device finds hosts by ID, as on the desktop app: the official
+/// rendezvous server, the user's own, or none (hosts by address only).
+/// `unset`: nothing was chosen yet; the app asks once (ServerChoiceSheet).
+enum ServerMode: String, CaseIterable, Identifiable {
+    case official, custom, none, unset
+    var id: String { rawValue }
+
+    /// The three a user can choose, in the order shown.
+    static let choices: [ServerMode] = [.official, .custom, .none]
+
+    /// The desktop app's words for it.
+    var title: String {
+        switch self {
+        case .official: return L("Official server")
+        case .custom: return L("My own server")
+        case .none, .unset: return L("No server")
+        }
+    }
+}
+
+/// The core's ServerChoiceJSON and SetServerJSON outcomes.
+struct ServerChoice: Equatable {
+    var mode: ServerMode
+    var addr: String
+    var official: String
+
+    /// ServerChoiceJSON: {"mode","addr","official"}. Anything unreadable is
+    /// `unset`.
+    init(json s: String) {
+        let obj = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] ?? [:]
+        mode = ServerMode(rawValue: obj["mode"] as? String ?? "") ?? .unset
+        addr = (obj["addr"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        official = (obj["official"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+    }
+
+    init(mode: ServerMode, addr: String = "", official: String = "") {
+        self.mode = mode
+        self.addr = addr
+        self.official = official
+    }
+
+    /// SetServerJSON's outcome: nil when it was saved, else its code and text.
+    static func failure(_ s: String) -> (code: String, message: String)? {
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] else {
+            return ("error", "unreadable outcome")
+        }
+        if (obj["ok"] as? Bool) == true { return nil }
+        return (obj["code"] as? String ?? "error", obj["error"] as? String ?? "")
+    }
+
+    /// The Settings row's value: "Official server · Working", the own
+    /// server's address (with its state once checked), "No server", or
+    /// "Not set" before anything was chosen.
+    static func summary(mode: ServerMode, addr: String, status: RendezvousStatus?) -> String {
+        let name: String
+        switch mode {
+        case .unset: return L("Not set")
+        case .none: return L("No server")
+        case .official: name = L("Official server")
+        case .custom:
+            if addr.isEmpty { return L("Not set") }
+            name = addr
+        }
+        switch status {
+        case .ok?: return name + " · " + L("Working")
+        case .some: return name + " · " + L("Problem")
+        case nil: return name
+        }
+    }
+
+    /// Whether to ask at start (the sheet): only when nothing was chosen,
+    /// and never while the app hosts unit tests or is started for UI tests
+    /// or screenshots with the launch argument `-RemoHopNoServerPrompt`.
+    static func shouldAsk(_ mode: ServerMode?, environment: [String: String] = ProcessInfo.processInfo.environment,
+                          arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+        guard mode == .unset else { return false }
+        if environment["XCTestConfigurationFilePath"] != nil { return false }
+        if arguments.contains(noPromptArgument) { return false }
+        return true
+    }
+
+    static let noPromptArgument = "-RemoHopNoServerPrompt"
 }

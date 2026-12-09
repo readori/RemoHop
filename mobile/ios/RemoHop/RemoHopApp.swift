@@ -91,6 +91,9 @@ final class AppModel: ObservableObject {
     @Published var error: String?
     @Published var fullscreen = false
     @Published var showSettings = false
+    /// First start without a server choice: the sheet that asks (once).
+    @Published var showServerChoice = false
+    private var serverChoiceChecked = false
     /// The Settings page to open on (the page asked for one), or nil.
     @Published var settingsPage: SettingsPage?
     /// A saved host chosen with Settings → Saved hosts → Connect.
@@ -233,6 +236,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 switch result {
                 case .success(let url):
+                    self.checkServerChoice()
                     if url != self.gatewayURL {
                         self.gatewayURL = url
                         self.loadID = UUID()
@@ -245,6 +249,26 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Once per launch, after the core started: asks for the rendezvous
+    /// server when none was ever chosen (also after updating from a version
+    /// without the choice). Not while tests host the app.
+    private func checkServerChoice() {
+        guard !serverChoiceChecked else { return }
+        serverChoiceChecked = true
+        gatewayQueue.async {
+            let mode = (try? Core.serverChoice())?.mode
+            Task { @MainActor in
+                if ServerChoice.shouldAsk(mode) { self.showServerChoice = true }
+            }
+        }
+    }
+
+    /// The first-start choice was saved: the page hears of it (IDs may work now).
+    func serverChosen() {
+        showServerChoice = false
+        runOnPage?("window.remohopMobile && remohopMobile.peersChanged && remohopMobile.peersChanged()")
     }
 
     /// The app is going to the background: close the gateway's listener.
