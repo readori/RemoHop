@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"slices"
@@ -41,6 +42,71 @@ import (
 //
 // The relay is released a moment after the switch, when the host has had
 // time to follow, and the session's Info says how it travels now.
+//
+// # Onto a hard-NAT path
+//
+// Between a symmetric NAT that picks its ports at random and a cone NAT, a
+// punch finds a path only the hard-NAT way (internal/nat, hard.go): the
+// symmetric side opens many spare sockets, each with a mapping of its own
+// towards the cone side, and the path that the cone side's spray finds
+// runs through one of them, not through the socket the session is on. A
+// new session simply runs on that spare. An existing one has to be moved
+// onto it, and in QUIC only the client moves its end of a connection.
+//
+//   - When the client is the symmetric side, the spare is the client's, and
+//     a new local socket is just what quic-go's Conn.AddPath expects: the
+//     spare's own QUIC transport (a spare taken over runs one, see hard.go)
+//     becomes the new path. A PathConn would not do here: it only sends,
+//     and what the host sends back arrives on the spare, where only the
+//     spare's transport reads; the connection registers its IDs with that
+//     transport when it probes the path, so the host's packets reach it.
+//     QUIC sends to the address it dialled (the relay's, for a session that
+//     began relayed), and the spare redirects that to the host's address
+//     the spray found (nat.Socket.Redirect). The path is validated inside
+//     the session's encryption before the connection switches to it, as on
+//     any upgrade. The host needs nothing new: it takes part as for a new
+//     session, spraying from its main socket, where its end of the
+//     connection already is, and it follows the validated migration.
+//   - When the host is the symmetric side, the spare that wins is the
+//     host's, and its end of the connection is bound to its main socket's
+//     transport. A QUIC server cannot move to another socket, and quic-go
+//     cannot be handed a packet that did not come from the transport's own
+//     socket: feeding the spare's packets in would mean reading the main
+//     socket through a wrapper, which would cost every session on it
+//     quic-go's batched receive. Forwarding between the spare and the main
+//     socket over the loopback interface would avoid the wrapper, but the
+//     host's connection would then see its client at a loopback address,
+//     and the host could not tell from the introduction (a "connect" like
+//     any other) that the spare is wanted for a move rather than a new
+//     handshake. So this case is not done, and the client offers hard-NAT
+//     punching on an upgrade only as the symmetric side. That matters for
+//     more than wasted probes: the host serves a spare with its stateless
+//     reset key, and would answer the moved connection's packets there,
+//     which that transport does not know, with a reset that the client
+//     takes as the end of the session.
+//
+// Each try costs the client up to 256 sockets for a few seconds and the
+// host a spray of up to 2,048 probes, and the attempts go on every few
+// minutes for as long as the session is relayed. So the client offers it
+// sparingly (livePath.mayTryHard): after a try the host took part in that
+// found no path, not again for hardBackoff, doubling with every further
+// miss up to hardBackoffMax; and at most maxHardMoves times over a
+// session's life, as every spare a connection has moved to stays open
+// until the connection ends (closing a QUIC transport ends every
+// connection that ever probed a path on it). A try the host does not take
+// part in (an older host, one whose places for hard-NAT punching are
+// taken, one that is not a cone) costs nothing but the hint, and does not
+// count. The spares come out of the process's budget like any punch's,
+// and the bounds on the spray are those of hard.go.
+//
+// The path keeper (keeper.go) does not punch this way itself: its repairs
+// have to be quick, and are retried every couple of seconds while the path
+// stays dead, which is no pace for hundreds of sockets a try. A session
+// between such NATs whose direct path dies goes to the relay, if there is
+// one, and from there back to a direct path through the upgrade, which
+// the keeper starts at once. For that, the keeper and the upgrade both
+// work on the socket the connection sends on now (livePath.socket): after
+// a move to a spare, binds, punches and redirects belong there.
 
 // upgradeSchedule is the wait before each of the first attempts (counted
 // from the previous one, the first from when the session was established),
@@ -57,7 +123,56 @@ var (
 	// relayDrain is how long the relay is kept after the switch, for the
 	// packets the host sends through it until it has followed.
 	relayDrain = 3 * time.Second
+	// hardBackoff is the least wait after a hard-NAT try that found no
+	// path before the next one, doubled with each further miss up to
+	// hardBackoffMax.
+	hardBackoff    = 3 * time.Minute
+	hardBackoffMax = time.Hour
 )
+
+// maxHardMoves bounds how many spares upgrades move one session to.
+const maxHardMoves = 3
+
+// hardState is what a session's upgrades remember of hard-NAT punching.
+type hardState struct {
+	misses int       // tries in a row the host took part in that found no path
+	next   time.Time // no try before this
+	moves  int       // spares the connection was moved to
+}
+
+// mayTryHard reports whether an upgrade attempt at now may offer hard-NAT
+// punching (see "Onto a hard-NAT path"), as far as the session's history
+// goes.
+func (lp *livePath) mayTryHard(now time.Time) bool {
+	lp.mu.Lock()
+	defer lp.mu.Unlock()
+	return lp.hard.moves < maxHardMoves && !now.Before(lp.hard.next)
+}
+
+// hardTried records a try at now that the host took part in, and whether
+// it found a path; a miss puts the next try off.
+func (lp *livePath) hardTried(now time.Time, found bool, backoff, most time.Duration) {
+	lp.mu.Lock()
+	defer lp.mu.Unlock()
+	if found {
+		lp.hard.misses, lp.hard.next = 0, time.Time{}
+		return
+	}
+	lp.hard.misses++
+	wait := backoff
+	for i := 1; i < lp.hard.misses && wait < most; i++ {
+		wait *= 2
+	}
+	lp.hard.next = now.Add(min(wait, most))
+}
+
+// hardMoved records that the connection now sends from spare.
+func (lp *livePath) hardMoved(spare *nat.Socket) {
+	lp.mu.Lock()
+	lp.sock, lp.pc = spare, nil
+	lp.hard.moves++
+	lp.mu.Unlock()
+}
 
 // onUpgradeAttempt, when set (by tests), is called before each attempt
 // (n counts from 1); testHookUpgrader, when set, gets each upgrader made
@@ -73,12 +188,13 @@ var (
 type upgradeTiming struct {
 	schedule                      []time.Duration
 	every, netCheck, probe, drain time.Duration
+	hardBackoff, hardBackoffMax   time.Duration
 	onAttempt                     func(n int)
 }
 
 func currentTiming() upgradeTiming {
 	return upgradeTiming{schedule: upgradeSchedule, every: upgradeEvery, netCheck: netCheckEvery,
-		probe: probeTime, drain: relayDrain, onAttempt: onUpgradeAttempt}
+		probe: probeTime, drain: relayDrain, hardBackoff: hardBackoff, hardBackoffMax: hardBackoffMax, onAttempt: onUpgradeAttempt}
 }
 
 // upgradesAllowed reports whether relayed sessions may move to a direct
@@ -93,13 +209,15 @@ func upgradesAllowed() bool {
 
 // upgrader tries to move one relayed session to a direct path.
 type upgrader struct {
-	d       *dialer
-	t       *target
+	d *dialer
+	t *target
+	// sock is the socket the connection sent on when the upgrader was
+	// made (livePath.socket); it punches from there.
 	sock    *nat.Socket
 	q       *quic.Conn
 	conn    *peer.Conn
-	lp      *livePath // nil in tests that make an upgrader by hand
-	release func()    // releases the relay session (once)
+	lp      *livePath
+	release func() // releases the relay session (once)
 	start   time.Time
 	timing  upgradeTiming
 
@@ -169,14 +287,12 @@ func (u *upgrader) run() {
 // attempt gets a fresh introduction, punches, and moves the session to the
 // first path that answers and validates. done reports success.
 func (u *upgrader) attempt(ctx context.Context) (done bool, err error) {
-	if u.lp != nil {
-		// One at a time with the keeper (keeper.go), which may have moved
-		// the session off the relay already.
-		u.lp.repair.Lock()
-		defer u.lp.repair.Unlock()
-		if _, _, relayed := u.lp.current(); !relayed {
-			return true, nil
-		}
+	// One at a time with the keeper (keeper.go), which may have moved the
+	// session off the relay already.
+	u.lp.repair.Lock()
+	defer u.lp.repair.Unlock()
+	if _, _, relayed := u.lp.current(); !relayed {
+		return true, nil
 	}
 	u.attempts++
 	if u.timing.onAttempt != nil {
@@ -201,6 +317,15 @@ func (u *upgrader) attempt(ctx context.Context) (done bool, err error) {
 	if natType == "" || natType == nat.TypeUnknown {
 		natType = sc.NATType()
 	}
+	// Hard-NAT punching, as the symmetric side only (see "Onto a hard-NAT
+	// path"). Its hint repeats the address the server observes the socket
+	// at now, which a symmetric NAT may have changed since the dial: wait
+	// for this connection's measurement of it.
+	hard := natType == nat.TypeSymmetric && u.sock.ListenSpare != nil && u.lp.mayTryHard(time.Now())
+	if hard {
+		sc.NATType()
+		sc.OfferHardNAT = true
+	}
 	intro, err := sc.Connect(sctx, t.id, u.sock.Candidates(), natType)
 	if err != nil {
 		return false, err
@@ -217,12 +342,33 @@ func (u *upgrader) attempt(ctx context.Context) (done bool, err error) {
 	if d.opts.PunchTime != 0 {
 		punchTime = d.opts.PunchTime
 	}
+	peerHard := hard && intro.Peer.HardNAT
 	sess, err := u.sock.PunchWith(nat.PunchConfig{Nonce: intro.Nonce, Role: nat.RoleClient, Remote: intro.Peer.Candidates(),
-		Lifetime: punchTime + u.timing.probe, Predicted: intro.Peer.Prediction})
+		Lifetime: punchTime + u.timing.probe, Predicted: intro.Peer.Prediction,
+		PeerNAT: intro.Peer.NAT, PeerHard: peerHard, Observed: intro.Peer.Reflexive})
 	if err != nil {
 		return false, err
 	}
 	defer sess.Close()
+	// The host takes part and this side opened spares: a try that counts.
+	hardTry := peerHard && sess.Hard()
+	if hardTry {
+		d.log.Debug("looking for a direct path for the relayed session the hard-NAT way", "target", t.canonical)
+		defer func() {
+			if ctx.Err() == nil {
+				u.lp.hardTried(time.Now(), done, u.timing.hardBackoff, u.timing.hardBackoffMax)
+			}
+		}()
+	}
+	success := func(addr netip.AddrPort, spare *nat.Socket) (bool, error) {
+		u.moved(intro, addr, spare)
+		if report {
+			reported = true
+			d.report(sc, signal.Outcome{Path: signal.PathUpgraded, MS: outcomeMS(time.Since(u.start)),
+				NAT: string(natType), PeerNAT: string(intro.Peer.NAT)})
+		}
+		return true, nil
+	}
 	deadline := time.NewTimer(punchTime)
 	defer deadline.Stop()
 	tried := 0
@@ -242,16 +388,31 @@ func (u *upgrader) attempt(ctx context.Context) (done bool, err error) {
 				lastErr = fmt.Errorf("path to %s: %w", addr, err)
 				continue
 			}
-			u.moved(intro, addr)
-			if report {
-				reported = true
-				d.report(sc, signal.Outcome{Path: signal.PathUpgraded, MS: outcomeMS(time.Since(u.start)),
-					NAT: string(natType), PeerNAT: string(intro.Peer.NAT)})
+			return success(addr, nil)
+		case sp := <-sess.SparePaths():
+			if tried == maxPathTries || !sess.TakeSpare(sp.Socket) {
+				continue
 			}
-			return true, nil
+			tried++
+			if !u.lp.own(sp.Socket) {
+				return false, errors.New("the session has ended")
+			}
+			d.log.Debug("a direct path answered on a spare socket; moving the relayed session onto it", "target", t.canonical,
+				"remote", sp.Remote)
+			if err := u.migrateSpare(ctx, sp); err != nil {
+				if _, fatal := errors.AsType[*errNoMigration](err); fatal {
+					return false, err
+				}
+				lastErr = fmt.Errorf("path to %s from a spare socket: %w", sp.Remote, err)
+				continue
+			}
+			return success(sp.Remote, sp.Socket)
 		case <-deadline.C:
-			if lastErr != nil {
+			switch {
+			case lastErr != nil:
 				return false, lastErr
+			case hardTry:
+				return false, fmt.Errorf("%w: %s", nat.ErrNoPath, nat.ExplainHard(natType, intro.Peer.NAT))
 			}
 			return false, fmt.Errorf("%w: %s", nat.ErrNoPath, nat.Explain(natType, intro.Peer.NAT, predicted))
 		case <-ctx.Done():
@@ -276,7 +437,24 @@ func (u *upgrader) migrate(ctx context.Context, addr netip.AddrPort) error {
 		})
 	}
 	u.pc.SetTarget(addr)
-	path, err := u.q.AddPath(u.tr)
+	return u.switchTo(ctx, u.tr)
+}
+
+// migrateSpare probes the path sp, found by hard-NAT punching on one of
+// this side's spare sockets, as a new path of the session's connection,
+// and switches to it once validated (see "Onto a hard-NAT path"). The
+// caller owns the spare, and keeps it open until the connection ends.
+func (u *upgrader) migrateSpare(ctx context.Context, sp nat.SparePath) error {
+	// QUIC goes on sending to the address it dialled: from the spare,
+	// that is to be the host's address the spray found.
+	sp.Socket.Redirect(u.lp.dialled, sp.Remote)
+	return u.switchTo(ctx, sp.Socket.Transport())
+}
+
+// switchTo probes the path through tr and switches the connection to it
+// once validated.
+func (u *upgrader) switchTo(ctx context.Context, tr *quic.Transport) error {
+	path, err := u.q.AddPath(tr)
 	if err != nil {
 		// The host disabled migration (no RemoHop host does).
 		return &errNoMigration{err}
@@ -294,17 +472,27 @@ func (u *upgrader) migrate(ctx context.Context, addr netip.AddrPort) error {
 	return nil
 }
 
-// moved records that the session now runs over addr.
-func (u *upgrader) moved(intro *signal.Introduction, addr netip.AddrPort) {
+// moved records that the session now runs over addr: through the
+// upgrader's PathConn, or from spare if that is not nil.
+func (u *upgrader) moved(intro *signal.Introduction, addr netip.AddrPort, spare *nat.Socket) {
 	d, t := u.d, u.t
 	path := classify(addr, intro.Peer)
 	if old := InfoOf(u.conn); old != nil {
 		info := *old
 		info.Path, info.Remote = path, addr
+		if spare != nil {
+			if la, ok := spare.LocalAddr().(*net.UDPAddr); ok {
+				ap := la.AddrPort()
+				info.Local = netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
+			}
+		}
 		u.conn.SetValue(infoKey{}, &info)
 	}
-	if u.lp != nil {
-		u.lp.onPathConn(u.pc) // where the keeper finds the session now
+	// Where the keeper finds the session now.
+	if spare != nil {
+		u.lp.hardMoved(spare)
+	} else {
+		u.lp.onPathConn(u.pc)
 	}
 	after := time.Since(u.start).Round(time.Second)
 	d.log.Info("relayed session moved to a direct path after "+after.String(), "target", t.canonical, "path", path, "remote", addr, "attempt", u.attempts)

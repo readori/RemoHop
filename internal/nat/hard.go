@@ -71,13 +71,17 @@ import (
 //   - A host serves QUIC on it as on its main socket (ServeSpare), and the
 //     client dials it like any peer-reflexive candidate.
 //
-// What runs on the spare is an ordinary session, with one limit: the path
-// keeper and the relay upgrade (internal/dial) do not punch this way. Both
-// move the connection that exists to a new path rather than making a new
-// one, and the host's end of a connection stays on the socket it was
-// accepted on. A session on a spare whose path dies is repaired like any
-// other, but without this kind of punching, so usually by moving it to the
-// relay.
+// What runs on the spare is an ordinary session. A session that exists
+// can move onto a spare too, but only on the client: the relay upgrade
+// (internal/dial, upgrade.go) punches this way when the client is the
+// symmetric side, and moves the connection onto the spare that wins by
+// QUIC connection migration, with the spare's own transport as the new
+// path. The spare is the client's: a QUIC server cannot move its own end
+// of a connection to another socket, so when the host is the symmetric
+// side an existing session cannot use this kind of punching (upgrade.go
+// says why in full). The path keeper does not punch this way itself; a
+// session whose path dies goes to the relay as before, and from there
+// back to a direct path through the upgrade.
 //
 // A spare is taken over only for a probe from the peer, which the peer
 // sends only to a port of ours it sprayed or adopted, and so will listen
@@ -92,12 +96,14 @@ import (
 // once more, before any port prediction's hint. To an older peer it is a
 // duplicate of a candidate it already probes, so it costs nothing, and an
 // older server passes it on like any candidate on the observed address. A
-// client adds it only when it asks for a new session, not for the path
-// keeper or a relay upgrade; a host only when the client's request had
-// it, and its punch for it takes part (Session.Hard, see Bounds). A side
-// adds it only when it can do its part: a cone (it sprays), or a
-// symmetric NAT without a prediction that can open spares (a host also
-// needs ServeSpare). Neither the server nor an older peer needs to change.
+// client adds it when it asks for a new session, and for a relay upgrade
+// when it is the symmetric side (and the upgrade's own limits allow, see
+// upgrade.go), but not for the path keeper; a host only when the client's
+// request had it, and its punch for it takes part (Session.Hard, see
+// Bounds). A side adds it only when it can do its part: a cone (it
+// sprays), or a symmetric NAT without a prediction that can open spares (a
+// host also needs ServeSpare). Neither the server nor an older peer needs
+// to change.
 //
 // # Bounds
 //
@@ -605,6 +611,11 @@ func (ss *spares) takeOver(sp *spare, pkt []byte, src netip.AddrPort) {
 		return
 	}
 	aux.Locals, aux.Excluded = p.sock.Locals, p.sock.Excluded
+	if p.role == RoleClient {
+		// A session that runs here may later be moved from here to a
+		// new path the same way (internal/dial, upgrade.go).
+		aux.ListenSpare = p.sock.ListenSpare
+	}
 	aux.mu.Lock()
 	aux.natType = TypeSymmetric // so that a host's session on it does not hold back
 	aux.mu.Unlock()
@@ -649,10 +660,12 @@ func (ss *spares) count() int {
 	return len(ss.open)
 }
 
-// sparePath is a path proven on a spare that was taken over.
-type sparePath struct {
-	addr netip.AddrPort
-	sock *Socket
+// SparePath is a path proven on a spare that was taken over: Remote
+// answered probes on Socket, the spare, which runs a QUIC transport of its
+// own (see "Which socket the session runs on").
+type SparePath struct {
+	Remote netip.AddrPort
+	Socket *Socket
 }
 
 // adopt records a spare taken over, with the punch session on it; it
@@ -670,16 +683,20 @@ func (p *Session) adopt(aux *Socket, sub *Session) bool {
 	return true
 }
 
-// take hands a spare taken over to the caller, who closes it from then on.
-func (p *Session) take(aux *Socket) {
+// TakeSpare hands the spare socket of a SparePath to the caller, who
+// closes it from then on. It reports false if the socket is not the
+// session's to hand out (any more): the session has ended and closed it,
+// or somebody took it already.
+func (p *Session) TakeSpare(aux *Socket) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for i, s := range p.spareSocks {
 		if s == aux {
 			p.spareSocks = append(p.spareSocks[:i], p.spareSocks[i+1:]...)
-			return
+			return true
 		}
 	}
+	return false
 }
 
 // closeSpares ends what hard-NAT punching left running: spares not taken

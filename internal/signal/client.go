@@ -89,8 +89,8 @@ type Client struct {
 
 	// OfferHardNAT, set by a client before Connect, offers to take part
 	// in hard-NAT punching (see internal/nat, hard.go) if this side can:
-	// for a new session, not for moving one that exists to a new path,
-	// which hard-NAT punching cannot do.
+	// for a new session, and for moving a relayed one to a direct path
+	// when the client is the symmetric side (internal/dial, upgrade.go).
 	OfferHardNAT bool
 
 	natCh     chan nat.Type

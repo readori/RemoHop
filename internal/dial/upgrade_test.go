@@ -35,13 +35,14 @@ func (c gate) WriteTo(p []byte, addr net.Addr) (int, error) {
 func fastUpgrades(t *testing.T) *atomic.Int32 {
 	t.Helper()
 	var n atomic.Int32
-	oldSched, oldEvery, oldDrain := upgradeSchedule, upgradeEvery, relayDrain
+	oldSched, oldEvery, oldDrain, oldHard := upgradeSchedule, upgradeEvery, relayDrain, hardBackoff
 	upgradeSchedule = []time.Duration{300 * time.Millisecond, 600 * time.Millisecond}
 	upgradeEvery = 1500 * time.Millisecond
 	relayDrain = 500 * time.Millisecond
+	hardBackoff = 200 * time.Millisecond
 	onUpgradeAttempt = func(int) { n.Add(1) }
 	t.Cleanup(func() {
-		upgradeSchedule, upgradeEvery, relayDrain = oldSched, oldEvery, oldDrain
+		upgradeSchedule, upgradeEvery, relayDrain, hardBackoff = oldSched, oldEvery, oldDrain, oldHard
 		onUpgradeAttempt = nil
 	})
 	return &n
