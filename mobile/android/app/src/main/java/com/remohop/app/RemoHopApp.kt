@@ -10,5 +10,6 @@ class RemoHopApp : Application() {
         CrashLog.flush()
         LocalAddresses.watch(this)
         HostMode.install(this)
+        ControlConsent.install(this)
     }
 }

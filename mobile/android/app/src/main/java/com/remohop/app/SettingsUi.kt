@@ -479,6 +479,62 @@ class SettingsUi(private val a: Activity) {
     }
 
     /**
+     * A feature's card at the top of a page (a tonal container, 24 dp
+     * corners): an icon, its title in titleMedium, a status line and an
+     * optional detail line (both bodyMedium, set later), and its buttons
+     * ([FeatureCard.actions], one per line) under them.
+     */
+    class FeatureCard(val view: LinearLayout, val status: TextView, val detail: TextView, val actions: LinearLayout) {
+        fun detail(s: String) { detail.text = s; detail.visibility = if (s.isEmpty()) View.GONE else View.VISIBLE }
+    }
+
+    fun featureCard(parent: LinearLayout, icon: Int, title: String, tone: Tone = Tone.PRIMARY): FeatureCard {
+        val (bg, fg) = toneColors(tone)
+        val card = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(16))
+            background = MaterialShapeDrawable(ShapeAppearanceModel.builder().setAllCornerSizes(dp(24).toFloat()).build()).apply {
+                fillColor = ColorStateList.valueOf(bg)
+            }
+        }
+        val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
+        head.addView(ImageView(a).apply {
+            setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(fg)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(16); topMargin = dp(2) })
+        val texts = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(a).apply {
+            text = title
+            TextViewCompat.setTextAppearance(this, textAppearance(M.attr.textAppearanceTitleMedium))
+            setTextColor(fg)
+            ViewCompat.setAccessibilityHeading(this, true)
+        })
+        val status = TextView(a).apply {
+            TextViewCompat.setTextAppearance(this, textAppearance(M.attr.textAppearanceBodyMedium))
+            setTextColor(fg)
+        }
+        texts.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        val detail = TextView(a).apply {
+            TextViewCompat.setTextAppearance(this, textAppearance(M.attr.textAppearanceBodyMedium))
+            setTextColor(fg)
+            visibility = View.GONE
+        }
+        texts.addView(detail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+        head.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(head)
+        // One button per line: long labels (and Chinese ones) never squeeze each other.
+        val actions = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.START }
+        card.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(12); marginStart = dp(40)
+        })
+        parent.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(16); marginEnd = dp(16); topMargin = dp(16)
+        })
+        return FeatureCard(card, status, detail, actions)
+    }
+
+    /**
      * The main page's status card (primaryContainer, 28 dp corners): a large
      * icon, a label, the value in titleLarge and a status badge; an action
      * button when there is something to do. The whole card is one target.

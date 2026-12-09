@@ -31,12 +31,14 @@ import com.google.android.material.textfield.TextInputLayout
 import com.google.android.material.R as M
 
 /**
- * The "This device" page of Settings: host mode's switch, the ID (or the
- * addresses, without a rendezvous server) and the password to tell the
- * other side (temporary, or the owner's own: dots until tapped), the
- * password settings, the status, whether control is possible, and who is
- * connected. Only the essentials show; the explanations are behind the
- * page's ⓘ and the ⓘ of the control row (the owner's UI rule).
+ * The "This device" page of Settings: first the card for control by
+ * approved devices (the accessibility service: its state, the agreement,
+ * and Turn on, which goes through the disclosure), then host mode's switch,
+ * the ID (or the addresses, without a rendezvous server) and the password
+ * to tell the other side (temporary, or the owner's own: dots until
+ * tapped), the password settings, the status, and who is connected. Only
+ * the essentials show; the explanations are behind the page's ⓘ (the
+ * owner's UI rule).
  *
  * It follows [HostMode]'s state: values change in place, and the page is
  * built again ([rebuild]) only when what it lists changes. Each connected
@@ -60,7 +62,7 @@ class HostPage(
     private var readmitRow: SettingsUi.Row? = null
     /** The owner's own password is shown instead of dots (until the page is built again or left). */
     private var revealed = false
-    private var controlRow: SettingsUi.Row? = null
+    private var axCard: SettingsUi.FeatureCard? = null
     private val sessionRows = HashMap<Int, SettingsUi.Row>()
     private val controlButtons = HashMap<Int, View>()
     private val clock = android.os.Handler(android.os.Looper.getMainLooper())
@@ -94,8 +96,20 @@ class HostPage(
         revealed = false
         pwRow = null
         eye = null
+        // Control by approved devices, at the top whether host mode is on or
+        // not: Google Play's reviewers must find the accessibility service's
+        // disclosure without knowing the app (rejected twice for "missing
+        // prominent disclosure" while it was reachable only deep in host mode).
+        axCard = ui.featureCard(col, R.drawable.ic_s_device, str(R.string.hm_ax_card_title), SettingsUi.Tone.SECONDARY).also {
+            it.view.id = R.id.ax_card
+        }
+        updateAxCard()
         var c = ui.section(col, null, SettingsUi.Tone.PRIMARY)
-        sw = ui.switchRow(c, str(R.string.hm_allow), s.on, R.drawable.ic_s_device) { on -> HostMode.setEnabled(a, on) }
+        sw = ui.switchRow(c, str(R.string.hm_allow), s.on, R.drawable.ic_s_device) { on ->
+            HostMode.setEnabled(a, on)
+            // The first time: what control would mean, before any request comes in ("No thanks" keeps it view only).
+            if (on && ControlConsent.introduceOnHostModeOn(a)) ControlDisclosure.show(a, ControlDisclosure.Reason.HOST_MODE_ON)
+        }
         status = ui.row(c, str(R.string.hm_status), summary = statusText(s), icon = R.drawable.ic_s_network)
         if (s.on) {
             c = ui.section(col, str(R.string.hm_connect_with), SettingsUi.Tone.PRIMARY)
@@ -128,11 +142,6 @@ class HostPage(
             trailing = iconButton(R.drawable.ic_info, str(R.string.info_about_screen)) {
                 showInfo(str(R.string.hm_readmit), listOf("" to str(R.string.hm_readmit_note)))
             }) { readmitDialog() }
-        c = ui.section(col, str(R.string.hm_control), SettingsUi.Tone.SECONDARY)
-        controlRow = ui.row(c, str(R.string.hm_control), summary = controlText(s), icon = R.drawable.ic_eye,
-            trailing = iconButton(R.drawable.ic_info, str(R.string.info_about_screen)) {
-                showInfo(str(R.string.hm_info_control_t), listOf("" to str(R.string.hm_info_control)))
-            }) { if (ControlService.instance == null) ControlDisclosure.show(a) else ControlService.openSettings(a) }
         if (s.sessions.isNotEmpty()) {
             c = ui.section(col, str(R.string.hm_connected), SettingsUi.Tone.TERTIARY)
             val now = System.currentTimeMillis()
@@ -173,11 +182,56 @@ class HostPage(
     fun mask() { if (revealed) reveal(false) }
 
     /**
-     * The control row again (the screen is back): the accessibility service
+     * The control card again (the screen is back): the accessibility service
      * is switched on in the system settings, outside this page, and binds a
      * moment later, so "Starting" shows until it has.
      */
-    fun refreshControl() { controlRow?.summary(controlText(current)) }
+    fun refreshControl() = updateAxCard()
+
+    /**
+     * The control card's state, agreement and buttons. Turning on always
+     * goes through the disclosure; withdrawing clears the agreement and
+     * switches the service off (or opens the settings to).
+     */
+    private fun updateAxCard() {
+        val card = axCard ?: return
+        val state = ControlConsent.state(a)
+        val at = ControlConsent.agreedAt(a)
+        card.status.text = str(when (state) {
+            ControlPolicy.State.OFF -> R.string.hm_ax_state_off
+            ControlPolicy.State.STARTING -> R.string.hm_ax_state_starting
+            ControlPolicy.State.ON -> R.string.hm_ax_state_on
+            ControlPolicy.State.ON_WITHOUT_AGREEMENT -> R.string.hm_ax_state_unagreed
+        })
+        card.detail(if (at > 0) ControlConsent.agreedText(a, at) else "")
+        val shape = "$state/${at > 0}"
+        if (card.actions.tag == shape) return
+        card.actions.tag = shape
+        card.actions.removeAllViews()
+        fun add(label: Int, style: SettingsUi.ButtonStyle, id: Int = View.NO_ID, onClick: () -> Unit) {
+            val b = ui.button(str(label), style).apply {
+                if (id != View.NO_ID) this.id = id
+                setOnClickListener { onClick() }
+            }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            if (card.actions.childCount > 0) lp.topMargin = ui.dp(4)
+            card.actions.addView(b, lp)
+        }
+        val turnOn = { ControlDisclosure.show(a, ControlDisclosure.Reason.CARD) }
+        val withdraw = { ControlConsent.withdraw(a); updateAxCard() }
+        when (state) {
+            ControlPolicy.State.OFF -> {
+                add(R.string.hm_ax_turn_on, SettingsUi.ButtonStyle.FILLED, R.id.ax_card_action, turnOn)
+                if (at > 0) add(R.string.hm_ax_withdraw, SettingsUi.ButtonStyle.OUTLINED, onClick = withdraw)
+            }
+            ControlPolicy.State.STARTING, ControlPolicy.State.ON ->
+                add(R.string.hm_ax_turn_off_withdraw, SettingsUi.ButtonStyle.OUTLINED, R.id.ax_card_action, withdraw)
+            ControlPolicy.State.ON_WITHOUT_AGREEMENT -> {
+                add(R.string.hm_ax_review, SettingsUi.ButtonStyle.FILLED, R.id.ax_card_action, turnOn)
+                add(R.string.hm_ax_turn_off, SettingsUi.ButtonStyle.OUTLINED) { ControlConsent.openSettingsToTurnOff(a) }
+            }
+        }
+    }
 
     /** What the page lists: when this changes the page is built again. */
     private fun shapeOf(s: HostState) = listOf(s.on, s.id.isNotEmpty() || s.addresses.isEmpty(), s.fixedPassword, s.sessions.map { it.id },
@@ -198,7 +252,7 @@ class HostPage(
         pwRow?.value(passwordText(s))
         modeRow?.value(modeText(s))
         readmitRow?.value(readmitText(s.readmitMinutes))
-        controlRow?.summary(controlText(s))
+        updateAxCard()
         val now = System.currentTimeMillis()
         for (x in s.sessions) {
             sessionRows[x.id]?.summary(sessionText(x, now))
@@ -276,20 +330,14 @@ class HostPage(
         HostState.Status.ERROR -> str(R.string.hm_status_error, s.error.take(200))
     }
 
-    private fun controlText(s: HostState) = when {
-        ControlService.instance != null -> str(R.string.hm_control_on)
-        ControlService.enabledInSettings(a) -> str(R.string.hm_control_starting)
-        else -> str(R.string.hm_control_off)
-    }
-
     private fun sessionText(x: HostSession, now: Long): String {
         val t = HostTime.duration(x.secondsAt(now))
         return str(if (x.control) R.string.hm_controlling else R.string.hm_viewing, t)
     }
 
-    /** Allow control for session [id]; with the accessibility service off, its disclosure first. */
+    /** Allow control for session [id]; without the accessibility service (or the owner's agreement), its disclosure first. */
     private fun giveControl(id: Int) {
-        if (ControlService.instance == null) ControlDisclosure.show(a) { HostMode.setControl(id, true) }
+        if (!ControlConsent.ready(a)) ControlDisclosure.show(a, ControlDisclosure.Reason.ALLOW_CONTROL, id)
         else HostMode.setControl(id, true)
     }
 
@@ -495,39 +543,6 @@ object HostTime {
         seconds < 60 -> "${maxOf(seconds, 0)} s"
         seconds < 3600 -> "${seconds / 60} min"
         else -> String.format(java.util.Locale.ROOT, "%d h %02d min", seconds / 3600, seconds % 3600 / 60)
-    }
-}
-
-/**
- * The prominent disclosure Google Play's User Data policy asks of an app
- * that is not an accessibility tool, every time before it sends the user to
- * switch on its accessibility service: that it uses the AccessibilityService
- * API and why, what it does, what it accesses (the focused text field, the
- * clipboard to paste) and that it collects and sends nothing, when it acts,
- * and how to switch it off. Every way to the accessibility settings for
- * turning the service on goes through here (the control row, allowing
- * control for a session, the request card's Turn on control).
- *
- * Only Agree is consent: the dialog cannot be dismissed by tapping outside
- * or Back, so leaving it is the explicit No thanks. The first version was
- * rejected by Google Play (Dec 1, 2026: "could not locate prominent
- * disclosure"); it said the service reads nothing on the screen, which the
- * system's own "retrieve window content" contradicted.
- */
-object ControlDisclosure {
-    fun show(a: AppCompatActivity, then: () -> Unit = {}) {
-        Diag.log("control: disclosure shown")
-        MaterialAlertDialogBuilder(a)
-            .setTitle(R.string.hm_ax_title)
-            .setMessage(a.getText(R.string.hm_ax_body))
-            .setCancelable(false)
-            .setPositiveButton(R.string.hm_ax_agree) { _, _ ->
-                Diag.log("control: disclosure accepted; opening the accessibility settings")
-                ControlService.openSettings(a)
-                then()
-            }
-            .setNegativeButton(R.string.hm_ax_not_now) { _, _ -> Diag.log("control: disclosure declined") }
-            .show()
     }
 }
 

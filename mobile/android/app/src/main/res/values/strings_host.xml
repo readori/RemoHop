@@ -60,10 +60,6 @@
     <string name="hm_pwm_saved">Password settings saved</string>
     <string name="hm_copy">Copy</string>
     <string name="hm_copied">Copied</string>
-    <string name="hm_control">Control</string>
-    <string name="hm_control_on">On</string>
-    <string name="hm_control_starting">Starting…</string>
-    <string name="hm_control_off">Off: view only</string>
     <string name="hm_connected">Connected now</string>
     <string name="hm_viewing">Viewing · %1$s</string>
     <string name="hm_controlling">Controlling · %1$s</string>
@@ -85,15 +81,44 @@
     <string name="hm_info_end_t">How sharing ends</string>
     <string name="hm_info_end">Android asks you before your screen is shared. The sharing ends when the last device disconnects (with Always (unattended) it stays on, paused, until you stop it), when you tap Stop in the notification or Disconnect here, or when you end it from Android\'s screen sharing indicator. Newer Android versions also end it when the phone locks.</string>
     <string name="hm_info_control_t">The accessibility service</string>
-    <string name="hm_info_control">To be controlled, RemoHop uses an Android accessibility service (the AccessibilityService API) that you switch on in the system settings, after RemoHop explains it and you agree. It only performs the taps, swipes, keys and text of a device you allowed with Control, during that session. To type, it reads the focused text field and may paste through the clipboard; it reads nothing else on the screen and collects, stores or sends no data. Switch it off in Settings → Accessibility → RemoHop at any time.</string>
+    <string name="hm_info_control">To be controlled, RemoHop uses an Android accessibility service (the AccessibilityService API). It is off until you tap Turn on at the top of this page, read RemoHop\'s explanation and agree, and switch it on in Android\'s settings. It performs only the taps, swipes, keys and text of a device you approved with Control, during that session. It can read the screen\'s content; RemoHop uses that only to find and edit the focused text field when the other device types, and may paste through the clipboard. Nothing it reads is collected, stored or sent off the phone. Turn off and withdraw consent on this page, or Settings → Accessibility → RemoHop remote control, switches it off at any time.</string>
 
-    <!-- Google Play's prominent disclosure, before the accessibility settings. -->
-    <string name="hm_ax_title">Remote control uses an accessibility service</string>
-    <string name="hm_ax_body">RemoHop uses the Android AccessibilityService API so that a device you approve can control this phone.\n\n<b>What it does:</b> it performs that device\'s taps, swipes, scrolling, Back, Home and typed text on this phone.\n\n<b>What it accesses:</b> to type, it reads the text in the text field that has the focus (to add the new text to it), and may put the typed text on the clipboard to paste it. It does not watch what you do, does not read anything else on the screen, and does not collect, store or send any data. The picture the other device sees comes from screen sharing, which Android asks you about separately.\n\n<b>When:</b> only during a remote session you approved with Control ticked. At any other time it does nothing.\n\n<b>Turning it off:</b> Settings → Accessibility → RemoHop, at any time.\n\nTap Agree to open the accessibility settings, where you switch it on.</string>
-    <string name="hm_ax_agree">Agree and open settings</string>
+    <!-- Google Play's prominent disclosure (ControlDisclosureActivity): a
+         full screen before the accessibility settings. Plain, complete and
+         accurate: the service can read window content (it needs to, to find
+         the focused field), so the text says so and what it is used for. -->
+    <string name="hm_ax_title">Accessibility service disclosure</string>
+    <string name="hm_ax_intro">RemoHop uses Android\'s AccessibilityService API. It needs it for one core feature: letting a device that you approve control this phone.</string>
+    <string name="hm_ax_what_t">What the service does</string>
+    <string name="hm_ax_what">While a device you approved with Control is connected, the service performs that device\'s input on this phone: taps, long presses, swipes and drags, scrolling and pinch to zoom, the Back, Home and Recent apps buttons, opening the notifications and quick settings, and typing text.</string>
+    <string name="hm_ax_data_t">What data it accesses</string>
+    <string name="hm_ax_data">Because it can operate apps, Android lets this service read what is on the screen (the content of the app in front). RemoHop uses that only when the other device types: it finds the text field that has the focus and reads the text in it, so that it can add or delete characters. When a field does not take text directly, RemoHop puts the typed text on the clipboard and pastes it, which replaces what was on the clipboard. RemoHop does not read the clipboard.</string>
+    <string name="hm_ax_use_t">How the data is used and shared</string>
+    <string name="hm_ax_use">The text it reads stays on this phone and is used only to type. RemoHop does not collect, store or log it, and does not send it to the other device, to RemoHop or to anyone else. The service sends no data off this phone.\n\nWhat the other device sees comes from screen sharing, which Android asks you to allow separately each time. That picture goes only to the device you approved, end-to-end encrypted.</string>
+    <string name="hm_ax_when_t">When it acts</string>
+    <string name="hm_ax_when">Only during a session that you approved with Control ticked, while Allow remote connection is on. At any other time it does nothing, even while it is switched on.</string>
+    <string name="hm_ax_off_t">How to turn it off</string>
+    <string name="hm_ax_off">In RemoHop: Settings → This device → Turn off and withdraw consent. Or in Android: Settings → Accessibility → RemoHop remote control. You can also take control away from a device, or disconnect it, at any time.</string>
+    <string name="hm_ax_choice">Tap Agree to open Android\'s accessibility settings, where you switch on RemoHop remote control. Tap No thanks to leave it off: devices you allow can then still view this phone, but not control it.</string>
+    <string name="hm_ax_agree">Agree</string>
     <string name="hm_ax_not_now">No thanks</string>
+    <!-- The This device page's card, and the row on the main Settings page. -->
+    <string name="hm_ax_card_title">Let approved devices control this phone (uses an Accessibility service)</string>
+    <string name="hm_ax_row">Remote control (Accessibility service)</string>
+    <string name="hm_ax_row_unagreed">Not agreed</string>
+    <string name="hm_ax_state_off">Off: devices you allow can only view this phone</string>
+    <string name="hm_ax_state_starting">Starting…</string>
+    <string name="hm_ax_state_on">On: a device you approve with Control can control this phone</string>
+    <string name="hm_ax_state_unagreed">Switched on in Android\'s settings, but you have not agreed, so RemoHop does not use it</string>
+    <string name="hm_ax_agreed_on">Agreed on %1$s</string>
+    <string name="hm_ax_turn_on">Turn on</string>
+    <string name="hm_ax_review">Review and agree</string>
+    <string name="hm_ax_turn_off">Turn off</string>
+    <string name="hm_ax_withdraw">Withdraw consent</string>
+    <string name="hm_ax_turn_off_withdraw">Turn off and withdraw consent</string>
+    <!-- The service in Android's accessibility settings. -->
     <string name="hm_ax_label">RemoHop remote control</string>
-    <string name="hm_ax_description">Lets a device you approve in RemoHop control this phone: taps, swipes, scrolling, Back, Home and typed text. To type, it reads the focused text field and may paste through the clipboard. It acts only during a remote session you approved with Control ticked, reads nothing else on the screen, and collects, stores or sends no data. Switch it off here at any time.</string>
+    <string name="hm_ax_description">Lets a device you approve in RemoHop control this phone: taps, swipes, scrolling, Back, Home and typing. It can read the screen\'s content; RemoHop uses that only to find and edit the focused text field when the other device types, and pastes typed text through the clipboard. Nothing it reads is collected, stored or sent off the phone. It acts only during a session you approved with Control, and only after you agreed in RemoHop. Switch it off here at any time.</string>
 
     <!-- The approval dialog and its notification -->
     <string name="hm_channel_requests">Connection requests</string>

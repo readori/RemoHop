@@ -159,8 +159,9 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Back from Android's accessibility settings: the control row says what is there now.
+        // Back from Android's accessibility settings: the control card says what is there now.
         hostPage?.refreshControl()
+        axRow?.summary(axSummary()) // and so does the main page's row
     }
 
     override fun onStop() {
@@ -265,6 +266,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun show() {
         hostPage?.dispose()
         hostPage = null
+        axRow = null
         info = null
         hidePassword = null
         // What the user typed into the page being built again (the settings
@@ -373,6 +375,8 @@ class SettingsActivity : AppCompatActivity() {
         var c = ui.section(col, getString(R.string.hm_this_device), SettingsUi.Tone.PRIMARY)
         ui.row(c, getString(R.string.hm_allow), summary = getString(if (HostMode.state.on) R.string.on else R.string.off),
             icon = R.drawable.ic_s_device, chevron = true) { open(PAGE_THIS_DEVICE) }
+        // Control by approved devices (the accessibility service) in plain view too; its card is on This device.
+        axRow = ui.row(c, getString(R.string.hm_ax_row), summary = axSummary(), icon = R.drawable.ic_s_privacy, chevron = true) { open(PAGE_THIS_DEVICE) }
         c = ui.section(col, getString(R.string.device_heading), SettingsUi.Tone.SECONDARY)
         ui.row(c, getString(R.string.device_name), summary = name.ifEmpty { Diag.device() }, icon = R.drawable.ic_s_device, chevron = true) { open(PAGE_NAME) }
         ui.row(c, getString(R.string.identity_heading), summary = AppInfo.shortFingerprint(fingerprint), icon = R.drawable.ic_s_key, chevron = true) { open(PAGE_IDENTITY) }
@@ -388,6 +392,16 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private var checkingMain = false
+
+    /** The main page's row for control by approved devices (null on other pages). */
+    private var axRow: SettingsUi.Row? = null
+
+    private fun axSummary() = getString(when (ControlConsent.state(this)) {
+        ControlPolicy.State.ON -> R.string.on
+        ControlPolicy.State.STARTING -> R.string.hm_ax_state_starting
+        ControlPolicy.State.OFF -> R.string.off
+        ControlPolicy.State.ON_WITHOUT_AGREEMENT -> R.string.hm_ax_row_unagreed
+    })
 
     private fun thisDevice(col: LinearLayout) {
         pageTitle(R.string.hm_this_device)

@@ -28,7 +28,8 @@ import com.google.android.material.R as M
  * connected device's request for control), like the desktop app's: who
  * asks (name, key fingerprint, address, a "new device" mark), the scam
  * warning, what the device may do (it sees the screen; control is a tick,
- * possible only while the accessibility service is on, and ticked already
+ * possible only while the accessibility service is on and the owner agreed
+ * to its disclosure, and ticked already
  * for a device that had control earlier in this sharing), Allow and Deny,
  * and the countdown after which the core refuses by itself. The countdown
  * follows the core's own deadline for the request, ticking here between
@@ -117,7 +118,7 @@ class ApprovalActivity : AppCompatActivity() {
             Diag.log("host mode: allowed from the notification")
             show(r, visible = false)
             HostMode.listen(listener)
-            allow(r, r.control && ControlService.instance != null)
+            allow(r, r.control && ControlConsent.ready(this))
             return
         }
         show(r)
@@ -234,7 +235,7 @@ class ApprovalActivity : AppCompatActivity() {
         val note = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         note.addView(body(getString(R.string.hm_req_control_off)))
         note.addView(ui.button(getString(R.string.hm_req_enable_control), SettingsUi.ButtonStyle.OUTLINED).apply {
-            setOnClickListener { ControlDisclosure.show(this@ApprovalActivity) }
+            setOnClickListener { ControlDisclosure.show(this@ApprovalActivity, ControlDisclosure.Reason.REQUEST) }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(4) })
         if (offered) {
             col.addView(note)
@@ -285,7 +286,7 @@ class ApprovalActivity : AppCompatActivity() {
     }
 
     private fun refreshControl() {
-        val on = ControlService.instance != null
+        val on = ControlConsent.ready(this)
         // Off for a moment (the service restarting): the tick stays as the owner left it.
         control?.isEnabled = on
         controlNote?.shown(!on && !over)
@@ -353,7 +354,7 @@ class ApprovalActivity : AppCompatActivity() {
     private fun allow(r: HostRequest, preset: Boolean? = null) {
         lastKnown = r
         if (!stillWaiting()) { showOver(); return }
-        val withControl = preset ?: (control?.isChecked == true && ControlService.instance != null)
+        val withControl = preset ?: (control?.isChecked == true && ControlConsent.ready(this))
         if (r.isAccess || ScreenCapture.active) {
             decide(true, withControl)
             return
