@@ -2,10 +2,13 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,6 +120,83 @@ func TestPrintAPI(t *testing.T) {
 	}
 }
 
+// In the desktop app the gateway opens a document with the computer's own
+// PDF viewer (Config.OpenDocument), and the poll says so; only a PDF
+// gets there.
+func TestPrintOpenHere(t *testing.T) {
+	qdir := filepath.Join(t.TempDir(), "print-jobs")
+	q, err := printq.OpenQueue(qdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := peer.NewRegistry()
+	reg.Handle(printq.Service, printq.Serve(q, true))
+	type opened struct{ name, body string }
+	got := make(chan opened, 4)
+	var fail atomic.Bool
+	r := newRigConfig(t, peertest.Options{}, reg, func(c *Config) {
+		c.OpenDocument = func(name string, rd io.Reader) error {
+			b, _ := io.ReadAll(rd)
+			got <- opened{name, string(b)}
+			if fail.Load() {
+				return errors.New("no viewer")
+			}
+			return nil
+		}
+	})
+	if pg := r.printPoll(t, 0); !pg.Here {
+		t.Fatalf("poll: %+v (want here)", pg)
+	}
+	job, err := q.Add("Invoice \x1b[31m.pdf", "alice", strings.NewReader(testPDF))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ok struct{ OK bool }
+	if code := r.jsonCall("POST", "api/v1/print/open", map[string]any{"c": r.key, "id": job.ID}, &ok); code != 200 || !ok.OK {
+		t.Fatalf("open: %d", code)
+	}
+	if o := <-got; o.body != testPDF || strings.ContainsRune(o.name, 0x1b) || !strings.HasPrefix(o.name, "Invoice") {
+		t.Fatalf("opened %+v", o)
+	}
+	if len(q.List()) != 1 {
+		t.Fatal("opening took the document off the host")
+	}
+	// The viewer failing is the page's error to show.
+	fail.Store(true)
+	var e struct{ Error apiError }
+	if code := r.jsonCall("POST", "api/v1/print/open", map[string]any{"c": r.key, "id": job.ID}, &e); code != 500 || e.Error.Code != "open_failed" || e.Error.Message != "no viewer" {
+		t.Fatalf("failing viewer: %d %+v", code, e)
+	}
+	<-got
+	fail.Store(false)
+	// Not a PDF (the host's file changed under it): refused, not opened.
+	if err := os.WriteFile(filepath.Join(qdir, job.ID+".pdf"), []byte(strings.Repeat("M", len(testPDF))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := r.jsonCall("POST", "api/v1/print/open", map[string]any{"c": r.key, "id": job.ID}, &e); code != http.StatusConflict || e.Error.Code != "not_pdf" {
+		t.Fatalf("not a PDF: %d %+v", code, e)
+	}
+	select {
+	case o := <-got:
+		t.Fatalf("opened what is not a PDF: %+v", o)
+	default:
+	}
+
+	// A gateway that opens nothing itself: the poll does not say here, and
+	// print/open is not there.
+	r2, _ := printRig(t)
+	if pg := r2.printPoll(t, 0); pg.Here {
+		t.Fatalf("plain gateway poll: %+v", pg)
+	}
+	if code := r2.jsonCall("POST", "api/v1/print/open", map[string]any{"c": r2.key, "id": job.ID}, &e); code != http.StatusNotFound {
+		t.Fatalf("plain gateway open: %d", code)
+	}
+	// Only a loopback gateway without a login may have it.
+	if _, err := New(Config{Listen: "127.0.0.1:0", PasswordFile: "x", OpenDocument: func(string, io.Reader) error { return nil }}); err == nil {
+		t.Fatal("a gateway with a login took OpenDocument")
+	}
+}
+
 // A host without remote printing (an older version) says so.
 func TestPrintAPIOlderHost(t *testing.T) {
 	r := newRigServing(t, peertest.Options{}, peer.NewRegistry())
@@ -155,6 +235,12 @@ func TestDesktopTabPrint(t *testing.T) {
 		}
 		InflightHidden int
 		XSS            bool
+		HereErr        string
+		HereCalls      []struct {
+			Method, Path string
+			Body         struct{ C, ID string }
+		}
+		HereOpened []any
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
 		t.Fatalf("result %s: %v", j, err)
@@ -190,5 +276,12 @@ func TestDesktopTabPrint(t *testing.T) {
 	}
 	if res.InflightHidden != 0 {
 		t.Errorf("polls left open after hiding: %d", res.InflightHidden)
+	}
+	if len(res.HereCalls) != 2 || res.HereCalls[0].Path != "print/open" || res.HereCalls[0].Method != "POST" ||
+		res.HereCalls[0].Body.C != "R" || res.HereCalls[0].Body.ID != "r" || len(res.HereOpened) != 0 {
+		t.Errorf("Open in the desktop app: calls %+v, tabs %v", res.HereCalls, res.HereOpened)
+	}
+	if !strings.HasPrefix(res.HereErr, "d.pr.failed") {
+		t.Errorf("Open failing in the desktop app: %q", res.HereErr)
 	}
 }

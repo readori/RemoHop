@@ -37,6 +37,28 @@ prints, saves or opens it there. The code is `internal/svc/printq`.
 The printing system turns what applications print into PDF and sends it
 to the IPP server; nothing of RemoHop runs inside the printing system.
 
+## On the viewer's side
+
+The browser client's Desktop tab lists the documents and opens one in a
+new tab, where the browser's PDF viewer prints it. The desktop app shows
+the same page in a web view, which may have no PDF viewer (WebKitGTK on
+Linux) and opens no tabs. Its in-process gateway therefore has
+`web.Config.OpenDocument`: the page's poll says `here`, and Open posts
+`print/open`, which hands the document to the app. The app writes it to
+a folder of its own under `printed` in its config directory, readable
+only by the user, and opens it as a double click would (`open`,
+`xdg-open`, or the file association on Windows). It deletes such folders
+a day later, when it opens the next document.
+
+- Only a PDF gets there: the gateway checks for `%PDF-` in the first
+  1024 bytes itself rather than trusting the host.
+- The file name comes from the title, with only letters, digits and a
+  few marks kept, at most 80 characters, and always ends in `.pdf`, so
+  that a title like `setup.exe` cannot make the system run something.
+  Names Windows keeps for devices (`CON`, `NUL` and so on) get a `_`.
+- `OpenDocument` needs a loopback gateway without a login, so a gateway
+  others log in to never opens anything on the computer it runs on.
+
 ## Linux and macOS: CUPS
 
 `install` runs `lpadmin -p RemoHop -E -v ipp://127.0.0.1:PORT/... -P
@@ -182,3 +204,6 @@ each other.
 - What Windows does with a job printed while the host is not running is
   not tested.
 - Printing from a Mac or Linux host is not exercised in CI.
+- Opening a document with the system's PDF viewer from the desktop app
+  is tested with the opener replaced; the real `open`, `xdg-open` and
+  Windows file association are not run in CI.

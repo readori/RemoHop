@@ -2,7 +2,8 @@
 // What is printed on the host's RemoHop printer waits there; the page
 // long-polls the gateway for the list while a desktop view is open, and a
 // toolbar button counts the documents. Each can be opened (the browser's
-// PDF viewer prints it on this computer), saved, or removed from the host.
+// PDF viewer prints it on this computer; in the desktop app, this
+// computer's own PDF viewer), saved, or removed from the host.
 // Titles only ever go in with textContent.
 'use strict';
 (function () {
@@ -13,6 +14,9 @@
   // the list last had; primed: the first answer for conn has come (what it
   // brings was there before, and does not open the panel).
   let conn = null, jobs = [], v = 0, state = '', printer = false, primed = false;
+  // here: the gateway opens documents with this computer's PDF viewer (the
+  // desktop app, whose web view may show no PDF and open no tab).
+  let here = false;
   const pr = window.remohopPrint = {state: () => ({state, printer, jobs: jobs.length, open: !box.hidden})};
 
   function fmtTime(ms) {
@@ -47,7 +51,7 @@
   function take(pg) {
     const before = new Set(jobs.map(j => j.id));
     jobs = (pg.jobs || []).slice(0, 100);
-    state = pg.state || ''; printer = !!pg.printer; v = pg.v || 0;
+    state = pg.state || ''; printer = !!pg.printer; v = pg.v || 0; here = !!pg.here;
     const fresh = primed && jobs.some(j => !before.has(j.id));
     primed = primed || state === 'open';
     render();
@@ -96,6 +100,11 @@
   async function fetchDoc(j, save) {
     const c = conn;
     err(null);
+    if (here && !save) {
+      try { await SD.api('POST', 'print/open', {c, id: j.id}); }
+      catch (e) { if (c === conn) err('d.pr.failed', {msg: SD.errVar(e)}); }
+      return;
+    }
     // A tab opened now, before any wait, so that it is not blocked as a
     // pop-up; it goes to the document once the ticket is there.
     const w = save ? null : window.open('', '_blank');
@@ -147,7 +156,7 @@
   pr.show = c => {
     if (c !== conn) {
       stopPoll();
-      conn = c; jobs = []; v = 0; state = ''; printer = false; primed = false;
+      conn = c; jobs = []; v = 0; state = ''; printer = false; primed = false; here = false;
       render();
     }
     startPoll();

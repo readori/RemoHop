@@ -4,7 +4,8 @@
 // and is hidden without any; a document printed now opens the panel, ones
 // there before do not; Open goes to the document in a new tab, Save
 // downloads it, Remove takes it off the host; titles are text; another
-// host starts over. Prints "RESULT <json>".
+// host starts over; where the gateway opens documents itself (the desktop
+// app), Open asks it instead of opening a tab. Prints "RESULT <json>".
 'use strict';
 const {chromium} = require('playwright');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -23,7 +24,7 @@ function fakeDecoder() {
 // The fake gateway: per host session, its documents and a version.
 function fakePrint() {
   const job = (id, title) => ({id, title, size: 12345, at: Date.now()});
-  const g = window.__print = {hosts: {P: {v: 1, jobs: [job('a', 'Old report')]}, Q: {v: 1, jobs: []}}, calls: [], opened: [], clicks: [], inflight: 0};
+  const g = window.__print = {hosts: {P: {v: 1, jobs: [job('a', 'Old report')]}, Q: {v: 1, jobs: []}, R: {v: 1, jobs: [job('r', 'Here')], here: true}}, calls: [], opened: [], clicks: [], inflight: 0};
   g.add = (c, id, title) => { const h = g.hosts[c]; h.jobs.push(job(id, title)); h.v++; };
   const install = () => {
     window.SD.fmtSize = n => n + ' B';
@@ -38,11 +39,15 @@ function fakePrint() {
           await new Promise(r => setTimeout(r, 25));
         }
         const h = g.hosts[params.c];
-        return {state: 'open', printer: true, jobs: h.jobs.slice(), v: h.v};
+        return {state: 'open', printer: true, jobs: h.jobs.slice(), v: h.v, here: !!h.here};
       } finally { g.inflight--; }
     };
     window.SD.api = async (method, path, body) => {
       g.calls.push({method, path, body});
+      if (path === 'print/open') {
+        if (g.openFails) throw Object.assign(new Error('no viewer'), {code: 'open_failed'});
+        return {ok: true};
+      }
       const h = g.hosts[body.c];
       h.jobs = h.jobs.filter(j => j.id !== body.id); h.v++;
       return {ok: true};
@@ -112,6 +117,20 @@ function fakePrint() {
     await page.evaluate(() => window.SD.tabs.desktop.hide());
     await sleep(100);
     out.inflightHidden = await page.evaluate(() => window.__print.inflight);
+
+    // A gateway that opens documents with this computer's viewer (the
+    // desktop app): Open asks it, no tab; a failure is shown.
+    await page.evaluate(() => { window.__print.calls = []; window.__print.opened = []; window.SD.tabs.desktop.show('R'); });
+    await until(l => l.button, 'the Printed button (here)');
+    await page.click('#d-print');
+    await page.click('#d-prlist li:nth-child(1) button:nth-child(1)');
+    await sleep(150);
+    await page.evaluate(() => { window.__print.openFails = true; });
+    await page.click('#d-prlist li:nth-child(1) button:nth-child(1)');
+    out.hereErr = (await until(l => l.err, 'the error')).err;
+    out.hereCalls = await page.evaluate(() => window.__print.calls);
+    out.hereOpened = await page.evaluate(() => window.__print.opened);
+    await page.evaluate(() => window.SD.tabs.desktop.hide());
     out.xss = await page.evaluate(() => !!window.__xss);
   } catch (e) {
     out.fatal = String(e && e.stack || e);

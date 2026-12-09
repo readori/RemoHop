@@ -157,6 +157,14 @@ type Config struct {
 	// (the desktop app's own page, http://127.0.0.1:PORT; see embed.go).
 	// Empty: the page cannot be framed. Loopback only.
 	FrameAncestor string
+	// OpenDocument, if set, opens a document printed on a host (remote
+	// printing) with this computer's own PDF viewer, where the page's
+	// Open would otherwise go to a new tab: the desktop app, whose web
+	// view may have no PDF viewer and no tabs. name is the document's
+	// title as the host gave it (not yet a file name); r is the PDF. It
+	// is called only for a document that starts as a PDF. Loopback only,
+	// without a login: it acts on the computer the gateway runs on.
+	OpenDocument func(name string, r io.Reader) error
 
 	// Seams for tests; the defaults use internal/dial.
 	Dial  DialFunc
@@ -257,6 +265,9 @@ func New(cfg Config) (*Server, error) {
 		if err := checkFrameAncestor(cfg.FrameAncestor); err != nil {
 			return nil, err
 		}
+	}
+	if cfg.OpenDocument != nil && (!loop || cfg.PasswordFile != "") {
+		return nil, errors.New("web: opening documents here is for a loopback gateway without a login (the desktop app)")
 	}
 	if cfg.APITokenFile != "" && cfg.PasswordFile == "" {
 		return nil, errors.New("--api-token-file needs --password-file: program access is for gateways that have a login")
@@ -601,6 +612,7 @@ func (s *Server) routes() *http.ServeMux {
 	api("POST /api/v1/chat", s.handleChatSend)
 	api("GET /api/v1/print", s.handlePrintPoll)
 	api("POST /api/v1/print/done", s.handlePrintDone)
+	api("POST /api/v1/print/open", s.handlePrintOpen)
 	api("POST /api/v1/access", s.handleAccess)
 	api("GET /api/v1/restart", s.handleRestartInfo)
 	api("POST /api/v1/restart", s.handleRestart)
