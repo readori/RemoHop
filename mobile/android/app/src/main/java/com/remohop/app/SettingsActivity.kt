@@ -69,6 +69,13 @@ class SettingsActivity : AppCompatActivity() {
     // What the core has, to save only changes.
     private var signal = ""
     private var pin = ""
+    /** The rendezvous server choice the core has: official, custom, none or unset. */
+    private var serverMode = SERVER_UNSET
+    private var officialAddr = ""
+    /** The choice shown on the rendezvous page before it is saved ("custom" until an address is). */
+    private var pickedMode: String? = null
+    /** The user's own server's address, kept while another choice is shown. */
+    private var customDraft = ""
     private var relay = true
     private var name = ""
     private var fingerprint = ""
@@ -147,6 +154,8 @@ class SettingsActivity : AppCompatActivity() {
         })
         savedInstanceState?.getStringArrayList(STATE_STACK)?.let { stack.addAll(it) }
         if (stack.isEmpty()) intent.getStringExtra(EXTRA_PAGE)?.takeIf { it in DIRECT_PAGES }?.let { stack.add(it) }
+        pickedMode = (if (savedInstanceState == null) intent.getStringExtra(EXTRA_SERVER_MODE) else savedInstanceState.getString(STATE_PICKED))
+            ?.takeIf { it == SERVER_CUSTOM }
         PairJob.listen(pairListener)
         show()
         load { show() }
@@ -155,6 +164,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         out.putStringArrayList(STATE_STACK, stack)
+        out.putString(STATE_PICKED, pickedMode)
     }
 
     override fun onResume() {
@@ -182,6 +192,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun load(then: () -> Unit) = bg.execute {
         val s = runCatching { JSONObject(Remohopcore.settingsJSON()) }.getOrNull()
+        val sc = runCatching { JSONObject(Remohopcore.serverChoiceJSON()) }.getOrNull()
         val fp = runCatching { Remohopcore.identity() }.getOrDefault("")
         val list = runCatching { JSONArray(Remohopcore.devicesJSON(false)) }.getOrDefault(JSONArray())
         ui {
@@ -191,6 +202,7 @@ class SettingsActivity : AppCompatActivity() {
                 relay = s.optString("relay", "on") != "off"
                 name = s.optString("name")
             }
+            sc?.let(::readChoice)
             fingerprint = fp
             hosts = list
             loaded = true
@@ -349,12 +361,18 @@ class SettingsActivity : AppCompatActivity() {
         // The connection's status card: the rendezvous server and whether it
         // answers, with "Set up" while there is none.
         val set = signal.isNotEmpty()
-        val hero = ui.hero(col, R.drawable.ic_s_network, getString(R.string.rendezvous_heading),
-            if (set) signal else getString(R.string.not_set),
+        val unset = !set && serverMode != SERVER_NONE
+        val value = when {
+            serverMode == SERVER_OFFICIAL -> getString(R.string.srv_official)
+            set -> signal
+            serverMode == SERVER_NONE -> getString(R.string.srv_none)
+            else -> getString(R.string.not_set)
+        }
+        val hero = ui.hero(col, R.drawable.ic_s_network, getString(R.string.rendezvous_heading), value,
             if (set) heroStatus() else null, heroTone(),
-            if (set) null else getString(R.string.set_up), if (set) null else getString(R.string.rv_card_unset)) { open(PAGE_RENDEZVOUS) }
+            if (unset) getString(R.string.set_up) else null, if (unset) getString(R.string.rv_card_unset) else null) { open(PAGE_RENDEZVOUS) }
         hero.view.contentDescription = listOf(getString(R.string.rendezvous_heading), hero.value.text, hero.status.text,
-            if (set) "" else getString(R.string.rv_card_unset)).filter { it.isNotEmpty() }.joinToString(", ")
+            if (unset) getString(R.string.rv_card_unset) else "").filter { it.isNotEmpty() }.joinToString(", ")
         if (set && rendezvousStatus == null && RendezvousCheck.AVAILABLE && !checkingMain) {
             checkingMain = true
             net.execute {
@@ -461,6 +479,7 @@ class SettingsActivity : AppCompatActivity() {
         bg.execute {
             val out = runCatching { JSONObject(Remohopcore.setSettingJSON(key, v)) }
             val s = runCatching { JSONObject(Remohopcore.settingsJSON()) }.getOrNull()
+            val sc = runCatching { JSONObject(Remohopcore.serverChoiceJSON()) }.getOrNull()
             ui {
                 if (inflight[key] == v) inflight.remove(key)
                 val r = out.getOrNull()
@@ -480,6 +499,7 @@ class SettingsActivity : AppCompatActivity() {
                     signal = s.optString("signal"); pin = s.optString("signal-pin")
                     relay = s.optString("relay", "on") != "off"; name = s.optString("name")
                 }
+                sc?.let(::readChoice)
                 if (key == "signal" || key == "signal-pin") { rendezvousStatus = null; rendezvousKey = "" }
                 Diag.log("setting $key changed")
                 snack(R.string.saved_short)
@@ -502,7 +522,13 @@ class SettingsActivity : AppCompatActivity() {
             getString(R.string.relay_short) to getString(R.string.info_relay),
             getString(R.string.info_admin_title) to getString(R.string.info_rendezvous_admin),
         )
+        // The choice, as the desktop app offers it: the official server,
+        // the user's own, or none (connect by address only).
+        val mode = pickedMode ?: serverMode
         val c = ui.section(col, getString(R.string.server), SettingsUi.Tone.PRIMARY)
+        choiceRow(c, mode, SERVER_OFFICIAL, R.id.server_official, R.string.srv_official, getString(R.string.srv_official_sum, officialAddr))
+        choiceRow(c, mode, SERVER_CUSTOM, R.id.server_custom, R.string.srv_custom, getString(R.string.srv_custom_sum))
+        choiceRow(c, mode, SERVER_NONE, R.id.server_none, R.string.srv_none, getString(R.string.srv_none_sum))
         var testRow: SettingsUi.Row? = null
         val check = {
             val row = testRow
@@ -521,28 +547,36 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
         }
-        lateinit var addr: TextInputLayout
-        lateinit var key: TextInputLayout
-        // A new server address clears the key of the old one (the core does that).
-        addr = ui.field(c, getString(R.string.server_address), signal, getString(R.string.rendezvous_example), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, R.id.field_signal) {
-            commit("signal", it, addr) { key.editText?.setText(pin); check() }
-        }
-        key = ui.field(c, getString(R.string.rendezvous_key), pin, getString(R.string.optional), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, R.id.field_signal_pin) {
-            commit("signal-pin", it, key) { check() }
-        }
-        if (RendezvousCheck.AVAILABLE) {
-            // Tests what is typed, not what was saved before: a tap on a row
-            // does not take the focus, so the fields are saved first.
-            testRow = ui.row(c, getString(R.string.test_connection), summary = rendezvousStatus?.let { statusText(it) } ?: "", icon = R.drawable.ic_s_network) {
-                val a = addr.editText?.text.toString()
-                val k = key.editText?.text.toString()
-                if (a.trim() != signal) commit("signal", a, addr) { key.editText?.setText(pin); check() }
-                else commit("signal-pin", k, key, afterIfUnchanged = true) { check() }
+        var key: TextInputLayout? = null
+        if (mode == SERVER_CUSTOM) {
+            val f = ui.section(col, getString(R.string.srv_custom), SettingsUi.Tone.SECONDARY)
+            lateinit var addr: TextInputLayout
+            // A new server address clears the key of the old one (the core does that).
+            addr = ui.field(f, getString(R.string.server_address), if (serverMode == SERVER_CUSTOM) signal else customDraft, getString(R.string.rendezvous_example),
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, R.id.field_signal) {
+                customDraft = it.trim()
+                if (it.isNotBlank() && (it.trim() != signal || serverMode != SERVER_CUSTOM)) chooseServer(SERVER_CUSTOM, it, addr) { key?.editText?.setText(pin); check() }
             }
+            key = ui.field(f, getString(R.string.rendezvous_key), pin, getString(R.string.optional), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, R.id.field_signal_pin) {
+                commit("signal-pin", it, key) { check() }
+            }
+            if (RendezvousCheck.AVAILABLE) {
+                // Tests what is typed, not what was saved before: a tap on a row
+                // does not take the focus, so the fields are saved first.
+                testRow = ui.row(f, getString(R.string.test_connection), summary = rendezvousStatus?.let { statusText(it) } ?: "", icon = R.drawable.ic_s_network) {
+                    val a = addr.editText?.text.toString()
+                    val k = key?.editText?.text.toString()
+                    if (a.trim() != signal || serverMode != SERVER_CUSTOM) chooseServer(SERVER_CUSTOM, a, addr) { key?.editText?.setText(pin); check() }
+                    else commit("signal-pin", k, key, afterIfUnchanged = true) { check() }
+                }
+            }
+        } else if (mode == SERVER_OFFICIAL && RendezvousCheck.AVAILABLE) {
+            val f = ui.section(col, null)
+            testRow = ui.row(f, getString(R.string.test_connection), summary = rendezvousStatus?.let { statusText(it) } ?: "", icon = R.drawable.ic_s_network) { check() }
         }
         // No key: the first connection trusts whichever server answers (trust
         // on first use). Say so, and offer the key the server presented.
-        if (signal.isNotEmpty() && pin.isBlank()) {
+        if (mode != SERVER_NONE && signal.isNotEmpty() && pin.isBlank()) {
             // Short here; the whole story is in the ⓘ sheet.
             info = info?.let { (t, items) -> t to items + (getString(R.string.rv_no_key_title) to getString(R.string.rv_no_key_msg)) }
             val w = ui.notice(col, R.drawable.ic_info, getString(R.string.rv_no_key_title), getString(R.string.rv_no_key_short), SettingsUi.Tone.TERTIARY)
@@ -557,7 +591,7 @@ class SettingsActivity : AppCompatActivity() {
                 w.addView(ui.button(getString(R.string.rv_use_key), SettingsUi.ButtonStyle.FILLED, R.drawable.ic_s_key).apply {
                     setOnClickListener {
                         val k = rendezvousKey
-                        key.editText?.setText(k)
+                        key?.editText?.setText(k)
                         commit("signal-pin", k, key) { snack(R.string.rv_key_used); show() }
                     }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(12); marginStart = ui.dp(40) })
@@ -566,6 +600,89 @@ class SettingsActivity : AppCompatActivity() {
         val r = ui.section(col, null)
         ui.switchRow(r, getString(R.string.relay_short), relay, R.drawable.ic_send) { on -> commit("relay", if (on) "on" else "off", null) }
         if (rendezvousStatus == null) check()
+    }
+
+    /** One of the three choices: a list item with a radio button; the whole row chooses it. */
+    private fun choiceRow(box: LinearLayout, current: String, mode: String, id: Int, title: Int, summary: String) {
+        val on = current == mode
+        val rb = com.google.android.material.radiobutton.MaterialRadioButton(this).apply {
+            isChecked = on; isClickable = false; isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val row = ui.row(box, getString(title), summary = summary, leading = rb) { pickServer(mode) }
+        row.view.id = id
+        ViewCompat.setAccessibilityDelegate(row.view, object : androidx.core.view.AccessibilityDelegateCompat() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: androidx.core.view.accessibility.AccessibilityNodeInfoCompat) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = android.widget.RadioButton::class.java.name
+                info.isCheckable = true
+                info.isChecked = on
+            }
+        })
+    }
+
+    /** A choice tapped: saved at once, but the user's own server only once it has an address. */
+    private fun pickServer(mode: String) {
+        if (mode == (pickedMode ?: serverMode)) return
+        if (mode == SERVER_CUSTOM) {
+            if (customDraft.isNotBlank()) chooseServer(SERVER_CUSTOM, customDraft, null)
+            else { pickedMode = SERVER_CUSTOM; show() }
+            return
+        }
+        chooseServer(mode, "", null)
+    }
+
+    private fun readChoice(sc: JSONObject) {
+        serverMode = sc.optString("mode", SERVER_UNSET)
+        officialAddr = sc.optString("official", officialAddr)
+        if (serverMode == SERVER_CUSTOM) customDraft = sc.optString("addr")
+    }
+
+    /**
+     * Saves the rendezvous server choice (the core checks the address);
+     * an error stays on [field], else it is a snackbar. The page is built
+     * again when the choice changed what it shows.
+     */
+    private fun chooseServer(mode: String, addr: String, field: TextInputLayout?, after: () -> Unit = {}) {
+        val v = addr.trim()
+        val tag = "server:$mode:$v"
+        if (inflight.containsKey(tag)) return
+        inflight[tag] = v
+        bg.execute {
+            val out = runCatching { JSONObject(Remohopcore.setServerJSON(mode, v)) }
+            val s = runCatching { JSONObject(Remohopcore.settingsJSON()) }.getOrNull()
+            val sc = runCatching { JSONObject(Remohopcore.serverChoiceJSON()) }.getOrNull()
+            ui {
+                inflight.remove(tag)
+                val r = out.getOrNull()
+                if (r == null || !r.optBoolean("ok")) {
+                    Diag.log("server choice $mode not saved: ${r?.optString("code")} ${r?.optString("error") ?: out.exceptionOrNull()?.message}")
+                    val err = getString(when (r?.optString("code")) {
+                        "no_address" -> R.string.set_err_no_address
+                        "bad_address" -> R.string.set_err_bad_address
+                        else -> R.string.set_err_failed
+                    })
+                    if (field != null && field.isAttachedToWindow) field.error = err else snack(err)
+                    return@ui
+                }
+                field?.error = null
+                val before = serverMode to signal
+                if (s != null) { signal = s.optString("signal"); pin = s.optString("signal-pin") }
+                sc?.let(::readChoice)
+                val modeChanged = before.first != serverMode || pickedMode != null
+                pickedMode = null
+                if (before != (serverMode to signal)) {
+                    rendezvousStatus = null; rendezvousKey = ""
+                    Diag.log("rendezvous server choice: $serverMode")
+                    snack(R.string.saved_short)
+                }
+                after()
+                // The page shows other fields for another choice; a field
+                // being typed in stays as it is.
+                val top = stack.lastOrNull()
+                if ((modeChanged || field == null || !field.isAttachedToWindow) && (top == null || top == PAGE_RENDEZVOUS)) show()
+            }
+        }
     }
 
     private fun statusText(s: RendezvousStatus?) = getString(when (s) {
@@ -1084,7 +1201,14 @@ class SettingsActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_PAGE = "page"
+        /** With PAGE_RENDEZVOUS: show this choice before it is saved ("custom", from the first start's question). */
+        const val EXTRA_SERVER_MODE = "serverMode"
+        const val SERVER_OFFICIAL = "official"
+        const val SERVER_CUSTOM = "custom"
+        const val SERVER_NONE = "none"
+        const val SERVER_UNSET = "unset"
         private const val STATE_STACK = "pages"
+        private const val STATE_PICKED = "serverMode"
         private const val MENU_INFO = 1
         private const val MENU_REFRESH = 2
         private const val MASKED_PASSWORD = "••••••••"

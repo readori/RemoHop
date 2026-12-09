@@ -332,7 +332,8 @@ class StoreScreenshotsTest {
         // Device name); the rendezvous server comes just before the Settings picture.
         Core.init(inst.targetContext)
         setting("name", DEVICE_NAME)
-        setting("signal", "")
+        // No server chosen (the first start's question answered), until the Settings picture.
+        Remohopcore.setServerJSON(SettingsActivity.SERVER_NONE, "")
         Remohopcore.stopGateway() // a fresh page session
 
         ActivityScenario.launch(MainActivity::class.java).use { s ->

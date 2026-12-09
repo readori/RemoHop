@@ -22,6 +22,17 @@
     <string name="rendezvous_heading">Rendezvous server</string>
     <string name="rendezvous_example" translatable="false">rendezvous.example.net:21116</string>
     <string name="server">Server</string>
+    <!-- The rendezvous server choice, as the desktop app offers it. -->
+    <string name="srv_official">Official server</string>
+    <string name="srv_custom">My own server</string>
+    <string name="srv_none">No server</string>
+    <string name="srv_official_sum">%1$s · run by RemoHop, nothing to set up</string>
+    <string name="srv_custom_sum">One that you or your administrator run</string>
+    <string name="srv_none_sum">Connect by address (host:port) only</string>
+    <string name="srv_ask_title">Which rendezvous server?</string>
+    <string name="srv_ask_help">It introduces this device to your computers by their ID. The official server is run by RemoHop, with nothing to set up. Without a server, you connect by address, on the same network. Connections are end-to-end encrypted; the server never sees them. You can change this in Settings.</string>
+    <string name="srv_continue">Continue</string>
+    <string name="set_err_no_address">Enter the server\'s address.</string>
     <string name="server_address">Address</string>
     <string name="rendezvous_key">Server key</string>
     <string name="relay_short">Relay when there is no direct path</string>
@@ -31,7 +42,7 @@
     <string name="rv_unreachable">Unreachable</string>
     <string name="rv_key_mismatch">Key does not match</string>
     <string name="rv_failed">Check failed</string>
-    <string name="info_rendezvous">A rendezvous server is a small meeting point on the internet: it introduces this device to your computers by their 9-digit ID and helps the two find a direct path. RemoHop has no default server; enter the address of the one you or your administrator run. Without one you can still connect by address (host:port), for example to a computer on the same network.</string>
+    <string name="info_rendezvous">A rendezvous server is a small meeting point on the internet: it introduces this device to your computers by their 9-digit ID and helps the two find a direct path. Use the official server, run by RemoHop, or enter the address of one that you or your administrator run. Without one you can still connect by address (host:port), for example to a computer on the same network.</string>
     <string name="info_rendezvous_key">The server\'s public key, if this device should accept only that server. Leave it empty to trust the address.</string>
     <string name="info_relay">When no direct path works, the connection goes through the server. It stays end-to-end encrypted, but is slower.</string>
     <string name="info_admin_title">For administrators</string>
