@@ -183,6 +183,20 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://remohop.com/pricing/"/>
   </url>
   <url>
+    <loc>https://remohop.com/compare/</loc>
+    <lastmod>2026-11-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://remohop.com/compare/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://remohop.com/en/compare/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://remohop.com/compare/"/>
+  </url>
+  <url>
+    <loc>https://remohop.com/en/compare/</loc>
+    <lastmod>2026-11-26</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://remohop.com/compare/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://remohop.com/en/compare/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://remohop.com/compare/"/>
+  </url>
+  <url>
     <loc>https://remohop.com/support/</loc>
     <lastmod>2026-11-26</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-CN" href="https://remohop.com/support/"/>

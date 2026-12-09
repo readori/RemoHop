@@ -194,6 +194,12 @@ PAGES = {
         "Pricing",
         f"RemoHop pricing: the open-source edition is free for any use; the team edition is free for up to {PRICES['free_users']} users, then ${PRICES['user_month']} per user per month billed yearly, self-hosted with an offline license file; more than {PRICES['enterprise_users']} users, contact us.",
     ),
+    "compare": (
+        "RemoHop 与 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面对比",
+        "RemoHop 和 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面有什么不同：开源与否、工作中能否免费使用、能否自建服务器，AI 代理访问、命令行和端到端加密直连，以及 RemoHop 还不如别人的地方。",
+        "RemoHop vs TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop",
+        "How RemoHop differs from TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop: source code, free use at work, running your own server, AI agent access, the command line and direct end-to-end encryption, and where RemoHop is still behind.",
+    ),
     "support": (
         "支持与联系",
         "通过 support@remohop.com 联系 RemoHop：报告问题时需要附带的信息、排障文档入口，以及如何私下报告安全问题。",
@@ -224,6 +230,7 @@ FOOT = [
         ("download", "下载", "Download"),
         ("apps", "移动应用", "Apps"),
         ("self-hosting", "自建服务器", "Self-hosting"),
+        ("compare", "与同类产品对比", "Compared with others"),
         ("docs", "文档", "Docs"),
         ("#src", "源码（GitHub）", "Source (GitHub)"),
     ]),
@@ -684,6 +691,46 @@ def typeset(text, lang):
     return "".join(out)
 
 
+def _text(fragment):
+    """Plain text of an HTML fragment, for structured data."""
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", fragment))).strip()
+
+
+def structured_data(lang, slug, desc, content):
+    """schema.org JSON-LD for search engines and AI crawlers: the software on
+    the home page, and the questions of any page with a .faq block. Data
+    only; no script runs (the site's CSP allows none)."""
+    items = []
+    if slug == "":
+        items.append({
+            "@context": "https://schema.org",
+            "@type": "SoftwareApplication",
+            "name": "RemoHop",
+            "url": SITE_URL + url(lang, ""),
+            "description": desc,
+            "applicationCategory": "UtilitiesApplication",
+            "operatingSystem": "Linux, macOS, Windows, Android, iOS",
+            "softwareVersion": LATEST_RELEASE.lstrip("v"),
+            "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+            "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+            "inLanguage": T[lang]["lang"],
+        })
+    faq = re.search(r'<div class="faq">(.*?)</div>', content, re.S)
+    if faq:
+        qa = re.findall(r"<details>\s*<summary>(.*?)</summary>(.*?)</details>", faq.group(1), re.S)
+        if qa:
+            items.append({
+                "@context": "https://schema.org",
+                "@type": "FAQPage",
+                "inLanguage": T[lang]["lang"],
+                "mainEntity": [{"@type": "Question", "name": _text(q),
+                                "acceptedAnswer": {"@type": "Answer", "text": _text(a)}} for q, a in qa],
+            })
+    # "</" may not appear inside a script element.
+    return ['<script type="application/ld+json">' + json.dumps(i, ensure_ascii=False).replace("</", "<\\/") + "</script>"
+            for i in items]
+
+
 def page(lang, slug, title, desc, body, *, status404=False, langs=("zh", "en"), other=None,
          section=None, raw=False, cls="prose"):
     """langs: the languages the page exists in (hreflang); other: the target
@@ -749,6 +796,8 @@ def page(lang, slug, title, desc, body, *, status404=False, langs=("zh", "en"), 
     content = typeset((body if raw else fill(body, lang)).strip(), lang)
     if not is_home:
         content = f'<div class="wrap {cls}">\n{content}\n</div>'
+    if not status404:
+        head[-1:-1] = structured_data(lang, slug, desc, content)
 
     def foot_link(s, zh, en):
         name = zh if lang == "zh" else en
@@ -931,6 +980,36 @@ def doc_page(lang, slug, title, body, langs, src):
                 section="docs", raw=True, cls="prose doc")
 
 
+def llms_txt():
+    """/llms.txt (llmstxt.org): what RemoHop is and where each page is, in
+    Markdown, for AI assistants and crawlers."""
+    home_desc = PAGES[""][3]
+    lines = [
+        "# RemoHop",
+        "",
+        f"> {home_desc}",
+        "",
+        "Key facts:",
+        "",
+        "- One static Go binary, `remohop`: command-line client, host, rendezvous server (`remohop signal`), browser gateway and MCP server for AI agents.",
+        "- End-to-end encrypted (QUIC, TLS 1.3, CPace password-authenticated key exchange), direct between the two machines by default; a relay only when no direct path works and the server's operator allows it.",
+        "- Open source under AGPL-3.0 (a commercial license is also available); free for any use, commercial use included. No account needed.",
+        "- AI agents: built-in MCP server (29 tools) and Agent Skills; hosts enforce grants that limit commands, folders and time and can require approval and recording.",
+        "- Beyond remote desktop: shells and background jobs, files (copy, sync, mount), TCP/UDP port forwarding, VPN, a mesh network, serial and USB, clipboard, remote printing.",
+        f"- RemoHop Teams: self-hosted team edition, free up to {PRICES['free_users']} users, then ${PRICES['user_month']} per user per month.",
+        f"- Latest desktop release: {LATEST_RELEASE}.",
+        "",
+        "## Pages (English)",
+        "",
+    ]
+    for slug, (_, _, et, ed) in PAGES.items():
+        lines.append(f"- [{et}]({SITE_URL}{url('en', slug)}): {ed}")
+    lines += ["", "## 页面（简体中文）", ""]
+    for slug, (zt, zd, _, _) in PAGES.items():
+        lines.append(f"- [{zt}]({SITE_URL}{url('zh', slug)}): {zd}")
+    return "\n".join(lines) + "\n"
+
+
 def main():
     docs = Docs()
     sitemap = []  # one {language: path} per page
@@ -999,6 +1078,7 @@ def main():
         raise SystemExit(f"LATEST_RELEASE is {LATEST_RELEASE} but the newest release tag is {tag}: set it and rebuild")
     (OUT / "version.json").write_text(json.dumps({"version": LATEST_RELEASE}) + "\n", encoding="utf-8")
     (OUT / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}/sitemap.xml\n", encoding="utf-8")
+    (OUT / "llms.txt").write_text(llms_txt(), encoding="utf-8")
 
     # Before launch, nothing published may point at the private repository.
     if not SOURCE_PUBLIC:

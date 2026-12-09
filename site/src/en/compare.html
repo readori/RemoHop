@@ -1,0 +1,79 @@
+<h1>RemoHop compared with TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop</h1>
+
+<p class="lead">RemoHop is an open-source, peer-to-peer remote control tool. One program, <code>remohop</code>, is the remote desktop, the command line, the host, the rendezvous server and an MCP server for AI agents. This page sets out where it differs from the tools people usually compare it with, and where those tools are still ahead.</p>
+
+<p>Checked in December 2026 against each vendor's own public pages (linked under <a href="#sources">Sources</a>). Plans and prices change; check them before you decide.</p>
+
+<h2 id="glance">At a glance</h2>
+<div class="table-wrap compare vs" tabindex="0" role="region" aria-labelledby="glance">
+<table>
+<thead><tr><th scope="col"><span class="vh">Question</span></th><th scope="col">RemoHop</th><th scope="col">TeamViewer</th><th scope="col">AnyDesk</th><th scope="col">RustDesk</th><th scope="col">Chrome Remote Desktop</th></tr></thead>
+<tbody>
+<tr><th scope="row">Source code</th><td>Open (AGPL-3.0, or a commercial license)</td><td>Closed</td><td>Closed</td><td>Open (AGPL-3.0)</td><td>Closed</td></tr>
+<tr><th scope="row">Free for work use</th><td>Yes, any use, never checked</td><td>No: free for private use only</td><td>No: free for personal use only</td><td>Yes, the open-source edition</td><td>Yes</td></tr>
+<tr><th scope="row">Run your own server</th><td>Yes, free: the same program (<code>remohop signal</code>)</td><td>The vendor's cloud</td><td>On-Premises, with the Ultimate license</td><td>Yes, free; the Pro server is paid</td><td>Google's infrastructure</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="different">What RemoHop does differently</h2>
+<ul>
+<li><strong>AI agents with limits the host enforces.</strong> RemoHop has an MCP server (29 tools) and Agent Skills built in. An agent gets a grant that the host enforces: which commands, which folders, for how long, and whether a person must approve and the session is recorded. See <a href="{{L:docs/ai-agents}}">AI agents</a>.</li>
+<li><strong>More than a remote screen.</strong> The same connection carries remote desktop, interactive shells and background jobs, file copy and sync, a mounted remote folder, TCP and UDP port forwarding, a VPN, a mesh network of your devices, serial ports and USB, the clipboard, remote printing, and talking through the host's speakers. See <a href="{{L:features}}">Features</a>.</li>
+<li><strong>Direct and end-to-end encrypted.</strong> Sessions go straight between the two machines when they can (LAN, hole punching, port mapping), inside QUIC with TLS 1.3 and a password-authenticated key exchange (CPace). A relay is used only when no direct path works, only if the server's operator turns it on, and it carries the same encrypted session. See <a href="{{L:how-it-works}}">How it works</a>.</li>
+<li><strong>Your server is one command.</strong> <code>remohop signal</code> on a small VM is the whole rendezvous server, with an optional relay and websocket bridge. See <a href="{{L:self-hosting}}">Self-hosting</a>.</li>
+<li><strong>Free at work, and nothing checks.</strong> The open-source edition is free for any use, commercial use included; it never decides whether your use is commercial. Teams with a central console pay for <a href="{{L:teams}}">RemoHop Teams</a>, which is self-hosted, free up to {{P:free_users}} users and ${{P:user_month}} per user per month after that.</li>
+<li><strong>Works from a script.</strong> Every feature is a command (<code>remohop ID shell</code>, <code>remohop ID cp</code>, <code>remohop ID forward</code>…) with machine-readable output where it matters, so it fits in scripts, CI jobs and runbooks.</li>
+</ul>
+
+<h2 id="teamviewer">RemoHop vs TeamViewer</h2>
+<p>TeamViewer is closed source, and its free plan is for private use only: TeamViewer says that any use that is paid for directly or indirectly is commercial, home-office use included, and it limits connections when it suspects commercial use. RemoHop is open source and free for any use, and you can run its server yourself. TeamViewer is the more mature product: signed installers for every platform, a large enterprise feature set and a support organisation behind it.</p>
+
+<h2 id="anydesk">RemoHop vs AnyDesk</h2>
+<p>AnyDesk is closed source and free for personal, non-commercial use. A self-hosted AnyDesk (On-Premises) needs its top license tier. RemoHop's server is free and part of the same program. AnyDesk has years of use on many platforms and polished, signed apps; RemoHop is younger.</p>
+
+<h2 id="rustdesk">RemoHop vs RustDesk</h2>
+<p>RustDesk is the closest to RemoHop: open source under the AGPL, with a free self-hosted server and a paid Pro server for central management. RustDesk centres on a graphical remote desktop app and has a large community. RemoHop centres on one command-line program that also carries shells, files, port forwarding, a VPN and a mesh network, and it has AI agent access with host-enforced grants built in. RemoHop's team edition is also self-hosted.</p>
+
+<h2 id="chrome-remote-desktop">RemoHop vs Chrome Remote Desktop</h2>
+<p>Chrome Remote Desktop is free and quick to start if you already use Chrome, but it is tied to a Google account and runs through Google's infrastructure, with no server of your own. RemoHop needs no account, can run entirely on your own server or with none on a local network, and adds the command line, files, forwarding and AI agent access.</p>
+
+<h2 id="limits">Where RemoHop is behind</h2>
+<ul>
+<li>It is a young project, and it has not had an independent security audit yet. See the <a href="{{L:security}}">security model</a>.</li>
+<li>The Windows binaries are not code-signed yet.</li>
+<li>Linux is the reference platform. The main macOS and Windows features are tested end to end on hosted CI runners, not yet by people on physical desktops. See <a href="{{L:docs/platforms}}">Platform support and limitations</a>.</li>
+<li>The Android app is not on Google Play yet; the iOS app is on the App Store.</li>
+</ul>
+
+<h2 id="faq">Questions</h2>
+<div class="faq">
+<details>
+<summary>Is RemoHop a free alternative to TeamViewer and AnyDesk?</summary>
+<p>Yes. RemoHop is open source and free for any use, commercial use included, and it does not check how it is used. TeamViewer and AnyDesk are free only for private or personal use.</p>
+</details>
+<details>
+<summary>How is RemoHop different from RustDesk?</summary>
+<p>Both are open source under the AGPL and can be self-hosted. RemoHop is one command-line program that is also the server, carries shells, files, port forwarding, a VPN and a mesh network next to the remote desktop, and has an MCP server and host-enforced grants for AI agents built in.</p>
+</details>
+<details>
+<summary>Can an AI agent use RemoHop?</summary>
+<p>Yes. RemoHop has a built-in MCP server with 29 tools and Agent Skills. The host enforces what an agent may do through a grant: commands, folders, time, approval and recording.</p>
+</details>
+<details>
+<summary>Can I run RemoHop without any third-party server?</summary>
+<p>Yes. Run <code>remohop signal</code> on your own machine, or connect directly by address on a local network with no server at all.</p>
+</details>
+<details>
+<summary>Does RemoHop need an account?</summary>
+<p>No. You connect with a host's ID and password, or with keys. Accounts are optional, only group your own devices, and grant no access.</p>
+</details>
+</div>
+
+<h2 id="sources">Sources</h2>
+<ul>
+<li>TeamViewer: <a href="https://www.teamviewer.com/en-us/global/support/knowledge-base/teamviewer-classic/licensing/personal-use/commercial-use-suspected/">Commercial use suspected</a></li>
+<li>AnyDesk: <a href="https://anydesk.com/en/professional-use">Free for personal use</a>, <a href="https://support.anydesk.com/docs/on-premises">AnyDesk On-Premises</a></li>
+<li>RustDesk: <a href="https://github.com/rustdesk/rustdesk">Source code</a>, <a href="https://rustdesk.com/pricing">Pricing</a></li>
+<li>Chrome Remote Desktop: <a href="https://support.google.com/chromebook/answer/1649523">Access another computer with Chrome Remote Desktop</a></li>
+</ul>

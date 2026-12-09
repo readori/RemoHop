@@ -1,0 +1,79 @@
+<h1>RemoHop 与 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面对比</h1>
+
+<p class="lead">RemoHop 是开源的点对点远程控制工具。一个 <code>remohop</code> 程序就是远程桌面、命令行、被控端、汇合服务器，以及给 AI 代理用的 MCP 服务器。本页说明它和大家常拿来比较的几款工具有什么不同，也说明那些工具在哪些方面仍然领先。</p>
+
+<p>本页内容于 2026 年 12 月对照各厂商自己的公开页面核对（链接见<a href="#sources">资料来源</a>）。各家的版本和价格会变，做决定前请再确认一次。</p>
+
+<h2 id="glance">一览</h2>
+<div class="table-wrap compare vs" tabindex="0" role="region" aria-labelledby="glance">
+<table>
+<thead><tr><th scope="col"><span class="vh">问题</span></th><th scope="col">RemoHop</th><th scope="col">TeamViewer</th><th scope="col">AnyDesk</th><th scope="col">RustDesk</th><th scope="col">Chrome 远程桌面</th></tr></thead>
+<tbody>
+<tr><th scope="row">源代码</th><td>开源（AGPL-3.0，或商业许可证）</td><td>闭源</td><td>闭源</td><td>开源（AGPL-3.0）</td><td>闭源</td></tr>
+<tr><th scope="row">工作中能否免费使用</th><td>能，任何用途都免费，也不检查</td><td>不能：免费版只限私人用途</td><td>不能：免费版只限个人用途</td><td>能，开源版</td><td>能</td></tr>
+<tr><th scope="row">能否自建服务器</th><td>能，免费：就是同一个程序（<code>remohop signal</code>）</td><td>使用厂商的云</td><td>On-Premises 版，需要 Ultimate 许可证</td><td>能，免费；Pro 服务器收费</td><td>使用 Google 的基础设施</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="different">RemoHop 有什么不同</h2>
+<ul>
+<li><strong>AI 代理可以用，权限由被控机把关。</strong>RemoHop 内置 MCP 服务器（29 个工具）和 Agent Skills。代理拿到的是一份由被控机执行的授权：能运行哪些命令、能访问哪些目录、能用多久，是否需要人批准、是否录制。见 <a href="{{L:docs/ai-agents}}">AI 代理</a>。</li>
+<li><strong>不只是远程看屏幕。</strong>同一个连接里有远程桌面、交互式终端和后台任务、文件复制和同步、把远程目录挂载到本地、TCP 和 UDP 端口转发、VPN、把自己的设备组成私有网络、串口和 USB、剪贴板、远程打印，以及通过被控机的扬声器喊话。见<a href="{{L:features}}">功能</a>。</li>
+<li><strong>直连，端到端加密。</strong>能直连时，会话直接在两台机器之间走（局域网、打洞、路由器端口映射），外层是 QUIC 加 TLS 1.3，再加上基于密码的密钥交换（CPace）。只有在直连不通、而且服务器运营者开了中继时才走中继，中继里传的也是同一个加密会话。见<a href="{{L:how-it-works}}">工作原理</a>。</li>
+<li><strong>自建服务器只要一条命令。</strong>在一台小虚拟机上运行 <code>remohop signal</code> 就是完整的汇合服务器，可选中继和 websocket 桥。见<a href="{{L:self-hosting}}">自建服务器</a>。</li>
+<li><strong>工作中也免费，没有任何检查。</strong>开源版任何用途都免费，包括商业用途，它也从不判断你的用途是不是商业用途。需要集中管理控制台的团队，可以用 <a href="{{L:teams}}">RemoHop 团队版</a>：自托管，{{P:free_users}} 人以内免费，之后每用户每月 {{P:user_month}} 美元。</li>
+<li><strong>可以写进脚本。</strong>每个功能都是一条命令（<code>remohop ID shell</code>、<code>remohop ID cp</code>、<code>remohop ID forward</code>……），需要的地方有机器可读的输出，方便放进脚本、CI 任务和运维手册。</li>
+</ul>
+
+<h2 id="teamviewer">RemoHop 与 TeamViewer</h2>
+<p>TeamViewer 是闭源的，免费版只限私人用途：TeamViewer 说，凡是直接或间接有报酬的使用都算商业用途，在家办公也算；怀疑是商业用途时它会限制连接。RemoHop 开源，任何用途都免费，服务器也可以自己运行。TeamViewer 更成熟：各平台都有签名的安装包，企业功能齐全，背后有专门的支持团队。</p>
+
+<h2 id="anydesk">RemoHop 与 AnyDesk</h2>
+<p>AnyDesk 是闭源的，免费版只限个人、非商业用途。自建的 AnyDesk（On-Premises）需要它最高一档的许可证。RemoHop 的服务器免费，而且就在同一个程序里。AnyDesk 已经在各个平台上用了很多年，应用完善、有签名；RemoHop 还年轻。</p>
+
+<h2 id="rustdesk">RemoHop 与 RustDesk</h2>
+<p>RustDesk 和 RemoHop 最接近：都是 AGPL 开源，有免费的自建服务器，另有收费的 Pro 服务器用于集中管理。RustDesk 以图形界面的远程桌面应用为中心，社区很大。RemoHop 以一个命令行程序为中心，同时提供终端、文件、端口转发、VPN 和组网，并内置了 AI 代理访问和由被控机执行的授权。RemoHop 的团队版同样是自托管的。</p>
+
+<h2 id="chrome-remote-desktop">RemoHop 与 Chrome 远程桌面</h2>
+<p>Chrome 远程桌面免费，如果你本来就用 Chrome，上手很快；但它绑定 Google 账号，经由 Google 的基础设施，不能用自己的服务器。RemoHop 不需要账号，可以完全跑在你自己的服务器上，在局域网里甚至不需要服务器，另外还有命令行、文件、端口转发和 AI 代理访问。</p>
+
+<h2 id="limits">RemoHop 还不如别人的地方</h2>
+<ul>
+<li>项目还年轻，还没有经过独立的安全审计。见<a href="{{L:security}}">安全模型</a>。</li>
+<li>Windows 程序还没有代码签名。</li>
+<li>Linux 是参考平台。macOS 和 Windows 的主要功能在托管的 CI 机器上做了端到端测试，还没有人在实体电脑上逐项检查过。见<a href="{{L:docs/platforms}}">平台支持与限制</a>。</li>
+<li>Android 应用还没有上架 Google Play；iOS 应用已在 App Store 上架。</li>
+</ul>
+
+<h2 id="faq">常见问题</h2>
+<div class="faq">
+<details>
+<summary>RemoHop 是 TeamViewer 和 AnyDesk 的免费替代品吗？</summary>
+<p>是。RemoHop 开源，任何用途都免费，包括商业用途，也不检查你怎么用。TeamViewer 和 AnyDesk 的免费版只限私人或个人用途。</p>
+</details>
+<details>
+<summary>RemoHop 和 RustDesk 有什么区别？</summary>
+<p>两者都是 AGPL 开源，都能自建服务器。RemoHop 是一个命令行程序，它本身也是服务器；除了远程桌面，还有终端、文件、端口转发、VPN 和组网，并且内置了 MCP 服务器和由被控机执行的 AI 代理授权。</p>
+</details>
+<details>
+<summary>AI 代理能用 RemoHop 吗？</summary>
+<p>能。RemoHop 内置 MCP 服务器（29 个工具）和 Agent Skills。代理能做什么由被控机上的授权决定：命令、目录、时限、是否要批准、是否录制。</p>
+</details>
+<details>
+<summary>能不能完全不用第三方服务器？</summary>
+<p>能。在你自己的机器上运行 <code>remohop signal</code>；或者在局域网里按地址直连，完全不需要服务器。</p>
+</details>
+<details>
+<summary>RemoHop 需要注册账号吗？</summary>
+<p>不需要。用被控机的 ID 和密码或者密钥连接即可。账号是可选的，只用来把自己的设备归在一起，不授予任何访问权。</p>
+</details>
+</div>
+
+<h2 id="sources">资料来源</h2>
+<ul>
+<li>TeamViewer：<a href="https://www.teamviewer.com/en-us/global/support/knowledge-base/teamviewer-classic/licensing/personal-use/commercial-use-suspected/">Commercial use suspected</a></li>
+<li>AnyDesk：<a href="https://anydesk.com/en/professional-use">Free for personal use</a>、<a href="https://support.anydesk.com/docs/on-premises">AnyDesk On-Premises</a></li>
+<li>RustDesk：<a href="https://github.com/rustdesk/rustdesk">源代码</a>、<a href="https://rustdesk.com/pricing">价格</a></li>
+<li>Chrome 远程桌面：<a href="https://support.google.com/chromebook/answer/1649523">Access another computer with Chrome Remote Desktop</a></li>
+</ul>

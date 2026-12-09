@@ -1,0 +1,49 @@
+# RemoHop
+
+> RemoHop is an open-source peer-to-peer remote control tool. Its built-in MCP server (29 tools) lets AI agents use remote machines under grants that limit commands, folders and time, and can require approval and recording. Remote desktop, shell, files, port forwarding and a mesh network in one remohop binary, end to end encrypted and direct by default.
+
+Key facts:
+
+- One static Go binary, `remohop`: command-line client, host, rendezvous server (`remohop signal`), browser gateway and MCP server for AI agents.
+- End-to-end encrypted (QUIC, TLS 1.3, CPace password-authenticated key exchange), direct between the two machines by default; a relay only when no direct path works and the server's operator allows it.
+- Open source under AGPL-3.0 (a commercial license is also available); free for any use, commercial use included. No account needed.
+- AI agents: built-in MCP server (29 tools) and Agent Skills; hosts enforce grants that limit commands, folders and time and can require approval and recording.
+- Beyond remote desktop: shells and background jobs, files (copy, sync, mount), TCP/UDP port forwarding, VPN, a mesh network, serial and USB, clipboard, remote printing.
+- RemoHop Teams: self-hosted team edition, free up to 5 users, then $3 per user per month.
+- Latest desktop release: v1.0.14.
+
+## Pages (English)
+
+- [RemoHop: remote access for people and AI agents, within limits you set](https://remohop.com/en/): RemoHop is an open-source peer-to-peer remote control tool. Its built-in MCP server (29 tools) lets AI agents use remote machines under grants that limit commands, folders and time, and can require approval and recording. Remote desktop, shell, files, port forwarding and a mesh network in one remohop binary, end to end encrypted and direct by default.
+- [Features and limits](https://remohop.com/en/features/): RemoHop's common commands, the browser client, how a connection is made, platform support, installation and known limits.
+- [How it works: P2P hole punching and end-to-end encryption](https://remohop.com/en/how-it-works/): How RemoHop connects two devices directly: what the rendezvous server does, the order in which it tries the paths (LAN, hole punching, router port mapping, port prediction, relay, websocket bridge), the default ports, the six connection steps, and how QUIC, TLS 1.3 and CPace protect the session.
+- [Quick start and documentation](https://remohop.com/en/docs/): Build remohop from source, run a rendezvous server, start a host, pair and connect. With the index of the RemoHop user guide and reference documents.
+- [Download](https://remohop.com/en/download/): Download RemoHop: the quick-support app for the person being helped (Windows, macOS, Linux), the remohop command-line archives, packages and install scripts, package managers, the phone apps, and how to verify a download.
+- [Android and iOS apps](https://remohop.com/en/apps/): The RemoHop phone apps: connect to and operate your computers from a phone or tablet, with sessions that reconnect by themselves. The phone can be a host too: an Android phone can be controlled if you allow it, an iPhone or iPad can share its screen (view only).
+- [Security model](https://remohop.com/en/security/): What RemoHop protects and what it does not: end-to-end encryption, the CPace password-authenticated key exchange, host key pinning, rate limits, host access control, and the exceptions such as the browser gateway.
+- [Self-hosting the rendezvous server](https://remohop.com/en/self-hosting/): Run remohop signal on a small VM: ports, memory use, the relay, the websocket bridge, and the limits, traffic budget and visible metadata when you offer a relay to the public.
+- [Privacy policy](https://remohop.com/en/privacy/): How RemoHop handles data: sessions are end-to-end encrypted and the apps collect no analytics; a rendezvous server processes metadata such as IP addresses, IDs and connection times, and optional accounts store an email hash and a device list.
+- [Terms of use](https://remohop.com/en/terms/): The terms that apply when you use the RemoHop software, the mobile apps, this website and servers operated by the RemoHop project.
+- [Licensing: AGPL-3.0 and commercial](https://remohop.com/en/licensing/): RemoHop is dual-licensed: everyone may use it under the GNU AGPL-3.0, and a commercial license is available from the RemoHop project where the AGPL does not fit.
+- [RemoHop Teams: policies, approvals and audit for a team](https://remohop.com/en/teams/): RemoHop Teams is the self-hosted commercial edition: people and devices in groups, policies that become grants on each host, OIDC or SAML sign-in, SCIM provisioning, admin approvals, central audit and recordings, and a membership log signed by admin keys that the team server cannot forge.
+- [Pricing](https://remohop.com/en/pricing/): RemoHop pricing: the open-source edition is free for any use; the team edition is free for up to 5 users, then $3 per user per month billed yearly, self-hosted with an offline license file; more than 500 users, contact us.
+- [RemoHop vs TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop](https://remohop.com/en/compare/): How RemoHop differs from TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop: source code, free use at work, running your own server, AI agent access, the command line and direct end-to-end encryption, and where RemoHop is still behind.
+- [Support and contact](https://remohop.com/en/support/): Contact RemoHop at support@remohop.com: what to include in a report, where the troubleshooting guide is, and how to report a security issue privately.
+
+## 页面（简体中文）
+
+- [RemoHop：给人和 AI 代理用的远程控制，权限由你划定](https://remohop.com/): RemoHop 是开源的点对点远程控制工具。内置 MCP 服务器（29 个工具），AI 代理可以在远程机器上执行命令、传文件、看屏幕，权限由被控机上限定命令、目录和时限、可要求批准和录制的授权决定。远程桌面、终端、文件、端口转发和组网都在一个 remohop 程序里，端到端加密，默认直连。
+- [功能与限制](https://remohop.com/features/): RemoHop 的常用命令、浏览器客户端、连接如何建立、平台支持、安装方式和已知限制。
+- [工作原理：P2P 打洞与端到端加密](https://remohop.com/how-it-works/): RemoHop 怎样把两台设备直接连起来：汇合服务器的职责，局域网、打洞、路由器端口映射、端口预测、中继和 WebSocket 桥这几条路径按什么顺序尝试，默认端口，六步连接流程，以及 QUIC、TLS 1.3 和 CPace 怎样保护会话。
+- [快速开始与文档](https://remohop.com/docs/): 从源码编译 remohop，运行汇合服务器，启动被控机，配对并连接。附 RemoHop 全部使用指南和参考文档的目录。
+- [下载](https://remohop.com/download/): 下载 RemoHop：给被协助的人用的快速协助程序（Windows、macOS、Linux），命令行程序 remohop 的压缩包、软件包和安装脚本，包管理器，手机应用，以及如何校验下载。
+- [Android 与 iOS 应用](https://remohop.com/apps/): RemoHop 的手机应用：在手机或平板上连接并操作你的电脑，断线自动重连；手机本身也能被远程，Android 经你允许可被控制，iPhone 和 iPad 可以共享屏幕（只能观看）。
+- [安全模型](https://remohop.com/security/): RemoHop 保护什么、不保护什么：端到端加密、CPace 密码认证密钥交换、主机密钥固定、限速、被控端访问控制，以及浏览器网关等例外。
+- [自建汇合服务器与公共服务器](https://remohop.com/self-hosting/): 在一台小虚拟机上运行 remohop signal：端口、内存占用、中继、websocket 桥，以及面向公众提供中继时的限额、流量预算和运营者能看到的数据。
+- [隐私政策](https://remohop.com/privacy/): RemoHop 如何处理数据：会话端到端加密，应用不收集分析数据；汇合服务器只处理 IP 地址、ID 和连接时间等元数据，可选账号保存邮箱哈希和设备列表。
+- [使用条款](https://remohop.com/terms/): 使用 RemoHop 软件、移动应用、本网站和 RemoHop 运营的服务器时适用的条款。
+- [许可证：AGPL-3.0 与商业授权](https://remohop.com/licensing/): RemoHop 采用双许可：所有人都可按 GNU AGPL-3.0 使用；AGPL 不适合的场景可向 RemoHop 项目购买商业授权。
+- [RemoHop 团队版：团队的策略、审批与审计](https://remohop.com/teams/): RemoHop 团队版是自托管的商业版：人员与设备分组，按策略授权，OIDC 或 SAML 登录、SCIM 同步，管理员审批，集中审计和录像，团队成员与策略记在由管理员密钥签名的日志里，团队服务器无法伪造。
+- [价格](https://remohop.com/pricing/): RemoHop 的价格：开源版任何用途都免费；团队版 5 人以内免费，之后每用户每月 3 美元（按年付费），自托管，离线许可证文件；超过 500 人请联系我们。
+- [RemoHop 与 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面对比](https://remohop.com/compare/): RemoHop 和 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面有什么不同：开源与否、工作中能否免费使用、能否自建服务器，AI 代理访问、命令行和端到端加密直连，以及 RemoHop 还不如别人的地方。
+- [支持与联系](https://remohop.com/support/): 通过 support@remohop.com 联系 RemoHop：报告问题时需要附带的信息、排障文档入口，以及如何私下报告安全问题。

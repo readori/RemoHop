@@ -27,6 +27,25 @@ RemoHop is a peer-to-peer remote control tool. One static Go binary, `remohop`, 
 
 Security: QUIC with TLS 1.3 inside, a password-authenticated key exchange (CPace) bound to the connection, host keys pinned on first use. A relay exists only if the rendezvous operator turns it on, is used only when no direct path can be made, and carries the same encrypted session. Accounts are optional and grant no access. There is no built-in default rendezvous server. RemoHop has not had an independent security audit. See [docs/security.md](docs/security.md).
 
+## How RemoHop compares
+
+How RemoHop differs from TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop, checked in December 2026 against each vendor's public pages. The full comparison, with sources and the places where RemoHop is still behind, is at [remohop.com/en/compare](https://remohop.com/en/compare/).
+
+| | RemoHop | TeamViewer | AnyDesk | RustDesk | Chrome Remote Desktop |
+|---|---|---|---|---|---|
+| Source code | Open (AGPL-3.0, or a commercial license) | Closed | Closed | Open (AGPL-3.0) | Closed |
+| Free for work use | Yes, any use, never checked | No: free for private use only | No: free for personal use only | Yes, the open-source edition | Yes |
+| Run your own server | Yes, free: the same program (`remohop signal`) | The vendor's cloud | On-Premises, with the Ultimate license | Yes, free; the Pro server is paid | Google's infrastructure |
+
+What RemoHop does differently:
+
+- **AI agents with limits the host enforces**: a built-in MCP server (29 tools) and Agent Skills; the host enforces grants that limit commands, folders and time, and can require approval and recording.
+- **More than a remote screen**: remote desktop, shells and background jobs, files (copy, sync, mount), TCP and UDP port forwarding, a VPN, a mesh network, serial and USB, clipboard and remote printing over one connection.
+- **Direct and end-to-end encrypted**: QUIC with TLS 1.3 and CPace, straight between the two machines when possible; a relay only when needed and allowed.
+- **One program, scriptable**: the client, the host and the server are the same `remohop` binary, and every feature is a command.
+
+Where it is behind: it is a young project without an independent security audit yet, and the Windows binaries are not code-signed yet.
+
 ## Platforms and status
 
 - Linux is the reference platform. The repository's CI runs the Go tests (with the race detector) and the NAT lab (end-to-end runs across kernel NATs in network namespaces) on Linux.

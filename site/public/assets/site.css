@@ -697,6 +697,9 @@
   /* Comparison table. */
   .table-wrap.compare > table { table-layout: fixed; min-inline-size: 38rem; }
   .compare thead th:first-child { inline-size: 40%; }
+  /* compare/: five products side by side, a short question per row. */
+  .table-wrap.compare.vs > table { min-inline-size: 46rem; }
+  .compare.vs thead th:first-child { inline-size: 16%; }
   .compare td, .compare th { padding-inline-end: 0.8rem; }
   .compare thead th:not(:first-child), .compare td { text-align: center; }
   .compare tbody th { font-weight: 500; }
