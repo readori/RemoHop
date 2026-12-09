@@ -339,7 +339,7 @@
 <tr><td><code>audit.jsonl</code>, <code>audit-refused.jsonl</code> (host)</td><td>the audit log: records, and refused logins and grant refusals</td></tr>
 <tr><td><code>grants.json</code> (host)</td><td>grants: names, limits, expiry; their credentials are in <code>paired.json</code></td></tr>
 <tr><td><code>panic.json</code> (host)</td><td>present after <code>remohop host panic</code> until <code>remohop host resume</code>: holds every grant, authorizers' included</td></tr>
-<tr><td><code>recordings/</code> (host)</td><td>asciicast recordings of granted sessions made with <code>--record</code>; they contain whatever the commands printed</td></tr>
+<tr><td><code>recordings/</code> (host)</td><td>recordings of granted sessions made with <code>--record</code>: asciicast files of terminals and commands, which contain whatever the commands printed, and MP4 files of remote desktop sessions, which contain whatever the viewer was shown of the screen</td></tr>
 <tr><td><code>signal/</code> (rendezvous server)</td><td>the server key and the ID table</td></tr>
 <tr><td><code>jobs/</code> (host)</td><td>background job records and logs; logs contain whatever the job prints</td></tr>
 <tr><td><code>clip/</code></td><td>clipboard history; on a host, <code>clip/host</code> records what passed through its clipboard during sessions. It contains clipboard text verbatim</td></tr>

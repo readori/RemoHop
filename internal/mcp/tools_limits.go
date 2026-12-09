@@ -29,7 +29,7 @@ type limitsOut struct {
 	ReadRoots   []string `json:"read_roots,omitempty" jsonschema:"Directories below which files may be read."`
 	WriteRoots  []string `json:"write_roots,omitempty" jsonschema:"Directories below which files may be read and written."`
 	Approve     string   `json:"approve,omitempty" jsonschema:"each: the host's owner approves every command and file change (calls may wait up to about 30 s and fail if nobody answers); first: only the first one of the session; none."`
-	Recorded    bool     `json:"recorded,omitempty" jsonschema:"Command and terminal output is recorded on the host for the owner to review."`
+	Recorded    bool     `json:"recorded,omitempty" jsonschema:"Command and terminal output, and remote desktop video, is recorded on the host for the owner to review."`
 	FeaturesOff []string `json:"features_off,omitempty" jsonschema:"Features the host's owner switched off for everybody."`
 	ReadOnly    bool     `json:"mcp_read_only,omitempty" jsonschema:"This MCP server runs in read-only mode: tools that change anything are not offered."`
 }
@@ -104,7 +104,7 @@ func (s *Server) limits(ctx context.Context, in limitsIn) (*reply[limitsOut], er
 			b.WriteString("The host's owner approves the first command or file change of the session.\n")
 		}
 		if out.Recorded {
-			b.WriteString("Command and terminal output is recorded on the host.\n")
+			b.WriteString("Command and terminal output, and remote desktop video, is recorded on the host.\n")
 		}
 		if len(out.FeaturesOff) > 0 {
 			fmt.Fprintf(&b, "Also switched off on the host: %s\n", strings.Join(out.FeaturesOff, ", "))

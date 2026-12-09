@@ -48,6 +48,7 @@ type Recorder struct {
 	lastDur  time.Duration
 	seq      uint32
 	frames   int
+	size     int64 // bytes written, in every file
 	err      error
 	closed   bool
 }
@@ -120,6 +121,18 @@ func (r *Recorder) Frames() int {
 	return r.frames
 }
 
+// Size is how large the recording's files are together, in bytes,
+// counting the frame that waits for the next one to know its duration.
+func (r *Recorder) Size() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := r.size
+	if r.pending != nil {
+		n += int64(len(r.pending.data))
+	}
+	return n
+}
+
 // SetStream tells the recorder the parameters of the frames that follow;
 // call it with the session's Hello, and again with every new one.
 func (r *Recorder) SetStream(h Hello) error {
@@ -183,9 +196,11 @@ func (r *Recorder) WriteFrame(f *Frame) error {
 		return nil
 	}
 	if !r.wroteHdr {
-		if _, err := r.f.Write(mp4Header(r.stream)); err != nil {
+		hdr := mp4Header(r.stream)
+		if _, err := r.f.Write(hdr); err != nil {
 			return r.fail(err)
 		}
+		r.size += int64(len(hdr))
 		r.wroteHdr = true
 	}
 	if !r.havePTS {
@@ -294,6 +309,7 @@ func (r *Recorder) writeSample(s *recSample, dur time.Duration) error {
 	if _, err := r.f.Write(out); err != nil {
 		return err
 	}
+	r.size += int64(len(out))
 	r.frames++
 	return nil
 }

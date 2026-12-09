@@ -23,15 +23,34 @@ import (
 // summaries of suppressed ones.
 type AuditSink func(dir string, e AuditEntry, refused bool)
 
-// Recording describes a finished session recording (an asciicast v2 file).
+// Recording describes a finished session recording: an asciicast v2 file
+// of a terminal or a command's output, or the MP4 video of a remote
+// desktop session (one file, or several when the video changed codec or
+// size; see Format and Files).
 type Recording struct {
 	Dir   string // the host's config directory
-	Path  string // the file, absolute; it is complete and closed
+	Path  string // the file, absolute; it is complete and closed (the first file, if there are several)
 	Grant string // the grant the session stood on
-	Kind  string // "terminal" or "exec"
+	Kind  string // "terminal", "exec" or "desktop"
 	Title string
-	Exit  string // how the session ended, as written into the recording
+	Exit  string // how the session ended, as written into the recording (for a desktop recording: why it ended)
+	// Format is the files' format: FormatCast for "terminal" and
+	// "exec", FormatMP4 for "desktop". Code built before this field
+	// existed set none; treat empty as FormatCast.
+	Format string
+	// Files are all the recording's files, absolute, in the order they
+	// were written; Path is the first. A cast is one file. A desktop
+	// recording starts a new file each time the video changes codec or
+	// size (Path's name with -2, -3, ... before the extension), since an
+	// MP4 track cannot change them; each file plays on its own.
+	Files []string
 }
+
+// Recording formats (Recording.Format).
+const (
+	FormatCast = "asciicast" // asciicast v2 (https://docs.asciinema.org/manual/asciicast/v2/)
+	FormatMP4  = "mp4"       // fragmented MP4 with one video track, as the host sent it
+)
 
 // RecordingSink is told about each recording when it is closed.
 type RecordingSink func(Recording)
@@ -97,6 +116,7 @@ func (r *sinkRecorder) Close(exit string) {
 		if abs, err := filepath.Abs(info.Path); err == nil {
 			info.Path = abs
 		}
+		info.Format, info.Files = FormatCast, []string{info.Path}
 		notifyRecording(info)
 	})
 }

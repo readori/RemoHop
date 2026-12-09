@@ -49,7 +49,8 @@ type Limits struct {
 	// Approve is "none", "first" or "each": whether the host's owner is
 	// asked before commands and file changes.
 	Approve string `json:"approve,omitempty"`
-	// Recorded says command and terminal output is recorded on the host.
+	// Recorded says command and terminal output, and the video of remote
+	// desktop sessions, are recorded on the host.
 	Recorded    bool `json:"recorded,omitempty"`
 	MaxSessions int  `json:"max_sessions,omitempty"`
 	// FeaturesOff are the host's own feature switches that are off; they
@@ -182,7 +183,7 @@ func runLimits(ctx context.Context, env *cli.Env, args []string) int {
 		fmt.Fprintf(w, "  approval %s (the host's owner is asked before commands and file changes)\n", l.Approve)
 	}
 	if l.Recorded {
-		fmt.Fprintln(w, "  output of commands and terminals is recorded on the host")
+		fmt.Fprintln(w, "  output of commands and terminals, and the remote desktop as you see it, is recorded on the host")
 	}
 	if len(l.FeaturesOff) > 0 {
 		fmt.Fprintf(w, "  switched off on the host: %s\n", cli.Sanitize(strings.Join(l.FeaturesOff, ", ")))

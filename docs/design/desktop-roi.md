@@ -115,7 +115,9 @@ Negotiated, so older viewers and hosts are unaffected:
    A restart costs one more process start; the visible difference may be
    small at two changes a second.
 3. Should a recording made while zoomed record the region or the whole
-   picture? The whole picture means a second encoder.
+   picture? The whole picture means a second encoder. (Answered for the
+   host's own recording of a session, host-desktop-recording.md: it
+   records what the viewer was sent, the region included.)
 4. With two viewers of one host, each has its own encoder, so regions do not
    conflict; with the phone apps' provided screen (one encoder for all
    viewers) the region would have to be off.
@@ -165,8 +167,10 @@ differs in these points:
   regions off for the session (`Hello.ROI` false) before anything else is
   tried.
 - **Recording.** The standalone viewer (`viewer.html`, which records) does
-  not zoom and never asks for a region, so recordings hold the whole
-  picture; the host has no notion of a recording and does not need one.
+  not zoom and never asks for a region, so its recordings hold the whole
+  picture. The host's own recording of a session on a grant that records
+  (host-desktop-recording.md) writes what that viewer is sent, so a zoom
+  is recorded as the viewer saw it: the region, at the stream's size.
 
 Measured (`TestROISharpnessReportXvfb`): on a 3840x2160 screen of text sent
 as a 1920x1080 libx264 stream and viewed at 4x, the view scored 20.3 dB

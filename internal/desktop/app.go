@@ -109,6 +109,10 @@ type Hooks struct {
 	// Talk: a viewer started talking through this computer's speakers
 	// (the shell says so from the tray); name is who.
 	Talk func(name string)
+	// Recording: the host started recording what a viewer sees of the
+	// screen (a grant that records; the shell says so from the tray);
+	// name is who views.
+	Recording func(name string)
 }
 
 // App is the desktop app's state and logic: this computer's host, the
@@ -586,9 +590,14 @@ func (a *App) onRestart(n hostd.RestartNotice) {
 
 // onNotice runs when a session starts or stops doing something the
 // person at the computer should know of while it goes on: a viewer
-// talking through the speakers. The shell says so from the tray when it
-// starts (the window may be hidden); the host's audit log has both ends.
+// talking through the speakers, a remote desktop session being recorded
+// (a grant that records). The shell says so from the tray when it starts
+// (the window may be hidden); the host's audit log has both ends.
 func (a *App) onNotice(n hostd.Notice) {
+	if n.Kind == hostd.NoticeRecording {
+		a.onRecording(n)
+		return
+	}
 	if n.Kind != hostd.NoticeTalk {
 		return
 	}
@@ -599,6 +608,22 @@ func (a *App) onNotice(n hostd.Notice) {
 	a.log.Info("a viewer is talking through this computer's speakers", "client", n.Who)
 	a.mu.Lock()
 	hook := a.hooks.Talk
+	a.mu.Unlock()
+	if hook != nil {
+		hook(n.Who)
+	}
+}
+
+// onRecording is onNotice for a remote desktop session that the host
+// records.
+func (a *App) onRecording(n hostd.Notice) {
+	if !n.On {
+		a.log.Info("a remote desktop session's recording ended", "client", n.Who)
+		return
+	}
+	a.log.Info("a remote desktop session is being recorded on this computer", "client", n.Who)
+	a.mu.Lock()
+	hook := a.hooks.Recording
 	a.mu.Unlock()
 	if hook != nil {
 		hook(n.Who)

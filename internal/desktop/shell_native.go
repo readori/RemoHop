@@ -88,12 +88,13 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 		sh.setShown(!(o.hidden && sh.tray))
 		srv.SetUI(sh)
 		app.SetHooks(Hooks{
-			Request:  sh.request,
-			Sessions: sh.setBanner,
-			Restart:  sh.restart,
-			Chat:     sh.chat,
-			Talk:     sh.talk,
-			Lang:     func(string) { ui.Dispatch(sh.refreshTray) },
+			Request:   sh.request,
+			Sessions:  sh.setBanner,
+			Restart:   sh.restart,
+			Chat:      sh.chat,
+			Talk:      sh.talk,
+			Recording: sh.recording,
+			Lang:      func(string) { ui.Dispatch(sh.refreshTray) },
 		})
 		log.Info("window open", "engine", info.Engine, "version", info.Version, "tray", sh.tray)
 	})
@@ -241,6 +242,17 @@ func (sh *nativeShell) talk(name string) {
 		return
 	}
 	text := talkNote(sh.app, name)
+	sh.ui.Dispatch(func() { n.Notify("RemoHop", text) })
+}
+
+// recording says from the tray that the host records what a viewer sees
+// of the screen: the window may be hidden.
+func (sh *nativeShell) recording(name string) {
+	n, ok := sh.ui.(nativeui.Notifier)
+	if !ok || !sh.tray {
+		return
+	}
+	text := recordingNote(sh.app, name)
 	sh.ui.Dispatch(func() { n.Notify("RemoHop", text) })
 }
 

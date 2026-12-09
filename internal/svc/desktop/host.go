@@ -140,6 +140,9 @@ func serveDesktop(ctx context.Context, c *peer.Conn, s peer.Stream, raw json.Raw
 		return err
 	}
 	h.conn = c
+	// A grant that records has the host record what this viewer is sent
+	// (hostrec.go).
+	h.rec = startHostRec(c, "remote desktop")
 	if q := peer.QUICConn(c); q != nil {
 		h.netRTT = func() (time.Duration, time.Duration) {
 			st := q.ConnectionStats()
@@ -153,7 +156,9 @@ func serveDesktop(ctx context.Context, c *peer.Conn, s peer.Stream, raw json.Raw
 	defer stop()
 	h.setHostInput(hostd.Allowed(c, perm.Input)) // a change before the watch began
 	refreshProbes(h.ffmpeg)                      // what failed long ago, for the next session
-	return h.run()
+	err = h.run()
+	h.rec.end(err)
+	return err
 }
 
 // fastPathRTT is the largest smallest-round-trip of a path taken to have
@@ -658,6 +663,10 @@ type hostSession struct {
 	cursorRun                            *cursorRun
 	cursor                               *cursorTracker
 
+	// rec is the host's recording of the session, for a grant that
+	// records (hostrec.go); nil if there is none.
+	rec *hostRec
+
 	// Encoders that deliver nothing (stall.go): good is the configuration
 	// of the last encoder that delivered (goodTried: the session went
 	// back to it since), tried what the session tried since, stallWarn
@@ -1085,7 +1094,9 @@ func (h *hostSession) argsFor(spec captureSpec) []string {
 	if h.enc.preInput != nil {
 		args = append(args, h.enc.preInput()...)
 	}
-	h.cursorArgs = h.cursorWant && !h.cursorBroken && spec.noCursor != nil && spec.width > 0 && newCursorSource != nil
+	// While the host records the session the pointer stays in the
+	// video, so that the recording shows it.
+	h.cursorArgs = h.cursorWant && !h.cursorBroken && !h.rec.active() && spec.noCursor != nil && spec.width > 0 && newCursorSource != nil
 	if h.cursorArgs {
 		args = append(args, spec.noCursor...)
 	} else {
@@ -1942,6 +1953,7 @@ func (h *hostSession) onFrame(f encFrame) {
 		return
 	}
 	h.acks.onSend(h.seq, sentAt)
+	h.rec.frame(key, hdr.pts, f.data)
 	h.acks.sized(h.seq, len(f.data))
 	h.sentTotal += int64(len(f.data))
 	if key {
@@ -2059,6 +2071,7 @@ func (h *hostSession) sendHello() bool {
 	if !h.enqueueJSON(frameHello, hello, false) {
 		return false
 	}
+	h.rec.stream(hello)
 	h.helloGen = h.wireGen()
 	h.setCursorLoop(hello.Cursor)
 	return true
@@ -2751,7 +2764,9 @@ func (h *hostSession) onControl(c Control) {
 	case ctlCursor:
 		if c.On != h.cursorWant {
 			h.cursorWant = c.On
-			h.restartFor(now, "the viewer switched the pointer mode")
+			if !h.rec.active() {
+				h.restartFor(now, "the viewer switched the pointer mode")
+			}
 		}
 	case ctlConfig:
 		next := h.opts

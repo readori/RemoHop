@@ -62,8 +62,10 @@ Flags:
                    first: you approve the first one of each session
                    none: nothing is asked (default)
   --sessions N     concurrent sessions allowed (default 2)
-  --record         record command and terminal output (asciicast v2) in
-                   the config directory's recordings/NAME/
+  --record         record command and terminal output (asciicast v2), and
+                   the video of remote desktop sessions (MP4, as the
+                   viewer was sent it, at most 2 GiB a session), in the
+                   config directory's recordings/NAME/
   --key KEY-LINE   bind the code to this client identity (what
                    ` + "`remohop key export`" + ` printed there) instead of the first redeemer
 
@@ -503,7 +505,7 @@ func runAuditCmd(env *cli.Env, args []string) int {
 		fmt.Fprintf(env.Stdout, "%s %-15s%s\n", e.Time.Local().Format("2006-01-02 15:04:05"), cli.Sanitize(e.Event), cli.Sanitize(b.String()))
 	}
 	if len(casts) > 0 {
-		fmt.Fprintf(env.Stdout, "\nrecordings (play with `asciinema play FILE`):\n")
+		fmt.Fprintf(env.Stdout, "\nrecordings (play .cast files with `asciinema play FILE`, .mp4 files with a video player):\n")
 		for _, c := range casts {
 			fmt.Fprintf(env.Stdout, "  %s\n", c)
 		}
@@ -541,7 +543,7 @@ func Recordings(dir, name string) ([]string, error) {
 	}
 	var out []string
 	for _, e := range ents {
-		if strings.HasSuffix(e.Name(), ".cast") {
+		if strings.HasSuffix(e.Name(), ".cast") || strings.HasSuffix(e.Name(), ".mp4") {
 			out = append(out, filepath.Join(dir, RecordingsDir, name, e.Name()))
 		}
 	}
