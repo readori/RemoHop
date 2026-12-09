@@ -152,8 +152,12 @@ func TestRestartCommandSameBoot(t *testing.T) {
 	fake := &cliRestarter{unattended: true}
 	h := startHost(t, hostd.Config{Password: "restart-password", Restarter: fake, RestartDelay: 10 * time.Millisecond})
 	env, _, errb := cliEnv(h.Addr().String(), "restart-password", Options{})
+	// The same boot is known only at the limit, after logins that keep
+	// reaching the host as it was. One second left too little for one
+	// login under the race detector on a loaded CI runner ("did not come
+	// back in time" instead of "has not restarted").
 	short := quickWait
-	short.limit = time.Second
+	short.limit = 3 * time.Second
 	if code := restartWith(testCtx(t), env, newRelogin(env), restartOpts{wait: true}, short); code != cli.ExitError ||
 		!strings.Contains(errb.String(), "has not restarted") {
 		t.Fatalf("same boot: exit %d: %s", code, errb)
