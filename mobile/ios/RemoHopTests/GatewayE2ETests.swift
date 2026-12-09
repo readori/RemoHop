@@ -1,6 +1,7 @@
 import UIKit
 import WebKit
 import XCTest
+import Remohopcore
 @testable import RemoHop
 
 /// Keeps tokens out of anything that may end up in a log.
@@ -127,6 +128,45 @@ final class GatewayE2ETests: XCTestCase {
         throw Failure(description: message)
     }
 
+    // MARK: Test isolation
+
+    /// Ends every host session, removes the list the gateway restores at
+    /// its next start (open-sessions.json, internal/web/restore.go) and
+    /// forgets the test host and its saved password. Without this, a run
+    /// that saved its pairing ("Remember this computer") makes the next
+    /// start log in again and open that session instead of the connect
+    /// form. Off the main thread: the core may block briefly.
+    private nonisolated static func dropHostState(_ target: String) {
+        RemohopcoreDisconnectAll()
+        if let dir = try? Core.configDirectory() {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent("open-sessions.json"))
+        }
+        if !target.isEmpty {
+            try? Core.forget(target)
+            try? Core.forgetSavedPassword(target)
+        }
+    }
+
+    /// A clean start for a test: no session from an earlier test or run, and
+    /// the page on its connect form. The page shows the form by itself once
+    /// its sessions end; if it does not, it is reloaded (same gateway, so the
+    /// app's own idea of the URL stays right).
+    private func startClean(_ cfg: Settings) async throws {
+        let target = cfg.target
+        await Task.detached { Self.dropHostState(target) }.value
+        if await eventually("document.getElementById('connect') && !document.getElementById('connect').hidden", timeout: 15) { return }
+        _ = try await js("setTimeout(() => location.reload(), 0); return 'ok';")
+        await pause(1.0)
+    }
+
+    /// The same after each test, so that nothing is left for the next one
+    /// or for the next run on this simulator.
+    override func tearDown() async throws {
+        let target = settings().target
+        await Task.detached { Self.dropHostState(target) }.value
+        try await super.tearDown()
+    }
+
     /// How many clearly different colours a snapshot of the web view has:
     /// a page that rendered has text and controls, a blank view has one.
     private func snapshotColours() async throws -> Int {
@@ -171,6 +211,7 @@ final class GatewayE2ETests: XCTestCase {
             await pause(0.25)
         }
         web = try XCTUnwrap(found, "the app never showed its web view (the gateway did not start)")
+        try await startClean(cfg)
         XCTAssertTrue(Core.gatewayRunning, "gateway not running")
         XCTAssertNotNil(web.window, "the web view is not in a window")
 
@@ -215,7 +256,7 @@ final class GatewayE2ETests: XCTestCase {
         // network changes: the gateway re-establishes it by itself and the
         // terminal re-attaches to the same shell.
         Core.dropSessionsForTest()
-        try await require("the terminal re-attached after a dropped connection", "/re-attached/.test(document.getElementById('t-status').textContent)",
+        try await require("the terminal re-attached after a dropped connection", "document.getElementById('t-status').getAttribute('data-i18n') === 't.st.reattached'",
                           timeout: 60, detail: "return document.getElementById('t-status').textContent + ' | ' + document.getElementById('banner').textContent")
         var again = false
         for _ in 0..<3 where !again {
@@ -287,6 +328,7 @@ final class GatewayE2ETests: XCTestCase {
             await pause(0.25)
         }
         web = try XCTUnwrap(found, "the app never showed its web view (the gateway did not start)")
+        try await startClean(cfg)
         try await listenerLoss(cfg)
     }
 
@@ -365,6 +407,7 @@ final class GatewayE2ETests: XCTestCase {
             await pause(0.25)
         }
         web = try XCTUnwrap(found, "the app never showed its web view")
+        try await startClean(cfg)
         // REMOHOP_SHOTS_LANG ("zh" or "en") is the simulator's system language,
         // set by CI before the run; the app follows the system, as it does by
         // default, so the store's zh-Hans page gets Chinese screens.
@@ -471,6 +514,7 @@ final class GatewayE2ETests: XCTestCase {
             await pause(0.25)
         }
         web = try XCTUnwrap(found, "the app never showed its web view")
+        try await startClean(cfg)
         UserDefaults.standard.set(AppLanguage.system.rawValue, forKey: L10n.key)
         try await require("the connect form", "document.getElementById('connect') && !document.getElementById('connect').hidden", timeout: 60)
         try await require("the injected script", "typeof window.remohopMobile === 'object'")
