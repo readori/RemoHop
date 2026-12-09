@@ -148,10 +148,13 @@ type Session struct {
 	// Hard-NAT punching (hard.go): sprayed are the random ports this side
 	// probes (fixed before the session is registered), sparePaths the
 	// paths proven on spares taken over, parent the session a session on
-	// such a spare belongs to.
+	// such a spare belongs to. hardSlot says a host's session holds one of
+	// its Socket's maxHostHard places, given back once by endHard.
 	sprayed    map[netip.AddrPort]bool
 	sparePaths chan sparePath
 	parent     *Session
+	hardSlot   bool
+	hardOnce   sync.Once
 
 	mu      sync.Mutex
 	remotes []netip.AddrPort
@@ -272,6 +275,11 @@ func (s *Socket) PunchWith(cfg PunchConfig) (*Session, error) {
 
 	// Hard-NAT punching (hard.go): this side's part, if any.
 	spray, spareTo := sess.hardPlan(cfg, natType)
+	if (len(spray) > 0 || spareTo.IsValid()) && role == RoleHost {
+		if sess.hardSlot = s.takeHardSlot(); !sess.hardSlot {
+			spray, spareTo = nil, netip.AddrPort{} // punch the ordinary way
+		}
+	}
 	if len(spray) > 0 {
 		sess.sprayed = make(map[netip.AddrPort]bool, len(spray))
 		for _, t := range spray {
@@ -282,10 +290,12 @@ func (s *Socket) PunchWith(cfg PunchConfig) (*Session, error) {
 	s.mu.Lock()
 	if len(s.sessions) >= maxSessions {
 		s.mu.Unlock()
+		sess.endHard()
 		return nil, errors.New("nat: too many connection attempts in progress")
 	}
 	if _, dup := s.sessions[sess.tag]; dup {
 		s.mu.Unlock()
+		sess.endHard()
 		return nil, errors.New("nat: session nonce reused")
 	}
 	s.sessions[sess.tag] = sess
@@ -333,13 +343,16 @@ func (s *Socket) PunchWith(cfg PunchConfig) (*Session, error) {
 	}
 	if spareTo.IsValid() {
 		// After the first round: the main socket's own probes come first.
-		ss := openSpares(sess, spareTo)
-		sess.mu.Lock()
-		sess.spares = ss
-		ended := sess.ended
-		sess.mu.Unlock()
-		if ended {
-			ss.close()
+		if ss := openSpares(sess, spareTo); ss == nil {
+			sess.endHard() // none to be had: an ordinary punch
+		} else {
+			sess.mu.Lock()
+			sess.spares = ss
+			ended := sess.ended
+			sess.mu.Unlock()
+			if ended {
+				ss.close()
+			}
 		}
 	}
 	if len(spray) > 0 {

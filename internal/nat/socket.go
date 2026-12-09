@@ -66,6 +66,7 @@ type Socket struct {
 
 	mu         sync.Mutex
 	sessions   map[[8]byte]*Session
+	hard       int // host sessions taking part in hard-NAT punching
 	reflects   map[[12]byte]reflectWait
 	relayWaits map[netip.AddrPort]relayWait
 	natType    Type

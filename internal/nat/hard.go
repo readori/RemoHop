@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -93,9 +94,10 @@ import (
 // older server passes it on like any candidate on the observed address. A
 // client adds it only when it asks for a new session, not for the path
 // keeper or a relay upgrade; a host only when the client's request had
-// it. A side adds it only when it can do its part: a cone (it sprays), or
-// a symmetric NAT without a prediction that has spares (a host also needs
-// ServeSpare). Neither the server nor an older peer needs to change.
+// it, and its punch for it takes part (Session.Hard, see Bounds). A side
+// adds it only when it can do its part: a cone (it sprays), or a
+// symmetric NAT without a prediction that can open spares (a host also
+// needs ServeSpare). Neither the server nor an older peer needs to change.
 //
 // # Bounds
 //
@@ -113,6 +115,38 @@ import (
 // then receive at most maxSpray probes (74 KB over two seconds) and the
 // spares' maxSpares × 3 normal probes (28 KB) per introduction, the third
 // from spares that cannot set a TTL per packet.
+//
+// The spares are also bounded across punches, as each is a file
+// descriptor, and a host takes introductions from anyone who knows its ID:
+// with maxSessions punches on a Socket it could otherwise be made to hold
+// maxSessions × maxSpares sockets at once, and even one punch's spares
+// would take every descriptor a process gets by default on macOS (256).
+//
+//   - The whole process keeps at most liveSpareLimit spares open at once,
+//     over all punches on all Sockets: maxLiveSpares, or a quarter of the
+//     soft limit on open files where that is lower (read once; Go raises
+//     the soft limit to the hard one at start where it can). A punch
+//     takes what is left of it, as little as none, and gives it back as
+//     its spares close. A spare taken over gives its place back at once:
+//     from then on it is the socket of a session, there are at most
+//     maxLearned of them per punch, and it lives as long as the session,
+//     which may be hours, and should not shrink every later punch's odds
+//     meanwhile. Counting it until it closes would mean wrapping the
+//     socket, and losing the batched receive path quic-go takes on it.
+//   - A host takes part, spraying or with spares, in at most maxHostHard
+//     introductions at a time on one Socket. Others are punched the
+//     ordinary way, and so usually reach the relay; the host's answer to
+//     them has no HardHint, so the client neither sprays nor opens spares
+//     for them.
+//
+// Fewer spares only lower the odds: with 64 (a quarter of macOS's 256),
+// maxSpray probes miss them all about once in eight punches. A host knows
+// how many it got before it answers, and adds no HardHint if none. A
+// client has to say whether it takes part before the punch; it does not
+// if the budget is used up when it asks, but it may still be by the time
+// the punch starts, and then the host sprays to ports nobody opened. That
+// costs no more than the bounds above, and the punch goes on the
+// ordinary way.
 
 const (
 	// maxSpares bounds the spare sockets, and so the mappings, the
@@ -141,7 +175,106 @@ const (
 
 	// maxSpareErrors ends a spare whose reads keep failing.
 	maxSpareErrors = 16
+
+	// maxLiveSpares bounds the spares open at once in the process, over
+	// all punches (see Bounds): two punches' worth.
+	maxLiveSpares = 2 * maxSpares
+
+	// maxHostHard bounds the introductions a host takes part in hard-NAT
+	// punching for at once, on one Socket.
+	maxHostHard = 2
 )
+
+// spareBudget counts the spares open in the process against its limit.
+var spareBudget struct {
+	mu    sync.Mutex
+	live  int
+	limit int
+	set   bool // limit has been read (or set by a test)
+}
+
+// liveSpareLimitLocked returns the process's limit on open spares, reading
+// it the first time.
+func liveSpareLimitLocked() int {
+	if !spareBudget.set {
+		spareBudget.limit, spareBudget.set = maxLiveSpares, true
+		if soft := openFileLimit(); soft > 0 && soft/4 < maxLiveSpares {
+			spareBudget.limit = soft / 4
+		}
+	}
+	return spareBudget.limit
+}
+
+// reserveSpares takes up to n places for spares from the budget, and
+// returns how many it got.
+func reserveSpares(n int) int {
+	spareBudget.mu.Lock()
+	defer spareBudget.mu.Unlock()
+	n = max(0, min(n, liveSpareLimitLocked()-spareBudget.live))
+	spareBudget.live += n
+	return n
+}
+
+// releaseSpares gives n places back.
+func releaseSpares(n int) {
+	spareBudget.mu.Lock()
+	spareBudget.live -= n
+	spareBudget.mu.Unlock()
+}
+
+// sparesLeft is how many spares a punch could open now.
+func sparesLeft() int {
+	spareBudget.mu.Lock()
+	defer spareBudget.mu.Unlock()
+	return max(0, liveSpareLimitLocked()-spareBudget.live)
+}
+
+// SetSpareLimitForTest sets the process's limit on open spares to n, until
+// restore.
+func SetSpareLimitForTest(n int) (restore func()) {
+	spareBudget.mu.Lock()
+	defer spareBudget.mu.Unlock()
+	old, oldSet := spareBudget.limit, spareBudget.set
+	spareBudget.limit, spareBudget.set = n, true
+	return func() {
+		spareBudget.mu.Lock()
+		spareBudget.limit, spareBudget.set = old, oldSet
+		spareBudget.mu.Unlock()
+	}
+}
+
+// takeHardSlot takes one of the Socket's maxHostHard places for a host's
+// session, if one is free.
+func (s *Socket) takeHardSlot() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hard >= maxHostHard {
+		return false
+	}
+	s.hard++
+	return true
+}
+
+// endHard gives back the session's place among its Socket's hard-NAT
+// punches, if it has one, once its spray or its spares are done.
+func (p *Session) endHard() {
+	p.hardOnce.Do(func() {
+		if p.hardSlot {
+			p.sock.mu.Lock()
+			p.sock.hard--
+			p.sock.mu.Unlock()
+		}
+	})
+}
+
+// Hard reports whether the session takes part in hard-NAT punching: it
+// sprays, or it has opened spares. A host answers an introduction with a
+// HardHint only if so.
+func (p *Session) Hard() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.sprayed) > 0 || p.spares != nil
+}
 
 // spareRounds are the rounds of probes each spare sends the peer's
 // observed address: when (from the moment it was opened), and with which
@@ -169,6 +302,10 @@ var spareRounds = [...]struct {
 // takes ListenSpare and, for a host, ServeSpare. The candidate is the
 // address the rendezvous server observes the socket at, as ProbeNAT saw it;
 // signal puts it right before a prediction's hint (see ReadHardHint).
+//
+// A symmetric client also needs room for spares in the process's budget
+// when it asks (see Bounds); a host decides with the punch, which it
+// starts before it answers, and passes the hint on only if Session.Hard.
 func (s *Socket) HardHint(natType Type, role Role) (netip.AddrPort, bool) {
 	s.mu.Lock()
 	observed, pred := s.observed, s.pred
@@ -178,7 +315,8 @@ func (s *Socket) HardHint(natType Type, role Role) (netip.AddrPort, bool) {
 	}
 	switch {
 	case natType == TypeCone:
-	case natType == TypeSymmetric && !pred.Valid() && s.ListenSpare != nil && (role == RoleClient || s.ServeSpare != nil):
+	case natType == TypeSymmetric && !pred.Valid() && s.ListenSpare != nil && role == RoleClient && sparesLeft() > 0:
+	case natType == TypeSymmetric && !pred.Valid() && s.ListenSpare != nil && role == RoleHost && s.ServeSpare != nil:
 	default:
 		return netip.AddrPort{}, false
 	}
@@ -271,6 +409,7 @@ func sprayTargets(ip netip.Addr, n int, skip map[netip.AddrPort]bool, r *rand.Ra
 // spray probes targets, sprayBatch every sprayTick after lead, until the
 // peer is heard from or the session ends.
 func (p *Session) spray(targets []netip.AddrPort, lead time.Duration) {
+	defer p.endHard()
 	if lead > 0 && !p.sprayWait(lead) {
 		return
 	}
@@ -318,14 +457,17 @@ type spare struct {
 	ttl func(p []byte, to netip.AddrPort, ttl int) error
 }
 
-// openSpares opens up to maxSpares spares and sends their first round; the
-// later ones follow in the background.
+// openSpares opens up to maxSpares spares, as many as the process's budget
+// has room for, and sends their first round; the later ones follow in the
+// background. It returns nil if it could open none.
 func openSpares(sess *Session, target netip.AddrPort) *spares {
+	n := reserveSpares(maxSpares)
 	ss := &spares{sess: sess, target: target, opened: time.Now(), done: make(chan struct{})}
-	for range maxSpares {
+	for i := range n {
 		pc, err := sess.sock.ListenSpare()
 		if err != nil {
-			break // out of sockets: do with the ones there are
+			releaseSpares(n - i) // out of sockets: do with the ones there are
+			break
 		}
 		sp := &spare{pc: pc, ttl: ttlWriter(pc)}
 		ss.mu.Lock()
@@ -333,6 +475,9 @@ func openSpares(sess *Session, target netip.AddrPort) *spares {
 		ss.mu.Unlock()
 		ss.probe(sp, 0)
 		go ss.read(sp)
+	}
+	if ss.count() == 0 {
+		return nil
 	}
 	go ss.run()
 	return ss
@@ -432,13 +577,15 @@ func (ss *spares) takeOver(sp *spare, pkt []byte, src netip.AddrPort) {
 		return // the peer has all it adopts; this one is closed with the rest
 	}
 	ss.mu.Lock()
-	for i, o := range ss.open {
-		if o == sp {
-			ss.open = append(ss.open[:i], ss.open[i+1:]...)
-			break
-		}
+	i := slices.Index(ss.open, sp)
+	if i >= 0 {
+		ss.open = slices.Delete(ss.open, i, i+1)
 	}
 	ss.mu.Unlock()
+	if i < 0 {
+		return // closed with the rest meanwhile
+	}
+	releaseSpares(1) // a session's socket from now on (see Bounds)
 
 	p := ss.sess
 	life := time.Until(p.deadline)
@@ -490,6 +637,8 @@ func (ss *spares) close() {
 		for _, sp := range open {
 			sp.pc.Close()
 		}
+		releaseSpares(len(open))
+		ss.sess.endHard()
 	})
 }
 

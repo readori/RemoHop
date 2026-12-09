@@ -1049,6 +1049,7 @@ func (h *Host) onOffer(o signal.Offer, bridged bool) signal.Answer {
 	// The session expires on its own; the client's QUIC connection, if
 	// the punch works, simply shows up at the listener.
 	punch := !bridged && !o.Peer.Bridged
+	hard := false // we take part in hard-NAT punching for this one
 	if punch {
 		if _, ok := h.sock.Prediction(); ok && (o.Peer.NAT == nat.TypeCone || o.Peer.NAT == nat.TypeNone) {
 			// The client will probe the ports our symmetric NAT is
@@ -1059,12 +1060,16 @@ func (h *Host) onOffer(o signal.Offer, bridged bool) signal.Answer {
 			h.sock.RefreshPrediction(ctx)
 			cancel()
 		}
-		if _, err := h.sock.PunchWith(nat.PunchConfig{Nonce: o.Nonce, Role: nat.RoleHost, Remote: o.Peer.Candidates(),
+		sess, err := h.sock.PunchWith(nat.PunchConfig{Nonce: o.Nonce, Role: nat.RoleHost, Remote: o.Peer.Candidates(),
 			Lifetime: nat.DefaultPunchTime + 5*time.Second, Predicted: o.Peer.Prediction,
-			PeerNAT: o.Peer.NAT, PeerHard: o.Peer.HardNAT, Observed: o.Peer.Reflexive}); err != nil {
+			PeerNAT: o.Peer.NAT, PeerHard: o.Peer.HardNAT, Observed: o.Peer.Reflexive})
+		if err != nil {
 			h.log.Warn("declined a connection request", "from", o.Peer.Reflexive, "err", err)
 			return signal.Answer{Decline: "host is busy"}
 		}
+		// Not if the punch could not take part after all: too many
+		// at once, or no spares to be had (see internal/nat, hard.go).
+		hard = sess.Hard()
 	}
 	h.mu.Lock()
 	natType := h.natType
@@ -1075,12 +1080,12 @@ func (h *Host) onOffer(o signal.Offer, bridged bool) signal.Answer {
 	}
 	h.offers[string(o.Nonce)] = introduction{at: time.Now(), client: o.Peer.Reflexive.Addr()}
 	h.mu.Unlock()
-	h.log.Debug("connection request", "from", o.Peer.Reflexive, "client_nat", o.Peer.NAT, "client_hard_nat", o.Peer.HardNAT,
+	h.log.Debug("connection request", "from", o.Peer.Reflexive, "client_nat", o.Peer.NAT, "client_hard_nat", o.Peer.HardNAT, "hard_nat", hard,
 		"client_bridged", o.Peer.Bridged, "bridged", bridged)
 	if !punch {
 		return signal.Answer{NAT: natType}
 	}
-	return signal.Answer{Local: h.sock.Candidates(), NAT: natType, HardNAT: o.Peer.HardNAT}
+	return signal.Answer{Local: h.sock.Candidates(), NAT: natType, HardNAT: hard}
 }
 
 // spareIdle is how long a spare socket that hard-NAT punching found the

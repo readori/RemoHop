@@ -645,7 +645,8 @@ type Answer struct {
 	Local   []netip.AddrPort // the host's interface candidates right now
 	NAT     nat.Type
 	// HardNAT offers to take part in hard-NAT punching (see internal/nat,
-	// hard.go) if this side can; only for an offer whose client did.
+	// hard.go) if this side can; only for an offer whose client did, and
+	// only if the punch for it takes part (nat.Session.Hard).
 	HardNAT bool
 }
 

@@ -98,6 +98,10 @@ func serveSpares(t *testing.T, host *peer) {
 // on that spare's socket.
 func TestPunchHardNAT(t *testing.T) {
 	t.Cleanup(nat.SetSpraySeedForTest(42))
+	// Room for every case's spares at once: they run side by side here,
+	// where each would be a process of its own.
+	t.Cleanup(nat.SetSpareLimitForTest(8 * nat.MaxSpares))
+	t.Cleanup(func() { checkBudgetWhole(t) })
 	random := func(b *vnet.NAT) { b.SetRandomPorts(true) }
 	cases := []struct {
 		name         string
@@ -352,6 +356,187 @@ func TestHardNATSparesExpire(t *testing.T) {
 	if n := nat.SpareCount(sess); n != 0 || ph.OpenSockets() != 1 {
 		t.Fatalf("%d spares and %d sockets still open", n, ph.OpenSockets())
 	}
+}
+
+// The spares of all punches share one budget: two punches at once open no
+// more than it allows between them, and once they are over it is whole
+// again for the next.
+func TestSpareBudgetShared(t *testing.T) {
+	const limit = nat.MaxSpares + nat.MaxSpares/4
+	t.Cleanup(nat.SetSpareLimitForTest(limit))
+	observed := netip.MustParseAddrPort("203.0.113.20:40000")
+	w := newWorld(t)
+	random := func(b *vnet.NAT) { b.SetRandomPorts(true) }
+	punch := func(p *peer) (*nat.Session, error) {
+		return p.sock.PunchWith(nat.PunchConfig{Nonce: newNonce(), Role: nat.RoleClient, Remote: []netip.AddrPort{observed},
+			Lifetime: 4 * time.Second, PeerNAT: nat.TypeCone, PeerHard: true, Observed: observed})
+	}
+	var hosts []*vnet.Host
+	sessions := make([]*nat.Session, 2)
+	var wg sync.WaitGroup
+	for i, ip := range []string{"192.0.2.50", "192.0.2.51"} {
+		p, h := w.hardPeer(ip, "192.168.1.10", vnet.Symmetric, random)
+		hosts = append(hosts, h)
+		wg.Go(func() {
+			sess, err := punch(p)
+			if err != nil {
+				t.Errorf("punch %d: %v", i, err)
+				return
+			}
+			sessions[i] = sess
+		})
+	}
+	wg.Wait()
+	if t.Failed() {
+		t.FailNow()
+	}
+	a, b := nat.SpareCount(sessions[0]), nat.SpareCount(sessions[1])
+	if a+b != limit || nat.LiveSpares() != limit || min(a, b) == 0 {
+		t.Errorf("spares: %d and %d, %d in the budget; want %d between them", a, b, nat.LiveSpares(), limit)
+	}
+	for i, h := range hosts {
+		if n := h.OpenSockets() - 1; n != nat.SpareCount(sessions[i]) {
+			t.Errorf("punch %d: %d sockets open for %d spares", i, n, nat.SpareCount(sessions[i]))
+		}
+	}
+	// Meanwhile a symmetric client does not offer to take part: there is
+	// no room for its spares.
+	p, _ := w.hardPeer("192.0.2.52", "192.168.1.10", vnet.Symmetric, random)
+	if hardHint(p, nat.RoleClient) {
+		t.Error("a client offers hard-NAT punching with the budget used up")
+	}
+	for _, sess := range sessions {
+		sess.Close()
+	}
+	checkBudgetWhole(t)
+	if !hardHint(p, nat.RoleClient) {
+		t.Error("the budget is back, but the client does not offer hard-NAT punching")
+	}
+	sess, err := punch(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := nat.SpareCount(sess); n != nat.MaxSpares {
+		t.Errorf("%d spares after the others ended, want %d", n, nat.MaxSpares)
+	}
+	sess.Close()
+	checkBudgetWhole(t)
+}
+
+// A host takes part in at most MaxHostHard hard-NAT punches at a time,
+// spraying or with spares. Further introductions are punched the ordinary
+// way, and hostd answers them without a HardHint (Session.Hard); a place
+// comes free when a punch ends.
+func TestHostHardNATLimit(t *testing.T) {
+	t.Cleanup(nat.SetSpareLimitForTest(4 * nat.MaxSpares)) // the budget is not what stops them
+	observed := netip.MustParseAddrPort("203.0.113.10:40000")
+	for _, tc := range []struct {
+		name    string
+		kind    vnet.NATKind
+		peerNAT nat.Type
+	}{
+		{"spares", vnet.Symmetric, nat.TypeCone},
+		{"spray", vnet.PortRestrictedCone, nat.TypeSymmetric},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			host, hh := w.hardPeer("203.0.113.20", "10.0.0.20", tc.kind, func(b *vnet.NAT) { b.SetRandomPorts(true) })
+			host.sock.ServeSpare = func(net.PacketConn) (*nat.Socket, error) { return nil, errors.New("not in this test") }
+			punch := func() *nat.Session {
+				sess, err := host.sock.PunchWith(nat.PunchConfig{Nonce: newNonce(), Role: nat.RoleHost, Remote: []netip.AddrPort{observed},
+					Lifetime: 10 * time.Second, PeerNAT: tc.peerNAT, PeerHard: true, Observed: observed})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(sess.Close)
+				return sess
+			}
+			var taking []*nat.Session
+			for range nat.MaxHostHard {
+				taking = append(taking, punch())
+			}
+			for i, sess := range taking {
+				if !sess.Hard() {
+					t.Fatalf("punch %d does not take part", i)
+				}
+			}
+			extra := punch()
+			if extra.Hard() || nat.SpareCount(extra) != 0 {
+				t.Errorf("a punch beyond the limit takes part, with %d spares", nat.SpareCount(extra))
+			}
+			if tc.kind == vnet.Symmetric {
+				if n, want := hh.OpenSockets(), 1+nat.MaxHostHard*nat.MaxSpares; n != want {
+					t.Errorf("%d sockets open, want %d", n, want)
+				}
+			}
+			taking[0].Close()
+			if again := punch(); !again.Hard() {
+				t.Error("no place came free when a punch ended")
+			}
+		})
+	}
+	checkBudgetWhole(t)
+}
+
+// With no room for spares at all, a random symmetric client does not offer
+// to take part, the punch fails the ordinary way in its usual time, and no
+// spare is opened. So too when the client offered anyway, as it may when
+// the room it saw went to another punch before its own began: the host
+// sprays ports nobody opened, and that is all.
+func TestHardNATNoSpares(t *testing.T) {
+	t.Cleanup(nat.SetSpareLimitForTest(0))
+	t.Cleanup(nat.SetSpraySeedForTest(42))
+	for _, offered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("offered %v", offered), func(t *testing.T) {
+			w := newWorld(t)
+			client, ch := w.hardPeer("203.0.113.10", "192.168.1.10", vnet.Symmetric, func(b *vnet.NAT) { b.SetRandomPorts(true) })
+			client.hintAnyway = offered
+			host, hh := w.hardPeer("203.0.113.20", "10.0.0.20", vnet.PortRestrictedCone, nil)
+			serve(t, host)
+			serveSpares(t, host)
+			if hardHint(client, nat.RoleClient) {
+				t.Error("a client offers hard-NAT punching without room for spares")
+			}
+			most := 0
+			done := make(chan struct{})
+			watched := make(chan struct{})
+			go func() {
+				defer close(watched)
+				for {
+					select {
+					case <-done:
+						return
+					case <-time.After(20 * time.Millisecond):
+					}
+					most = max(most, ch.OpenSockets())
+				}
+			}()
+			start := time.Now()
+			_, err := connectPunched(t, client, host, 1200*time.Millisecond, 0)
+			close(done)
+			<-watched
+			if !errors.Is(err, nat.ErrNoPath) {
+				t.Fatalf("err = %v, want ErrNoPath", err)
+			}
+			if took := time.Since(start); took > 2200*time.Millisecond {
+				t.Errorf("failure took %s", took)
+			}
+			if most > 1 || nat.LiveSpares() != 0 {
+				t.Errorf("%d client sockets open at once, %d spares: none should open", most, nat.LiveSpares())
+			}
+			if n := hh.OpenSockets(); n != 1 {
+				t.Errorf("%d host sockets open", n)
+			}
+		})
+	}
+}
+
+// checkBudgetWhole fails t unless every spare's place in the budget is
+// back.
+func checkBudgetWhole(t *testing.T) {
+	t.Helper()
+	waitFor(t, func() bool { return nat.LiveSpares() == 0 },
+		func() string { return fmt.Sprintf("%d spares still counted", nat.LiveSpares()) })
 }
 
 func TestReadHardHint(t *testing.T) {

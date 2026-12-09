@@ -18,6 +18,7 @@ import (
 // which the direct path beats.
 func TestEndToEndHardNAT(t *testing.T) {
 	t.Cleanup(nat.SetSpraySeedForTest(42))
+	t.Cleanup(nat.SetSpareLimitForTest(512)) // both cases at once, whatever the file limit
 	random := func(b *vnet.NAT) { b.SetRandomPorts(true); b.SeedPorts(7) }
 	for _, tc := range []struct {
 		name               string
@@ -133,4 +134,39 @@ func TestHardNATNotBetweenTwoSymmetric(t *testing.T) {
 	if most > 2 {
 		t.Errorf("%d sockets open at once: spares were opened", most)
 	}
+}
+
+// With no room for spares in the process (see internal/nat, hard.go), a
+// random symmetric client does not offer hard-NAT punching, and reaches a
+// port-restricted host through the relay as it did before there was any.
+func TestHardNATNoSparesRelays(t *testing.T) {
+	t.Cleanup(nat.SetSpareLimitForTest(0))
+	w := relayWorld(t, &signal.RelayConfig{})
+	hb := w.net.NAT("203.0.113.20", vnet.PortRestrictedCone)
+	hh := hb.Host("10.0.0.20")
+	host := startHost(t, hostd.Config{
+		Signal:      vnetSignal,
+		PacketConn:  hh.MustListen(0),
+		Locals:      func() []netip.Addr { return []netip.Addr{hh.Addr()} },
+		ListenSpare: listenOn(hh),
+	})
+	cb := w.net.NAT("203.0.113.10", vnet.Symmetric)
+	cb.SetRandomPorts(true)
+	ch := cb.Host("192.168.1.10")
+	opts := w.options(ch, host.Password())
+	opts.PacketConn.Close() // sockets come from Listen instead
+	opts.PacketConn, opts.Listen, opts.PunchTime = nil, listenOn(ch), 0
+	start := time.Now()
+	conn, err := Dial(testCtx(t), host.ID(), opts)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+	if InfoOf(conn).Path != PathRelayed {
+		t.Fatalf("path %s, want relayed", InfoOf(conn).Path)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("relayed connect took %s", took)
+	}
+	echo(t, conn)
 }
