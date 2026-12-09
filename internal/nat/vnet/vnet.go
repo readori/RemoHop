@@ -16,7 +16,8 @@
 //   - Symmetric: a fresh public port per destination address:port, inbound
 //     allowed only from that destination. Ports are handed out in sequence
 //     (SetPortStep sets the stride, Burn simulates other traffic on the
-//     LAN taking some), or at random with SetRandomPorts.
+//     LAN taking some), or at random with SetRandomPorts (reproducibly
+//     after SeedPorts).
 //   - ConntrackCone: a port-restricted cone that, like a Linux router whose
 //     input chain accepts unsolicited packets, remembers a packet it had no
 //     mapping for. When the inside socket later sends to that packet's
@@ -207,8 +208,9 @@ type NAT struct {
 	byPort   map[uint16]*mapping
 	stray    map[strayKey]bool // ConntrackCone: unsolicited packets seen
 	nextPort uint16
-	step     int  // stride between ports handed out in sequence
-	random   bool // hand out ports at random instead
+	step     int        // stride between ports handed out in sequence
+	random   bool       // hand out ports at random instead
+	rng      *rand.Rand // the source of random ports, if seeded (SeedPorts)
 	forwards map[uint16]*forward
 	distance int // routers between the LAN's machines and the NAT
 }
@@ -316,6 +318,15 @@ func (b *NAT) SetRandomPorts(on bool) {
 	b.mu.Unlock()
 }
 
+// SeedPorts makes the random ports of SetRandomPorts reproducible: they are
+// drawn from a source seeded with seed instead of the global one, so a test
+// sees the same ports every run (given the same order of new mappings).
+func (b *NAT) SeedPorts(seed uint64) {
+	b.mu.Lock()
+	b.rng = rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
+	b.mu.Unlock()
+}
+
 // Burn makes the allocator hand out n public ports without mapping
 // anything, as other traffic from the LAN would have taken them.
 func (b *NAT) Burn(n int) {
@@ -344,7 +355,9 @@ func (b *NAT) Expire(dst netip.AddrPort) {
 func (b *NAT) allocLocked() uint16 {
 	for {
 		var p uint16
-		if b.random {
+		if b.random && b.rng != nil {
+			p = uint16(1024 + b.rng.IntN(65536-1024))
+		} else if b.random {
 			p = uint16(1024 + rand.IntN(65536-1024))
 		} else {
 			p = b.nextPort
@@ -489,6 +502,13 @@ func (h *Host) Listen(port int) (*Conn, error) {
 	}
 	h.conns[p] = c
 	return c, nil
+}
+
+// OpenSockets is the number of the host's sockets that are open.
+func (h *Host) OpenSockets() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.conns)
 }
 
 // MustListen is Listen for test setup code.

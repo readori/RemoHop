@@ -85,6 +85,13 @@
 //	which the receiving peer reads back (nat.ReadHint). To the server they
 //	are candidates like any other; it needs to know nothing about them.
 //
+//	A peer whose nat is "cone" or "symmetric" may say that it takes part
+//	in hard-NAT punching (internal/nat, hard.go) by repeating its observed
+//	address after its candidates, before any prediction (nat.HardHint;
+//	read back with nat.ReadHardHint). A client does so only for a new
+//	session, a host only when the client did. To the server, and to a peer
+//	that predates it, it is a duplicate candidate.
+//
 // ws is the URL of the server's websocket bridge, if its operator announces
 // one (`remohop signal --ws-url`): a peer that has none configured
 // remembers it for the day UDP to the server is blocked (bridge.go).

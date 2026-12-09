@@ -115,10 +115,12 @@ type primeRung struct {
 
 // Session is one punch in progress towards one peer.
 type Session struct {
-	sock *Socket
-	role Role
-	key  []byte
-	tag  [8]byte
+	sock     *Socket
+	role     Role
+	nonce    []byte
+	key      []byte
+	tag      [8]byte
+	deadline time.Time
 
 	paths chan netip.AddrPort
 	// proven is closed when the first path has been found, heard when the
@@ -143,11 +145,29 @@ type Session struct {
 	hit       chan struct{}
 	hitOnce   sync.Once
 
+	// Hard-NAT punching (hard.go): sprayed are the random ports this side
+	// probes (fixed before the session is registered), sparePaths the
+	// paths proven on spares taken over, parent the session a session on
+	// such a spare belongs to. hardSlot says a host's session holds one of
+	// its Socket's maxHostHard places, given back once by endHard.
+	sprayed    map[netip.AddrPort]bool
+	sparePaths chan sparePath
+	parent     *Session
+	hardSlot   bool
+	hardOnce   sync.Once
+
 	mu      sync.Mutex
 	remotes []netip.AddrPort
 	known   map[netip.AddrPort]bool
 	working map[netip.AddrPort]bool
 	learned int
+	// spares are the spare sockets this side opened, if any; subs the
+	// punch sessions on those taken over, spareSocks (a client's) those
+	// sockets until Connect hands one out; ended is set once closed.
+	spares     *spares
+	subs       []*Session
+	spareSocks []*Socket
+	ended      bool
 }
 
 var sha256New = sha256.New
@@ -179,6 +199,19 @@ type PunchConfig struct {
 	// predicted ports on that address. It is ignored for an address that
 	// is not among Remote or not globally routable.
 	Predicted Prediction
+	// PeerNAT is the NAT type the peer reported, PeerHard that it takes
+	// part in hard-NAT punching (its candidates had a HardHint), and
+	// Observed its address as the rendezvous server observed it. With
+	// them, a punch between a symmetric NAT whose ports cannot be
+	// predicted and a cone sprays random ports on Observed's IP from the
+	// cone, or opens spare sockets towards Observed from the symmetric
+	// side (see hard.go). Observed must be among Remote.
+	PeerNAT  Type
+	PeerHard bool
+	Observed netip.AddrPort
+
+	// parent is the session whose spare this session's socket is.
+	parent *Session
 }
 
 // PunchWith is Punch with the whole configuration.
@@ -188,17 +221,21 @@ func (s *Socket) PunchWith(cfg PunchConfig) (*Session, error) {
 		return nil, errors.New("nat: bad session nonce")
 	}
 	sess := &Session{
-		sock:    s,
-		role:    role,
-		key:     derive(nonce, "remohop punch key"),
-		tag:     [8]byte(derive(nonce, "remohop punch tag")),
-		paths:   make(chan netip.AddrPort, 16),
-		proven:  make(chan struct{}),
-		heard:   make(chan struct{}),
-		closed:  make(chan struct{}),
-		hit:     make(chan struct{}),
-		known:   map[netip.AddrPort]bool{},
-		working: map[netip.AddrPort]bool{},
+		sock:       s,
+		role:       role,
+		nonce:      append([]byte(nil), nonce...),
+		key:        derive(nonce, "remohop punch key"),
+		tag:        [8]byte(derive(nonce, "remohop punch tag")),
+		deadline:   time.Now().Add(lifetime),
+		paths:      make(chan netip.AddrPort, 16),
+		proven:     make(chan struct{}),
+		heard:      make(chan struct{}),
+		closed:     make(chan struct{}),
+		hit:        make(chan struct{}),
+		sparePaths: make(chan sparePath, 4),
+		parent:     cfg.parent,
+		known:      map[netip.AddrPort]bool{},
+		working:    map[netip.AddrPort]bool{},
 	}
 	routable := 0
 	for _, r := range remote {
@@ -236,13 +273,29 @@ func (s *Socket) PunchWith(cfg PunchConfig) (*Session, error) {
 		}
 	}
 
+	// Hard-NAT punching (hard.go): this side's part, if any.
+	spray, spareTo := sess.hardPlan(cfg, natType)
+	if (len(spray) > 0 || spareTo.IsValid()) && role == RoleHost {
+		if sess.hardSlot = s.takeHardSlot(); !sess.hardSlot {
+			spray, spareTo = nil, netip.AddrPort{} // punch the ordinary way
+		}
+	}
+	if len(spray) > 0 {
+		sess.sprayed = make(map[netip.AddrPort]bool, len(spray))
+		for _, t := range spray {
+			sess.sprayed[t] = true
+		}
+	}
+
 	s.mu.Lock()
 	if len(s.sessions) >= maxSessions {
 		s.mu.Unlock()
+		sess.endHard()
 		return nil, errors.New("nat: too many connection attempts in progress")
 	}
 	if _, dup := s.sessions[sess.tag]; dup {
 		s.mu.Unlock()
+		sess.endHard()
 		return nil, errors.New("nat: session nonce reused")
 	}
 	s.sessions[sess.tag] = sess
@@ -287,6 +340,27 @@ func (s *Socket) PunchWith(cfg PunchConfig) (*Session, error) {
 			lead = predictLead
 		}
 		go sess.sweep(sweep, passes, lead)
+	}
+	if spareTo.IsValid() {
+		// After the first round: the main socket's own probes come first.
+		if ss := openSpares(sess, spareTo); ss == nil {
+			sess.endHard() // none to be had: an ordinary punch
+		} else {
+			sess.mu.Lock()
+			sess.spares = ss
+			ended := sess.ended
+			sess.mu.Unlock()
+			if ended {
+				ss.close()
+			}
+		}
+	}
+	if len(spray) > 0 {
+		lead := time.Duration(0)
+		if role == RoleHost {
+			lead = sprayLead
+		}
+		go sess.spray(spray, lead)
 	}
 	return sess, nil
 }
@@ -377,6 +451,7 @@ func (p *Session) Close() {
 		p.sock.mu.Lock()
 		delete(p.sock.sessions, p.tag)
 		p.sock.mu.Unlock()
+		p.closeSpares()
 	})
 }
 
@@ -517,6 +592,14 @@ func (p *Session) handle(pkt []byte, src netip.AddrPort) {
 		case p.paths <- src:
 		default:
 		}
+		if up := p.parent; up != nil {
+			// A path on a spare taken over is the punch's path.
+			up.provenOnce.Do(func() { close(up.proven) })
+			select {
+			case up.sparePaths <- sparePath{src, p.sock}:
+			default:
+			}
+		}
 	}
 }
 
@@ -539,6 +622,11 @@ type ConnectConfig struct {
 	PreferWait time.Duration
 	// Predicted is the host's port prediction; see PunchConfig.
 	Predicted Prediction
+	// PeerNAT, PeerHard and Observed describe the host for hard-NAT
+	// punching; see PunchConfig.
+	PeerNAT  Type
+	PeerHard bool
+	Observed netip.AddrPort
 	// Logger, if set, gets the timing of each step at debug level: when
 	// each path answered, when each handshake started and how it ended.
 	Logger *slog.Logger
@@ -578,6 +666,16 @@ type Punched struct {
 	// Predicted reports that Remote is one of the host's predicted ports
 	// this side probed (ConnectConfig.Predicted), adopted when it answered.
 	Predicted bool
+	// Hard reports that the path was found by hard-NAT punching (hard.go):
+	// Remote is one of the ports this side sprayed, or the connection runs
+	// on a spare socket.
+	Hard bool
+	// Socket, if not nil, is the spare socket the connection runs on
+	// instead of the one Connect was called on (see "Which socket the
+	// session runs on" in hard.go). The caller owns it: the session's
+	// further traffic belongs on it, and it is to be closed after the
+	// connection.
+	Socket *Socket
 }
 
 // Connect punches towards the host and establishes QUIC over the first
@@ -593,15 +691,22 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 	// Keep answering and probing a little past the deadline so a handshake
 	// started at the last moment still finds its hole open.
 	sess, err := s.PunchWith(PunchConfig{Nonce: cfg.Nonce, Role: RoleClient, Remote: cfg.Remote,
-		Lifetime: punchTime + 5*time.Second, Predicted: cfg.Predicted})
+		Lifetime: punchTime + 5*time.Second, Predicted: cfg.Predicted,
+		PeerNAT: cfg.PeerNAT, PeerHard: cfg.PeerHard, Observed: cfg.Observed})
 	if err != nil {
 		return nil, Punched{}, err
 	}
 	defer sess.Close()
 
+	// A path is a host address and the socket it was proven from: this
+	// one, or a spare taken over by hard-NAT punching.
+	type path struct {
+		addr netip.AddrPort
+		sock *Socket
+	}
 	type result struct {
 		q    *quic.Conn
-		addr netip.AddrPort
+		at   path
 		err  error
 		pref bool
 	}
@@ -619,9 +724,9 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 	var lastErr error
 	// pending counts the unfinished handshakes per path; hedge receives a
 	// path whose hedge delay has passed.
-	pending := map[netip.AddrPort]int{}
+	pending := map[path]int{}
 	type hedgeReq struct {
-		addr netip.AddrPort
+		at   path
 		pref bool
 	}
 	hedge := make(chan hedgeReq, maxDials*len(hedgeAfter))
@@ -634,15 +739,15 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 
 	// Preference (see ConnectConfig.Prefer): held are proven paths waiting
 	// for a preferred one, holdC fires when they have waited long enough.
-	var held []netip.AddrPort
+	var held []path
 	var holdC, prefStaleC <-chan time.Time
 	holdOver := cfg.Prefer == nil
 	prefActive := 0
 	prefStale := false // the preferred handshakes have had their time
 	prefDone := func() bool { return prefActive == 0 || prefStale }
-	dialOne := func(addr netip.AddrPort, pref bool) {
+	dialOne := func(at path, pref bool) {
 		active++
-		pending[addr]++
+		pending[at]++
 		if pref {
 			prefActive++
 			if prefStaleC == nil && !prefStale {
@@ -652,21 +757,21 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 			}
 		}
 		go func() {
-			q, err := s.tr.Dial(dctx, net.UDPAddrFromAddrPort(addr), cfg.TLS, cfg.QUIC)
-			results <- result{q, addr, err, pref}
+			q, err := at.sock.tr.Dial(dctx, net.UDPAddrFromAddrPort(at.addr), cfg.TLS, cfg.QUIC)
+			results <- result{q, at, err, pref}
 		}()
 	}
-	startDial := func(addr netip.AddrPort, pref bool) {
+	startDial := func(at path, pref bool) {
 		if started == maxDials {
 			return
 		}
 		started++
-		logf("punch: QUIC handshake started", "remote", addr, "after", since())
-		dialOne(addr, pref)
+		logf("punch: QUIC handshake started", "remote", at.addr, "spare", at.sock != s, "after", since())
+		dialOne(at, pref)
 		for _, d := range hedgeAfter {
 			timers = append(timers, time.AfterFunc(d, func() {
 				select {
-				case hedge <- hedgeReq{addr, pref}:
+				case hedge <- hedgeReq{at, pref}:
 				default:
 				}
 			}))
@@ -677,6 +782,28 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 			startDial(a, false)
 		}
 		held = nil
+	}
+	answered := func(at path) {
+		logf("punch: path answered", "remote", at.addr, "spare", at.sock != s, "after", since())
+		if cfg.OnPath != nil {
+			cfg.OnPath()
+			cfg.OnPath = nil
+		}
+		pref := at.sock == s && cfg.Prefer != nil && cfg.Prefer(at.addr)
+		if pref || lanLike(at.addr.Addr()) || (holdOver && prefDone()) {
+			startDial(at, pref)
+			return
+		}
+		held = append(held, at)
+		if holdC == nil && !holdOver {
+			wait := cfg.PreferWait
+			if wait <= 0 {
+				wait = DefaultPreferWait
+			}
+			t := time.NewTimer(wait)
+			timers = append(timers, t)
+			holdC = t.C
+		}
 	}
 
 	deadline := time.NewTimer(punchTime)
@@ -691,32 +818,15 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 		}
 		select {
 		case h := <-hedge:
-			if pending[h.addr] > 0 && hedges < maxHedges {
+			if pending[h.at] > 0 && hedges < maxHedges {
 				hedges++
-				logf("punch: QUIC handshake not finished; starting another", "remote", h.addr, "after", since())
-				dialOne(h.addr, h.pref)
+				logf("punch: QUIC handshake not finished; starting another", "remote", h.at.addr, "after", since())
+				dialOne(h.at, h.pref)
 			}
 		case addr := <-sess.Paths():
-			logf("punch: path answered", "remote", addr, "after", since())
-			if cfg.OnPath != nil {
-				cfg.OnPath()
-				cfg.OnPath = nil
-			}
-			pref := cfg.Prefer != nil && cfg.Prefer(addr)
-			if pref || lanLike(addr.Addr()) || (holdOver && prefDone()) {
-				startDial(addr, pref)
-				continue
-			}
-			held = append(held, addr)
-			if holdC == nil && !holdOver {
-				wait := cfg.PreferWait
-				if wait <= 0 {
-					wait = DefaultPreferWait
-				}
-				t := time.NewTimer(wait)
-				defer t.Stop()
-				holdC = t.C
-			}
+			answered(path{addr, s})
+		case sp := <-sess.sparePaths:
+			answered(path{sp.addr, sp.sock})
 		case <-holdC:
 			holdC, holdOver = nil, true
 			if prefDone() {
@@ -730,16 +840,16 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 			}
 		case r := <-results:
 			active--
-			pending[r.addr]--
+			pending[r.at]--
 			if r.pref {
 				prefActive--
 			}
 			if r.err != nil {
-				logf("punch: QUIC handshake failed", "remote", r.addr, "after", since(), "err", r.err)
-				if pending[r.addr] > 0 {
+				logf("punch: QUIC handshake failed", "remote", r.at.addr, "after", since(), "err", r.err)
+				if pending[r.at] > 0 {
 					continue // another handshake over this path is still running
 				}
-				lastErr = fmt.Errorf("QUIC handshake with %s: %w", r.addr, r.err)
+				lastErr = fmt.Errorf("QUIC handshake with %s: %w", r.at.addr, r.err)
 				if holdOver && prefDone() {
 					release()
 				}
@@ -747,7 +857,7 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 			}
 			// Winner. Stop the other handshakes, and close any that
 			// completed in the same instant.
-			logf("punch: QUIC handshake done", "remote", r.addr, "after", since())
+			logf("punch: QUIC handshake done", "remote", r.at.addr, "spare", r.at.sock != s, "after", since())
 			cancel()
 			go func(n int) {
 				for ; n > 0; n-- {
@@ -756,7 +866,15 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 					}
 				}
 			}(active)
-			return r.q, Punched{Remote: r.addr, Predicted: sess.predicted[r.addr]}, nil
+			win := Punched{Remote: r.at.addr}
+			if r.at.sock != s {
+				sess.take(r.at.sock)
+				win.Socket, win.Hard = r.at.sock, true
+			} else {
+				win.Predicted = sess.predicted[r.at.addr]
+				win.Hard = sess.sprayed[r.at.addr]
+			}
+			return r.q, win, nil
 		case <-deadline.C:
 			expired, holdOver = true, true
 			release()

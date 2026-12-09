@@ -67,6 +67,11 @@ type peer struct {
 	// predicted is the port prediction the other side reads from the
 	// candidates, as signal does (zero if there is none).
 	predicted nat.Prediction
+	// hard says the peer offers to take part in hard-NAT punching (see
+	// hardPeer); whether it does is up to HardHint, as with signal.
+	// hintAnyway, for a client, says so even if HardHint does not, as when
+	// the room for spares it saw when it asked is gone by the punch.
+	hard, hintAnyway bool
 }
 
 func (w *world) peer(h *vnet.Host) *peer {
@@ -171,12 +176,18 @@ func connectAfter(t *testing.T, client, host *peer, punchTime, lead time.Duratio
 func connectPunched(t *testing.T, client, host *peer, punchTime, lead time.Duration) (nat.Punched, error) {
 	t.Helper()
 	nonce := newNonce()
+	// The hard-NAT hints, as signal and hostd pass them: the client's with
+	// its request, the host's in its answer only if the client's came and
+	// the host's punch takes part.
+	clientHard := client.hard && (client.hintAnyway || hardHint(client, nat.RoleClient))
 	hs, err := host.sock.PunchWith(nat.PunchConfig{Nonce: nonce, Role: nat.RoleHost, Remote: client.candidates,
-		Lifetime: punchTime + time.Second, Predicted: client.predicted})
+		Lifetime: punchTime + time.Second, Predicted: client.predicted,
+		PeerNAT: client.natType, PeerHard: clientHard, Observed: client.reflexive})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer hs.Close()
+	hostHard := clientHard && host.hard && hardHint(host, nat.RoleHost) && hs.Hard()
 	time.Sleep(lead)
 
 	id, _ := auth.NewIdentity()
@@ -193,11 +204,17 @@ func connectPunched(t *testing.T, client, host *peer, punchTime, lead time.Durat
 		QUIC:      quicConf(),
 		PunchTime: punchTime,
 		Predicted: host.predicted,
+		PeerNAT:   host.natType,
+		PeerHard:  hostHard,
+		Observed:  host.reflexive,
 	})
 	if err != nil {
 		return nat.Punched{}, err
 	}
 	addr := path.Remote
+	if path.Socket != nil {
+		defer path.Socket.Close() // after the connection
+	}
 	defer q.CloseWithError(0, "done")
 
 	s, err := q.OpenStreamSync(ctx)

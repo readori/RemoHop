@@ -448,6 +448,9 @@ func (d *dialer) newSocket() (*nat.Socket, error) {
 		if pc, err = d.opts.Listen(); err == nil {
 			sock, err = nat.NewSocket(pc)
 		}
+		if err == nil {
+			sock.ListenSpare = d.opts.Listen // spares for hard-NAT punching (internal/nat, hard.go)
+		}
 	case d.opts.PacketConn != nil:
 		if d.usedPacketConn {
 			return nil, errors.New("dial: Options.PacketConn can serve one socket only")
@@ -733,6 +736,7 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 	if err != nil {
 		return nil, err
 	}
+	sock = d.onSpare(sock, rt)
 	busy := 0
 	for {
 		loginStart := time.Now()
@@ -839,6 +843,7 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 			if q, err = d.redial(ctx, sock, t, &rt); err != nil {
 				return nil, err
 			}
+			sock = d.onSpare(sock, rt)
 			continue
 		case code == auth.CodeBusy && busy < maxBusyRetries:
 			// The host had no room for this login just now (other
@@ -853,6 +858,7 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 			if q, err = d.redial(ctx, sock, t, &rt); err != nil {
 				return nil, err
 			}
+			sock = d.onSpare(sock, rt)
 			continue
 		default:
 			return nil, d.loginError(t, cred, err)
@@ -868,7 +874,23 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 		if q, err = d.redial(ctx, sock, t, &rt); err != nil {
 			return nil, err
 		}
+		sock = d.onSpare(sock, rt)
 	}
+}
+
+// onSpare returns the socket the session runs on from now on: sock, or
+// the spare socket the punch found its path on (internal/nat, hard.go). A
+// session that moves to a spare is done with the socket it began on once
+// that socket's outcome report is (closeSocket).
+func (d *dialer) onSpare(sock *nat.Socket, rt route) *nat.Socket {
+	spare := rt.win.Socket
+	if spare == nil || spare == sock {
+		return sock
+	}
+	spare.Locals = sock.Locals
+	d.log.Debug("the punch found its path on a spare socket; the session runs on it", "local", spare.LocalAddr(), "remote", rt.remote)
+	d.closeSocket(sock)
+	return spare
 }
 
 // accountPin looks the host up in this machine's account, when nothing
@@ -1001,6 +1023,9 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 	if d.connectStart.IsZero() {
 		d.connectStart = time.Now()
 	}
+	// A new session may take the hard-NAT way (internal/nat, hard.go);
+	// only here, not for the keeper's or the upgrade's introductions.
+	sc.OfferHardNAT = true
 	intro, err = sc.Connect(sctx, t.id, sock.Candidates(), natType)
 	if err != nil {
 		intro = nil
@@ -1023,7 +1048,7 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		}
 		return nil, route{}, fmt.Errorf("rendezvous with %s failed: %w", t.display, err)
 	}
-	d.log.Debug("introduced", "target", t.canonical, "host_candidates", intro.Peer.Candidates(), "host_nat", intro.Peer.NAT, "host_port_step", intro.Peer.Prediction.Step, "nat", natType, "public_addr", intro.Reflexive,
+	d.log.Debug("introduced", "target", t.canonical, "host_candidates", intro.Peer.Candidates(), "host_nat", intro.Peer.NAT, "host_port_step", intro.Peer.Prediction.Step, "host_hard_nat", intro.Peer.HardNAT, "nat", natType, "public_addr", intro.Reflexive,
 		"bridged", sc.Bridged(), "host_bridged", intro.Peer.Bridged)
 	if sc.Bridged() || intro.Peer.Bridged {
 		// Through the websocket bridge (ours or the host's) no punch
@@ -1081,6 +1106,15 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 	// it is.
 	_, ownPred := sock.Prediction()
 	predicted := nat.UsesPrediction(natType, intro.Peer.NAT, ownPred, intro.Peer.Prediction.Valid())
+	// Hard-NAT punching (internal/nat, hard.go): one side's symmetric NAT
+	// picks random ports, the other is a cone, and both take part.
+	hard := nat.UsesHardNAT(natType, intro.Peer.NAT, ownPred, intro.Peer.Prediction.Valid(), intro.Peer.HardNAT)
+	explainNoPath := func() string {
+		if hard {
+			return nat.ExplainHard(natType, intro.Peer.NAT)
+		}
+		return nat.Explain(natType, intro.Peer.NAT, predicted)
+	}
 	punchTime := d.opts.PunchTime
 	if punchTime == 0 {
 		punchTime = nat.PunchTime(natType, intro.Peer.NAT, predicted)
@@ -1112,6 +1146,9 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		PunchTime: punchTime,
 		Prefer:    prefer,
 		Predicted: intro.Peer.Prediction,
+		PeerNAT:   intro.Peer.NAT,
+		PeerHard:  intro.Peer.HardNAT,
+		Observed:  intro.Peer.Reflexive,
 		Logger:    d.log,
 	}
 	var q *quic.Conn
@@ -1157,7 +1194,7 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		if !errors.Is(err, nat.ErrNoPath) {
 			return nil, route{}, err
 		}
-		noPath := fmt.Errorf("could not connect to %s: %s: %w", t.display, nat.Explain(natType, intro.Peer.NAT, predicted), err)
+		noPath := fmt.Errorf("could not connect to %s: %s: %w", t.display, explainNoPath(), err)
 		if ctx.Err() == nil && retryable {
 			return nil, route{}, &errRetryPunch{noPath}
 		}
@@ -1278,6 +1315,9 @@ func (d *dialer) punchOrRelay(ctx context.Context, sock *nat.Socket, sc *signal.
 			go func() {
 				if r := <-punchCh; r.err == nil {
 					r.q.CloseWithError(0, "the relay won")
+					if r.win.Socket != nil {
+						r.win.Socket.Close() // a spare the punch found its path on
+					}
 				}
 			}()
 		}

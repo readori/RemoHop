@@ -963,7 +963,7 @@ func TestPredictionHint(t *testing.T) {
 		full = append(full, netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 0, 0, byte(20 + i)}), 4000))
 	}
 	full = append(full, netip.MustParseAddrPort("[2001:db8::20]:4000"))
-	raw := advertise(full, nat.TypeSymmetric, hostSock)
+	raw := advertise(full, nat.TypeSymmetric, hostSock, false, nat.RoleHost)
 	old, err := parseCandidates(raw, reg.Reflexive.Addr())
 	if err != nil || len(raw) != maxCandidates || len(old) != maxCandidates {
 		t.Fatalf("an old client parses %v from %v (%v)", old, raw, err)

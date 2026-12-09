@@ -163,6 +163,10 @@ type Config struct {
 	PacketConn net.PacketConn
 	Locals     func() []netip.Addr
 	Mapped     func() netip.AddrPort
+	// ListenSpare, if set, opens the spare sockets of hard-NAT punching
+	// (see nat.Socket.ListenSpare) instead of the default, which a host
+	// on a PacketConn does not have. Tests on a virtual network set it.
+	ListenSpare func() (net.PacketConn, error)
 }
 
 // Host is a running (or ready to run) host daemon.
@@ -197,6 +201,17 @@ type Host struct {
 
 	registered chan struct{} // closed on first successful registration
 	started    time.Time
+
+	// What a spare socket that hard-NAT punching found the path on is
+	// served with (serveSpare): the main listener's configuration, and
+	// the context of Run while it runs (nil before and after). spares
+	// are the goroutines serving them.
+	tlsConf  *tls.Config
+	quicConf *quic.Config
+	budget   *budget
+	spareMu  sync.Mutex
+	spareCtx context.Context
+	spares   sync.WaitGroup
 
 	mu           sync.Mutex
 	temp         string // generated temporary password
@@ -411,6 +426,13 @@ func New(cfg Config) (*Host, error) {
 		h.sock.Close()
 		return nil, err
 	}
+	// Hard-NAT punching (internal/nat, hard.go): the host serves QUIC on
+	// a spare socket a punch found the path on, as on its own.
+	h.tlsConf, h.quicConf, h.budget = tlsConf, quicConf, budget
+	if cfg.ListenSpare != nil {
+		h.sock.ListenSpare = cfg.ListenSpare
+	}
+	h.sock.ServeSpare = h.serveSpare
 	if cfg.Signal != "" && cfg.SignalOptions.UseWS() {
 		// Nothing is sent until the bridge is needed.
 		if err := h.openBridge(tlsConf, quicConf, budget); err != nil {
@@ -643,6 +665,9 @@ func (h *Host) Run(ctx context.Context) error {
 		wg.Go(func() { h.serveControl(ctx) })
 	}
 
+	h.spareMu.Lock()
+	h.spareCtx = ctx
+	h.spareMu.Unlock()
 	var conns sync.WaitGroup
 	if h.wsLn != nil {
 		wg.Go(func() {
@@ -673,6 +698,10 @@ func (h *Host) Run(ctx context.Context) error {
 		s.conn.CloseWithReason("host shutting down")
 	}
 	conns.Wait()
+	h.spareMu.Lock()
+	h.spareCtx = nil
+	h.spareMu.Unlock()
+	h.spares.Wait()
 	wg.Wait()
 	if h.wsSock != nil {
 		h.wsSock.Close()
@@ -1020,6 +1049,7 @@ func (h *Host) onOffer(o signal.Offer, bridged bool) signal.Answer {
 	// The session expires on its own; the client's QUIC connection, if
 	// the punch works, simply shows up at the listener.
 	punch := !bridged && !o.Peer.Bridged
+	hard := false // we take part in hard-NAT punching for this one
 	if punch {
 		if _, ok := h.sock.Prediction(); ok && (o.Peer.NAT == nat.TypeCone || o.Peer.NAT == nat.TypeNone) {
 			// The client will probe the ports our symmetric NAT is
@@ -1030,11 +1060,16 @@ func (h *Host) onOffer(o signal.Offer, bridged bool) signal.Answer {
 			h.sock.RefreshPrediction(ctx)
 			cancel()
 		}
-		if _, err := h.sock.PunchWith(nat.PunchConfig{Nonce: o.Nonce, Role: nat.RoleHost, Remote: o.Peer.Candidates(),
-			Lifetime: nat.DefaultPunchTime + 5*time.Second, Predicted: o.Peer.Prediction}); err != nil {
+		sess, err := h.sock.PunchWith(nat.PunchConfig{Nonce: o.Nonce, Role: nat.RoleHost, Remote: o.Peer.Candidates(),
+			Lifetime: nat.DefaultPunchTime + 5*time.Second, Predicted: o.Peer.Prediction,
+			PeerNAT: o.Peer.NAT, PeerHard: o.Peer.HardNAT, Observed: o.Peer.Reflexive})
+		if err != nil {
 			h.log.Warn("declined a connection request", "from", o.Peer.Reflexive, "err", err)
 			return signal.Answer{Decline: "host is busy"}
 		}
+		// Not if the punch could not take part after all: too many
+		// at once, or no spares to be had (see internal/nat, hard.go).
+		hard = sess.Hard()
 	}
 	h.mu.Lock()
 	natType := h.natType
@@ -1045,11 +1080,74 @@ func (h *Host) onOffer(o signal.Offer, bridged bool) signal.Answer {
 	}
 	h.offers[string(o.Nonce)] = introduction{at: time.Now(), client: o.Peer.Reflexive.Addr()}
 	h.mu.Unlock()
-	h.log.Debug("connection request", "from", o.Peer.Reflexive, "client_nat", o.Peer.NAT, "client_bridged", o.Peer.Bridged, "bridged", bridged)
+	h.log.Debug("connection request", "from", o.Peer.Reflexive, "client_nat", o.Peer.NAT, "client_hard_nat", o.Peer.HardNAT, "hard_nat", hard,
+		"client_bridged", o.Peer.Bridged, "bridged", bridged)
 	if !punch {
 		return signal.Answer{NAT: natType}
 	}
-	return signal.Answer{Local: h.sock.Candidates(), NAT: natType}
+	return signal.Answer{Local: h.sock.Candidates(), NAT: natType, HardNAT: hard}
+}
+
+// spareIdle is how long a spare socket that hard-NAT punching found the
+// path on waits for a connection: first, and again after the last one on
+// it has ended (a client that logs in again after a wrong password dials
+// the same path once more).
+const spareIdle = 15 * time.Second
+
+// serveSpare is the socket's ServeSpare: it serves QUIC on the spare pc as
+// on the host's own socket, until no connection has run on it for
+// spareIdle, then closes it. A spare taken over for a path the client did
+// not use is closed after spareIdle.
+func (h *Host) serveSpare(pc net.PacketConn) (*nat.Socket, error) {
+	h.spareMu.Lock()
+	defer h.spareMu.Unlock()
+	ctx := h.spareCtx
+	if ctx == nil {
+		return nil, errors.New("host is not running")
+	}
+	sock, err := nat.NewSocketWith(pc, nat.SocketOptions{StatelessResetKey: h.resetKey()})
+	if err != nil {
+		return nil, err
+	}
+	sock.Transport().VerifySourceAddress = func(net.Addr) bool { return !h.budget.take() }
+	ln, err := sock.Transport().Listen(h.tlsConf, h.quicConf)
+	if err != nil {
+		sock.Close()
+		return nil, err
+	}
+	// Under spareMu, so that Run's shutdown, which waits for these,
+	// never waits while one is being added.
+	h.spares.Go(func() {
+		lctx, stop := context.WithCancel(ctx)
+		defer stop()
+		var mu sync.Mutex
+		active := 0
+		idle := time.AfterFunc(spareIdle, stop)
+		var conns sync.WaitGroup
+		for {
+			q, err := ln.Accept(lctx)
+			if err != nil {
+				break
+			}
+			mu.Lock()
+			active++
+			idle.Stop()
+			mu.Unlock()
+			conns.Go(func() {
+				h.serveConn(ctx, q)
+				mu.Lock()
+				if active--; active == 0 {
+					idle.Reset(spareIdle)
+				}
+				mu.Unlock()
+			})
+		}
+		idle.Stop()
+		conns.Wait()
+		ln.Close()
+		sock.Close()
+	})
+	return sock, nil
 }
 
 func (h *Host) serveConn(ctx context.Context, q *quic.Conn) {
