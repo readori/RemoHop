@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>被控端访问控制 | RemoHop</title>
-<meta name="description" content="被控机的主人决定已连接的客户端能做什么。下面的命令在被控机上执行，立即生效，对已经连上的会话同样有效：">
+<title>Host access control | RemoHop</title>
+<meta name="description" content="The owner of a host decides what connected clients may do. These commands run on the host and take effect at once, also for sessions already connected:">
 <link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/docs/host-access-control/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/docs/host-access-control/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/docs/host-access-control/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/host-access-control/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/docs/host-access-control/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/host-access-control/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="被控端访问控制 | RemoHop">
-<meta property="og:description" content="被控机的主人决定已连接的客户端能做什么。下面的命令在被控机上执行，立即生效，对已经连上的会话同样有效：">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Host access control | RemoHop">
+<meta property="og:description" content="The owner of a host decides what connected clients may do. These commands run on the host and take effect at once, also for sessions already connected:">
 <meta property="og:url" content="https://remohop.com/docs/host-access-control/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,120 +29,120 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/" aria-current="true">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/" aria-current="true">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/docs/host-access-control/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/docs/host-access-control/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose doc">
-<p class="crumbs"><a href="/docs/#more">文档</a></p>
-<h1 id="被控端访问控制">被控端访问控制</h1>
-<p>被控机的主人决定已连接的客户端能做什么。下面的命令在被控机上执行，立即生效，对已经连上的会话同样有效：</p>
+<p class="crumbs"><a href="/docs/#more">Docs</a></p>
+<h1 id="host-access-control">Host access control</h1>
+<p>The owner of a host decides what connected clients may do. These commands run on the host and take effect at once, also for sessions already connected:</p>
 <pre tabindex="0"><code class="language-bash">remohop config feature input off
 remohop config ask on
 remohop config otp on</code></pre>
-<div class="table-wrap" tabindex="0" role="region" aria-label="控制项 / 命令 / 效果">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Control / Command / Effect">
 <table>
-<thead><tr><th scope="col">控制项</th><th scope="col">命令</th><th scope="col">效果</th></tr></thead>
+<thead><tr><th scope="col">Control</th><th scope="col">Command</th><th scope="col">Effect</th></tr></thead>
 <tbody>
-<tr><td>功能开关</td><td><code>remohop config feature NAME on|off</code></td><td>NAME 可以是 <code>shell</code>、<code>file</code>、<code>forward</code>、<code>clip</code>、<code>screen</code>、<code>input</code>、<code>info</code>、<code>vpn</code>、<code>serial</code>、<code>usb</code>，默认全部开启</td></tr>
-<tr><td>VPN 路由</td><td><code>remohop config vpn-exit on</code></td><td>允许 VPN 客户端访问被控机自身局域网以外的网络，并把被控机当作出口；默认关闭</td></tr>
-<tr><td>连接审批</td><td><code>remohop config ask on</code></td><td>每次密码登录都要在被控机上确认：在 <code>remohop host</code> 所在的终端回答，或用 <code>remohop host approve N</code> / <code>remohop host deny N</code>。终端里只有一个请求在等待时才能直接输入 <code>y</code> 或 <code>n</code>；有多个时请输入 <code>y N</code> 或 <code>n N</code></td></tr>
-<tr><td>已知客户端也要审批</td><td><code>remohop config ask-paired on</code></td><td>在 <code>ask on</code> 的基础上，已配对的客户端和已授权的密钥也需要审批</td></tr>
-<tr><td>一次性密码</td><td><code>remohop config otp on</code></td><td>临时密码每次登录后更换，多个同时使用它的登录只有一个能成功；被拒绝、无人应答或中途放弃的登录不会消耗它；<code>remohop otp</code> 打印当前密码，<code>remohop otp new</code> 立即更换</td></tr>
-<tr><td>固定密码</td><td><code>remohop passwd</code></td><td>设置固定密码，<code>--clear</code> 清除；<code>remohop status</code> 从不打印固定密码</td></tr>
-<tr><td>配对管理</td><td><code>remohop host paired</code>、<code>remohop host revoke NAME</code></td><td>列出、移除已配对的客户端和已授权的密钥（<code>revoke IDENTITY</code> 移除某个客户端身份的全部凭据；撤销一个已授权密钥时，用该密钥登录的会话创建的配对也一并移除）</td></tr>
-<tr><td>USB 设备</td><td><code>remohop usb allow BUSID</code>、<code>remohop usb allowed</code></td><td>客户端挂接某个设备之前，必须先允许它</td></tr>
-<tr><td>账号设备</td><td><code>remohop config account-trust on</code></td><td>让本账号的其他设备像已授权的密钥一样登录，默认关闭（见<a href="/docs/accounts/">账号</a>）</td></tr>
-<tr><td>审计日志</td><td><code>remohop log</code></td><td>登录成功与被拒、审批结果、每个会话首次使用某项功能、会话结束</td></tr>
+<tr><td>Feature switches</td><td><code>remohop config feature NAME on|off</code></td><td>NAME is <code>shell</code>, <code>file</code>, <code>forward</code>, <code>clip</code>, <code>screen</code>, <code>input</code>, <code>info</code>, <code>vpn</code>, <code>serial</code> or <code>usb</code>; all are on by default</td></tr>
+<tr><td>VPN routing</td><td><code>remohop config vpn-exit on</code></td><td>let VPN clients reach networks beyond the host's own LAN, and use the host as an exit; off by default</td></tr>
+<tr><td>Approval</td><td><code>remohop config ask on</code></td><td>every password login waits for a yes at the host: answer in the <code>remohop host</code> terminal, or with <code>remohop host approve N</code> / <code>remohop host deny N</code>. In the terminal a bare <code>y</code> or <code>n</code> answers only when one request is waiting; with more, type <code>y N</code> or <code>n N</code></td></tr>
+<tr><td>Approval for known clients</td><td><code>remohop config ask-paired on</code></td><td>with <code>ask on</code>, paired clients and authorised keys need approval too</td></tr>
+<tr><td>One-time password</td><td><code>remohop config otp on</code></td><td>the temporary password is replaced after each login, and only one of several logins presenting it at once gets in; a denied, unanswered or abandoned login does not use it up; <code>remohop otp</code> prints the current one, <code>remohop otp new</code> replaces it</td></tr>
+<tr><td>Fixed password</td><td><code>remohop passwd</code></td><td>set or (<code>--clear</code>) remove it; <code>remohop status</code> never prints a fixed password</td></tr>
+<tr><td>Pairings</td><td><code>remohop host paired</code>, <code>remohop host revoke NAME</code></td><td>list and remove paired clients and authorised keys (<code>revoke IDENTITY</code> removes all of one client's; revoking a key also removes the pairings its sessions minted)</td></tr>
+<tr><td>USB devices</td><td><code>remohop usb allow BUSID</code>, <code>remohop usb allowed</code></td><td>allow each device before a client may attach it</td></tr>
+<tr><td>Account devices</td><td><code>remohop config account-trust on</code></td><td>accept the account's other devices like authorised keys; off by default (see <a href="/docs/accounts/">Accounts</a>)</td></tr>
+<tr><td>Audit log</td><td><code>remohop log</code></td><td>logins accepted and refused, approval decisions, first use of each feature, session ends</td></tr>
 </tbody>
 </table>
 </div>
-<p>另外两项设置：<code>remohop config set name office-pc</code> 给设备起一个名字，对方会在 <code>ping</code>、审批提示和 <code>remohop status</code> 中看到它；<code>remohop config set term-keep 2h</code> 修改分离后的 shell 在被控机上保留多久。</p>
-<p>客户端也可以只凭身份密钥登录，完全不存在可被猜测的密码。在客户端打印公钥，在被控机上授权它，再回到客户端记录 <code>authorize</code> 打印出的主机密钥行：</p>
+<p>Two more settings: <code>remohop config set name office-pc</code> gives the device a name shown to peers (in <code>ping</code>, approval prompts and <code>remohop status</code>), and <code>remohop config set term-keep 2h</code> changes how long a detached shell stays on the host.</p>
+<p>A client can also log in with its identity key alone, with no password to guess. On the client, print the public key; on the host, authorise it; back on the client, record the host's key line that <code>authorize</code> printed:</p>
 <pre tabindex="0"><code class="language-bash">remohop key export
 remohop authorize "remohop-key ... laptop"
 remohop peers trust 276941009 "remohop-key ... host"</code></pre>
-<p>第一条和第三条在客户端执行，第二条在被控机上执行。<code>remohop key export --private FILE</code> 和 <code>remohop key import FILE --yes</code> 用于把身份迁移到另一台机器，<code>remohop key gen --yes</code> 生成新的身份。每项控制分别防范什么，见 <a href="/en/docs/security/">security.md</a>。</p>
-<h2 id="开关对已连接会话的作用">开关对已连接会话的作用</h2>
-<p>关闭某项功能后，新的请求立即被拒绝，已连接的客户端用这项功能打开的东西也会结束。用 <code>remohop config</code> 做的修改，被控端在四分之一秒内察觉；<a href="/docs/quick-support/">快速协助窗口</a>的开关在点击返回之前就已生效。不会自行结束的流在半秒后被切断。</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="关闭的功能 / 已经打开的部分">
+<p>The first and third commands run on the client, the second on the host. <code>remohop key export --private FILE</code> and <code>remohop key import FILE --yes</code> move an identity to another machine; <code>remohop key gen --yes</code> replaces it. <a href="/docs/security/">security.md</a> explains what each control protects against.</p>
+<h2 id="what-a-switch-does-to-sessions-already-connected">What a switch does to sessions already connected</h2>
+<p>Switching a feature off refuses new requests for it at once, and also ends what connected clients already have open with it. The host notices a change made with <code>remohop config</code> within a quarter of a second; the switches of the <a href="/docs/quick-support/">quick-support window</a> apply before the click returns. A stream that does not end by itself is cut half a second later.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Feature off / What is already open">
 <table>
-<thead><tr><th scope="col">关闭的功能</th><th scope="col">已经打开的部分</th></tr></thead>
+<thead><tr><th scope="col">Feature off</th><th scope="col">What is already open</th></tr></thead>
 <tbody>
-<tr><td><code>input</code></td><td>已打开的远程桌面继续显示画面。被控端松开协助者按住的所有按键和鼠标按钮，此后不再接受协助者的键盘鼠标（包括“输入文字”、锁屏等主机控制），并通知查看器把会话显示为仅查看。重新打开后，同一个桌面会话恢复控制。仍在执行的输入命令（<code>remohop &lt;ID&gt; type</code>、<code>click</code> 等）会结束。</td></tr>
-<tr><td><code>screen</code></td><td>远程桌面、桌面声音和截图结束；查看器会说明是被控端主人关闭了屏幕。</td></tr>
-<tr><td><code>shell</code></td><td>正在运行的命令（<code>remohop &lt;ID&gt; shell -c ...</code>）连同其进程组被终止。已连接的终端在显示一条提示后结束（shell 被挂断，不保留以供重新连接）。此前已经分离的终端和后台任务（<code>spawn</code>）像客户端断开时一样继续在被控端运行，但在 <code>shell</code> 重新打开之前，任何客户端都无法访问它们。</td></tr>
-<tr><td><code>file</code></td><td>文件会话（浏览、<code>mount</code>）和进行中的传输结束。被中断的上传不会写入目标文件。</td></tr>
-<tr><td><code>clip</code></td><td>剪贴板的流结束。</td></tr>
-<tr><td><code>forward</code></td><td>转发的连接被切断，被控端上的反向转发监听被关闭，UDP 转发和唤醒请求结束。</td></tr>
-<tr><td><code>vpn</code></td><td>隧道结束。</td></tr>
-<tr><td><code>serial</code>、<code>usb</code></td><td>串口被关闭，已挂接的 USB 设备交还给被控端。</td></tr>
-<tr><td><code>info</code></td><td>系统信息请求结束。</td></tr>
+<tr><td><code>input</code></td><td>An open remote desktop keeps showing the screen. The host lets go of every key and mouse button the helper holds, ignores the helper's keyboard and mouse from then on (also "type text", lock screen and the other host controls) and tells the viewer, which shows the session as view-only. Switched back on, the same desktop session can control again. Input commands still running (<code>remohop &lt;ID&gt; type</code>, <code>click</code>, ...) end.</td></tr>
+<tr><td><code>screen</code></td><td>Remote desktop, desktop audio and screenshots end; the viewer says the host's owner switched the screen off.</td></tr>
+<tr><td><code>shell</code></td><td>A running command (<code>remohop &lt;ID&gt; shell -c ...</code>) is killed with its process group. An attached terminal is ended (its shell is hung up, not kept for re-attaching) after a notice in the terminal. Terminals that were already detached and background jobs (<code>spawn</code>) keep running on the host, as they do when a client disconnects, but no client can reach them until <code>shell</code> is on again.</td></tr>
+<tr><td><code>file</code></td><td>File sessions (browsing, <code>mount</code>) and transfers in progress end. An interrupted upload does not install the file.</td></tr>
+<tr><td><code>clip</code></td><td>Clipboard streams end.</td></tr>
+<tr><td><code>forward</code></td><td>Forwarded connections are cut, reverse-forward listeners on the host are closed, UDP forwards and wake requests end.</td></tr>
+<tr><td><code>vpn</code></td><td>The tunnel ends.</td></tr>
+<tr><td><code>serial</code>, <code>usb</code></td><td>Serial ports are closed and attached USB devices are given back to the host.</td></tr>
+<tr><td><code>info</code></td><td>System information requests end.</td></tr>
 </tbody>
 </table>
 </div>
-<p>以授权（grant）登录的会话，在授权不再允许某项服务时也是如此。重新打开功能不会自动恢复任何东西，需要客户端重新打开（上面桌面的键盘鼠标是例外）。</p>
-<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/zh/host-access-control.md">源文件（GitHub）</a></p>
+<p>The same happens to a session that logged in with a grant when the grant stops allowing a service. Turning a feature on again does not reopen anything: the client opens it again (the desktop's keyboard and mouse are the exception above).</p>
+<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/en/host-access-control.md">Source file (GitHub)</a></p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>

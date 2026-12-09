@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>工作原理 | RemoHop</title>
+<meta name="description" content="网站上的工作原理页面用一张图讲清了这些内容：汇合服务器、各条连接路径及其尝试顺序、默认端口、六步连接流程和会话安全。本文是详细说明。">
+<link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://remohop.com/zh/docs/how-it-works/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/how-it-works/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/docs/how-it-works/">
+<link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/how-it-works/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RemoHop">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="工作原理 | RemoHop">
+<meta property="og:description" content="网站上的工作原理页面用一张图讲清了这些内容：汇合服务器、各条连接路径及其尝试顺序、默认端口、六步连接流程和会话安全。本文是详细说明。">
+<meta property="og:url" content="https://remohop.com/zh/docs/how-it-works/">
+<meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="1006">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="site-head">
+<div class="wrap">
+<a class="brand" href="/zh/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="主导航">
+<ul>
+<li><a href="/zh/features/">功能</a></li>
+<li><a href="/zh/how-it-works/">工作原理</a></li>
+<li><a href="/zh/security/">安全</a></li>
+<li><a href="/zh/teams/">团队版</a></li>
+<li><a href="/zh/pricing/">价格</a></li>
+<li><a href="/zh/docs/" aria-current="true">文档</a></li>
+<li><a href="/zh/download/">下载</a></li>
+<li><a href="/zh/support/">支持</a></li>
+</ul>
+</nav>
+<p class="lang mt0"><a href="/docs/how-it-works/" lang="en" hreflang="en">English</a></p>
+</div>
+</header>
+<main id="main" tabindex="-1">
+<div class="wrap prose doc">
+<p class="crumbs"><a href="/zh/docs/#more">文档</a></p>
+<h1 id="工作原理">工作原理</h1>
+<p>网站上的<a href="https://remohop.com/zh/how-it-works/">工作原理</a>页面用一张图讲清了这些内容：汇合服务器、各条连接路径及其尝试顺序、默认端口、六步连接流程和会话安全。本文是详细说明。</p>
+<pre tabindex="0"><code> 控制端                                              被控机
++--------------------------+   UDP 打洞 + QUIC         +--------------------------+
+| remohop &lt;ID&gt; shell ...   |&lt;=========================&gt;| remohop host             |
+| remohop web、remohop mcp |   端到端加密              |  shell、文件、VPN、      |
++----------+---------------+                           |  桌面等                  |
+           |                                           +------------+-------------+
+           |  信令：谁在哪里                                        |
+           +------------------&gt;  remohop signal  &lt;------------------+
+                          （可选中继，默认关闭）</code></pre>
+<ul>
+<li>被控机向汇合服务器注册，并获得自己的 ID。</li>
+<li>客户端向汇合服务器查询被控机。服务器把双方的候选地址互相告知。</li>
+<li>双方向对方的候选地址发送探测包，在各自的 NAT 上打洞，客户端通过第一条有应答的路径建立 QUIC 连接。如果服务器提供中继，而 1.5&nbsp;秒后仍没有路径应答，客户端会在打洞的同时建立中继（双方都是对称型 NAT 时立即建立），之后仍有应答的直连路径会胜出。没有中继时，如果双方的 NAT 看起来都能打通但第一次失败，客户端会换一个新的套接字再试一次。</li>
+<li>对称型 NAT 给每个目的地址分配一个新的公网端口，对方无法知道探测包会从哪个端口发出；只接受自己发过包的端口回包的 NAT（端口受限型）会丢弃这些包。不过很多对称型 NAT（常见于家用路由器和运营商网络，在中国尤其多）是按顺序分配端口的。连接汇合服务器时，每一端都能看到自己的 NAT 连续分配的两个端口。如果两者相差很小（1 到 16），它就把对后续端口的预测随候选地址一起发给对方；对方如果是锥型 NAT，就在服务器看到的对称型一端的地址上额外探测 48&nbsp;个预测端口。这样的组合因此可以直连，而不必走中继。运行了一段时间的被控机会在应答前重新测量一次。双方都是对称型 NAT，或者随机分配端口的对称型 NAT 对上端口受限型 NAT，仍然无法打洞。这一机制不需要改动汇合服务器，旧版本的对端会忽略预测。</li>
+<li>被控机还会请求路由器转发它的 UDP 端口（PCP、NAT-PMP&nbsp;或&nbsp;UPnP，看路由器支持哪一种）。路由器同意时，转发得到的公网地址会成为又一个候选地址，无论客户端在哪种 NAT 之后都能连上，所以即使双方都是对称型 NAT 也能直连，而不必走中继。在被控机上用 <code>remohop config portmap off</code> 或 <code>REMOHOP_PORTMAP=0</code> 可以关闭；详见 <a href="/docs/security/#router-port-mapping">security.md</a>。</li>
+<li>两端在这条连接上运行基于密码的认证密钥交换。中间人（包括汇合服务器）无法完成这一交换。</li>
+<li>路径建立之后（或者确定连不上时），客户端会告诉汇合服务器这次走的是哪种路径（局域网、直连、打洞、路由器端口映射、端口预测、中继、WebSocket 桥接，或者失败）、从发出连接请求起用了多久，以及双方的 NAT 类型；走中继的会话之后换到直连时，还会再报告一次。报告不含 ID、地址或密钥，在后台经由客户端与服务器之间现有的连接发送，服务器只按月计数。不支持这种报告的旧服务器不会再被询问。在客户端用 <code>remohop config outcomes off</code> 或 <code>REMOHOP_OUTCOMES=0</code> 可以关闭。手机应用不发送这种报告。</li>
+</ul>
+<h2 id="中继">中继</h2>
+<p>默认只走点对点直连；除非汇合服务器的运营者主动开启，否则不存在其他路径：</p>
+<ul>
+<li>只有运营者用 <code>remohop signal --relay</code> 启动服务器时才有中继。它默认关闭，因为这是唯一会真正消耗服务器带宽的功能。</li>
+<li>只有打洞失败之后才会使用，例如双方都在对称型 NAT 之后；或者一方只能通过 websocket 桥访问服务器时直接使用（见下文）。</li>
+<li>中继承载的仍是同一条端到端加密、经过认证的会话。中继只转发密文，无法读取内容，也无法加入会话。</li>
+<li>建立中继时会在 stderr 上提示，<code>remohop &lt;ID&gt; ping</code> 和 <code>remohop status</code> 中显示为 <code>relayed</code>。它更慢，并受带宽上限约束（<code>--relay-kbps</code>，每个会话默认 8000；<code>--relay-total-kbps</code>，默认 40000；<code>--relay-max</code>）。超过上限的流量会被整形（最多排队 100&nbsp;毫秒，之后才丢弃），而不是直接截断，QUIC 的拥塞控制可以平滑地跟上。中继每 10&nbsp;Mbit/s 大约消耗 1% 的 CPU 核。</li>
+<li>客户端或被控机可以用 <code>remohop config relay off</code> 或 <code>REMOHOP_RELAY=0</code> 拒绝中继。对某台被控机打洞失败之后，10&nbsp;分钟内从同样的网络发起的后续命令会立即建立中继（打洞仍在同时进行，若直连路径有应答则直连胜出）。</li>
+<li>走了中继的会话不会无谓地一直走中继。会话存续期间，客户端会在后台继续尝试打洞：会话建立 5&nbsp;秒后一次，之后再隔 20&nbsp;秒、60&nbsp;秒各一次，此后每 3&nbsp;分钟一次；网络发生变化时也会立即尝试。每次尝试都向汇合服务器申请一次新的介绍（与新建连接时的请求相同），并从会话自己的套接字打洞。一旦某条路径有应答，会话的 QUIC 连接就迁移过去（QUIC 连接迁移：客户端先验证新路径，再切换；被控机自动跟随）。数据流、远程桌面画面和文件传输都不会中断，不需要重新登录，也不会再次询问被控机的主人。几秒后中继会被释放。双方都会记录日志 <code>relayed session moved to a direct path after …</code>，网页客户端、<code>remohop status</code> 和桌面应用中显示的路径会从 <code>relayed</code> 变为 <code>punched</code>（或 <code>direct</code>、<code>lan</code>）。新路径在会话自身的加密之内验证，因此只有会话已认证的那台被控机才能在其上应答；详见 <a href="/docs/security/#relay">security.md</a>。这一机制不需要两端或汇合服务器的任何新功能，所以对旧版本的服务器和被控机同样有效。在客户端设置 <code>REMOHOP_RELAY_UPGRADE=0</code> 可以让走中继的会话一直留在中继上。经由 WebSocket 桥接的会话仍然走中继。</li>
+</ul>
+<h2 id="会话进行中路径失效">会话进行中路径失效</h2>
+<p>两个 NAT 之间的路径，只在两边的 NAT 都还记得它的时候有效。路由器重新拨号、移动网络换了地址、防火墙丢掉了映射或者开始封掉一个方向：两台机器都还在，会话的密钥也还有效，只是数据包到不了了。客户端会发现并修复路径，会话照常继续：原来的流、传输和画面都在，不重新登录，也不再询问被控机的主人。</p>
+<ul>
+<li><strong>发现。</strong> 客户端每秒两次查看会话的收发计数。出现下面的情况就认为路径可疑：本该有数据却已经 2.5&nbsp;秒什么都没收到（被控机一直在发却突然停了，或者客户端发了却没有回应）；或者客户端一直在发却始终得不到确认，同时还能收到数据包（一个方向不通）。双方都安静的会话不受打扰。对可疑的路径先在会话里发一次 ping，只有 ping 没有回应才开始修复。</li>
+<li><strong>修复</strong>的做法和建立新连接一样，只是针对已有的会话：
+<ul>
+<li>走中继的会话重新向中继绑定，中继就改用客户端现在的地址；</li>
+<li>否则客户端向汇合服务器请求一次新的引荐，让双方知道对方现在在哪里，并从会话自己的套接字打洞。如果被控机还在原来的地址，重新打通 NAT 就够了：被控机看到会话的数据包来自新地址，自己跟过去。如果被控机换了地址，会话的数据包就改发到新地址；</li>
+<li>如果没有路径应答，而服务器提供中继且双方都不拒绝，会话就转到中继上（会像一开始就走中继的连接那样提示），等直连恢复后再转回去。</li>
+</ul></li>
+<li>每一种办法都要先通过它问到被控机才算数，问不到就撤回。只要会话还在，修复每 2&nbsp;秒重试一次；完全没有路径时，会话在空闲超时（20&nbsp;秒）后结束。</li>
+<li><strong>需要多久</strong>（实验室，无延迟）：客户端的 NAT 变化时静默约 3&nbsp;秒，被控机的 NAT 变化时约 7&nbsp;秒（被控机要先通过它自己到服务器的连接发现变化并重新注册），直连彻底中断、改走中继时约 5&nbsp;秒。<code>remohop -v</code> 会记录 <code>the session's path was lost and is restored</code>。</li>
+<li>不包括：经 websocket 桥的会话，以及按地址连接的会话（<code>remohop HOST:PORT ...</code>），它们没有汇合服务器可问。在客户端设置 <code>REMOHOP_PATH_KEEPER=0</code> 可以关闭修复。</li>
+<li>安全方面见 <a href="/docs/security/#relay">security.md</a>：会话的数据包只会发往持有会话密钥的被控机有应答的地方。</li>
+</ul>
+<h2 id="纯-ipv6-网络nat64">纯 IPv6 网络（NAT64）</h2>
+<p>有些网络只给设备分配 IPv6，通过 NAT64&nbsp;和&nbsp;DNS64 访问 IPv4 互联网，例如部分移动运营商，以及 Apple 审核 iOS 应用时用的网络。在这种网络里主机名照常可用（DNS64 返回一个由 NAT64 转换的 IPv6 地址），IPv4 地址却不行，而 RemoHop 经常遇到 IPv4 地址：用户输入的地址（<code>203.0.113.7:21118</code>）、按地址配置的汇合服务器，以及汇合服务器下发的被控机和中继地址。</p>
+<ul>
+<li>在 iOS 上（或设置了 <code>REMOHOP_NAT64=on</code> 的任何平台），如果因为没有 IPv4 路由而发不出发往 IPv4 地址的数据报，客户端就按标准方法找出网络的 NAT64 前缀（RFC 7050：向系统解析器查询 <code>ipv4only.arpa</code> 的 IPv6 地址），改发到内嵌该 IPv4 地址的 IPv6 地址（RFC 6052，支持所有前缀长度）。来自这个地址的回包被当作来自原 IPv4 地址，所以打洞、中继和 QUIC 会话都无需改动。前缀缓存 10&nbsp;分钟；如果之后发往转换地址时发现没有 IPv6 路由，就退回 IPv4，下次重新查询前缀。</li>
+<li>在 IPv4 可用的网络里一切照旧：不查询，也不转换。Android 系统自带转换（464XLAT），不需要这一机制；桌面端和被控机可以用 <code>REMOHOP_NAT64=on</code> 打开（代价是失去 QUIC 在 Linux 上使用的批量 UDP 收发）。</li>
+<li>局限：DNS64 没有公布的 NAT64（<code>ipv4only.arpa</code> 没有合成地址）找不到；只转换 RemoHop 自己的 UDP 流量（websocket 网桥按主机名连接）。经过转换的路径就是一个普通的 NAT，打洞的效果与运营商级 NAT 相同。</li>
+</ul>
+<p><a href="/docs/architecture/">ARCHITECTURE.md</a> 描述各个包的职责和会话模型，<a href="/docs/security/">security.md</a> 描述安全模型。</p>
+<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/zh/how-it-works.md">源文件（GitHub）</a></p>
+</div>
+</main>
+<footer class="site-foot">
+<div class="wrap">
+<nav class="cols" aria-label="页脚">
+<div>
+<h2>产品</h2>
+<ul>
+<li><a href="/zh/features/">功能</a></li>
+<li><a href="/zh/how-it-works/">工作原理</a></li>
+<li><a href="/zh/security/">安全</a></li>
+<li><a href="/zh/download/">下载</a></li>
+<li><a href="/zh/apps/">移动应用</a></li>
+<li><a href="/zh/self-hosting/">自建服务器</a></li>
+<li><a href="/zh/compare/">与同类产品对比</a></li>
+<li><a href="/zh/docs/">文档</a></li>
+<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+</ul>
+</div>
+<div>
+<h2>版本</h2>
+<ul>
+<li><a href="/zh/pricing/">价格</a></li>
+<li><a href="/zh/teams/">RemoHop 团队版</a></li>
+<li><a href="/zh/licensing/">许可证</a></li>
+</ul>
+</div>
+<div>
+<h2>条款</h2>
+<ul>
+<li><a href="/zh/privacy/">隐私政策</a></li>
+<li><a href="/zh/terms/">使用条款</a></li>
+</ul>
+</div>
+<div>
+<h2>联系</h2>
+<ul>
+<li><a href="/zh/support/">支持</a></li>
+<li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
+<li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
+</ul>
+</div>
+</nav>
+<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+</div>
+</footer>
+</body>
+</html>

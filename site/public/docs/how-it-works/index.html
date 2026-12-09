@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>工作原理 | RemoHop</title>
-<meta name="description" content="网站上的工作原理页面用一张图讲清了这些内容：汇合服务器、各条连接路径及其尝试顺序、默认端口、六步连接流程和会话安全。本文是详细说明。">
+<title>How it works | RemoHop</title>
+<meta name="description" content="The How it works page on the website shows all of this as one diagram: the rendezvous server, the connection paths in the order they are tried, the default…">
 <link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/docs/how-it-works/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/docs/how-it-works/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/docs/how-it-works/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/how-it-works/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/docs/how-it-works/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/how-it-works/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="工作原理 | RemoHop">
-<meta property="og:description" content="网站上的工作原理页面用一张图讲清了这些内容：汇合服务器、各条连接路径及其尝试顺序、默认端口、六步连接流程和会话安全。本文是详细说明。">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="How it works | RemoHop">
+<meta property="og:description" content="The How it works page on the website shows all of this as one diagram: the rendezvous server, the connection paths in the order they are tried, the default…">
 <meta property="og:url" content="https://remohop.com/docs/how-it-works/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,126 +29,126 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/" aria-current="true">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/" aria-current="true">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/docs/how-it-works/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/docs/how-it-works/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose doc">
-<p class="crumbs"><a href="/docs/#more">文档</a></p>
-<h1 id="工作原理">工作原理</h1>
-<p>网站上的<a href="https://remohop.com/how-it-works/">工作原理</a>页面用一张图讲清了这些内容：汇合服务器、各条连接路径及其尝试顺序、默认端口、六步连接流程和会话安全。本文是详细说明。</p>
-<pre tabindex="0"><code> 控制端                                              被控机
-+--------------------------+   UDP 打洞 + QUIC         +--------------------------+
+<p class="crumbs"><a href="/docs/#more">Docs</a></p>
+<h1 id="how-it-works">How it works</h1>
+<p>The <a href="https://remohop.com/how-it-works/">How it works</a> page on the website shows all of this as one diagram: the rendezvous server, the connection paths in the order they are tried, the default ports, the six connection steps and the session security. This guide has the details.</p>
+<pre tabindex="0"><code> controlling machine                                 controlled machine
++--------------------------+   UDP hole punch + QUIC   +--------------------------+
 | remohop &lt;ID&gt; shell ...   |&lt;=========================&gt;| remohop host             |
-| remohop web、remohop mcp |   端到端加密              |  shell、文件、VPN、      |
-+----------+---------------+                           |  桌面等                  |
+| remohop web, remohop mcp |   end to end encrypted    |  shell, files, vpn,      |
++----------+---------------+                           |  desktop, ...            |
            |                                           +------------+-------------+
-           |  信令：谁在哪里                                        |
+           |  signalling: who is where                              |
            +------------------&gt;  remohop signal  &lt;------------------+
-                          （可选中继，默认关闭）</code></pre>
+                          (optional relay, off by default)</code></pre>
 <ul>
-<li>被控机向汇合服务器注册，并获得自己的 ID。</li>
-<li>客户端向汇合服务器查询被控机。服务器把双方的候选地址互相告知。</li>
-<li>双方向对方的候选地址发送探测包，在各自的 NAT 上打洞，客户端通过第一条有应答的路径建立 QUIC 连接。如果服务器提供中继，而 1.5&nbsp;秒后仍没有路径应答，客户端会在打洞的同时建立中继（双方都是对称型 NAT 时立即建立），之后仍有应答的直连路径会胜出。没有中继时，如果双方的 NAT 看起来都能打通但第一次失败，客户端会换一个新的套接字再试一次。</li>
-<li>对称型 NAT 给每个目的地址分配一个新的公网端口，对方无法知道探测包会从哪个端口发出；只接受自己发过包的端口回包的 NAT（端口受限型）会丢弃这些包。不过很多对称型 NAT（常见于家用路由器和运营商网络，在中国尤其多）是按顺序分配端口的。连接汇合服务器时，每一端都能看到自己的 NAT 连续分配的两个端口。如果两者相差很小（1 到 16），它就把对后续端口的预测随候选地址一起发给对方；对方如果是锥型 NAT，就在服务器看到的对称型一端的地址上额外探测 48&nbsp;个预测端口。这样的组合因此可以直连，而不必走中继。运行了一段时间的被控机会在应答前重新测量一次。双方都是对称型 NAT，或者随机分配端口的对称型 NAT 对上端口受限型 NAT，仍然无法打洞。这一机制不需要改动汇合服务器，旧版本的对端会忽略预测。</li>
-<li>被控机还会请求路由器转发它的 UDP 端口（PCP、NAT-PMP&nbsp;或&nbsp;UPnP，看路由器支持哪一种）。路由器同意时，转发得到的公网地址会成为又一个候选地址，无论客户端在哪种 NAT 之后都能连上，所以即使双方都是对称型 NAT 也能直连，而不必走中继。在被控机上用 <code>remohop config portmap off</code> 或 <code>REMOHOP_PORTMAP=0</code> 可以关闭；详见 <a href="/en/docs/security/#router-port-mapping">security.md</a>。</li>
-<li>两端在这条连接上运行基于密码的认证密钥交换。中间人（包括汇合服务器）无法完成这一交换。</li>
-<li>路径建立之后（或者确定连不上时），客户端会告诉汇合服务器这次走的是哪种路径（局域网、直连、打洞、路由器端口映射、端口预测、中继、WebSocket 桥接，或者失败）、从发出连接请求起用了多久，以及双方的 NAT 类型；走中继的会话之后换到直连时，还会再报告一次。报告不含 ID、地址或密钥，在后台经由客户端与服务器之间现有的连接发送，服务器只按月计数。不支持这种报告的旧服务器不会再被询问。在客户端用 <code>remohop config outcomes off</code> 或 <code>REMOHOP_OUTCOMES=0</code> 可以关闭。手机应用不发送这种报告。</li>
+<li>The host registers with the rendezvous server and receives its ID.</li>
+<li>The client asks the rendezvous server for the host. The server passes each side the other's candidate addresses.</li>
+<li>Both sides send probes to punch holes through their NATs, and the client connects over QUIC on the first path that answers. When the server offers a relay and no path has answered after 1.5&nbsp;seconds, the client sets the relay up alongside the punch (at once when both sides are behind symmetric NATs), and a direct path that still answers wins. Without a relay, if both NATs look punchable but the first attempt fails, the client retries once on a fresh socket.</li>
+<li>A symmetric NAT gives every destination a new public port, so the other side cannot know where the probes will come from, and a NAT that only lets in packets from ports it has sent to (port-restricted) drops them. Many symmetric NATs (common on home routers and carrier networks, in China especially) hand out those ports in sequence, though. While connecting to the rendezvous server, each side sees two consecutive ports of its NAT. When they are a small step apart (1 to 16), it sends a prediction of its next ports with its candidates, and the other side, if its NAT is a cone, also probes a window of 48 predicted ports on the address the server saw the symmetric side at. Such pairs connect directly instead of through the relay. A host that has been up for a while measures again before it answers. Two symmetric NATs, or a symmetric NAT that picks random ports facing a port-restricted one, still cannot be punched. The rendezvous server needs no change for this, and older peers ignore the prediction.</li>
+<li>The host also asks its router to forward its UDP port (PCP, NAT-PMP or UPnP, whichever the router speaks). Where the router agrees, the forwarded public address is one more candidate, which works whatever NAT the client is behind, so even two symmetric NATs connect directly instead of through the relay. <code>remohop config portmap off</code> or <code>REMOHOP_PORTMAP=0</code> on the host turns it off; see <a href="/docs/security/#router-port-mapping">security.md</a>.</li>
+<li>The two machines run a password-authenticated key exchange over that connection. A man in the middle, including the rendezvous server, cannot complete it.</li>
+<li>Once the path is up (or none was found), the client tells the rendezvous server what kind of path it was (LAN, direct, punched, router-mapped, predicted, relayed, websocket bridge, or failed), how long it took from the connect request, and both NAT types; a relayed session that later moves to a direct path is reported once more. The report names no ID, address or key, goes in the background over the connection the client already has, and the server only counts it, by month. Servers that predate it are not asked again. <code>remohop config outcomes off</code> or <code>REMOHOP_OUTCOMES=0</code> on the client turns it off. The mobile apps do not send it.</li>
 </ul>
-<h2 id="中继">中继</h2>
-<p>默认只走点对点直连；除非汇合服务器的运营者主动开启，否则不存在其他路径：</p>
+<h2 id="relay">Relay</h2>
+<p>Direct peer to peer is the default, and the only path unless the rendezvous operator opts in:</p>
 <ul>
-<li>只有运营者用 <code>remohop signal --relay</code> 启动服务器时才有中继。它默认关闭，因为这是唯一会真正消耗服务器带宽的功能。</li>
-<li>只有打洞失败之后才会使用，例如双方都在对称型 NAT 之后；或者一方只能通过 websocket 桥访问服务器时直接使用（见下文）。</li>
-<li>中继承载的仍是同一条端到端加密、经过认证的会话。中继只转发密文，无法读取内容，也无法加入会话。</li>
-<li>建立中继时会在 stderr 上提示，<code>remohop &lt;ID&gt; ping</code> 和 <code>remohop status</code> 中显示为 <code>relayed</code>。它更慢，并受带宽上限约束（<code>--relay-kbps</code>，每个会话默认 8000；<code>--relay-total-kbps</code>，默认 40000；<code>--relay-max</code>）。超过上限的流量会被整形（最多排队 100&nbsp;毫秒，之后才丢弃），而不是直接截断，QUIC 的拥塞控制可以平滑地跟上。中继每 10&nbsp;Mbit/s 大约消耗 1% 的 CPU 核。</li>
-<li>客户端或被控机可以用 <code>remohop config relay off</code> 或 <code>REMOHOP_RELAY=0</code> 拒绝中继。对某台被控机打洞失败之后，10&nbsp;分钟内从同样的网络发起的后续命令会立即建立中继（打洞仍在同时进行，若直连路径有应答则直连胜出）。</li>
-<li>走了中继的会话不会无谓地一直走中继。会话存续期间，客户端会在后台继续尝试打洞：会话建立 5&nbsp;秒后一次，之后再隔 20&nbsp;秒、60&nbsp;秒各一次，此后每 3&nbsp;分钟一次；网络发生变化时也会立即尝试。每次尝试都向汇合服务器申请一次新的介绍（与新建连接时的请求相同），并从会话自己的套接字打洞。一旦某条路径有应答，会话的 QUIC 连接就迁移过去（QUIC 连接迁移：客户端先验证新路径，再切换；被控机自动跟随）。数据流、远程桌面画面和文件传输都不会中断，不需要重新登录，也不会再次询问被控机的主人。几秒后中继会被释放。双方都会记录日志 <code>relayed session moved to a direct path after …</code>，网页客户端、<code>remohop status</code> 和桌面应用中显示的路径会从 <code>relayed</code> 变为 <code>punched</code>（或 <code>direct</code>、<code>lan</code>）。新路径在会话自身的加密之内验证，因此只有会话已认证的那台被控机才能在其上应答；详见 <a href="/en/docs/security/#relay">security.md</a>。这一机制不需要两端或汇合服务器的任何新功能，所以对旧版本的服务器和被控机同样有效。在客户端设置 <code>REMOHOP_RELAY_UPGRADE=0</code> 可以让走中继的会话一直留在中继上。经由 WebSocket 桥接的会话仍然走中继。</li>
+<li>A relay exists only when the operator runs <code>remohop signal --relay</code>. It is off by default because it is the only thing that costs the server real bandwidth.</li>
+<li>It is used only after hole punching has failed, for example between two symmetric NATs, or right away when one side reaches the server only through its websocket bridge (see below).</li>
+<li>A relayed session is the same end to end encrypted, authenticated session. The relay passes ciphertext and cannot read or join it.</li>
+<li>It is announced on stderr and shown as <code>relayed</code> in <code>remohop &lt;ID&gt; ping</code> and <code>remohop status</code>. It is slower and capped (<code>--relay-kbps</code>, default 8000 per session; <code>--relay-total-kbps</code>, default 40000; <code>--relay-max</code>). Traffic over the cap is paced (queued for up to 100&nbsp;ms, then dropped) rather than cut off, which QUIC's congestion control follows smoothly. Relaying costs about 1&nbsp;% of a CPU core per 10&nbsp;Mbit/s.</li>
+<li>A client or host refuses relays with <code>remohop config relay off</code> or <code>REMOHOP_RELAY=0</code>. After a punch to a host has failed, further commands to it from the same networks set up the relay at once for 10&nbsp;minutes (the punch still runs alongside, and a direct path that answers wins).</li>
+<li>A relayed session does not stay relayed if it does not have to. While it lasts, the client keeps trying to punch in the background: 5&nbsp;s after the session started, then 20&nbsp;s and 60&nbsp;s after that, then every 3&nbsp;minutes, and at once when its network changes. Each attempt gets a fresh introduction from the rendezvous server (the same request a new connection makes) and punches from the session's own socket. When a path answers, the session's QUIC connection moves onto it (QUIC connection migration: the client validates the new path, then switches; the host follows by itself). Streams, the desktop picture and transfers carry on without a break. Nothing is logged in again and the host's owner is not asked again. The relay is released a few seconds later. Both sides log <code>relayed session moved to a direct path after …</code>, and the path shown by the web client, <code>remohop status</code> and the desktop apps changes from <code>relayed</code> to <code>punched</code> (or <code>direct</code>, <code>lan</code>). The new path is validated inside the session's encryption, so only the host the session authenticated can answer on it; see <a href="/docs/security/#relay">security.md</a>. Neither side nor the rendezvous server needs anything new for this, so it works with servers and hosts of older versions too. <code>REMOHOP_RELAY_UPGRADE=0</code> on the client keeps relayed sessions on the relay. Sessions over the websocket bridge stay relayed.</li>
 </ul>
-<h2 id="会话进行中路径失效">会话进行中路径失效</h2>
-<p>两个 NAT 之间的路径，只在两边的 NAT 都还记得它的时候有效。路由器重新拨号、移动网络换了地址、防火墙丢掉了映射或者开始封掉一个方向：两台机器都还在，会话的密钥也还有效，只是数据包到不了了。客户端会发现并修复路径，会话照常继续：原来的流、传输和画面都在，不重新登录，也不再询问被控机的主人。</p>
+<h2 id="when-the-path-dies-under-a-session">When the path dies under a session</h2>
+<p>A path between two NATs lasts as long as both NATs remember it. A router that reconnects to its provider, a mobile network that hands out a new address, a firewall that forgets a mapping or starts to block one direction: both machines are still there and the session's keys are still good, but the packets no longer arrive. The client notices and repairs the path, and the session goes on: the same streams, transfers and screen, no new login, nothing asked of the host's owner again.</p>
 <ul>
-<li><strong>发现。</strong> 客户端每秒两次查看会话的收发计数。出现下面的情况就认为路径可疑：本该有数据却已经 2.5&nbsp;秒什么都没收到（被控机一直在发却突然停了，或者客户端发了却没有回应）；或者客户端一直在发却始终得不到确认，同时还能收到数据包（一个方向不通）。双方都安静的会话不受打扰。对可疑的路径先在会话里发一次 ping，只有 ping 没有回应才开始修复。</li>
-<li><strong>修复</strong>的做法和建立新连接一样，只是针对已有的会话：
+<li><strong>Noticing.</strong> The client watches the session's packet counters twice a second. The path is suspect when nothing has arrived for 2.5&nbsp;seconds although something should have (the host was sending steadily and stopped, or the client sent and got no answer), or when the client keeps sending and nothing is acknowledged while packets still arrive (one direction dead). A session where both sides are quiet is left alone. A suspect path is checked with a ping over the session; only a ping without an answer starts a repair.</li>
+<li><strong>Repairing</strong>, the way a new connection would be made, for the session that exists:
 <ul>
-<li>走中继的会话重新向中继绑定，中继就改用客户端现在的地址；</li>
-<li>否则客户端向汇合服务器请求一次新的引荐，让双方知道对方现在在哪里，并从会话自己的套接字打洞。如果被控机还在原来的地址，重新打通 NAT 就够了：被控机看到会话的数据包来自新地址，自己跟过去。如果被控机换了地址，会话的数据包就改发到新地址；</li>
-<li>如果没有路径应答，而服务器提供中继且双方都不拒绝，会话就转到中继上（会像一开始就走中继的连接那样提示），等直连恢复后再转回去。</li>
+<li>a relayed session binds to its relay again, which moves it to the address the client has now;</li>
+<li>otherwise the client asks the rendezvous server for a fresh introduction, which tells each side where the other is now, and punches from the session's own socket. If the host is where it was, opening the NATs again is all it takes: the host sees the session's packets come from a new address and follows. If the host has a new address, the session's packets are sent there;</li>
+<li>if no path answers and the server offers a relay that neither side refuses, the session moves onto the relay (it says so, as when a connection starts relayed), and from there back to a direct path when one works again.</li>
 </ul></li>
-<li>每一种办法都要先通过它问到被控机才算数，问不到就撤回。只要会话还在，修复每 2&nbsp;秒重试一次；完全没有路径时，会话在空闲超时（20&nbsp;秒）后结束。</li>
-<li><strong>需要多久</strong>（实验室，无延迟）：客户端的 NAT 变化时静默约 3&nbsp;秒，被控机的 NAT 变化时约 7&nbsp;秒（被控机要先通过它自己到服务器的连接发现变化并重新注册），直连彻底中断、改走中继时约 5&nbsp;秒。<code>remohop -v</code> 会记录 <code>the session's path was lost and is restored</code>。</li>
-<li>不包括：经 websocket 桥的会话，以及按地址连接的会话（<code>remohop HOST:PORT ...</code>），它们没有汇合服务器可问。在客户端设置 <code>REMOHOP_PATH_KEEPER=0</code> 可以关闭修复。</li>
-<li>安全方面见 <a href="/en/docs/security/#relay">security.md</a>：会话的数据包只会发往持有会话密钥的被控机有应答的地方。</li>
+<li>Each way is tried by asking the host over it; a way the host does not answer on is taken back. The repair is repeated every 2&nbsp;seconds while the session lasts, which without any path is until its idle timeout (20&nbsp;seconds).</li>
+<li><strong>How long it takes</strong> (lab, no latency): 3&nbsp;seconds of silence when the client's NAT changed, 7 when the host's did (the host first has to notice through its own connection to the server and register again), 5 when the direct path is gone for good and the relay takes over. <code>remohop -v</code> logs <code>the session's path was lost and is restored</code>.</li>
+<li>Not covered: sessions over the websocket bridge and sessions to an address (<code>remohop HOST:PORT ...</code>), which have no rendezvous server to ask. <code>REMOHOP_PATH_KEEPER=0</code> on the client turns the repair off.</li>
+<li>For security see <a href="/docs/security/#relay">security.md</a>: the session's packets only ever go where the host that holds its keys answers.</li>
 </ul>
-<h2 id="纯-ipv6-网络nat64">纯 IPv6 网络（NAT64）</h2>
-<p>有些网络只给设备分配 IPv6，通过 NAT64&nbsp;和&nbsp;DNS64 访问 IPv4 互联网，例如部分移动运营商，以及 Apple 审核 iOS 应用时用的网络。在这种网络里主机名照常可用（DNS64 返回一个由 NAT64 转换的 IPv6 地址），IPv4 地址却不行，而 RemoHop 经常遇到 IPv4 地址：用户输入的地址（<code>203.0.113.7:21118</code>）、按地址配置的汇合服务器，以及汇合服务器下发的被控机和中继地址。</p>
+<h2 id="ipv6-only-networks-nat64">IPv6-only networks (NAT64)</h2>
+<p>Some networks give a device IPv6 only and reach the IPv4 Internet through NAT64 and DNS64: some mobile carriers, and the network Apple uses to review iOS apps. Host names work there as anywhere (DNS64 answers with an IPv6 address the NAT64 translates), but IPv4 addresses do not, and RemoHop sees many: an address the user types (<code>203.0.113.7:21118</code>), a rendezvous server configured by address, and the host and relay addresses the rendezvous server hands out.</p>
 <ul>
-<li>在 iOS 上（或设置了 <code>REMOHOP_NAT64=on</code> 的任何平台），如果因为没有 IPv4 路由而发不出发往 IPv4 地址的数据报，客户端就按标准方法找出网络的 NAT64 前缀（RFC 7050：向系统解析器查询 <code>ipv4only.arpa</code> 的 IPv6 地址），改发到内嵌该 IPv4 地址的 IPv6 地址（RFC 6052，支持所有前缀长度）。来自这个地址的回包被当作来自原 IPv4 地址，所以打洞、中继和 QUIC 会话都无需改动。前缀缓存 10&nbsp;分钟；如果之后发往转换地址时发现没有 IPv6 路由，就退回 IPv4，下次重新查询前缀。</li>
-<li>在 IPv4 可用的网络里一切照旧：不查询，也不转换。Android 系统自带转换（464XLAT），不需要这一机制；桌面端和被控机可以用 <code>REMOHOP_NAT64=on</code> 打开（代价是失去 QUIC 在 Linux 上使用的批量 UDP 收发）。</li>
-<li>局限：DNS64 没有公布的 NAT64（<code>ipv4only.arpa</code> 没有合成地址）找不到；只转换 RemoHop 自己的 UDP 流量（websocket 网桥按主机名连接）。经过转换的路径就是一个普通的 NAT，打洞的效果与运营商级 NAT 相同。</li>
+<li>On iOS (or anywhere with <code>REMOHOP_NAT64=on</code>), when a datagram to an IPv4 address cannot be sent because there is no IPv4 route, the client finds the network's NAT64 prefix the standard way (RFC 7050: it asks the system resolver for <code>ipv4only.arpa</code>'s IPv6 addresses) and sends to the IPv6 address that embeds the IPv4 one (RFC 6052, every prefix length). Answers from that address are treated as coming from the IPv4 address, so punching, relaying and the QUIC session work unchanged. The prefix is kept for 10&nbsp;minutes; a send that then finds no IPv6 route goes back to IPv4 and the prefix is looked up again.</li>
+<li>Where IPv4 works, nothing changes: no lookup, no translation. Android translates in the system (464XLAT), so it does not need this; desktops and hosts can turn it on with <code>REMOHOP_NAT64=on</code> (it costs the batched UDP I/O that QUIC uses on Linux).</li>
+<li>Limits: a NAT64 that DNS64 does not announce (no synthesized <code>ipv4only.arpa</code>) is not found; only RemoHop's UDP traffic is translated (the websocket bridge is reached by name). The translated path is a NAT like any other: punching to and through it works as with a carrier-grade NAT.</li>
 </ul>
-<p><a href="/en/docs/architecture/">ARCHITECTURE.md</a> 描述各个包的职责和会话模型，<a href="/en/docs/security/">security.md</a> 描述安全模型。</p>
-<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/zh/how-it-works.md">源文件（GitHub）</a></p>
+<p><a href="/docs/architecture/">ARCHITECTURE.md</a> describes the packages and the session model. <a href="/docs/security/">security.md</a> describes the security model.</p>
+<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/en/how-it-works.md">Source file (GitHub)</a></p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>

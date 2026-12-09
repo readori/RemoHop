@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>自建汇合服务器与公共服务器 | RemoHop</title>
-<meta name="description" content="在一台小虚拟机上运行 remohop signal：端口、内存占用、中继、websocket 桥，以及面向公众提供中继时的限额、流量预算和运营者能看到的数据。">
+<title>Self-hosting the rendezvous server | RemoHop</title>
+<meta name="description" content="Run remohop signal on a small VM: ports, memory use, the relay, the websocket bridge, and the limits, traffic budget and visible metadata when you offer a relay to the public.">
 <link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/self-hosting/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/self-hosting/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/self-hosting/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/self-hosting/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/self-hosting/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/self-hosting/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="自建汇合服务器与公共服务器 | RemoHop">
-<meta property="og:description" content="在一台小虚拟机上运行 remohop signal：端口、内存占用、中继、websocket 桥，以及面向公众提供中继时的限额、流量预算和运营者能看到的数据。">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Self-hosting the rendezvous server | RemoHop">
+<meta property="og:description" content="Run remohop signal on a small VM: ports, memory use, the relay, the websocket bridge, and the limits, traffic budget and visible metadata when you offer a relay to the public.">
 <meta property="og:url" content="https://remohop.com/self-hosting/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,145 +29,145 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/self-hosting/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/self-hosting/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose">
-<h1>自建汇合服务器</h1>
-<p>命令行程序 <code>remohop</code> 没有内置的默认服务器（桌面应用和快速协助首次启动时可以选用官方的 <code>signal.remohop.com</code>）。汇合服务器（<code>remohop signal</code>）的工作是让两台机器找到彼此：分配 ID、记录在线状态、交换候选地址。它很轻，一台最小规格的虚拟机就够。会话内容不经过它，除非你开启了中继。</p>
+<h1>Self-hosting the rendezvous server</h1>
+<p>The <code>remohop</code> command-line program has no built-in default server (the desktop app and quick support offer the official <code>signal.remohop.com</code> on first start). The rendezvous server (<code>remohop signal</code>) lets two machines find each other: it assigns IDs, tracks presence and passes candidate addresses. It is light enough for the smallest VM you can rent. Session content does not pass through it unless you turn the relay on.</p>
 
-<h2 id="size">需要多大的机器</h2>
-<p>实测数字（来自 <code>remohop help signal</code> 和测量，不是保证）：空闲时约 17&nbsp;MB 内存，每个在线主机约 70&nbsp;KB，1000&nbsp;个主机约 85&nbsp;MB。Oracle Cloud Always Free 的 1 OCPU / 1&nbsp;GB 实例足够。中继每 10&nbsp;Mbit/s 大约消耗 1% 的 CPU 核。</p>
+<h2 id="size">How big a machine</h2>
+<p>Measured figures, from <code>remohop help signal</code> and from measurement, not guarantees: about 17&nbsp;MB of memory when idle, about 70&nbsp;KB per online host, about 85&nbsp;MB with 1000 hosts. An Oracle Cloud Always Free instance with 1 OCPU and 1&nbsp;GB is enough. The relay uses roughly 1% of a CPU core per 10&nbsp;Mbit/s.</p>
 
-<h2 id="run">运行</h2>
+<h2 id="run">Run it</h2>
 <pre tabindex="0"><code>remohop signal --relay --relay-ports 40000-40099
 remohop signal --print-firewall --relay --relay-ports 40000-40099
 remohop signal --show-key</code></pre>
 <ul>
-<li><code>--relay</code> 开启中继。默认关闭，因为它是唯一真正消耗服务器带宽的功能。</li>
-<li><code>--relay-ports LO-HI</code> 把中继端口限制在一个范围内，防火墙只需开放这个范围；不加则每个会话用随机高端口。</li>
-<li><code>--max-conns N</code> 限制同时打开的连接数。默认值按可用内存估算：1&nbsp;GB 的机器约 6400，最多 50000。</li>
-<li><code>--print-firewall</code> 只打印开放端口所需的命令，不会执行。</li>
+<li><code>--relay</code> turns the relay on. It is off by default because it is the only feature that really uses the server's bandwidth.</li>
+<li><code>--relay-ports LO-HI</code> confines relay ports to a range, so the firewall only has to open that range. Without it each session uses a random high port.</li>
+<li><code>--max-conns N</code> caps open connections. The default is estimated from available memory: about 6400 on a 1&nbsp;GB machine, at most 50000.</li>
+<li><code>--print-firewall</code> only prints the commands that would open the ports. It runs nothing.</li>
 </ul>
-<p>安装为加固的 systemd 服务（只支持 Linux，需要 root）：</p>
+<p>To install it as a hardened systemd service (Linux only, needs root):</p>
 <pre tabindex="0"><code>sudo install -m 755 remohop /usr/local/bin/remohop
 sudo /usr/local/bin/remohop service install --role signal --relay --relay-ports 40000-40099
 remohop service status --role signal
 sudo remohop signal --show-key --data /var/lib/remohop-signal</code></pre>
 <details class="fold">
-<summary>端口要在两处开放</summary>
-<p>必须开放 UDP <code>21116</code>、<code>21117</code> 和中继端口范围，而且要在<strong>两处</strong>都开放：机器自己的防火墙，以及云厂商的安全列表（Oracle Cloud 的 security list、AWS 的 security group 等）。Cloudflare Tunnel 不转发 UDP，汇合服务器本身不能放到隧道后面。</p>
+<summary>Open the ports in two places</summary>
+<p>UDP <code>21116</code>, <code>21117</code> and the relay range must be open in <strong>two</strong> places: the machine's own firewall, and the cloud provider's security list (Oracle Cloud's security list, an AWS security group, and so on). Cloudflare Tunnel does not forward UDP, so the rendezvous server itself cannot sit behind a tunnel.</p>
 </details>
 
-<h2 id="clients">让客户端指向它</h2>
+<h2 id="clients">Point clients at it</h2>
 <pre tabindex="0"><code>remohop config set signal HOST:PORT
 remohop config set signal-pin KEY</code></pre>
-<p>也可以在构建时把地址和公钥写进程序，这样分发出去的 <code>remohop</code> 就带有默认服务器：</p>
+<p>You can also compile the address and key into the binary, so that the <code>remohop</code> you hand out has a default server:</p>
 <pre tabindex="0"><code>go build -ldflags "-X github.com/readori/RemoHop/internal/dial.DefaultSignal=HOST:PORT \
   -X github.com/readori/RemoHop/internal/dial.DefaultSignalPin=KEY" -o remohop ./cmd/remohop</code></pre>
 
-<h2 id="ws">只允许 HTTPS 出网的网络：websocket 桥</h2>
-<p>CI 运行器、云容器和企业网络常常封锁 UDP。服务器可以另外提供一个 websocket 桥，客户端和被控机在 UDP 汇合 4&nbsp;秒内没有应答时会自动回退到它：</p>
+<h2 id="ws">Networks that let only HTTPS out: the websocket bridge</h2>
+<p>CI runners, cloud containers and corporate networks often block UDP. The server can also serve a websocket bridge, and clients and hosts fall back to it automatically when UDP rendezvous has not answered within 4&nbsp;seconds:</p>
 <pre tabindex="0"><code>remohop signal --relay --relay-ports 40000-40099 \
     --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP</code></pre>
 <pre tabindex="0"><code>remohop config set signal relay.example.com:21116
 remohop config set signal-ws wss://relay.example.com/remohop/v1/udp</code></pre>
-<p>经过桥没法打洞，所以这类会话总是走中继，中继必须开启。加密、密码交换和服务器公钥固定都和 UDP 完全一样：桥和它前面的代理只能看到 QUIC 密文。这个桥在网络命名空间里做过端到端测试，还没有经过真实的 Cloudflare 隧道。</p>
+<p>Hole punching is impossible through the bridge, so these sessions always use the relay, which must be on. Encryption, the password exchange and server key pinning are exactly as over UDP: the bridge and any proxy in front of it see QUIC ciphertext only. The bridge has been tested end to end in network namespaces, but not yet through a real Cloudflare tunnel.</p>
 
-<h2 id="public">面向公众提供中继</h2>
-<p>如果要把中继提供给不认识的人（例如作为你自己构建的 <code>remohop</code> 的默认服务器），应当给它加上访问控制和流量预算。汇合服务本身仍然对所有人开放，有自己的按地址限速；受限的只有中继。以每月 10 TB 出站流量的 Oracle Cloud 免费实例为例：</p>
+<h2 id="public">Offering a relay to the public</h2>
+<p>If you offer the relay to people you do not know, for example as the default server of your own build of <code>remohop</code>, give it access controls and a traffic budget. The rendezvous service stays open to everyone and keeps its own per-address rate limits; only the relay is restricted. For an Oracle Cloud free instance with 10 TB of outbound traffic a month:</p>
 <pre tabindex="0"><code>sudo remohop service install --role signal --relay --relay-ports 40000-40099 -- \
     --relay-kbps 2000 --relay-per-source 2 --relay-monthly-gb 8000 \
     --relay-deny /etc/remohop/relay-deny \
     --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP</code></pre>
-<div class="table-wrap" tabindex="0" role="region" aria-label="公共中继的参数">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Flags for a public relay">
 <table>
-<thead><tr><th scope="col">参数</th><th scope="col">作用</th></tr></thead>
+<thead><tr><th scope="col">Flag</th><th scope="col">What it does</th></tr></thead>
 <tbody>
-<tr><th scope="row"><code>--relay-kbps 2000</code></th><td>匿名会话的带宽上限（2&nbsp;Mbit/s）。超出的流量被整形，不是直接截断。</td></tr>
-<tr><th scope="row"><code>--relay-per-source 2</code></th><td>每个地址（IPv6 按 /64 计）同时最多两个中继会话，双方都计入。会话关闭后立即释放名额。</td></tr>
-<tr><th scope="row"><code>--relay-monthly-gb 8000</code></th><td>每月流量预算（按 UTC 自然月）。到 80% 时匿名会话带宽减半；到 100% 时拒绝新的匿名会话；到 110% 时拒绝所有新会话。重启后继续累计。</td></tr>
-<tr><th scope="row"><code>--relay-deny FILE</code></th><td>列出的地址、网段和身份密钥不能使用中继，列出的密钥也不能注册为被控机。文件改动后 10&nbsp;秒内重新读取。</td></tr>
+<tr><th scope="row"><code>--relay-kbps 2000</code></th><td>Per-session cap for anonymous sessions (2&nbsp;Mbit/s). Traffic over the cap is paced, not cut off.</td></tr>
+<tr><th scope="row"><code>--relay-per-source 2</code></th><td>At most two relayed sessions at a time per address (an IPv6 address counts by its /64). Both peers count. A slot is freed as soon as the session closes.</td></tr>
+<tr><th scope="row"><code>--relay-monthly-gb 8000</code></th><td>Monthly relay budget, per UTC calendar month. At 80% anonymous sessions get half their rate. At 100% new anonymous sessions are refused. At 110% all new sessions are refused. The count survives restarts.</td></tr>
+<tr><th scope="row"><code>--relay-deny FILE</code></th><td>No relay for the addresses, networks and identity keys listed. Listed keys also cannot register as hosts. The file is re-read within 10&nbsp;seconds of a change.</td></tr>
 </tbody>
 </table>
 </div>
-<p>开启账号（<code>--accounts</code>，需要 SMTP）之后，可以用 <code>--relay-account-kbps</code> 给已验证的账号成员更高的带宽，或用 <code>--relay-for accounts</code> 只为他们中继。成员身份由签名证明，不采信客户端的自称。</p>
-<p>查看用量：<code>sudo remohop signal --status --data /var/lib/remohop-signal --relay-monthly-gb 8000</code>。日志里每小时有一行 <code>relay summary</code>，汇总会话数、字节数和各类拒绝次数，不含地址。</p>
+<p>With accounts on (<code>--accounts</code>, which needs SMTP), <code>--relay-account-kbps</code> gives verified account members a higher rate, and <code>--relay-for accounts</code> relays only for them. Membership is proven by a signature; a claim by the client counts for nothing.</p>
+<p>To see usage: <code>sudo remohop signal --status --data /var/lib/remohop-signal --relay-monthly-gb 8000</code>. Once an hour the log has a <code>relay summary</code> line with session counts, bytes and refusals by reason. It contains no addresses.</p>
 
-<h2 id="visible">运营者能看到和看不到什么</h2>
-<p>服务器永远看不到会话内容，学不到密码，也加入不了会话。它看得到元数据：</p>
+<h2 id="visible">What an operator can and cannot see</h2>
+<p>The server never sees session content, cannot learn passwords and cannot join a session. It does see metadata:</p>
 <ul>
-<li><strong>汇合：</strong>每台主机的身份公钥、9&nbsp;位 ID、在线时的公网地址、最后一次出现的时间；每次介绍时，哪个地址查询了哪个 ID。</li>
-<li><strong>中继：</strong>双方的地址，每个中继会话的开始时间、时长和字节数。</li>
-<li><strong>websocket 桥：</strong>客户端地址、连接时间、承载的字节数。</li>
-<li><strong>账号：</strong>邮箱地址的哈希、设备的身份公钥和名称、签名的成员日志。登录码通过邮件发送，从不保存。</li>
+<li><strong>Rendezvous:</strong> each host's public identity key, its 9-digit ID, its public address while online, and when it was last seen. For each introduction, which address asked for which ID.</li>
+<li><strong>Relay:</strong> both peers' addresses, and the start time, duration and byte count of each relayed session.</li>
+<li><strong>Websocket bridge:</strong> the client's address, when it connected and how many bytes it carried.</li>
+<li><strong>Accounts:</strong> a hash of each email address, the devices' public identity keys and names, and the signed membership log. Login codes are mailed and never stored.</li>
 </ul>
-<p>默认写入日志的内容：主机上线和下线（ID 和地址）、中继会话开始和结束（双方地址、带宽档位、时长、字节数）、websocket 连接的打开和关闭、账号登录，以及每小时的汇总。日志进入 systemd journal。请设一个你能说明理由的保留期限，例如在 <code>/etc/systemd/journald.conf</code> 里写 <code>MaxRetentionSec=14day</code>，并在你的隐私声明里写明。</p>
-<p>英文参考文档 <a href="/en/docs/public-server/">Running a public rendezvous server</a> 里有一份可以直接改写的隐私声明模板。本站自己的<a href="/privacy/">隐私政策</a>就是按它写的。</p>
+<p>What the server logs by default: hosts going online and offline (ID and address), relay sessions starting and ending (both addresses, tier, rate, duration, bytes), websocket connections opening and closing, account logins, and the hourly summary. Logs go to the systemd journal. Set a retention period you can defend, for example <code>MaxRetentionSec=14day</code> in <code>/etc/systemd/journald.conf</code>, and state it in your privacy notice.</p>
+<p>The <a href="/docs/public-server/">public server</a> reference document has a privacy notice template you can adapt. This site's own <a href="/privacy/">privacy policy</a> follows it.</p>
 
-<h2 id="agpl">运营者与 AGPL</h2>
-<p>运行未修改的 <code>remohop signal</code> 没有额外义务。如果你修改了它并提供给别人使用，AGPL-3.0 第 13 条要求你向这些用户提供修改后的源代码。不想公开修改的话，可以购买<a href="/licensing/">商业授权</a>。</p>
+<h2 id="agpl">Operators and the AGPL</h2>
+<p>Running an unmodified <code>remohop signal</code> adds no obligation. If you modify it and let other people use it, section 13 of the AGPL-3.0 requires you to offer those users the source of your modified version. If you would rather not publish your changes, a <a href="/licensing/">commercial license</a> is available.</p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>

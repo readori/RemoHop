@@ -46,9 +46,9 @@ func (r Release) NotesURL() string {
 // DownloadURL is the website's download page in the given language.
 func DownloadURL(lang string) string {
 	if lang == "zh" {
-		return "https://remohop.com/download/"
+		return "https://remohop.com/zh/download/"
 	}
-	return "https://remohop.com/en/download/"
+	return "https://remohop.com/download/"
 }
 
 // Fetch reads the version file at url (URL when empty).

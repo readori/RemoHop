@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>RemoHop 与 TeamViewer、AnyDesk、RustDesk、Tailscale 等对比 | RemoHop</title>
+<meta name="description" content="RemoHop 和 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面，以及 Tailscale、ZeroTier、NetBird、frp、ngrok、Parsec 等有什么不同：开源与否、工作中能否免费使用、能否自建服务器，打洞直连、AI 代理访问和命令行，以及 RemoHop 还不如别人的地方。">
+<link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://remohop.com/zh/compare/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/compare/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/compare/">
+<link rel="alternate" hreflang="x-default" href="https://remohop.com/compare/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RemoHop">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="RemoHop 与 TeamViewer、AnyDesk、RustDesk、Tailscale 等对比 | RemoHop">
+<meta property="og:description" content="RemoHop 和 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面，以及 Tailscale、ZeroTier、NetBird、frp、ngrok、Parsec 等有什么不同：开源与否、工作中能否免费使用、能否自建服务器，打洞直连、AI 代理访问和命令行，以及 RemoHop 还不如别人的地方。">
+<meta property="og:url" content="https://remohop.com/zh/compare/">
+<meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="1006">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "inLanguage": "zh-CN", "mainEntity": [{"@type": "Question", "name": "RemoHop 是 TeamViewer 和 AnyDesk 的免费替代品吗？", "acceptedAnswer": {"@type": "Answer", "text": "是。RemoHop 开源，任何用途都免费，包括商业用途，也不检查你怎么用。TeamViewer 和 AnyDesk 的免费版只限私人或个人用途。"}}, {"@type": "Question", "name": "RemoHop 和 RustDesk 有什么区别？", "acceptedAnswer": {"@type": "Answer", "text": "两者都是 AGPL 开源，都能自建服务器。RemoHop 是一个命令行程序，它本身也是服务器；除了远程桌面，还有终端、文件、端口转发、VPN 和组网，并且内置了 MCP 服务器和由被控机执行的 AI 代理授权。"}}, {"@type": "Question", "name": "AI 代理能用 RemoHop 吗？", "acceptedAnswer": {"@type": "Answer", "text": "能。RemoHop 内置 MCP 服务器（29 个工具）和 Agent Skills。代理能做什么由被控机上的授权决定：命令、目录、时限、是否要批准、是否录制。"}}, {"@type": "Question", "name": "能不能完全不用第三方服务器？", "acceptedAnswer": {"@type": "Answer", "text": "能。在你自己的机器上运行 remohop signal；或者在局域网里按地址直连，完全不需要服务器。"}}, {"@type": "Question", "name": "RemoHop 需要注册账号吗？", "acceptedAnswer": {"@type": "Answer", "text": "不需要。用被控机的 ID 和密码或者密钥连接即可。账号是可选的，只用来把自己的设备归在一起，不授予任何访问权。"}}, {"@type": "Question", "name": "RemoHop 能替代 Tailscale 吗？", "acceptedAnswer": {"@type": "Answer", "text": "部分可以。RemoHop 是远程控制工具：它穿透 NAT 直接连通两台机器，并自己承载远程桌面、命令行、文件和端口转发，所以做远程访问不需要 VPN。它自带的组网功能（remohop net）比 Tailscale 小得多。两者也可以一起用：RemoHop 会把 tailnet 当作又一条路径。"}}, {"@type": "Question", "name": "RemoHop 能替代 frp 或 ngrok 吗？", "acceptedAnswer": {"@type": "Answer", "text": "如果是访问自己机器上的服务，可以：remohop ID forward 通过直连、端到端加密的会话转发 TCP、UDP 端口和反向端口。如果是把服务发布到公网地址，不行：RemoHop 不把服务发布到互联网。"}}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="site-head">
+<div class="wrap">
+<a class="brand" href="/zh/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="主导航">
+<ul>
+<li><a href="/zh/features/">功能</a></li>
+<li><a href="/zh/how-it-works/">工作原理</a></li>
+<li><a href="/zh/security/">安全</a></li>
+<li><a href="/zh/teams/">团队版</a></li>
+<li><a href="/zh/pricing/">价格</a></li>
+<li><a href="/zh/docs/">文档</a></li>
+<li><a href="/zh/download/">下载</a></li>
+<li><a href="/zh/support/">支持</a></li>
+</ul>
+</nav>
+<p class="lang mt0"><a href="/compare/" lang="en" hreflang="en">English</a></p>
+</div>
+</header>
+<main id="main" tabindex="-1">
+<div class="wrap prose">
+<h1>RemoHop&nbsp;与&nbsp;TeamViewer、AnyDesk、RustDesk、Tailscale 等远程访问工具对比</h1>
+
+<p class="lead">RemoHop 是开源的点对点远程控制工具。一个 <code>remohop</code> 程序就是远程桌面、命令行、被控端、汇合服务器，以及给 AI 代理用的 MCP 服务器。本页说明它的优势、用它能做什么，以及它和大家常拿来比较的工具有什么不同（远程桌面类的 TeamViewer、AnyDesk、RustDesk 等，组网和打洞类的 Tailscale、ZeroTier、frp 等），也说明那些工具在哪些方面仍然领先。</p>
+
+<p>本页内容于 2026 年 12 月对照各厂商自己的公开页面核对（链接见<a href="#sources">资料来源</a>）。各家的版本和价格会变，做决定前请再确认一次。</p>
+
+<h2 id="advantages">RemoHop 的优势</h2>
+<ul class="adv">
+<li><strong>开源，工作中也免费。</strong>代码开源（AGPL-3.0）。开源版任何用途都免费，包括商业用途，程序里也没有任何检查你是不是商业用途的机制。需要集中管理控制台的团队可以用 <a href="/zh/teams/">RemoHop 团队版</a>：自托管，5 人以内免费，之后每用户每月 3 美元。</li>
+<li><strong>自建服务器只要一条命令，甚至不需要服务器。</strong>在一台小虚拟机上运行 <code>remohop signal</code> 就是完整的汇合服务器，可选中继。局域网里不需要服务器，直接用地址连接。想先试试，也可以用官方的 <code>signal.remohop.com</code>。见<a href="/zh/self-hosting/">自建服务器</a>。</li>
+<li><strong>自己穿透 NAT 直连，端到端加密。</strong>RemoHop 自己打洞（也会用路由器的端口映射），让两台机器直接通信：不需要公网 IP，不需要在路由器上开端口，也不需要 VPN。会话是 QUIC 加 TLS&nbsp;1.3，再加基于密码的密钥交换（CPace）；中继只是最后的手段，传的也是同一个加密会话。见<a href="/zh/how-it-works/">工作原理</a>。</li>
+<li><strong>内置 AI 代理访问，权限由被控机把关。</strong>内置 MCP 服务器（29&nbsp;个工具）和六个 Agent Skills，让 Claude Code、Cursor 等代理在另一台机器上运行命令、读写文件、看和操作屏幕。被控机签发的授权决定能运行哪些命令、能访问哪些目录、能用多久，还可以要求人来批准、全程录制。见 <a href="/zh/docs/ai-agents/">AI 代理</a>。</li>
+<li><strong>一个连接，什么都能做。</strong>远程桌面、断线不丢的终端和后台任务、文件复制、同步和挂载、TCP&nbsp;和&nbsp;UDP 端口转发（也能反向）、VPN、把自己的设备组成私有网络、串口和 USB、剪贴板、远程打印，以及通过被控机的扬声器喊话。见<a href="/zh/features/">功能</a>。</li>
+<li><strong>什么设备都能连，什么方式都能控。</strong>被控端支持 Linux、macOS、Windows&nbsp;和&nbsp;Android 手机。控制端可以是桌面应用、浏览器、iPhone&nbsp;和&nbsp;Android 应用，或者命令行。快速协助只要双击一下，适合从来不打开终端的人。</li>
+<li><strong>每个功能都是一条命令。</strong><code>remohop ID shell</code>、<code>remohop ID cp</code>、<code>remohop ID forward</code> 等都能放进脚本、CI 任务和运维手册，需要的地方有机器可读的输出。</li>
+<li><strong>被控机的主人说了算。</strong>可以逐项关闭功能、每次登录都在被控机上批准、使用一次性密码、查看审计日志；改动立即生效，对已经连上的会话也一样。</li>
+</ul>
+
+<h2 id="can-do">用 RemoHop 能做什么</h2>
+<p>例子里的 <code>dev</code> 是给被控机保存的名字（<code>remohop 276941009 pair --name dev</code>，密码只需输入一次）。</p>
+<div class="tasks">
+<section class="task">
+<div><h3>帮家人或客户解决电脑问题</h3><p>对方双击“快速协助”，把 ID 和密码念给你，再点“允许”。你可以用桌面应用、浏览器或手机看到并操作对方的屏幕。</p></div>
+<div><pre tabindex="0"><code>remohop 276941009 desktop</code></pre></div>
+</section>
+<section class="task">
+<div><h3>在外面连家里或公司的电脑（在 NAT 后面）</h3><p>在那台电脑上运行被控端；之后在任何地方都能直连，不需要公网 IP，也不用在路由器上开端口。</p></div>
+<div><pre tabindex="0"><code><span class="c"># 在家里的电脑上</span>
+remohop host
+<span class="c"># 在任何地方</span>
+remohop dev desktop
+remohop dev shell</code></pre></div>
+</section>
+<section class="task">
+<div><h3>让 AI 代理安全地在另一台机器上干活</h3><p>在被控机上签发一份授权：只能运行指定命令、只能读指定目录、两小时后失效、第一条命令要你批准；然后把 RemoHop 作为 MCP 服务器加到代理里。</p></div>
+<div><pre tabindex="0"><code>remohop host grant claude-session --for 2h \
+    --allow files:read:~/project,screenshot --cmd "go test" --approve first
+claude mcp add remohop -- remohop mcp --target 276941009</code></pre></div>
+</section>
+<section class="task">
+<div><h3>访问 NAT 后面机器上的服务</h3><p>转发网页端口、数据库或 UDP 服务，也可以反向转发，用法像 <code>ssh -L</code> 和 <code>ssh -R</code>，但是直连，也不需要 SSH 服务器。</p></div>
+<div><pre tabindex="0"><code>remohop dev forward -b 18080:8080
+remohop dev forward -b --udp 5353:53
+remohop dev forward -R 9000:3000</code></pre></div>
+</section>
+<section class="task">
+<div><h3>传文件、同步目录、挂载远程目录</h3><p>传输中断后可以续传；同步只传有变化的文件；远程目录可以挂载成本地目录。</p></div>
+<div><pre tabindex="0"><code>remohop dev cp ./build.tar.gz :/tmp/
+remohop dev sync --delete --exclude node_modules ./site :/var/www/site
+remohop dev mount :~/src/app ~/mnt/app</code></pre></div>
+</section>
+<section class="task">
+<div><h3>跑长任务，过会儿再回来看</h3><p>断开后终端继续运行，回来时补上你错过的输出；后台任务有自己的日志。</p></div>
+<div><pre tabindex="0"><code>remohop dev spawn --name build make -j8
+remohop dev logs -f build</code></pre></div>
+</section>
+<section class="task">
+<div><h3>把所有设备组成一个私有网络</h3><p>账号下的每台设备都有固定地址和 <code>nas.remohop</code> 这样的名字；Linux 机器可以把整个办公室网段路由进来，或者做出口节点。</p></div>
+<div><pre tabindex="0"><code>sudo remohop net up
+ping nas.remohop</code></pre></div>
+</section>
+<section class="task">
+<div><h3>远程调试开发板和设备</h3><p>远程机器上的串口变成本地串口，任何终端程序都能打开；USB 设备可以通过 USB/IP 挂过来。</p></div>
+<div><pre tabindex="0"><code>remohop dev serial -b ttyUSB0 115200 --local /tmp/board
+picocom /tmp/board</code></pre></div>
+</section>
+</div>
+
+<h2 id="glance">一览</h2>
+<div class="table-wrap compare vs" tabindex="0" role="region" aria-labelledby="glance">
+<table>
+<thead><tr><th scope="col"><span class="vh">问题</span></th><th scope="col">RemoHop</th><th scope="col">TeamViewer</th><th scope="col">AnyDesk</th><th scope="col">RustDesk</th><th scope="col">Chrome 远程桌面</th></tr></thead>
+<tbody>
+<tr><th scope="row">源代码</th><td>开源（AGPL-3.0，或商业许可证）</td><td>闭源</td><td>闭源</td><td>开源（AGPL-3.0）</td><td>闭源</td></tr>
+<tr><th scope="row">工作中能否免费使用</th><td>能，任何用途都免费，也不检查</td><td>不能：免费版只限私人用途</td><td>不能：免费版只限个人用途</td><td>能，开源版</td><td>能</td></tr>
+<tr><th scope="row">能否自建服务器</th><td>能，免费：就是同一个程序（<code>remohop signal</code>）</td><td>使用厂商的云</td><td>On-Premises 版，需要 Ultimate 许可证</td><td>能，免费；Pro 服务器收费</td><td>使用 Google 的基础设施</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="teamviewer">RemoHop&nbsp;与&nbsp;TeamViewer</h2>
+<p>TeamViewer 是闭源的，免费版只限私人用途：TeamViewer 说，凡是直接或间接有报酬的使用都算商业用途，在家办公也算；怀疑是商业用途时它会限制连接。RemoHop 开源，任何用途都免费，服务器也可以自己运行。TeamViewer 更成熟：各平台都有签名的安装包，企业功能齐全，背后有专门的支持团队。</p>
+
+<h2 id="anydesk">RemoHop&nbsp;与&nbsp;AnyDesk</h2>
+<p>AnyDesk 是闭源的，免费版只限个人、非商业用途。自建的 AnyDesk（On-Premises）需要它最高一档的许可证。RemoHop 的服务器免费，而且就在同一个程序里。AnyDesk 已经在各个平台上用了很多年，应用完善、有签名；RemoHop 还年轻。</p>
+
+<h2 id="rustdesk">RemoHop&nbsp;与&nbsp;RustDesk</h2>
+<p>RustDesk&nbsp;和&nbsp;RemoHop 最接近：都是 AGPL 开源，有免费的自建服务器，另有收费的 Pro 服务器用于集中管理。RustDesk 以图形界面的远程桌面应用为中心，社区很大。RemoHop 以一个命令行程序为中心，同时提供终端、文件、端口转发、VPN 和组网，并内置了 AI 代理访问和由被控机执行的授权。RemoHop 的团队版同样是自托管的。</p>
+
+<h2 id="chrome-remote-desktop">RemoHop&nbsp;与&nbsp;Chrome 远程桌面</h2>
+<p>Chrome 远程桌面免费，如果你本来就用 Chrome，上手很快；但它绑定 Google 账号，经由 Google 的基础设施，不能用自己的服务器。RemoHop 不需要账号，可以完全跑在你自己的服务器上，在局域网里甚至不需要服务器，另外还有命令行、文件、端口转发和 AI 代理访问。</p>
+
+<h2 id="network">组网和穿透工具：Tailscale、ZeroTier、NetBird、frp、ngrok</h2>
+<p>这些工具负责把机器连通，连通之后再在上面跑 SSH、RDP&nbsp;或&nbsp;VNC。RemoHop 是远程控制工具，自己建立连接（打洞、端口映射，最后才用中继），并在这条连接上直接承载远程桌面、命令行、文件和端口转发。它也带一个把自己设备连起来的小型组网功能 <code>remohop net</code>。</p>
+<div class="table-wrap compare vs" tabindex="0" role="region" aria-labelledby="network">
+<table>
+<thead><tr><th scope="col"><span class="vh">问题</span></th><th scope="col">RemoHop</th><th scope="col">Tailscale</th><th scope="col">ZeroTier</th><th scope="col">NetBird</th><th scope="col">frp</th><th scope="col">ngrok</th></tr></thead>
+<tbody>
+<tr><th scope="row">是什么</th><td>远程控制，附带转发、VPN 和组网</td><td>组网 VPN（WireGuard）</td><td>虚拟局域网</td><td>组网 VPN（WireGuard）</td><td>反向代理</td><td>托管的公网隧道</td></tr>
+<tr><th scope="row">源代码</th><td>开源（AGPL-3.0）</td><td>客户端开源（BSD-3-Clause），协调服务器闭源</td><td>核心开源（MPL-2.0），网络控制器为源码可见的商业许可</td><td>开源（BSD-3-Clause，服务器部分 AGPL-3.0）</td><td>开源（Apache-2.0）</td><td>闭源</td></tr>
+<tr><th scope="row">自建服务器</th><td>可以，免费（<code>remohop signal</code>）</td><td>Headscale，独立的开源项目</td><td>控制器使用源码可见的商业许可</td><td>可以，免费的社区版</td><td>可以，而且必须有（frps）</td><td>托管服务</td></tr>
+<tr><th scope="row">工作用途免费</th><td>是</td><td>否：免费的 Personal 计划限非商业用途</td><td>有带限制的免费计划，详见其条款</td><td>自建时是</td><td>是</td><td>有带限制的免费计划</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>Tailscale</strong> 是更完整的组网产品：单点登录、和别人共享设备、管理控制台、访问规则、公网发布（Funnel），这些 <code>remohop net</code> 都没有。两者可以一起用：两台机器在同一个 tailnet 里时，RemoHop 会把 tailnet 地址当作又一条路径，走这条路的会话仍然是 RemoHop 自己的端到端加密会话。见<a href="/zh/docs/mesh-and-tailscale/">组网与 Tailscale</a>。</li>
+<li><strong>ZeroTier&nbsp;和&nbsp;NetBird</strong> 和 Tailscale 一样建立虚拟网络；NetBird 的服务器可以免费自建。RemoHop 的区别相同：它首先是远程控制工具，远程桌面、命令行、文件和 AI 代理访问都自带，不需要另配 VPN。</li>
+<li><strong>frp</strong> 通过你自己的公网服务器把内网服务暴露出来，也可以尝试打洞直连。RemoHop 的 <code>remohop ID forward</code> 在你自己的机器之间转发 TCP、UDP 端口和反向端口，走端到端加密的会话，能直连就直连，数据不经过你的服务器。</li>
+<li><strong>ngrok</strong> 把本地服务发布到公网地址。RemoHop 不做这件事：它的转发只在你自己的机器之间。</li>
+</ul>
+
+<h2 id="others">其他远程桌面工具</h2>
+<div class="table-wrap compare vs" tabindex="0" role="region" aria-labelledby="others">
+<table>
+<thead><tr><th scope="col"><span class="vh">工具</span></th><th scope="col">源代码</th><th scope="col">工作用途免费</th><th scope="col">说明</th></tr></thead>
+<tbody>
+<tr><th scope="row">Parsec</th><td>闭源</td><td>否：免费计划限个人非商业用途</td><td>低延迟串流，面向游戏和创作；工作用途需要 Teams&nbsp;或&nbsp;Enterprise</td></tr>
+<tr><th scope="row">Splashtop</th><td>闭源</td><td>否：免费的 Personal 只限家用、本地网络</td><td>远程访问和远程支持的订阅计划</td></tr>
+<tr><th scope="row">RealVNC Connect</th><td>闭源</td><td>否：免费的 Lite 计划限非商业用途</td><td>按年订阅</td></tr>
+<tr><th scope="row">MeshCentral</th><td>开源（Apache-2.0）</td><td>是</td><td>自建的网站，用来管理大量电脑</td></tr>
+<tr><th scope="row">Windows 远程桌面（RDP）</th><td>闭源，Windows 自带</td><td>Windows 专业版和企业版自带；家庭版不能做被控端</td><td>需要能直达被控机的网络（VPN 或开放端口）；不会打洞</td></tr>
+</tbody>
+</table>
+</div>
+<p>和这些相比，RemoHop 开源、工作用途免费，被控端支持 Linux、macOS、Windows（以及 Android 手机），自己穿透 NAT 建立直连，还带命令行、文件、端口转发和 AI 代理访问。MeshCentral 在理念上最接近：开源、可自建，但它以管理大量设备的网站为中心；RemoHop 以一个程序和直连会话为中心。</p>
+
+<h2 id="limits">RemoHop 还不如别人的地方</h2>
+<ul>
+<li>项目还年轻，还没有经过独立的安全审计。见<a href="/zh/security/">安全模型</a>。</li>
+<li>Windows 程序还没有代码签名。</li>
+<li>Linux 是参考平台。macOS&nbsp;和&nbsp;Windows 的主要功能在托管的 CI 机器上做了端到端测试，还没有人在实体电脑上逐项检查过。见<a href="/zh/docs/platforms/">平台支持与限制</a>。</li>
+<li>Android 应用还没有上架 Google Play；iOS 应用已在 App Store 上架。</li>
+<li>作为组网工具，<code>remohop net</code> 比 Tailscale 小得多：没有单点登录、不能和别人共享、没有管理控制台；只有 Linux 设备能做出口节点或子网路由。</li>
+</ul>
+
+<h2 id="faq">常见问题</h2>
+<div class="faq">
+<details>
+<summary>RemoHop 是 TeamViewer&nbsp;和&nbsp;AnyDesk 的免费替代品吗？</summary>
+<p>是。RemoHop 开源，任何用途都免费，包括商业用途，也不检查你怎么用。TeamViewer&nbsp;和&nbsp;AnyDesk 的免费版只限私人或个人用途。</p>
+</details>
+<details>
+<summary>RemoHop&nbsp;和&nbsp;RustDesk 有什么区别？</summary>
+<p>两者都是 AGPL 开源，都能自建服务器。RemoHop 是一个命令行程序，它本身也是服务器；除了远程桌面，还有终端、文件、端口转发、VPN 和组网，并且内置了 MCP 服务器和由被控机执行的 AI 代理授权。</p>
+</details>
+<details>
+<summary>AI 代理能用 RemoHop 吗？</summary>
+<p>能。RemoHop 内置 MCP 服务器（29&nbsp;个工具）和 Agent Skills。代理能做什么由被控机上的授权决定：命令、目录、时限、是否要批准、是否录制。</p>
+</details>
+<details>
+<summary>能不能完全不用第三方服务器？</summary>
+<p>能。在你自己的机器上运行 <code>remohop signal</code>；或者在局域网里按地址直连，完全不需要服务器。</p>
+</details>
+<details>
+<summary>RemoHop 需要注册账号吗？</summary>
+<p>不需要。用被控机的 ID 和密码或者密钥连接即可。账号是可选的，只用来把自己的设备归在一起，不授予任何访问权。</p>
+</details>
+<details>
+<summary>RemoHop 能替代 Tailscale 吗？</summary>
+<p>部分可以。RemoHop 是远程控制工具：它穿透 NAT 直接连通两台机器，并自己承载远程桌面、命令行、文件和端口转发，所以做远程访问不需要 VPN。它自带的组网功能（<code>remohop net</code>）比 Tailscale 小得多。两者也可以一起用：RemoHop 会把 tailnet 当作又一条路径。</p>
+</details>
+<details>
+<summary>RemoHop 能替代 frp&nbsp;或&nbsp;ngrok 吗？</summary>
+<p>如果是访问自己机器上的服务，可以：<code>remohop ID forward</code> 通过直连、端到端加密的会话转发 TCP、UDP 端口和反向端口。如果是把服务发布到公网地址，不行：RemoHop 不把服务发布到互联网。</p>
+</details>
+</div>
+
+<h2 id="sources">资料来源</h2>
+<ul>
+<li>TeamViewer：<a href="https://www.teamviewer.com/en-us/global/support/knowledge-base/teamviewer-classic/licensing/personal-use/commercial-use-suspected/">Commercial use suspected</a></li>
+<li>AnyDesk：<a href="https://anydesk.com/en/professional-use">Free for personal use</a>、<a href="https://support.anydesk.com/docs/on-premises">AnyDesk On-Premises</a></li>
+<li>RustDesk：<a href="https://github.com/rustdesk/rustdesk">源代码</a>、<a href="https://rustdesk.com/pricing">价格</a></li>
+<li>Chrome 远程桌面：<a href="https://support.google.com/chromebook/answer/1649523">Access another computer with Chrome Remote Desktop</a></li>
+<li>Tailscale：<a href="https://tailscale.com/kb/1154/free-plans">Free plans and discounts</a>、<a href="https://github.com/tailscale/tailscale">源代码</a>；Headscale：<a href="https://github.com/juanfont/headscale">源代码</a></li>
+<li>ZeroTier：<a href="https://docs.zerotier.com/changelog/2025/08/21/zt1-v1.16.0">ZeroTier One 1.16.0（控制器许可）</a>、<a href="https://www.zerotier.com/pricing">价格</a></li>
+<li>NetBird：<a href="https://github.com/netbirdio/netbird">源代码和许可</a>、<a href="https://docs.netbird.io/selfhosted/enterprise">自建版本</a></li>
+<li>frp：<a href="https://github.com/fatedier/frp">源代码</a>；ngrok：<a href="https://ngrok.com/docs/pricing-limits/free-plan-limits">Free plan limits</a></li>
+<li>Parsec：<a href="https://parsec.app/pricing">价格</a>；Splashtop：<a href="https://www.splashtop.com/products/personal">Splashtop Personal</a>；RealVNC：<a href="https://www.realvnc.com/en/connect/plan/lite/">Lite 计划</a>；MeshCentral：<a href="https://github.com/Ylianst/MeshCentral">源代码</a></li>
+</ul>
+</div>
+</main>
+<footer class="site-foot">
+<div class="wrap">
+<nav class="cols" aria-label="页脚">
+<div>
+<h2>产品</h2>
+<ul>
+<li><a href="/zh/features/">功能</a></li>
+<li><a href="/zh/how-it-works/">工作原理</a></li>
+<li><a href="/zh/security/">安全</a></li>
+<li><a href="/zh/download/">下载</a></li>
+<li><a href="/zh/apps/">移动应用</a></li>
+<li><a href="/zh/self-hosting/">自建服务器</a></li>
+<li><a href="/zh/compare/">与同类产品对比</a></li>
+<li><a href="/zh/docs/">文档</a></li>
+<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+</ul>
+</div>
+<div>
+<h2>版本</h2>
+<ul>
+<li><a href="/zh/pricing/">价格</a></li>
+<li><a href="/zh/teams/">RemoHop 团队版</a></li>
+<li><a href="/zh/licensing/">许可证</a></li>
+</ul>
+</div>
+<div>
+<h2>条款</h2>
+<ul>
+<li><a href="/zh/privacy/">隐私政策</a></li>
+<li><a href="/zh/terms/">使用条款</a></li>
+</ul>
+</div>
+<div>
+<h2>联系</h2>
+<ul>
+<li><a href="/zh/support/">支持</a></li>
+<li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
+<li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
+</ul>
+</div>
+</nav>
+<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+</div>
+</footer>
+</body>
+</html>

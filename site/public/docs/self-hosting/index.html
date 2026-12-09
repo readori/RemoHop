@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>自建汇合服务器 | RemoHop</title>
-<meta name="description" content="汇合服务器很轻，一台小虚拟机就够，例如 Oracle Cloud Always Free 的 1 OCPU / 1 GB 实例。实测（数字来自 remohop help signal 和测量，不是保证）：空闲时约 17 MB 内存，每个在线主机约 70 KB，1000 个主机约 85 MB。">
+<title>Self-hosting the rendezvous server | RemoHop</title>
+<meta name="description" content="The rendezvous server is light. A small VM is enough, for example an Oracle Cloud Always Free instance with 1 OCPU and 1 GB. Measured figures, not…">
 <link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/docs/self-hosting/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/docs/self-hosting/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/docs/self-hosting/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/self-hosting/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/docs/self-hosting/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/self-hosting/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="自建汇合服务器 | RemoHop">
-<meta property="og:description" content="汇合服务器很轻，一台小虚拟机就够，例如 Oracle Cloud Always Free 的 1 OCPU / 1 GB 实例。实测（数字来自 remohop help signal 和测量，不是保证）：空闲时约 17 MB 内存，每个在线主机约 70 KB，1000 个主机约 85 MB。">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Self-hosting the rendezvous server | RemoHop">
+<meta property="og:description" content="The rendezvous server is light. A small VM is enough, for example an Oracle Cloud Always Free instance with 1 OCPU and 1 GB. Measured figures, not…">
 <meta property="og:url" content="https://remohop.com/docs/self-hosting/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,162 +29,162 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/" aria-current="true">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/" aria-current="true">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/docs/self-hosting/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/docs/self-hosting/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose doc">
-<p class="crumbs"><a href="/docs/#more">文档</a></p>
-<h1 id="自建汇合服务器">自建汇合服务器</h1>
-<p>汇合服务器很轻，一台小虚拟机就够，例如 Oracle Cloud Always Free 的 1 OCPU / 1&nbsp;GB 实例。实测（数字来自 <code>remohop help signal</code> 和测量，不是保证）：空闲时约 17&nbsp;MB 内存，每个在线主机约 70&nbsp;KB，1000&nbsp;个主机约 85&nbsp;MB。</p>
+<p class="crumbs"><a href="/docs/#more">Docs</a></p>
+<h1 id="self-hosting-the-rendezvous-server">Self-hosting the rendezvous server</h1>
+<p>The rendezvous server is light. A small VM is enough, for example an Oracle Cloud Always Free instance with 1 OCPU and 1&nbsp;GB. Measured figures, not guarantees: about 17&nbsp;MB RSS idle, about 70&nbsp;KB per online host, about 85&nbsp;MB with 1000 hosts online.</p>
 <pre tabindex="0"><code class="language-bash">remohop signal --relay --relay-ports 40000-40099
 remohop signal --print-firewall --relay --relay-ports 40000-40099
 remohop signal --show-key</code></pre>
 <ul>
-<li><code>--relay</code> 开启中继（默认关闭，会消耗带宽）。<code>--relay-ports LO-HI</code> 把中继端口限制在一个范围内，防火墙只需开放这个范围；不加则每个会话用随机高端口。</li>
-<li><code>--max-conns N</code> 限制同时打开的连接数（在线主机加正在查询的客户端），每个约 70&nbsp;KB。默认值按可用内存（cgroup 限制，否则按物理内存）估算：1&nbsp;GB 的机器约 6400，最多 50000。</li>
-<li><code>--print-firewall</code> 只打印开放端口所需的命令（Ubuntu/Debian 用 iptables，Oracle Linux/RHEL 用 firewall-cmd），不会执行。</li>
-<li><code>--show-key</code> 打印服务器公钥以及如何固定。</li>
+<li><code>--relay</code> turns the relay on (off by default; it costs bandwidth). <code>--relay-ports LO-HI</code> takes relay ports from one range, so the firewall opens only that range. Without it each session gets a random high port.</li>
+<li><code>--max-conns N</code> caps open connections (hosts online plus clients asking), about 70&nbsp;KB each. The default is sized to the available memory (cgroup limit, else RAM): about 6400 on a 1&nbsp;GB machine, at most 50000.</li>
+<li><code>--print-firewall</code> prints the commands that open the ports (iptables on Ubuntu/Debian, firewall-cmd on Oracle Linux/RHEL). It runs nothing.</li>
+<li><code>--show-key</code> prints the server's public key and how to pin it.</li>
 </ul>
-<p>安装为加固的 systemd 服务（只支持 Linux + systemd，需要 root）：</p>
-<pre tabindex="0"><code class="language-bash">sudo install -m 755 remohop /usr/local/bin/remohop   # 服务的沙箱看不到 /home、/root 和 /tmp
+<p>To install a hardened systemd service (Linux with systemd only, needs root):</p>
+<pre tabindex="0"><code class="language-bash">sudo install -m 755 remohop /usr/local/bin/remohop   # the unit's sandbox hides /home, /root and /tmp
 sudo /usr/local/bin/remohop service install --role signal --relay --relay-ports 40000-40099
 remohop service status --role signal
 sudo remohop signal --show-key --data /var/lib/remohop-signal</code></pre>
-<p>必须开放 UDP <code>21116</code>、<code>21117</code> 和中继端口范围，而且要在<strong>两处</strong>都开放：机器自己的防火墙，以及云厂商的安全列表（Oracle Cloud 的 security list、AWS 的 security group 等）。客户端通过 UDP 直接访问汇合服务器；Cloudflare Tunnel 不转发 UDP。只能用 HTTPS 出网的机器使用下面的 websocket 桥。</p>
-<p>客户端指向这台服务器并固定它的公钥：</p>
+<p>Open UDP <code>21116</code>, <code>21117</code> and the relay range in <strong>both</strong> places: the machine's firewall and the cloud provider's security list (Oracle Cloud security list, AWS security group, and so on). Clients reach the server directly over UDP; Cloudflare Tunnel does not carry UDP. Machines where only HTTPS gets out use the websocket bridge below.</p>
+<p>Point clients at it and pin its key:</p>
 <pre tabindex="0"><code class="language-bash">remohop config set signal HOST:PORT
 remohop config set signal-pin KEY</code></pre>
-<p>也可以在构建时写进程序：</p>
+<p>Or bake both into a build:</p>
 <pre tabindex="0"><code class="language-bash">go build -ldflags "-X github.com/readori/RemoHop/internal/dial.DefaultSignal=HOST:PORT -X github.com/readori/RemoHop/internal/dial.DefaultSignalPin=KEY" -o remohop ./cmd/remohop</code></pre>
-<h2 id="只允许-https-出网的网络websocket-桥">只允许 HTTPS 出网的网络（websocket 桥）</h2>
-<p>CI 运行器、云容器和企业网络经常封锁 UDP，只放行 HTTPS，有时还必须经过 HTTP 代理。为此汇合服务器还可以提供一个 websocket 桥，客户端和被控机都会自动回退到它：</p>
+<h2 id="networks-that-allow-only-https-websocket-bridge">Networks that allow only HTTPS (websocket bridge)</h2>
+<p>CI runners, cloud containers and corporate networks often block UDP and let only HTTPS out, sometimes only through an HTTP proxy. For them the rendezvous server can also serve a websocket bridge, and both clients and hosts fall back to it by themselves:</p>
 <pre tabindex="0"><code class="language-bash">remohop signal --relay --relay-ports 40000-40099 \
     --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP \
     --ws-url wss://relay.example.com/remohop/v1/udp</code></pre>
-<p>通过 Cloudflare Tunnel 对外提供（UDP 端口照旧开放，只有这个桥走隧道）。<code>cloudflared</code> 的 <code>config.yml</code>：</p>
+<p>Serve it through a Cloudflare Tunnel (the UDP ports stay open as before; only the bridge goes through the tunnel). In <code>cloudflared</code>'s <code>config.yml</code>:</p>
 <pre tabindex="0"><code class="language-yaml">tunnel: &lt;tunnel-id&gt;
 credentials-file: /etc/cloudflared/&lt;tunnel-id&gt;.json
 ingress:
   - hostname: relay.example.com
     service: http://127.0.0.1:8080
   - service: http_status:404</code></pre>
-<p>在各台机器上：</p>
-<pre tabindex="0"><code class="language-bash">remohop config set signal relay.example.com:21116        # 和以前一样，用于 UDP
+<p>On the machines:</p>
+<pre tabindex="0"><code class="language-bash">remohop config set signal relay.example.com:21116        # as before, for UDP
 remohop config set signal-ws wss://relay.example.com/remohop/v1/udp</code></pre>
 <ul>
-<li>UDP 汇合没有应答时，<code>remohop</code> 和 <code>remohop host</code> 会改走这个桥，而且不必先把 UDP 等到超时：0.3&nbsp;秒没有应答就同时去连桥，桥连上之后 UDP 最多再等到开始后约 1&nbsp;秒（网络慢时更久，最长 4&nbsp;秒），所以在没有 UDP 的网络里第一次连接大约只要 1&nbsp;秒。UDP 可用的网络里根本不会碰桥。<code>REMOHOP_TRANSPORT=ws</code>（或 <code>remohop config set signal-transport ws</code>）直接跳过 UDP 尝试；<code>REMOHOP_TRANSPORT=udp</code> 从不使用桥。<code>REMOHOP_SIGNAL_WS</code> 覆盖 URL。只配置了 <code>signal-ws</code> 的机器只用桥。</li>
-<li><strong>机器会自己找到桥。</strong> 满足下面任意一条就不需要设置 <code>signal-ws</code>；桌面应用和快速协助只设置服务器地址，靠的就是这两条：
+<li>When the UDP rendezvous does not answer, <code>remohop</code> and <code>remohop host</code> go through the bridge. They do not wait UDP out first: after 0.3&nbsp;seconds without an answer the bridge is connected alongside, and once it is up UDP gets until about a second after the start (longer on a slow network, 4&nbsp;seconds at most), so a first connection from a network without UDP takes about a second. Where UDP works the bridge is never touched. <code>REMOHOP_TRANSPORT=ws</code> (or <code>remohop config set signal-transport ws</code>) skips the UDP attempt; <code>REMOHOP_TRANSPORT=udp</code> never uses the bridge. <code>REMOHOP_SIGNAL_WS</code> overrides the URL. A machine with only <code>signal-ws</code> configured uses the bridge alone.</li>
+<li><strong>Machines find the bridge by themselves.</strong> <code>signal-ws</code> is not needed where one of these holds, and the desktop app and Quick Support, which set only the server's address, rely on them:
 <ul>
-<li>桥位于 <code>wss://NAME/remohop/v1/udp</code>（443 端口），<code>NAME</code> 是机器所知道的服务器名字（<code>signal</code>）。没有配置桥的机器会到这里找。用 IP 地址配置的服务器没有这样的位置。</li>
-<li>服务器自己说明桥在哪里：给 <code>remohop signal</code> 加上 <code>--ws-url wss://relay.example.com/remohop/v1/udp</code>。每台通过 UDP 连上过服务器的机器都会记住这个地址（按服务器分别记在配置目录的 <code>bridges.json</code> 里），以后 UDP 被封时就用它。从未通过 UDP 连上过服务器的机器无从得知，这种情况靠第一条或 <code>signal-ws</code>。只能公布默认路径的 <code>wss://</code> 地址；使用其他路径（<code>--ws-path</code>）的桥要在机器上手动配置。</li>
+<li>the bridge is at <code>wss://NAME/remohop/v1/udp</code>, port 443, where <code>NAME</code> is the name the machines know the server by (<code>signal</code>). A machine with no bridge configured looks there. For a server known by an IP address there is no such place.</li>
+<li>the server says where its bridge is: add <code>--ws-url wss://relay.example.com/remohop/v1/udp</code> to <code>remohop signal</code>. Every machine that reaches the server over UDP remembers the address (per server, in <code>bridges.json</code> in its configuration directory) and uses it when UDP is blocked later. A machine that has never reached the server over UDP cannot know it; that is what the first way, or <code>signal-ws</code>, is for. Only a <code>wss://</code> URL with the default path can be announced; a bridge on another path (<code>--ws-path</code>) is configured on the machines.</li>
 </ul></li>
-<li>使用 Cloudflare Tunnel 时，桥有自己的主机名（UDP 端口不能走隧道，所以服务器用于 UDP 的名字是另一个）：请使用 <code>--ws-url</code>。Cloudflare Access 令牌（<code>signal-ws-access-id</code>）只会发给用 <code>signal-ws</code> 配置的桥，绝不会发给这样找到的桥。</li>
-<li><strong>HTTP 代理。</strong> 桥通过网络的代理连接（CONNECT 方式）。代理依次取自：环境变量 <code>HTTPS_PROXY</code>、<code>HTTP_PROXY</code> 和 <code>NO_PROXY</code>；<code>proxy</code> 设置（<code>remohop config set proxy http://HOST:PORT</code>，或 <code>off</code>），用于桌面应用和服务这类不是从 shell 启动的程序；系统自身的设置：Windows 上是当前用户的“Internet 选项”，macOS 上是网络的代理设置。系统设置里的代理自动配置脚本（PAC）不会被执行；有这种脚本时 <code>remohop doctor</code> 会指出来，它会选中的代理需要手动设置。</li>
-<li><strong>代理认证。</strong> Basic、NTLM（NTLMv2）和 Negotiate 都用代理 URL 里的用户名和密码应答：<code>http://USER:PASSWORD@proxy:port</code>，Windows 域用户写成 <code>DOMAIN%5CUSER</code>（<code>%5C</code> 就是反斜杠）。代理没有要求之前什么都不发送，并且使用它提供的最强方式，所以对接受 NTLM 的代理，密码不会以明文经过网络。在 Negotiate 下 RemoHop 发送的是 NTLM，和没有 Kerberos 票据的客户端一样；只接受 Kerberos 票据的代理无法通过。像浏览器那样以当前登录的 Windows 用户身份免密码登录，尚未实现。</li>
-<li>经过桥无法打洞，所以这类会话总是走服务器的中继，中继必须开启（<code>--relay</code>）。<code>remohop &lt;ID&gt; ping</code> 显示 <code>relayed path (websocket)</code>，<code>remohop host status</code> 显示 <code>over its websocket bridge</code>。加密、密码交换和服务器公钥固定都和 UDP 完全一样：桥和 Cloudflare 只能看到 QUIC 密文。</li>
-<li><code>--ws-real-ip-header CF-Connecting-IP</code> 让按地址的限额使用 Cloudflare 传来的客户端地址；不加的话所有客户端都算作隧道自己的地址。<code>--ws-tls-cert</code>/<code>--ws-tls-key</code> 可以不经隧道直接提供 <code>wss://</code>。<code>--ws-max-conns</code>（默认 512，每个地址 32）限制同时打开的桥连接数。</li>
-<li>如果主机名前面有 Cloudflare Access 应用，就给各台机器一个服务令牌。密钥永远不出现在命令行上：</li>
+<li>With a Cloudflare Tunnel the bridge has a hostname of its own (the UDP ports cannot go through the tunnel, so the server's name for UDP is another one): use <code>--ws-url</code>. A Cloudflare Access token (<code>signal-ws-access-id</code>) is sent only to a bridge that was configured with <code>signal-ws</code>, never to one found this way.</li>
+<li><strong>HTTP proxies.</strong> The bridge goes through the network's proxy (CONNECT). The proxy is taken from <code>HTTPS_PROXY</code>, <code>HTTP_PROXY</code> and <code>NO_PROXY</code> in the environment; else from the <code>proxy</code> setting (<code>remohop config set proxy http://HOST:PORT</code>, or <code>off</code>), which is for the desktop app and services, which are not started from a shell; else from the system's own settings: on Windows the current user's Internet Options, on macOS the network's proxies. A proxy auto-config script (PAC) in the system's settings is not evaluated; <code>remohop doctor</code> says when there is one, and the proxy it would choose has to be set by hand.</li>
+<li><strong>Proxy authentication.</strong> Basic, NTLM (NTLMv2) and Negotiate are answered with the user and password in the proxy URL: <code>http://USER:PASSWORD@proxy:port</code>, with <code>DOMAIN%5CUSER</code> for a Windows domain user (<code>%5C</code> is the backslash). Nothing is sent before the proxy asks, and the strongest scheme it offers is used, so the password does not cross the network in the clear for a proxy that takes NTLM. Under Negotiate RemoHop sends NTLM, as a client without a Kerberos ticket does; a proxy that accepts Kerberos tickets only cannot be passed. Signing on as the logged-on Windows user without a password (as browsers do) is not implemented.</li>
+<li>Behind the bridge no hole punching is possible, so such sessions always go through the server's relay, which must be on (<code>--relay</code>). <code>remohop &lt;ID&gt; ping</code> shows <code>relayed path (websocket)</code>, <code>remohop host status</code> shows <code>over its websocket bridge</code>. Encryption, the password exchange and the server pin are exactly as over UDP: the bridge and Cloudflare see only QUIC ciphertext.</li>
+<li><code>--ws-real-ip-header CF-Connecting-IP</code> makes the per-address limits use the client's address that Cloudflare passes on; without it every client counts as the tunnel's own address. <code>--ws-tls-cert</code>/<code>--ws-tls-key</code> serve <code>wss://</code> directly without a tunnel. <code>--ws-max-conns</code> (default 512, 32 per address) bounds open bridges.</li>
+<li>With a Cloudflare Access application in front of the hostname, give machines a service token. The secret never goes on a command line:</li>
 </ul>
 <pre tabindex="0"><code class="language-bash">remohop config set signal-ws-access-id &lt;client-id&gt;.access
-remohop config set signal-ws-access-secret-file /etc/remohop/ws-secret   # 或 REMOHOP_SIGNAL_WS_ACCESS_SECRET</code></pre>
+remohop config set signal-ws-access-secret-file /etc/remohop/ws-secret   # or REMOHOP_SIGNAL_WS_ACCESS_SECRET</code></pre>
 <ul>
-<li>也可以把桥写进构建：在上面的 <code>-ldflags</code> 里加上 <code>-X github.com/readori/RemoHop/internal/dial.DefaultSignalWS=wss://relay.example.com/remohop/v1/udp</code>。</li>
+<li>A build can carry the bridge too: add <code>-X github.com/readori/RemoHop/internal/dial.DefaultSignalWS=wss://relay.example.com/remohop/v1/udp</code> to the <code>-ldflags</code> above.</li>
 </ul>
-<p>这个桥已在网络命名空间里做过端到端测试（除 DNS 外丢弃全部 UDP，然后只放行一个 HTTP CONNECT 代理），也有进程内服务器的单元测试；还没有经过真实的 Cloudflare 隧道。</p>
-<h2 id="运行公共服务器">运行公共服务器</h2>
-<p>如果要把中继提供给不认识的人使用（例如作为你自己构建的 <code>remohop</code> 的内置默认服务器），应当给它加上访问控制和流量预算。汇合服务（ID、在线状态、打洞）仍然对所有人开放，只有中继受限。以每月 10 TB 出站流量的 Oracle Cloud Always Free 微型实例为例：</p>
+<p>The bridge was tested end to end in network namespaces (UDP dropped except DNS, then only an HTTP CONNECT proxy allowed) and with in-process servers; it has not yet been tried through a real Cloudflare tunnel.</p>
+<h2 id="running-a-public-server">Running a public server</h2>
+<p>To offer the relay to people you do not know, for example as the built-in default of your own <code>remohop</code> builds, give it access controls and a budget. Rendezvous (IDs, presence, hole punching) stays open to everyone; only the relay is limited. For an Oracle Cloud Always Free micro VM with 10 TB of outbound traffic a month:</p>
 <pre tabindex="0"><code class="language-bash">sudo remohop service install --role signal --relay --relay-ports 40000-40099 -- \
     --relay-kbps 2000 --relay-per-source 2 --relay-monthly-gb 8000 \
     --relay-deny /etc/remohop/relay-deny \
     --ws-listen 127.0.0.1:8080 --ws-real-ip-header CF-Connecting-IP
 sudo remohop signal --status --data /var/lib/remohop-signal --relay-monthly-gb 8000</code></pre>
 <ul>
-<li><code>--relay-per-source N</code>（默认 2）：每个地址（IPv6 按 /64 计）同时进行的中继会话数，双方都计入，websocket 客户端按其真实地址计入。会话关闭后立即释放名额。</li>
-<li><code>--relay-kbps</code> 限制匿名会话的带宽。开启 <code>--accounts</code> 时，<code>--relay-account-kbps N</code> 为任一方是本服务器上某个账号的已验证成员的会话提供更高上限，<code>--relay-for accounts</code> 则只为这类会话中继。成员身份由签名证明，绝不采信客户端的自称。</li>
-<li><code>--relay-deny FILE</code>：列出的地址、网段和身份密钥不能使用中继（列出的密钥也不能注册为被控机）。文件变化时以及收到 SIGHUP 时会重新读取。</li>
-<li><code>--relay-monthly-gb N</code>：每月流量预算，重启后继续累计。达到 80% 时匿名会话的带宽减半；达到 100% 时拒绝匿名会话；达到 110% 时拒绝所有会话。<code>remohop signal --status</code> 显示当月用量，每小时一行日志汇总会话数、字节数和拒绝次数，不含地址。</li>
+<li><code>--relay-per-source N</code> (default 2): concurrent relayed sessions per address (IPv6 by its /64), counting both peers and websocket clients' real addresses. A closed session frees its slot at once.</li>
+<li><code>--relay-kbps</code> caps anonymous sessions. With <code>--accounts</code>, <code>--relay-account-kbps N</code> gives a higher cap to sessions where either peer is a verified member of an account on this server, and <code>--relay-for accounts</code> relays only those. Membership is proven by signatures, never taken on the client's word.</li>
+<li><code>--relay-deny FILE</code>: addresses, networks and identity keys that get no relay (listed keys also cannot register as hosts). The file is re-read when it changes and on SIGHUP.</li>
+<li><code>--relay-monthly-gb N</code>: monthly budget, persisted across restarts. From 80&nbsp;% anonymous sessions get half their rate; at 100&nbsp;% anonymous sessions are refused; at 110&nbsp;% all are. <code>remohop signal --status</code> shows the month's usage, and an hourly log line summarises sessions, bytes and refusals without addresses.</li>
 </ul>
-<p>这些选项的完整说明以 <a href="/en/docs/public-server/">public-server.md</a>（英文）为准，那里还说明了这样的运营者能看到和看不到什么，并附有隐私声明模板。</p>
-<h2 id="运营者网页面板">运营者网页面板</h2>
-<p><code>--panel ADDR</code> 为服务器的运营者增加一个只读网页：在线主机和已存 ID 数、打开的连接和 websocket 桥、中继（当前和今天的会话、本月流量与预算对比、每日用量、按原因统计的拒绝次数）、最近 24&nbsp;小时和 7&nbsp;天的趋势、当前生效的限额以及服务器离各项限额有多近、内存和 goroutine 数，以及日志中最近的警告和错误。默认关闭。</p>
-<p>面板只显示计数和汇总，从不列出 IP 地址、主机 ID、账号邮箱或密钥；日志记录在送到面板之前已去除这些内容。它的历史数据（每分钟一个样本保留 24&nbsp;小时，每 15&nbsp;分钟一个点保留 7&nbsp;天）写在 <code>--data</code> 目录的 <code>panel-history.json</code> 里，重启后仍在。</p>
+<p><a href="/docs/public-server/">public-server.md</a> is the full reference for these options; it also covers what such an operator can and cannot see, and has a privacy notice template.</p>
+<h2 id="the-operators-web-panel">The operator's web panel</h2>
+<p><code>--panel ADDR</code> adds a read-only web page for whoever runs the server: hosts online and IDs stored, open connections and websocket bridges, the relay (sessions now and today, this month's bytes against the budget, usage per day, refusals by reason), trends over 24&nbsp;hours and 7&nbsp;days, the limits in force and how close the server is to each, memory and goroutines, and recent warnings and errors from the log. It is off by default.</p>
+<p>The panel shows counts and aggregates only. It never lists an IP address, a host ID, an account's email or a key, and log records reach it with those removed. Its history (one sample a minute, kept for 24&nbsp;hours, and 15-minute points for 7&nbsp;days) is written to <code>panel-history.json</code> in <code>--data</code>, so a restart keeps it.</p>
 <pre tabindex="0"><code class="language-bash">remohop signal --relay --relay-ports 40000-40099 --panel 127.0.0.1:8810
 sudo remohop service install --role signal --relay --relay-ports 40000-40099 --panel 127.0.0.1:8810</code></pre>
-<p>谁可以打开：</p>
+<p>Who may open it:</p>
 <ul>
 <li>
-<p><strong>在服务器本机，无需登录。</strong> 面板监听回环地址。从你自己的电脑通过 SSH 访问，然后打开 <code>http://127.0.0.1:8810/</code>：</p>
+<p><strong>From the server itself, no login.</strong> The panel listens on loopback. Reach it from your own machine over SSH, then open <code>http://127.0.0.1:8810/</code>:</p>
 <pre tabindex="0"><code class="language-bash">ssh -L 8810:127.0.0.1:8810 server</code></pre>
-<p>回环请求的 Host 必须是 <code>127.0.0.1</code> 或 <code>localhost</code>，这样网页无法通过 DNS 重绑定访问面板。</p>
+<p>A loopback request must name <code>127.0.0.1</code> or <code>localhost</code> as its host, so that a web page cannot reach the panel through DNS rebinding.</p>
 </li>
 <li>
-<p><strong>通过 Cloudflare Tunnel&nbsp;和&nbsp;Cloudflare Access</strong>，在任何地方用浏览器打开。凡是经过 Cloudflare 的请求（带有 <code>Cf-Ray</code>、<code>Cf-Connecting-Ip</code> 或 <code>Cf-Access-Jwt-Assertion</code> 头）都必须带有效的 Access 令牌，放在该请求头或 <code>CF_Authorization</code> cookie 里。面板用团队的公钥（<code>https://TEAM/cdn-cgi/access/certs</code>，缓存一小时，遇到新的 key ID 时重新获取）校验 RS256 签名，并检查受众（应用的 AUD 标签）、签发者（<code>https://TEAM</code>）和有效期（允许少量时钟偏差）。设置了邮箱名单时，令牌中的邮箱必须在名单上。面板顶部显示当前登录的邮箱。没有设置 <code>REMOHOP_PANEL_CF_TEAM</code> 和 <code>REMOHOP_PANEL_CF_AUD</code> 时，经过 Cloudflare 的请求一律拒绝，所以没有 Access 保护的隧道永远打不开面板。</p>
+<p><strong>Through Cloudflare Tunnel with Cloudflare Access</strong>, for a browser anywhere. Every request that comes through Cloudflare (it carries a <code>Cf-Ray</code>, <code>Cf-Connecting-Ip</code> or <code>Cf-Access-Jwt-Assertion</code> header) must carry a valid Access token, in that header or the <code>CF_Authorization</code> cookie. The panel checks its RS256 signature against the team's keys (<code>https://TEAM/cdn-cgi/access/certs</code>, cached for an hour and fetched again for a new key ID), the audience (your application's AUD tag), the issuer (<code>https://TEAM</code>), and its expiry, with a little clock skew. If an email list is set, the token's email must be on it. The panel's header shows who is signed in. Without <code>REMOHOP_PANEL_CF_TEAM</code> and <code>REMOHOP_PANEL_CF_AUD</code>, requests through Cloudflare are refused, so a tunnel without Access in front never opens the panel.</p>
 </li>
 <li>
-<p><strong>用密码。</strong> 设置 <code>REMOHOP_PANEL_PASSWORD</code> 后，除 <code>/healthz</code> 外的每个页面都要求输入它（HTTP Basic，用户名任意）。没有密码时，拒绝在回环以外的地址上监听（例如 <code>--panel 0.0.0.0:8810</code>）。更推荐回环加隧道：普通 HTTP 上的 Basic 认证是明文传输的。</p>
+<p><strong>With a password.</strong> With <code>REMOHOP_PANEL_PASSWORD</code> set, every page except <code>/healthz</code> asks for it (HTTP Basic, any user name). Listening beyond loopback (<code>--panel 0.0.0.0:8810</code>, say) is refused without it. Prefer loopback and a tunnel: Basic authentication over plain HTTP crosses the network in the clear.</p>
 </li>
 </ul>
-<div class="table-wrap" tabindex="0" role="region" aria-label="环境变量 / 含义">
+<div class="table-wrap" tabindex="0" role="region" aria-label="Environment variable / Meaning">
 <table>
-<thead><tr><th scope="col">环境变量</th><th scope="col">含义</th></tr></thead>
+<thead><tr><th scope="col">Environment variable</th><th scope="col">Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>REMOHOP_PANEL_CF_TEAM</code></td><td>Cloudflare Zero Trust 团队域名，例如 <code>myteam.cloudflareaccess.com</code></td></tr>
-<tr><td><code>REMOHOP_PANEL_CF_AUD</code></td><td>Access 应用的 Audience（AUD）标签</td></tr>
-<tr><td><code>REMOHOP_PANEL_CF_EMAILS</code></td><td>可选，逗号分隔：只允许这些邮箱（Access 策略仍先生效）</td></tr>
-<tr><td><code>REMOHOP_PANEL_PASSWORD</code></td><td>可选：所有页面的密码；在回环以外监听时必需</td></tr>
+<tr><td><code>REMOHOP_PANEL_CF_TEAM</code></td><td>your Cloudflare Zero Trust team domain, e.g. <code>myteam.cloudflareaccess.com</code></td></tr>
+<tr><td><code>REMOHOP_PANEL_CF_AUD</code></td><td>the Access application's Audience (AUD) tag</td></tr>
+<tr><td><code>REMOHOP_PANEL_CF_EMAILS</code></td><td>optional, comma-separated: the only emails let in (Access policies still apply first)</td></tr>
+<tr><td><code>REMOHOP_PANEL_PASSWORD</code></td><td>optional: a password for every page; required to listen beyond loopback</td></tr>
 </tbody>
 </table>
 </div>
-<p>这些设置只用环境变量，不用命令行参数，因此不会出现在命令行里。安装为服务时，把它们写进 <code>/etc/remohop/remohop-signal-panel.env</code>（服务启动时读取；没有这个文件也能启动），只让 root 可读，然后重启：</p>
+<p>The settings are environment variables, never flags, so they stay off the command line. Under the installed service, put them in <code>/etc/remohop/remohop-signal-panel.env</code> (the unit reads it when the service starts; without the file it starts anyway), make it readable by root only, and restart:</p>
 <pre tabindex="0"><code class="language-bash">sudo install -m 600 /dev/null /etc/remohop/remohop-signal-panel.env
-sudoedit /etc/remohop/remohop-signal-panel.env       # 每行一个，例如 REMOHOP_PANEL_CF_TEAM=...
+sudoedit /etc/remohop/remohop-signal-panel.env       # REMOHOP_PANEL_CF_TEAM=..., one per line
 sudo systemctl restart remohop-signal</code></pre>
-<p>页面是内置在程序里的纯 HTML、CSS&nbsp;和&nbsp;JavaScript：不用 CDN、不用网络字体，有严格的内容安全策略，禁止被嵌入框架，数据不缓存，只接受 <code>GET</code> 请求。界面语言跟随浏览器（中文或英文），主题跟随系统的浅色或深色，两者都可在侧栏切换。</p>
-<h3 id="cloudflare-tunnel-与-access">Cloudflare Tunnel&nbsp;与&nbsp;Access</h3>
+<p>The page is plain HTML, CSS and JavaScript built into the binary: no CDN, no web fonts, a strict Content-Security-Policy, no framing, no caching of data, and only <code>GET</code> requests. It follows the browser's language (English or Chinese) and the system's light or dark theme; both can be switched in the sidebar.</p>
+<h3 id="cloudflare-tunnel-and-access">Cloudflare Tunnel and Access</h3>
 <ol>
 <li>
-<p>在 Cloudflare Zero Trust 控制台添加一个 <em>Self-hosted</em> 类型的 Access 应用，主机名例如 <code>panel.example.com</code>，策略允许你的团队。复制它的 <em>Application Audience (AUD) tag</em>。</p>
+<p>In the Cloudflare Zero Trust dashboard, add an Access application of type <em>Self-hosted</em> for a hostname such as <code>panel.example.com</code>, with a policy that allows your team. Copy its <em>Application Audience (AUD) tag</em>.</p>
 </li>
 <li>
-<p>用隧道把这个主机名转发到面板。服务器上 <code>cloudflared</code> 的 <code>config.yml</code>：</p>
+<p>Route the hostname through a tunnel to the panel. In <code>cloudflared</code>'s <code>config.yml</code> on the server:</p>
 <pre tabindex="0"><code class="language-yaml">tunnel: &lt;tunnel-id&gt;
 credentials-file: /etc/cloudflared/&lt;tunnel-id&gt;.json
 ingress:
   - hostname: panel.example.com
     service: http://127.0.0.1:8810
-  - hostname: relay.example.com          # websocket 桥（如果使用）
+  - hostname: relay.example.com          # the websocket bridge, if you use it
     service: http://127.0.0.1:8080
   - service: http_status:404</code></pre>
 </li>
 <li>
-<p>用 <code>--panel 127.0.0.1:8810</code> 启动服务器，并设置 <code>REMOHOP_PANEL_CF_TEAM=myteam.cloudflareaccess.com</code> 和 <code>REMOHOP_PANEL_CF_AUD=&lt;AUD 标签&gt;</code>（需要的话再设置 <code>REMOHOP_PANEL_CF_EMAILS</code>）。</p>
+<p>Start the server with <code>--panel 127.0.0.1:8810</code> and set <code>REMOHOP_PANEL_CF_TEAM=myteam.cloudflareaccess.com</code> and <code>REMOHOP_PANEL_CF_AUD=&lt;AUD tag&gt;</code> (and, if you like, <code>REMOHOP_PANEL_CF_EMAILS</code>).</p>
 </li>
 </ol>
-<p>Cloudflare Access 是第一道锁，面板自己校验令牌是第二道：绕过 Access 到达隧道的请求也会被面板拒绝。</p>
+<p>Cloudflare Access is the first lock and the panel's own check of the token is the second: a request that reaches the tunnel without passing Access is refused by the panel too.</p>
 <h3 id="docker">Docker</h3>
-<p>容器里的回环地址只属于容器自己。有两种方式访问面板：</p>
+<p>Inside a container, loopback is the container's own. Two ways to reach the panel:</p>
 <ul>
-<li><strong>主机网络</strong>（Linux）：使用 <code>network_mode: host</code> 时，<code>--panel=127.0.0.1:8810</code> 监听在宿主机的回环地址上，SSH 隧道和宿主机上的 <code>cloudflared</code> 都按上文的方式使用，不需要密码。</li>
-<li><strong>默认的 bridge 网络</strong>：面板必须在容器内监听 <code>0.0.0.0:8810</code>，因此需要 <code>REMOHOP_PANEL_PASSWORD</code>。只把它发布到宿主机的回环地址（<code>127.0.0.1:8810:8810</code>），或让同一网络中的 <code>cloudflared</code> 容器访问它（<code>service: http://signal:8810</code>），并设置 Cloudflare 相关变量。设置了密码后，每个页面都会要求输入，在 Access 后面也一样。</li>
+<li><strong>Host networking</strong> (Linux): with <code>network_mode: host</code>, <code>--panel=127.0.0.1:8810</code> listens on the host's loopback, and the SSH tunnel and a <code>cloudflared</code> on the host work as above, without a password.</li>
+<li><strong>The default bridge network</strong>: the panel must listen on <code>0.0.0.0:8810</code> inside the container, so it needs <code>REMOHOP_PANEL_PASSWORD</code>. Publish it on the host's loopback only (<code>127.0.0.1:8810:8810</code>), or reach it from a <code>cloudflared</code> container on the same network (<code>service: http://signal:8810</code>) with the Cloudflare variables set. With a password set, every page asks for it, also behind Access.</li>
 </ul>
-<p>在 <code>packaging/docker/compose.yaml</code> 中：</p>
+<p>In <code>packaging/docker/compose.yaml</code>:</p>
 <pre tabindex="0"><code class="language-yaml">services:
   signal:
     command:
@@ -192,57 +192,57 @@ ingress:
       - --relay-ports=40000-40099
       - --panel=0.0.0.0:8810
     environment:
-      REMOHOP_PANEL_PASSWORD: ${REMOHOP_PANEL_PASSWORD:?在 .env 中设置}
+      REMOHOP_PANEL_PASSWORD: ${REMOHOP_PANEL_PASSWORD:?set it in .env}
       REMOHOP_PANEL_CF_TEAM: ${REMOHOP_PANEL_CF_TEAM:-}
       REMOHOP_PANEL_CF_AUD: ${REMOHOP_PANEL_CF_AUD:-}
     ports:
-      - "127.0.0.1:8810:8810"   # 面板：只在宿主机回环地址上</code></pre>
-<p><code>GET /healthz</code> 无需登录，返回 <code>ok</code>，可用于健康检查。</p>
-<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/zh/self-hosting.md">源文件（GitHub）</a></p>
+      - "127.0.0.1:8810:8810"   # the panel: on the host's loopback only</code></pre>
+<p><code>GET /healthz</code> answers <code>ok</code> without a login, for a health check.</p>
+<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/en/self-hosting.md">Source file (GitHub)</a></p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>

@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>快速开始 | RemoHop</title>
-<meta name="description" content="下面的步骤假设有一台带公网地址的机器运行汇合服务器（下文用 sig.example.net 表示），另有两台机器：被控机和你自己的工作机。">
+<title>Quick start | RemoHop</title>
+<meta name="description" content="This walkthrough uses a rendezvous server on a machine with a public address (sig.example.net below) and two machines: the one you control and your own…">
 <link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/docs/quick-start/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/docs/quick-start/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/docs/quick-start/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/quick-start/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/docs/quick-start/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/quick-start/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="快速开始 | RemoHop">
-<meta property="og:description" content="下面的步骤假设有一台带公网地址的机器运行汇合服务器（下文用 sig.example.net 表示），另有两台机器：被控机和你自己的工作机。">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Quick start | RemoHop">
+<meta property="og:description" content="This walkthrough uses a rendezvous server on a machine with a public address (sig.example.net below) and two machines: the one you control and your own…">
 <meta property="og:url" content="https://remohop.com/docs/quick-start/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,134 +29,134 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/" aria-current="true">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/" aria-current="true">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/docs/quick-start/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/docs/quick-start/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose doc">
-<p class="crumbs"><a href="/docs/#more">文档</a></p>
-<h1 id="快速开始">快速开始</h1>
-<p>下面的步骤假设有一台带公网地址的机器运行汇合服务器（下文用 <code>sig.example.net</code> 表示），另有两台机器：被控机和你自己的工作机。</p>
-<p>命令行没有内置的汇合服务器。除了自己运行一台（第 2 步），也可以使用官方服务器 <code>signal.remohop.com</code>，桌面应用和快速协助首次启动时提供的就是它：把下文的 <code>sig.example.net</code> 换成它即可（<code>remohop config set signal signal.remohop.com</code>）。完全不用服务器的用法见下文“不使用汇合服务器”一节。</p>
-<h2 id="1-安装">1. 安装</h2>
-<p>在每台要用它的机器上安装 <code>remohop</code>（见<a href="/docs/install/">安装</a>），不需要其他软件。</p>
-<h2 id="2-运行汇合服务器">2. 运行汇合服务器</h2>
-<p>在一台有公网 IP 的机器上开放两个 UDP 端口（默认 <code>21116</code> 和 <code>21117</code>），然后运行：</p>
+<p class="crumbs"><a href="/docs/#more">Docs</a></p>
+<h1 id="quick-start">Quick start</h1>
+<p>This walkthrough uses a rendezvous server on a machine with a public address (<code>sig.example.net</code> below) and two machines: the one you control and your own workstation.</p>
+<p>The command line has no built-in rendezvous server. Instead of running your own (step 2), you can use the official one, <code>signal.remohop.com</code>, which the desktop app and Quick Support offer on their first start: put it in place of <code>sig.example.net</code> below (<code>remohop config set signal signal.remohop.com</code>). Without any server, see <a href="#without-a-rendezvous-server-lan-or-public-ip">Without a rendezvous server</a>.</p>
+<h2 id="1-install">1. Install</h2>
+<p>Install <code>remohop</code> on every machine that uses it (see <a href="/docs/install/">Install</a>); no other software is needed.</p>
+<h2 id="2-run-a-rendezvous-server">2. Run a rendezvous server</h2>
+<p>On a machine with a public IP, open two UDP ports (<code>21116</code> and <code>21117</code> by default) and run:</p>
 <pre tabindex="0"><code class="language-bash">remohop signal</code></pre>
-<p>服务器启动时会打印自己的公钥，客户端可以固定这把公钥（见 <a href="/en/docs/security/#rendezvous-server">security.md</a>）。如果还想为无法直连的会话提供中继，用 <code>remohop signal --relay</code> 启动（见<a href="/docs/how-it-works/#中继">中继</a>）。在小虚拟机上长期运行见<a href="/docs/self-hosting/">自建汇合服务器</a>。</p>
-<h2 id="3-启动被控机">3. 启动被控机</h2>
-<p>在要被控制的机器上：</p>
+<p>The server prints its public key, which clients may pin (see <a href="/docs/security/#rendezvous-server">security.md</a>). To also relay sessions that cannot connect directly, start it with <code>remohop signal --relay</code> (see <a href="/docs/how-it-works/#relay">Relay</a>). For a long-running server on a small VM, see <a href="/docs/self-hosting/">Self-hosting the rendezvous server</a>.</p>
+<h2 id="3-start-the-host">3. Start the host</h2>
+<p>On the machine to control:</p>
 <pre tabindex="0"><code class="language-bash">remohop config set signal sig.example.net
 remohop host</code></pre>
-<p><code>remohop host</code> 在前台运行，输出类似下面的内容（ID 和密码由程序生成）：</p>
+<p><code>remohop host</code> runs in the foreground and prints something like this (the ID and password are generated):</p>
 <pre tabindex="0"><code>RemoHop host ready
   ID:        276 941 009
   Password:  xrb8-upuu  (temporary, changes on restart)
   Direct:    203.0.113.7:51820
   Identity:  7197:70c3:1130:65a3:9c97
 Connect with `remohop 276941009 &lt;command&gt;`.</code></pre>
-<p>只有输出是终端时才显示密码；输出到文件或日志时，横幅显示 <code>(not shown: ...)</code>，可用 <code>remohop status --show-password</code> 查看密码。ID 属于主机的身份密钥，重启后保持不变。临时密码每次启动都会重新生成。需要固定密码时执行 <code>remohop passwd</code>：它以不回显的方式询问密码，之后也不会再把它打印出来。</p>
-<h2 id="4-或者把被控端安装为系统服务">4. 或者把被控端安装为系统服务</h2>
-<p>如果希望开机或登录后自动运行，不必一直开着终端：</p>
+<p>The password is shown only when the output is a terminal; when it goes to a file or a log, the banner says <code>(not shown: ...)</code> and <code>remohop status --show-password</code> prints it. The ID belongs to the host's identity key and stays the same across restarts. The temporary password changes on every start. For a fixed password, run <code>remohop passwd</code>, which asks for it without echo and never prints it afterwards.</p>
+<h2 id="4-or-run-the-host-as-a-service">4. Or run the host as a service</h2>
+<p>To have the host running from boot or login without a terminal:</p>
 <pre tabindex="0"><code class="language-bash">remohop service install
 remohop status --show-password</code></pre>
-<p><code>remohop service install</code> 会写入 systemd 单元（Linux）、launchd 任务（macOS）或 Windows 服务，设为自启并立即启动。服务有自己独立的身份、ID 和密码，与手动启动的 <code>remohop host</code> 不是同一个实例，用 <code>remohop status</code> 查看。系统级服务（<code>--system</code>）和 Windows 服务看不到桌面会话，所以需要截图或远程桌面时请使用用户级服务（非 root 时的默认方式）。在 Windows 上，<code>remohop service install --unattended</code> 让服务的客户端看到并控制控制台会话，包括登录界面、锁屏和 UAC 提示（默认关闭；请先阅读 <a href="/en/docs/security/#windows-unattended-access">security.md</a>）。各平台的细节见 <code>remohop help service</code>。</p>
-<h2 id="5-从你的机器连接">5. 从你的机器连接</h2>
+<p><code>remohop service install</code> writes a systemd unit (Linux), a launchd job (macOS) or a Windows service, enables it and starts it. The service has its own identity, ID and password, separate from a <code>remohop host</code> you start by hand; <code>remohop status</code> shows them. A system-wide service (<code>--system</code>) or a Windows service cannot see the desktop session, so use a per-user service (the default unless you are root) when screenshots or the remote desktop matter. On Windows, <code>remohop service install --unattended</code> instead gives the service's clients the console session, including the sign-in screen, the lock screen and UAC prompts (off by default; read <a href="/docs/security/#windows-unattended-access">security.md</a> first). See <code>remohop help service</code> for per-platform details.</p>
+<h2 id="5-connect-from-your-machine">5. Connect from your machine</h2>
 <pre tabindex="0"><code class="language-bash">remohop config set signal sig.example.net
 remohop 276941009 ping
 remohop 276941009 pair --name dev
 remohop dev info</code></pre>
 <ul>
-<li><code>ping</code> 显示到被控机的路径。第一次连接需要密码，所以它会提示输入。</li>
-<li><code>pair --name dev</code> 只需输入一次密码，随后在你的机器上保存一个绑定到本机身份的配对令牌，并保存别名 <code>dev</code>。</li>
-<li>配对之后，<code>remohop dev ...</code> 无需密码即可连接。<code>remohop devices</code> 列出已保存的主机以及它们是否在线。</li>
+<li><code>ping</code> shows the path to the host. The first connection needs the password, so it prompts for it.</li>
+<li><code>pair --name dev</code> asks for the password once, stores a pairing token bound to your machine, and saves the alias <code>dev</code>.</li>
+<li>After pairing, <code>remohop dev ...</code> connects without a password. <code>remohop devices</code> lists your saved hosts and whether they are online.</li>
 </ul>
-<h2 id="不使用汇合服务器局域网或公网-ip-直连">不使用汇合服务器（局域网或公网 IP 直连）</h2>
-<p>如果能直接通过地址访问被控机，就不需要汇合服务器。在被控机上：</p>
+<h2 id="without-a-rendezvous-server-lan-or-public-ip">Without a rendezvous server (LAN or public IP)</h2>
+<p>RemoHop does not need a rendezvous server when the host is reachable by address. On the host:</p>
 <pre tabindex="0"><code class="language-bash">remohop host --no-signal --listen :21118</code></pre>
-<p>在客户端上用地址代替 ID，仍然需要密码：</p>
+<p>From the client, use the address in place of the ID. The password is still required:</p>
 <pre tabindex="0"><code class="language-bash">remohop 192.168.1.5:21118 pair --name lab
 remohop lab info</code></pre>
-<h3 id="查找本网络中的被控机">查找本网络中的被控机</h3>
-<p>不必知道地址。<code>remohop lan</code> 在大约两秒内列出本地网络中的被控机，不需要汇合服务器，也不需要任何设置：</p>
+<h3 id="find-hosts-on-this-network">Find hosts on this network</h3>
+<p>You do not have to know the address. <code>remohop lan</code> lists the hosts on the local network, found within about two seconds, with no rendezvous server and no setup:</p>
 <pre tabindex="0"><code>$ remohop lan
 NAME     ADDRESS             ID           HOST IDENTITY             SAVED HERE
 studio   192.168.1.5:21118   -            9b2e:771c:0aa4:d3f1:1234  lab = 192.168.1.5:21118 (paired)
 nas      192.168.1.9:40213   276 941 009  0c41:9d2a:77e0:12f8:aa03  -</code></pre>
 <ul>
-<li>用列出的地址连接：<code>remohop 192.168.1.9:40213 info</code>。被控机在汇合服务器上注册过时会显示 ID；<em>SAVED HERE</em> 表示本机已经以什么方式保存了它（按身份密钥对应）。<code>--json</code> 供脚本使用；<code>--wait 5s</code> 会多等一会儿。</li>
-<li>运行 <code>remohop host</code>（无论是否使用服务器）、打开了“允许别人连接”的<a href="/docs/desktop-app/">桌面应用</a>的电脑会被列出；快速协助只在不使用汇合服务器时被列出（用服务器时，协助者用它的 ID 和临时密码连接）。移动端应用暂时不会公布自己。</li>
-<li>被控机关于自己的说法只是提示。连接时照常核对它的密钥，以 ID 保存的被控机仍使用已固定的密钥。如果某台机器自称是已保存的某个 ID，公布的却是另一个密钥，<code>remohop lan</code> 会警告它可能是冒充的。</li>
-<li>它使用组播 DNS（mDNS，即 Bonjour&nbsp;和&nbsp;Avahi 所用的协议），UDP 端口 5353，所以能用它们的地方就能用：防火墙挡住这个端口，或 Wi-Fi 网络隔离了各个客户端时，就找不到被控机。在 Windows 上，请在专用网络中允许 <code>remohop</code> 通过防火墙。</li>
-<li>被控机只公布它的名称、监听的 UDP 端口、ID（如果有）和密钥指纹，不含任何机密，并且只回答与它在同一子网中的机器。关闭方法：在被控机上执行 <code>remohop config lan-discovery off</code>（立即生效），或设置 <code>REMOHOP_LAN_DISCOVERY=0</code>。绑定在回环地址上的被控机从不回答。另见 <a href="/en/docs/security/#lan-discovery">security.md</a>。</li>
+<li>Connect with the address shown: <code>remohop 192.168.1.9:40213 info</code>. ID is shown when the host is registered with a rendezvous server; <em>SAVED HERE</em> says how this machine already knows the host (by its identity key). <code>--json</code> is for scripts; <code>--wait 5s</code> listens longer.</li>
+<li>A host is listed while it runs <code>remohop host</code> (with or without a server), the <a href="/docs/desktop-app/">desktop app</a> with incoming connections on, or quick support when it runs without a rendezvous server (with one, the helper uses its ID and temporary password instead). The mobile apps do not announce themselves yet.</li>
+<li>What a host says about itself is only a hint. Connecting checks its key as always, and a host you saved under an ID keeps its pinned key. If a host claims the ID of a saved host but announces another key, <code>remohop lan</code> warns that it may be an impostor.</li>
+<li>It uses multicast DNS (mDNS, the protocol behind Bonjour and Avahi) on UDP port 5353, so it works where those do: a firewall that blocks that port, or a Wi-Fi network that isolates its clients, hides the hosts. On Windows, allow <code>remohop</code> through the firewall on private networks.</li>
+<li>A host announces its name, the UDP port it listens on, its ID if it has one and its key fingerprint, and nothing secret. It answers only machines on its own subnets. To turn it off: <code>remohop config lan-discovery off</code> on the host (it applies at once), or <code>REMOHOP_LAN_DISCOVERY=0</code>. A host bound to a loopback address never answers. See <a href="/docs/security/#lan-discovery">security.md</a>.</li>
 </ul>
-<h2 id="状态与设备">状态与设备</h2>
+<h2 id="status-and-devices">Status and devices</h2>
 <pre tabindex="0"><code class="language-bash">remohop dev info
 remohop dev ping -c 10
 remohop status
 remohop devices</code></pre>
-<p><code>info</code> 描述远程机器。<code>ping</code> 测量往返时间并报告路径类型：<code>lan</code>、<code>direct</code>、<code>punched</code> 是点对点路径，<code>relayed</code> 表示经过汇合服务器的中继。<code>remohop status</code> 显示本机守护进程的状态、ID 和当前会话。<code>remohop devices</code> 列出已保存的主机，向汇合服务器查询其中哪些在线，并显示正在连向每台主机的后台命令。</p>
-<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/zh/quick-start.md">源文件（GitHub）</a></p>
+<p><code>info</code> describes the remote machine. <code>ping</code> measures the round-trip time and reports the path: <code>lan</code>, <code>direct</code> and <code>punched</code> are peer to peer; <code>relayed</code> goes through the rendezvous server's relay. <code>remohop status</code> shows this machine's host daemon, its ID and its sessions. <code>remohop devices</code> lists your saved hosts, asks the rendezvous server which of them are online, and shows background commands running to each.</p>
+<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/en/quick-start.md">Source file (GitHub)</a></p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>

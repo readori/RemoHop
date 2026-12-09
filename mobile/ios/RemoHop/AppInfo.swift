@@ -18,12 +18,12 @@ enum AppInfo {
 
     /// The privacy policy in the app's language ("zh" or "en").
     static func privacyPolicy(_ lang: String) -> URL {
-        URL(string: lang == "zh" ? "https://remohop.com/privacy/" : "https://remohop.com/en/privacy/")!
+        URL(string: lang == "zh" ? "https://remohop.com/zh/privacy/" : "https://remohop.com/privacy/")!
     }
 
     /// The terms of use in the app's language.
     static func terms(_ lang: String) -> URL {
-        URL(string: lang == "zh" ? "https://remohop.com/terms/" : "https://remohop.com/en/terms/")!
+        URL(string: lang == "zh" ? "https://remohop.com/zh/terms/" : "https://remohop.com/terms/")!
     }
 
     /// "1.2.0" and "34" from an Info.plist dictionary.

@@ -7,10 +7,10 @@ import org.junit.Test
 
 class AppInfoTest {
     @Test fun linksFollowTheLanguage() {
-        assertEquals("https://remohop.com/privacy/", AppInfo.privacyPolicy(Lang.ZH))
-        assertEquals("https://remohop.com/en/privacy/", AppInfo.privacyPolicy(Lang.EN))
-        assertEquals("https://remohop.com/terms/", AppInfo.terms(Lang.ZH))
-        assertEquals("https://remohop.com/en/terms/", AppInfo.terms(Lang.EN))
+        assertEquals("https://remohop.com/zh/privacy/", AppInfo.privacyPolicy(Lang.ZH))
+        assertEquals("https://remohop.com/privacy/", AppInfo.privacyPolicy(Lang.EN))
+        assertEquals("https://remohop.com/zh/terms/", AppInfo.terms(Lang.ZH))
+        assertEquals("https://remohop.com/terms/", AppInfo.terms(Lang.EN))
         assertEquals("info@remohop.com", AppInfo.CONTACT_EMAIL)
         assertEquals("support@remohop.com", AppInfo.SUPPORT_EMAIL)
         assertEquals("privacy@remohop.com", AppInfo.PRIVACY_EMAIL)

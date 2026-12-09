@@ -29,7 +29,7 @@ Security: QUIC with TLS 1.3 inside, a password-authenticated key exchange (CPace
 
 ## How RemoHop compares
 
-How RemoHop differs from remote desktop tools (TeamViewer, AnyDesk, RustDesk, Chrome Remote Desktop) and from network tools (Tailscale, ZeroTier, NetBird, frp, ngrok), checked in December 2026 against each vendor's public pages. The full comparison, which also covers Parsec, Splashtop, RealVNC Connect, MeshCentral and Windows Remote Desktop, with sources and the places where RemoHop is still behind, is at [remohop.com/en/compare](https://remohop.com/en/compare/).
+How RemoHop differs from remote desktop tools (TeamViewer, AnyDesk, RustDesk, Chrome Remote Desktop) and from network tools (Tailscale, ZeroTier, NetBird, frp, ngrok), checked in December 2026 against each vendor's public pages. The full comparison, which also covers Parsec, Splashtop, RealVNC Connect, MeshCentral and Windows Remote Desktop, with sources and the places where RemoHop is still behind, is at [remohop.com/compare](https://remohop.com/compare/).
 
 **RemoHop's advantages:**
 
@@ -85,7 +85,7 @@ Where it is behind: it is a young project without an independent security audit 
 
 - Linux is the reference platform. The repository's CI runs the Go tests (with the race detector) and the NAT lab (end-to-end runs across kernel NATs in network namespaces) on Linux.
 - The main macOS and Windows features (remote desktop, input, mounts, VPN, Windows unattended access) are covered by end-to-end runs on hosted runners, but not checked by a person on physical desktops; the quick-support window and audio have not been run on those systems yet.
-- Releases are on [GitHub Releases](https://github.com/readori/RemoHop/releases), with every download listed at [remohop.com/en/download](https://remohop.com/en/download/); see [Install](docs/en/install.md). Windows binaries are not code-signed yet.
+- Releases are on [GitHub Releases](https://github.com/readori/RemoHop/releases), with every download listed at [remohop.com/download](https://remohop.com/download/); see [Install](docs/en/install.md). Windows binaries are not code-signed yet.
 - Details: [Platform support and limitations](docs/en/platforms.md).
 
 ## Quick start

@@ -21,10 +21,10 @@ object AppInfo {
     const val THIRD_PARTY = "https://github.com/readori/RemoHop/blob/main/packaging/third_party_licenses.sh"
 
     /** The privacy policy in the app's language ("zh" or "en"). */
-    fun privacyPolicy(lang: String) = if (lang == Lang.ZH) "https://remohop.com/privacy/" else "https://remohop.com/en/privacy/"
+    fun privacyPolicy(lang: String) = if (lang == Lang.ZH) "https://remohop.com/zh/privacy/" else "https://remohop.com/privacy/"
 
     /** The terms of use in the app's language. */
-    fun terms(lang: String) = if (lang == Lang.ZH) "https://remohop.com/terms/" else "https://remohop.com/en/terms/"
+    fun terms(lang: String) = if (lang == Lang.ZH) "https://remohop.com/zh/terms/" else "https://remohop.com/terms/"
 
     /**
      * The app's part of a diagnostic report, as the JSON object the core's

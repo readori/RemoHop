@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>文件 | RemoHop</title>
-<meta name="description" content="远程命令的格式都是 remohop &lt;ID&gt; &lt;command&gt;。本页的例子用 dev 作为别名，它来自 remohop &lt;ID&gt; pair --name dev（见快速开始）。每个命令的完整语法用 remohop help &lt;command&gt; 查看。">
+<title>Files | RemoHop</title>
+<meta name="description" content="Every remote command has the form remohop &lt;ID&gt; &lt;command&gt;. dev is the example alias from remohop &lt;ID&gt; pair --name dev (see Quick start). Run remohop help…">
 <link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/docs/files/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/docs/files/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/docs/files/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/files/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/docs/files/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/files/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="文件 | RemoHop">
-<meta property="og:description" content="远程命令的格式都是 remohop &lt;ID&gt; &lt;command&gt;。本页的例子用 dev 作为别名，它来自 remohop &lt;ID&gt; pair --name dev（见快速开始）。每个命令的完整语法用 remohop help &lt;command&gt; 查看。">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Files | RemoHop">
+<meta property="og:description" content="Every remote command has the form remohop &lt;ID&gt; &lt;command&gt;. dev is the example alias from remohop &lt;ID&gt; pair --name dev (see Quick start). Run remohop help…">
 <meta property="og:url" content="https://remohop.com/docs/files/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,90 +29,90 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/" aria-current="true">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/" aria-current="true">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/docs/files/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/docs/files/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose doc">
-<p class="crumbs"><a href="/docs/#more">文档</a></p>
-<h1 id="文件">文件</h1>
-<p>远程命令的格式都是 <code>remohop &lt;ID&gt; &lt;command&gt;</code>。本页的例子用 <code>dev</code> 作为别名，它来自 <code>remohop &lt;ID&gt; pair --name dev</code>（见<a href="/docs/quick-start/">快速开始</a>）。每个命令的完整语法用 <code>remohop help &lt;command&gt;</code> 查看。</p>
-<p>远程路径以 <code>:</code> 开头：</p>
+<p class="crumbs"><a href="/docs/#more">Docs</a></p>
+<h1 id="files">Files</h1>
+<p>Every remote command has the form <code>remohop &lt;ID&gt; &lt;command&gt;</code>. <code>dev</code> is the example alias from <code>remohop &lt;ID&gt; pair --name dev</code> (see <a href="/docs/quick-start/">Quick start</a>). Run <code>remohop help &lt;command&gt;</code> for the full syntax.</p>
+<p>Remote paths start with <code>:</code>:</p>
 <pre tabindex="0"><code class="language-bash">remohop dev ls -l :/var/log
 remohop dev cp ./build.tar.gz :/tmp/
 remohop dev cp -rp :project .
 remohop dev send report.pdf
 remohop dev sync -n --delete --exclude node_modules ./site :/var/www/site</code></pre>
 <ul>
-<li><code>cp</code> 和 <code>sync</code> 传输 8&nbsp;MiB 及以上的文件中断后，重新执行同一条命令会接着传（<code>--no-resume</code> 则从头开始）。<code>sync --perms</code> 原样复制权限位。上传时，隐藏的续传临时文件由被控端根据源文件、目标和会话凭据自行命名；使用<a href="/en/docs/agents/#grants">授权</a>时，重新签发的凭据会从头开始传，早于此版本的客户端在授权下不能续传（改为整份上传）。</li>
-<li>在限定目录的授权下，所有文件操作都限制在这些目录之内：指向目录外的符号链接和 Windows 目录联接（junction）不会被跟随，新建的链接必须指向同一个授权目录之内，授权目录本身不能被删除或替换，在两个不同授权目录之间移动或建立硬链接会返回 <code>EXDEV</code>（<code>mv</code> 会改为复制）。</li>
-<li><code>send</code> 把文件投递到远程用户的“下载”目录，从不覆盖：重名时保存为 <code>name (1).ext</code>。</li>
+<li><code>cp</code> and <code>sync</code> resume an interrupted file of 8&nbsp;MiB or more when you run the same command again (<code>--no-resume</code> starts over). <code>sync --perms</code> copies permission bits exactly. When uploading, the host names the hidden partial file itself, from the source, the destination and the session's credential; with a <a href="/docs/agents/#grants">grant</a> a reissued credential starts over, and clients older than this cannot resume under a grant (they send the whole file).</li>
+<li>Under a grant with file roots, everything happens inside the roots: links and junctions that lead out are not followed, links created must point inside the same root, the root folder itself cannot be removed or replaced, and moving or linking between two different roots fails with <code>EXDEV</code> (<code>mv</code> then copies).</li>
+<li><code>send</code> delivers files to the remote user's Downloads folder and never overwrites: a taken name becomes <code>name (1).ext</code>.</li>
 </ul>
-<p>把远程目录挂载到本地，让编辑器和构建工具直接读写：</p>
+<p>Mount a remote directory so local editors and build tools use it directly:</p>
 <pre tabindex="0"><code class="language-bash">remohop dev mount :~/src/app ~/mnt/app
 remohop umount ~/mnt/app</code></pre>
-<p>Linux 用 FUSE 挂载。macOS&nbsp;和&nbsp;Windows 通过操作系统自带的 WebDAV 客户端挂载，无需安装任何东西；Windows 上挂载点是盘符（<code>Z:</code>，或用 <code>*</code> 自动选一个空闲盘符）。<code>-o nomount</code> 只在本机回环地址上提供 WebDAV 服务，供任意客户端使用。见 <a href="/en/docs/troubleshooting/#mounts">troubleshooting.md</a>。</p>
-<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/zh/files.md">源文件（GitHub）</a></p>
+<p>Linux mounts with FUSE. macOS and Windows mount through the operating system's own WebDAV client, with nothing to install; on Windows the target is a drive letter (<code>Z:</code>, or <code>*</code> for a free one). <code>-o nomount</code> serves WebDAV on a loopback URL for any client. See <a href="/docs/troubleshooting/#mounts">troubleshooting.md</a>.</p>
+<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/en/files.md">Source file (GitHub)</a></p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>

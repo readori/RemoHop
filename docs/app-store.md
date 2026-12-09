@@ -176,9 +176,9 @@ RemoHop 让你在 iPhone 或 iPad 上操作自己的电脑。它是开源远程�
 
 | 项目 | 值 |
 |---|---|
-| Support URL（必填） | `https://remohop.com/en/support/`（中文本地化填 `https://remohop.com/support/`） |
-| Marketing URL（可选） | `https://remohop.com/en/apps/`（中文：`https://remohop.com/apps/`） |
-| Privacy Policy URL（必填） | `https://remohop.com/en/privacy/`（中文：`https://remohop.com/privacy/`） |
+| Support URL（必填） | `https://remohop.com/support/`（中文本地化填 `https://remohop.com/zh/support/`） |
+| Marketing URL（可选） | `https://remohop.com/apps/`（中文：`https://remohop.com/zh/apps/`） |
+| Privacy Policy URL（必填） | `https://remohop.com/privacy/`（中文：`https://remohop.com/zh/privacy/`） |
 
 **【提交前确认】** 域名未定。上面的页面已经在 `site/public/` 里，部署后这些路径即可访问。提交审核前这三个地址必须能在公网打开，否则会被拒（指南 1.5、5.1.1）。
 

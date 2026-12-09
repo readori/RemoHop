@@ -39,4 +39,4 @@ RemoHop 让你在 iPhone 或 iPad 上操作自己的电脑。它是开源远程�
 
 应用支持简体中文和英文，可在设置里切换。
 
-支持：support@remohop.com · 隐私政策：remohop.com/privacy
+支持：support@remohop.com · 隐私政策：remohop.com/zh/privacy

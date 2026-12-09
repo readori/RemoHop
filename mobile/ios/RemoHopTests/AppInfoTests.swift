@@ -4,10 +4,10 @@ import XCTest
 
 final class AppInfoTests: XCTestCase {
     func testLinksFollowTheLanguage() {
-        XCTAssertEqual(AppInfo.privacyPolicy("zh").absoluteString, "https://remohop.com/privacy/")
-        XCTAssertEqual(AppInfo.privacyPolicy("en").absoluteString, "https://remohop.com/en/privacy/")
-        XCTAssertEqual(AppInfo.terms("zh").absoluteString, "https://remohop.com/terms/")
-        XCTAssertEqual(AppInfo.terms("en").absoluteString, "https://remohop.com/en/terms/")
+        XCTAssertEqual(AppInfo.privacyPolicy("zh").absoluteString, "https://remohop.com/zh/privacy/")
+        XCTAssertEqual(AppInfo.privacyPolicy("en").absoluteString, "https://remohop.com/privacy/")
+        XCTAssertEqual(AppInfo.terms("zh").absoluteString, "https://remohop.com/zh/terms/")
+        XCTAssertEqual(AppInfo.terms("en").absoluteString, "https://remohop.com/terms/")
         XCTAssertEqual(AppInfo.contactEmail, "info@remohop.com")
         XCTAssertEqual(AppInfo.supportEmail, "support@remohop.com")
         XCTAssertEqual(AppInfo.privacyEmail, "privacy@remohop.com")

@@ -8,8 +8,8 @@ docs/, the page list below, SITE_URL or SOURCE_PUBLIC.
     python3 site/build.py
 
 Besides the pages in src/, it renders the user guide (docs/zh, docs/en) and
-the English reference documents in docs/ into /docs/<name>/ and
-/en/docs/<name>/ with md.py.
+the English reference documents in docs/ into /docs/<name>/ (English) and
+/zh/docs/<name>/ (Chinese) with md.py.
 """
 import hashlib
 import html
@@ -247,8 +247,8 @@ FOOT = [
 
 T = {
     "zh": {
-        "lang": "zh-CN", "prefix": "", "skip": "跳到正文", "nav": "主导航", "home": "RemoHop 首页",
-        "other": ("English", "en", "/en"), "foot_nav": "页脚",
+        "lang": "zh-CN", "prefix": "/zh", "skip": "跳到正文", "nav": "主导航", "home": "RemoHop 首页",
+        "other": ("English", "en", ""), "foot_nav": "页脚",
         "f_product": "产品", "f_editions": "版本", "f_legal": "条款", "f_contact": "联系",
         "legal": pick("RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。",
                       "RemoHop 是独立的开源项目。源码将在各平台应用上架后以 GNU AGPL-3.0 公开，另提供商业授权。")
@@ -257,8 +257,8 @@ T = {
         "sitename": "RemoHop", "locale": "zh_CN",
     },
     "en": {
-        "lang": "en", "prefix": "/en", "skip": "Skip to content", "nav": "Primary", "home": "RemoHop home",
-        "other": ("中文", "zh-CN", ""), "foot_nav": "Footer",
+        "lang": "en", "prefix": "", "skip": "Skip to content", "nav": "Primary", "home": "RemoHop home",
+        "other": ("中文", "zh-CN", "/zh"), "foot_nav": "Footer",
         "f_product": "Product", "f_editions": "Editions", "f_legal": "Legal", "f_contact": "Contact",
         "legal": pick("RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available.",
                       "RemoHop is an independent open-source project. The source will be published under the GNU AGPL-3.0 once the apps are out; a commercial license is available.")
@@ -280,7 +280,7 @@ LOGO = (
 
 # ---- download page ----
 #
-# /download/ and /en/download/: src/<lang>/download.html with the placeholders
+# /download/ and /zh/download/: src/<lang>/download.html with the placeholders
 # {{DL:quick}}, {{DL:cli}}, {{DL:channels}} and {{DL:mobile}}, filled from the
 # data below. Release asset names carry no version (packaging/README.md, "What a
 # release contains"), so .../releases/latest/download/NAME always is the newest.
@@ -404,12 +404,12 @@ def download_parts(lang):
 
 # ---- documentation ----
 #
-# The user guide: docs/zh/<name>.md -> /docs/<name>/ and docs/en/<name>.md ->
-# /en/docs/<name>/. Each language's README.md is the guide's table of contents:
+# The user guide: docs/en/<name>.md -> /docs/<name>/ and docs/zh/<name>.md ->
+# /zh/docs/<name>/. Each language's README.md is the guide's table of contents:
 # it is not a page of its own but is rendered into the "Full documentation"
-# section of /docs/ and /en/docs/ (the {{GUIDES}} placeholder in docs.html),
+# section of /docs/ and /zh/docs/ (the {{GUIDES}} placeholder in docs.html),
 # and links to it go there. The reference documents below exist in English
-# only and live under /en/docs/; the Chinese guide links to them there.
+# only and live under /docs/; the Chinese guide links to them there.
 # Not published: docs/README.md (links to it go to the /docs/ index too) and
 # docs/app-store.md (material for the App Store submission).
 REFERENCE = {
@@ -520,9 +520,9 @@ See [skills/README.md](../../skills/README.md) for other agents and the setup st
 # fails the build instead of keeping a stale statement.
 RELEASE_DOC_EDITS = [
     ("rel", "README.md", "- No release has been published yet; build from source. Windows binaries are not code-signed yet.",
-     "- Releases are on [GitHub Releases](https://github.com/readori/RemoHop/releases), with every download listed at [remohop.com/en/download](https://remohop.com/en/download/); see [Install](docs/en/install.md). Windows binaries are not code-signed yet."),
+     "- Releases are on [GitHub Releases](https://github.com/readori/RemoHop/releases), with every download listed at [remohop.com/download](https://remohop.com/download/); see [Install](docs/en/install.md). Windows binaries are not code-signed yet."),
     ("rel", "README.zh-CN.md", "- 目前还没有发布版本，请从源码编译。Windows 二进制尚未做代码签名。",
-     "- 发布版本在 [GitHub Releases](https://github.com/readori/RemoHop/releases)，全部下载见 [remohop.com/download](https://remohop.com/download/)；安装方法见[安装](docs/zh/install.md)。Windows 二进制尚未做代码签名。"),
+     "- 发布版本在 [GitHub Releases](https://github.com/readori/RemoHop/releases)，全部下载见 [remohop.com/zh/download](https://remohop.com/zh/download/)；安装方法见[安装](docs/zh/install.md)。Windows 二进制尚未做代码签名。"),
     ("ios", "README.md", "| Mobile | Android and iOS controller apps (no releases yet) |",
      "| Mobile | Android and iOS controller apps ([App Store](https://apps.apple.com/app/id6838609056); Google Play coming soon) |"),
     ("play", "README.md", "([App Store](https://apps.apple.com/app/id6838609056); Google Play coming soon)",
@@ -765,7 +765,7 @@ def page(lang, slug, title, desc, body, *, status404=False, langs=("zh", "en"), 
             head += [
                 f'<link rel="alternate" hreflang="zh-CN" href="{SITE_URL}{url("zh", slug)}">',
                 f'<link rel="alternate" hreflang="en" href="{SITE_URL}{url("en", slug)}">',
-                f'<link rel="alternate" hreflang="x-default" href="{SITE_URL}{url("zh", slug)}">',
+                f'<link rel="alternate" hreflang="x-default" href="{SITE_URL}{url("en", slug)}">',
             ]
         head += [
             '<meta property="og:type" content="website">',
@@ -878,7 +878,7 @@ class Docs:
         taken = set(self.guides)
         for s in REFERENCE.values():
             if s in taken:
-                raise SystemExit(f"REFERENCE: /en/docs/{s}/ collides with another page")
+                raise SystemExit(f"REFERENCE: /docs/{s}/ collides with another page")
             taken.add(s)
         self.images = {}  # public file name -> source path
         self.edits_used = set()
@@ -1044,7 +1044,7 @@ def main():
         unused = [PRELAUNCH_DOC_EDITS[k][:2] for k in range(len(PRELAUNCH_DOC_EDITS)) if k not in docs.edits_used]
         raise SystemExit(f"PRELAUNCH_DOC_EDITS not applied: {unused}")
     # Remove pages of documents that no longer exist.
-    for base in (OUT / "docs", OUT / "en" / "docs"):
+    for base in (OUT / "docs", OUT / "zh" / "docs"):
         for d in sorted(base.iterdir()):
             if d.is_dir() and d not in written:
                 shutil.rmtree(d)
@@ -1052,11 +1052,11 @@ def main():
 
     # Cloudflare Pages serves the nearest 404.html up the tree.
     (OUT / "404.html").write_text(
-        page("zh", "404", "找不到这个页面", "这个地址下没有页面。",
-             (SRC / "zh" / "404.html").read_text(encoding="utf-8"), status404=True), encoding="utf-8")
-    (OUT / "en" / "404.html").write_text(
         page("en", "404", "Page not found", "There is no page at this address.",
              (SRC / "en" / "404.html").read_text(encoding="utf-8"), status404=True), encoding="utf-8")
+    (OUT / "zh" / "404.html").write_text(
+        page("zh", "404", "找不到这个页面", "这个地址下没有页面。",
+             (SRC / "zh" / "404.html").read_text(encoding="utf-8"), status404=True), encoding="utf-8")
 
     sm = ['<?xml version="1.0" encoding="UTF-8"?>',
           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">']
@@ -1068,7 +1068,7 @@ def main():
             if len(entry) > 1:
                 sm.append(f'    <xhtml:link rel="alternate" hreflang="zh-CN" href="{SITE_URL}{entry["zh"]}"/>')
                 sm.append(f'    <xhtml:link rel="alternate" hreflang="en" href="{SITE_URL}{entry["en"]}"/>')
-                sm.append(f'    <xhtml:link rel="alternate" hreflang="x-default" href="{SITE_URL}{entry["zh"]}"/>')
+                sm.append(f'    <xhtml:link rel="alternate" hreflang="x-default" href="{SITE_URL}{entry["en"]}"/>')
             sm.append("  </url>")
     sm.append("</urlset>")
     (OUT / "sitemap.xml").write_text("\n".join(sm) + "\n", encoding="utf-8")

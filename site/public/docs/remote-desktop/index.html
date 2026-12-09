@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>屏幕与远程桌面 | RemoHop</title>
-<meta name="description" content="远程命令的格式都是 remohop &lt;ID&gt; &lt;command&gt;。本页的例子用 dev 作为别名，它来自 remohop &lt;ID&gt; pair --name dev（见快速开始）。每个命令的完整语法用 remohop help &lt;command&gt; 查看。">
+<title>Screen and remote desktop | RemoHop</title>
+<meta name="description" content="Every remote command has the form remohop &lt;ID&gt; &lt;command&gt;. dev is the example alias from remohop &lt;ID&gt; pair --name dev (see Quick start). Run remohop help…">
 <link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/docs/remote-desktop/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/docs/remote-desktop/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/docs/remote-desktop/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/remote-desktop/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/docs/remote-desktop/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/remote-desktop/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="屏幕与远程桌面 | RemoHop">
-<meta property="og:description" content="远程命令的格式都是 remohop &lt;ID&gt; &lt;command&gt;。本页的例子用 dev 作为别名，它来自 remohop &lt;ID&gt; pair --name dev（见快速开始）。每个命令的完整语法用 remohop help &lt;command&gt; 查看。">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Screen and remote desktop | RemoHop">
+<meta property="og:description" content="Every remote command has the form remohop &lt;ID&gt; &lt;command&gt;. dev is the example alias from remohop &lt;ID&gt; pair --name dev (see Quick start). Run remohop help…">
 <meta property="og:url" content="https://remohop.com/docs/remote-desktop/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,35 +29,35 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/" aria-current="true">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/" aria-current="true">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/docs/remote-desktop/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/docs/remote-desktop/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose doc">
-<p class="crumbs"><a href="/docs/#more">文档</a></p>
-<h1 id="屏幕与远程桌面">屏幕与远程桌面</h1>
-<p>远程命令的格式都是 <code>remohop &lt;ID&gt; &lt;command&gt;</code>。本页的例子用 <code>dev</code> 作为别名，它来自 <code>remohop &lt;ID&gt; pair --name dev</code>（见<a href="/docs/quick-start/">快速开始</a>）。每个命令的完整语法用 <code>remohop help &lt;command&gt;</code> 查看。</p>
-<p>截取整个显示器或其中一块区域：</p>
+<p class="crumbs"><a href="/docs/#more">Docs</a></p>
+<h1 id="screen-and-remote-desktop">Screen and remote desktop</h1>
+<p>Every remote command has the form <code>remohop &lt;ID&gt; &lt;command&gt;</code>. <code>dev</code> is the example alias from <code>remohop &lt;ID&gt; pair --name dev</code> (see <a href="/docs/quick-start/">Quick start</a>). Run <code>remohop help &lt;command&gt;</code> for the full syntax.</p>
+<p>Capture a screenshot, of a display or a region:</p>
 <pre tabindex="0"><code class="language-bash">remohop dev screenshot -o /tmp/screen.png
 remohop dev screenshot --max-width 1280 --format jpeg --json
 remohop dev screenshot -R 0,0,800,600 -o /tmp/corner.png</code></pre>
-<p>在浏览器标签页中查看并控制远程屏幕：</p>
+<p>Show the remote screen in a browser tab and control it:</p>
 <pre tabindex="0"><code class="language-bash">remohop dev desktop
 remohop dev desktop --max-height 1080 --fps 30
 remohop dev desktop --codec h264 --record meeting.mp4
@@ -67,312 +67,312 @@ remohop dev desktop --bench --bench-duration 20s
 remohop dev desktop --transport stream</code></pre>
 <ul>
 <li>
-<p><strong>编码。</strong> 页面先通过 WebCodecs 询问浏览器能解码哪些编码，被控机在其中挑选自己能编码的最佳一种：被控机有 GPU AV1 编码器时用 AV1；其次，有 GPU HEVC 编码器（NVENC、Quick Sync、VAAPI、AMF、VideoToolbox）时用 HEVC（H.265），同样码率下比 H.264 更清晰；否则用低延迟的 H.264，能硬件编码就硬件编码，不能则用 libx264。在只有 CPU 的主机上，H.264 的延迟约为软件 AV1 的一半或更低，libx265 在 1080p 下还要更慢（见“性能数据”），所以软件 AV1&nbsp;和&nbsp;HEVC 只用于什么别的都解码不了的浏览器。<code>--codec av1</code>、<code>--codec hevc</code> 或 <code>--codec h264</code> 强制使用某种编码，<code>--encoder</code> 强制使用某个 ffmpeg 编码器。HEVC 需要被控机上的 ffmpeg 为 6.1 或更新版本（它通过增强型 FLV 传输），还需要能解码它的浏览器，而大多数浏览器只有在有硬件 HEVC 解码器时才能解码（Safari&nbsp;和&nbsp;macOS 应用可以；Chrome&nbsp;和&nbsp;Edge 在电脑有硬件解码器时可以，近几年的大多数 Windows 电脑和 Mac 都有）；无头 Chromium 不能。不认识 HEVC 的旧版客户端和被控机之间、以及它们与新版之间，照旧使用 AV1&nbsp;和&nbsp;H.264。手机应用自己的屏幕共享仍然只用 H.264。</p>
+<p><strong>Codec.</strong> The page asks WebCodecs which codecs the browser decodes, and the host picks the best it can encode among them: AV1 when the host has a GPU AV1 encoder; then HEVC (H.265) when it has a GPU HEVC encoder (NVENC, Quick Sync, VAAPI, AMF, VideoToolbox), sharper than H.264 at the same bitrate; otherwise low-latency H.264, hardware-encoded where available, else libx264. On a CPU-only host, H.264 measured about half the latency of software AV1 or less, and libx265 more still at 1080p (see Numbers), so software AV1 and HEVC are used only for a browser that decodes nothing else. <code>--codec av1</code>, <code>--codec hevc</code> or <code>--codec h264</code> forces a codec, <code>--encoder</code> one ffmpeg encoder. HEVC needs ffmpeg&nbsp;6.1 or newer on the host (it travels in enhanced FLV) and a browser that decodes it, which most browsers do only with a hardware HEVC decoder (Safari and the macOS app do; Chrome and Edge where the computer has one, as most recent Windows PCs and Macs do); headless Chromium does not. Clients and hosts that predate HEVC go on using AV1 and H.264 between themselves and with newer ones. The phone apps' own screen sharing stays H.264.</p>
 </li>
 <li>
-<p><strong>10&nbsp;位色彩。</strong> 画质菜单里的“10&nbsp;位色彩”（命令行用 <code>--10bit</code>）请求每个采样 10&nbsp;位而不是 8&nbsp;位，能消除渐变中的色带（深色壁纸、照片、阴影）。它默认关闭，选择记在本设备上；只有被控机的编码器有 10&nbsp;位模式、且浏览器能解码时才可选：上面那些 GPU 编码器输出的 HEVC Main 10 或 10&nbsp;位 AV1，或者本来就在用的 libx265&nbsp;和&nbsp;SVT-AV1（H.264 不支持）。色彩仍是 SDR BT.709，和 8&nbsp;位时完全一样：这不是 HDR。10&nbsp;位画面由 CPU 从采集到的屏幕转换而来，所以在 Windows 上 10&nbsp;位会话不走零拷贝的 GPU 路径，分辨率高时会多占 CPU；macOS 被控机采集的是 8&nbsp;位 4:2:0（共享采集），在那里 10&nbsp;位只能去掉编码器自己带来的色带。统计信息会在编码名称旁显示“10-bit”。已在 Linux 上用 libx265&nbsp;和&nbsp;SVT-AV1 验证，并在无头 Chromium 中验证了 10&nbsp;位 AV1（颜色与屏幕相差不超过 2 级）；GPU 编码器的 10&nbsp;位模式尚未测试。</p>
+<p><strong>10-bit colour.</strong> "10-bit colour" in the quality menu (<code>--10bit</code> on the command line) asks for 10&nbsp;bits per sample instead of 8, which takes the banding out of gradients (dark wallpapers, photos, shadows). It is off by default, remembered on the device, and offered where the host's encoder has a 10-bit mode and the browser decodes it: HEVC Main 10 or 10-bit AV1 from the GPU encoders above, or from libx265 and SVT-AV1 when those encode anyway (never H.264). The colours stay SDR BT.709, exactly as at 8&nbsp;bits: this is not HDR. The 10-bit picture is converted from the captured screen on the CPU, so on Windows a 10-bit session does not use the zero-copy GPU path and costs CPU at large sizes; macOS hosts capture 8-bit 4:2:0 (the shared capture), so there 10&nbsp;bits only remove the banding the encoder adds. Stats shows "10-bit" next to the codec. Verified with libx265 and SVT-AV1 on Linux, and in headless Chromium with 10-bit AV1 (colours within 2 levels of the screen); the GPU encoders' 10-bit modes are not tested yet.</p>
 </li>
 <li>
-<p><strong>浏览器解码不了时。</strong> 浏览器可能声称能解码某种编码，实际却失败（硬件解码器拒绝某个分辨率或配置）。这时页面会请被控机换一种编码，而不是显示黑屏：10&nbsp;位视频先退回 8&nbsp;位；否则被控机在本次会话剩余时间里不再使用这种编码，改用浏览器能解码的下一种并重启编码器。之后页面才会请求更小的分辨率，全都不行时才提示无法解码。旧版被控机不能换编码，页面会像以前一样直接请求更小的分辨率。</p>
+<p><strong>When the browser cannot decode the stream.</strong> A browser can say it decodes a codec and then fail on it (a hardware decoder that refuses a size or profile). The page then asks the host for another codec instead of showing a black picture: a 10-bit stream goes back to 8&nbsp;bits; otherwise the host leaves that codec out for the rest of the session and restarts with the next one the browser decodes. Only then does the page ask for smaller sizes, and with nothing left it says it cannot decode. An older host cannot switch codecs; the page goes straight to smaller sizes, as before.</p>
 </li>
 <li>
-<p><strong>关键帧。</strong> 查看端需要关键帧时（解码器启动或恢复，或被控机在慢速链路上丢了帧），被控机让正在运行的编码器直接出一个关键帧，而不是另起一个编码器：ffmpeg 的 <code>zmq</code> 滤镜通过私有临时目录里的 Unix 套接字接收请求，下一帧即编码为关键帧。在 Linux 上用 libx264 实测（请求随机落在帧周期内，命令 <code>REMOHOP_KEYFRAME_REPORT=1 go test ./internal/svc/desktop -run TestKeyframeReportXvfb -v</code>），从请求到收到关键帧的等待：30&nbsp;fps 时由中位数 120&nbsp;ms（p95 143&nbsp;ms）降到 19&nbsp;ms（p95 34&nbsp;ms），60&nbsp;fps 时由 89&nbsp;ms（95&nbsp;ms）降到 11&nbsp;ms（19&nbsp;ms），编码器 CPU 占用没有增加；紧接着的第二次请求最多等半秒，而不是重启编码器时的两秒间隔。能这样按需出关键帧的编码器，自己的周期性关键帧在任何路径上都是每 10&nbsp;秒一个（以前在局域网之外 libx264 每 2&nbsp;秒一个：在窄链路上，每一个都相当于四分之一秒的码率，而且没有人需要它）。这需要带 <code>zmq</code> 滤镜的 ffmpeg（<code>ffmpeg -hide_banner -filters | grep zmq</code>；它依赖 libzmq，Ubuntu 的 ffmpeg 自带）。在 Mac 上，RemoHop 安装的 ffmpeg 没有 libzmq，多个查看端共用的屏幕采集就换一种方式请求关键帧：它把画面放进 Matroska 流交给每个会话的编码器，时间戳由它自己定（平时是偶数毫秒，请求关键帧后换成奇数，依此交替），编码器在奇偶变化的那一帧出关键帧；被控机日志里会写 <code>key_frames_by=timestamps</code>。这是在 Linux 上用 libx264&nbsp;和&nbsp;ffmpeg&nbsp;6.1 实测的（每帧写入后 1-3&nbsp;ms 就从解复用器出来），还没有在真正的 Mac 上跑过。两种方式都没有、编码器忽略强制关键帧（实测 ffmpeg&nbsp;6.1 下的 SVT-AV1 1.7；Media Foundation&nbsp;和&nbsp;AMF 可能也是），或在被控机上设置了 <code>REMOHOP_FORCE_KEYFRAMES=0</code> 时，关键帧仍像以前一样靠重启编码器获得。Windows 被控机用 Quick Sync 时，它的视频处理器会给画面重新打时间戳，所以关键帧用的滤镜放在它后面（v1.0.10 及以前，这种机器上约有一半的帧被编成关键帧）。更改分辨率、帧率、码率或显示器始终会重启编码器。目前只验证了 libx264&nbsp;和&nbsp;libaom（Linux）；GPU 编码器、macOS&nbsp;和&nbsp;Windows 尚未测试。</p>
+<p><strong>Key frames.</strong> When the viewer needs a key frame (it starts or recovers its decoder, or the host dropped frames on a slow link), the host asks the running encoder for one instead of starting a new encoder: ffmpeg's <code>zmq</code> filter takes the request over a Unix socket in a private temporary directory, and the next frame is coded as a key frame. Measured with libx264 on Linux, requests at random points of the frame period (<code>REMOHOP_KEYFRAME_REPORT=1 go test ./internal/svc/desktop -run TestKeyframeReportXvfb -v</code>), the wait from request to key frame fell from a median 120&nbsp;ms (p95 143&nbsp;ms) to 19&nbsp;ms (p95 34&nbsp;ms) at 30&nbsp;fps, and from 89&nbsp;ms (95&nbsp;ms) to 11&nbsp;ms (19&nbsp;ms) at 60&nbsp;fps, with no more encoder CPU; a second request soon after waits at most half a second, not the two seconds that spaced out restarts. An encoder that serves key frames this way makes its own only every 10&nbsp;s, on every path (libx264 made one every 2&nbsp;s off the local network: on a narrow link each is a quarter of a second of the bitrate that nobody asked for). This needs an ffmpeg with the <code>zmq</code> filter (<code>ffmpeg -hide_banner -filters | grep zmq</code>; it comes with libzmq, which Ubuntu's ffmpeg has). On a Mac, where the ffmpeg RemoHop installs has no libzmq, the capture shared between viewers asks for key frames another way: it hands each session's encoder its frames in a Matroska stream with timestamps it chooses (even ones, then odd ones once a key frame is asked for), and the encoder makes a key frame where the parity changes; the host's log says <code>key_frames_by=timestamps</code>. This is measured with libx264 and ffmpeg&nbsp;6.1 on Linux (each frame leaves the demuxer 1-3&nbsp;ms after it is written); it is not yet run on a Mac. Without either, for an encoder that ignores forced key frames (SVT-AV1 1.7 with ffmpeg&nbsp;6.1, as measured here; possibly Media Foundation and AMF), or with <code>REMOHOP_FORCE_KEYFRAMES=0</code> on the host, a key frame takes an encoder restart as before. On a Windows host with Quick Sync, whose video processor gives the frames timestamps of its own, the filters for key frames come after it (until v1.0.10, half the frames or so came out as key frames there). Another size, frame rate, bitrate or monitor always restarts the encoder. Only libx264 and libaom are verified (on Linux); the GPU encoders, macOS and Windows are not tested.</p>
 </li>
 <li>
-<p><strong>实时视频。</strong> 在丢包的链路上，视频改用带纠错的 QUIC 数据报传输，丢一个包不会卡住后面的帧；见<a href="#实时模式">实时模式</a>。</p>
+<p><strong>Real-time video.</strong> On a lossy link the video travels as QUIC datagrams with error correction, so that a lost packet does not hold up the frames behind it; see <a href="#real-time-mode">Real-time mode</a>.</p>
 </li>
 <li>
-<p><strong>局域网。</strong> 查看端和被控机在同一局域网时（私有地址，或往返时延不超过 3&nbsp;ms，且几乎不丢包），被控机允许码率高得多：每像素每帧 0.3&nbsp;比特，1080p60 约 37&nbsp;Mbit/s，最高 150&nbsp;Mbit/s，是其他快速路径的两倍半。文字从第一帧起就清晰，静止的屏幕一直保持清晰，所用码率并不比以前多。链路承载不了时，被控机照旧降低码率。</p>
-<details><summary>测量方法，以及局域网上的其他变化</summary>
-<p>屏幕先显示 3&nbsp;秒文字，滚动 2&nbsp;秒，再静止 4&nbsp;秒，1920x1080、60&nbsp;fps、libx264；每一帧都解码后与屏幕比较（<code>REMOHOP_SHARP_REPORT=/tmp/sharp go test ./internal/svc/desktop -run TestSharpnessReportXvfb -v</code>）。数值为亮度 PSNR，越高越清晰；高于约 50 dB 时文字看起来和屏幕一样：</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="路径 / 目标码率 / 第一帧 / 0.5 秒后 / 静止屏幕上的最低值 / 静止时的视频码率">
+<p><strong>Local network.</strong> When the viewer is on the host's local network (a private address, or a round trip of 3&nbsp;ms or less, with next to no packets lost), the host lets the bitrate go much higher: 0.3&nbsp;bits per pixel per frame, about 37&nbsp;Mbit/s at 1080p60 and at most 150&nbsp;Mbit/s, two and a half times what other fast paths get. Text is sharp from the first frame and stays sharp on a still screen, which costs no more bits than before. A link that carries less makes the host lower the bitrate as it always did.</p>
+<details><summary>How it was measured, and what else changes on the local network</summary>
+<p>The screen showed text for 3&nbsp;s, scrolled for 2&nbsp;s and stood still for 4&nbsp;s, at 1920x1080 and 60&nbsp;fps with libx264; every frame was decoded and compared with the screen (<code>REMOHOP_SHARP_REPORT=/tmp/sharp go test ./internal/svc/desktop -run TestSharpnessReportXvfb -v</code>). Luma PSNR, higher is sharper; above about 50 dB text looks like the screen:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Path / Bitrate target / First frame / After 0.5 s / Lowest on a still screen / Video while still">
 <table>
-<thead><tr><th scope="col">路径</th><th scope="col">目标码率</th><th scope="col">第一帧</th><th scope="col">0.5&nbsp;秒后</th><th scope="col">静止屏幕上的最低值</th><th scope="col">静止时的视频码率</th></tr></thead>
+<thead><tr><th scope="col">Path</th><th scope="col">Bitrate target</th><th scope="col">First frame</th><th scope="col">After 0.5&nbsp;s</th><th scope="col">Lowest on a still screen</th><th scope="col">Video while still</th></tr></thead>
 <tbody>
-<tr><td>互联网</td><td>7.5&nbsp;Mbit/s</td><td>26 dB</td><td>41 dB</td><td>34 dB</td><td>4.4&nbsp;Mbit/s</td></tr>
-<tr><td>快速路径（以前局域网也是这一档）</td><td>14.9&nbsp;Mbit/s</td><td>35 dB</td><td>53 dB</td><td>40 dB</td><td>6.5&nbsp;Mbit/s</td></tr>
-<tr><td>局域网</td><td>37.3&nbsp;Mbit/s</td><td>47 dB</td><td>60 dB</td><td>60 dB</td><td>1.1&nbsp;Mbit/s</td></tr>
+<tr><td>Internet</td><td>7.5&nbsp;Mbit/s</td><td>26 dB</td><td>41 dB</td><td>34 dB</td><td>4.4&nbsp;Mbit/s</td></tr>
+<tr><td>Fast path (before: the local network too)</td><td>14.9&nbsp;Mbit/s</td><td>35 dB</td><td>53 dB</td><td>40 dB</td><td>6.5&nbsp;Mbit/s</td></tr>
+<tr><td>Local network</td><td>37.3&nbsp;Mbit/s</td><td>47 dB</td><td>60 dB</td><td>60 dB</td><td>1.1&nbsp;Mbit/s</td></tr>
 </tbody>
 </table>
 </div>
-<p>最低值来自编码器每 2&nbsp;秒自己插入的关键帧，每一个都会让静止的屏幕模糊一下。在局域网上 libx264 改为每 10&nbsp;秒一个，和 GPU 编码器一直以来一样（需要关键帧的查看端会主动请求）。链路拥塞过后，码率每 5&nbsp;秒回升一次，而不是每 15&nbsp;秒（反复被降低时会更慢，见下一条）。互联网和其他快速路径不变。</p>
+<p>The lowest figure is the encoder's own key frames, every 2&nbsp;s, each of which blurred a still screen for a moment. On the local network libx264 makes them every 10&nbsp;s, as the GPU encoders always did (a viewer that needs one asks for it). After the link was congested the bitrate climbs back every 5&nbsp;s instead of every 15 (later when it keeps being lowered; see the next item). The internet and other fast paths are unchanged.</p>
 </details>
 </li>
 <li>
-<p><strong>路径带宽低于码流时。</strong> ffmpeg 不能修改运行中编码器的码率，但可以按命令在编码器之前丢帧；而编码器只在启动时被告知帧率和码率，按“每帧多少比特”来分配：帧少了，码率就低了，从下一帧起生效，不用重启，也没有关键帧（用 libx264 在 3&nbsp;Mbit/s、60&nbsp;fps 下实测：30&nbsp;fps 时 1.56&nbsp;Mbit/s，45&nbsp;fps 时 2.22&nbsp;Mbit/s）。只要编码器带着按需关键帧运行（用的是同一个命令套接字），被控端就利用这一点：</p>
+<p><strong>On a path that carries less than the stream.</strong> ffmpeg cannot change a running encoder's bitrate, but it can drop frames in front of the encoder on command, and an encoder that is told its frame rate and bitrate once spends its bits per frame: fewer frames are a lower bitrate, from one frame to the next, with no restart and no key frame (measured with libx264 at 3&nbsp;Mbit/s and 60&nbsp;fps: 1.56&nbsp;Mbit/s at 30&nbsp;fps, 2.22 at 45). Where the encoder runs with key frames on demand (the same command socket), the host uses that:</p>
 <ul>
-<li><strong>路径上有排队</strong>（QUIC 的往返时间高于最近半分钟的最低值，或者视频在被控端上等待发出；超过 40&nbsp;ms 或两个帧周期）时立即少编码：只编码 60&nbsp;% 的帧，超过两倍时降到每秒 10 帧，排队消失后恢复全部。窄链路上的一个关键帧本身就占四分之一秒的带宽，以前它后面的帧会塞满流控窗口而被丢弃，于是又需要下一个关键帧；现在不会了。</li>
-<li><strong>码率跟随路径。</strong> 最近几秒里有 30&nbsp;% 以上的时间在少编码，说明路径承载不了发送的码率：码率一步降到路径实际通过量的 90&nbsp;%。没有排队时每半秒上调 4&nbsp;%，接近上次遇到排队的码率时放慢。在所请求帧率的一半以上，这些调整都通过帧率完成；低于一半，或者码率已在当前编码器所能给出的上限停留了一段时间，才重启编码器，换成每帧更少或更多的比特，码率不变。</li>
-<li><strong>只在确认可用的地方启用。</strong> 这个滤镜位于编码器的滤镜链里；在 Desktop Duplication 加 GPU 编码器的链路上，经过它的是 GPU 帧。所以对某个 ffmpeg、编码器和采集方式的组合，被控端的第一个会话仍按原来的方式启动编码器（不带这个滤镜），同时在旁边用自己的命令行加上滤镜试运行几秒：必须确实丢了帧，并且接受命令。结果写在被控端日志里（<code>the frame rate in place works with this encoder's filter chain</code>，或 <code>no frame rate in place with this encoder's filter chain</code> 及原因），在被控端运行期间一直有效；之后启动的编码器（本会话和后续会话）在测试通过时才带上滤镜。测试没通过、查看端指定了码率、ffmpeg 不带 zmq 滤镜，或在被控端上设置了 <code>REMOHOP_RATE_IN_PLACE=0</code> 时，一切照旧：按需关键帧，每一步调整都重启。<strong>统计</strong>里会显示不重启完成的调整次数。</li>
+<li><strong>A queue on the path</strong> (QUIC's round trip above its lowest of the last half minute, or video waiting on the host to go out; more than 40&nbsp;ms or two frame periods) holds frames back at once: the encoder codes 60&nbsp;% of them, above twice that as few as 10 a second, and all of them again when the queue has drained. A key frame on a narrow link, a quarter of a second of it by itself, no longer fills the flow-control window with the frames behind it, which were then dropped and called for the next key frame.</li>
+<li><strong>The bitrate follows the path.</strong> Frames held back more than 30&nbsp;% of the last seconds mean the path carries less than is sent: the bitrate goes to 90&nbsp;% of what it did take, in one step. With no queue it climbs by 4&nbsp;% every half second, slower near the rate that last met a queue. Down to half the frame rate asked for, all of this is the frame rate; below that, and when the bitrate has stayed at the top of what the running encoder gives, the encoder is restarted with fewer or more bits per frame, at the same bitrate.</li>
+<li><strong>Only where it is known to work.</strong> The filter sits in the encoder's filter chain, which behind Desktop Duplication and a GPU encoder carries the GPU's frames. So a host's first session with a given ffmpeg, encoder and capture starts its encoder as before, without the filter, and tests the chain beside it for a few seconds: its own command line with the filter, which must drop frames and take a command. The result is in the host's log (<code>the frame rate in place works with this encoder's filter chain</code>, or <code>no frame rate in place with this encoder's filter chain</code> and why) and holds for as long as the host runs; encoders started after it, in this session and later ones, get the filter where the test passed. Where it failed, where the viewer set the bitrate, with an ffmpeg without the zmq filter, or with <code>REMOHOP_RATE_IN_PLACE=0</code> on the host, everything is as before: key frames on demand, and a restart for every step. <strong>Stats</strong> counts the changes made in place.</li>
 </ul>
-<p>在整形链路上实测（1280x720、60&nbsp;fps、libx264；<code>TestWeakNetReportXvfb</code>），前后对比：2&nbsp;Mbit/s、往返 100&nbsp;ms 的链路上，帧到达延迟的 95 分位从 587&nbsp;ms 降到 229&nbsp;ms，被控端丢帧从 198 帧降到 3 帧，卡顿从 6 次共 2.0&nbsp;s 降到 3 次共 0.76&nbsp;s；20&nbsp;Mbit/s 降到 3&nbsp;Mbit/s 时，丢帧从 599 帧降到 0，编码器重启从 4 次降到 1 次。</p>
+<p>Measured over shaped links (1280x720 at 60&nbsp;fps, libx264; <code>TestWeakNetReportXvfb</code>), before and after: on 2&nbsp;Mbit/s with a 100&nbsp;ms round trip, frames arrived 587&nbsp;ms late at the 95th percentile and now 229&nbsp;ms, with 198 frames dropped at the host and now 3, and three freezes of 0.76&nbsp;s in all where there were six of 2.0&nbsp;s; when 20&nbsp;Mbit/s drops to 3&nbsp;Mbit/s, 599 frames dropped and now none, four encoder restarts and now one.</p>
 </li>
 <li>
-<p><strong>查看端或被控端跟不上时。</strong> 帧率或码率的每一次改变都要重启被控端的编码器（ffmpeg 不能改变正在运行的编码器的码率），每次重启都要付出一个关键帧。所以当瓶颈不在网络时，被控端尽量少做这种改变：</p>
+<p><strong>When the viewer or the host cannot keep up.</strong> Every change of frame rate or bitrate restarts the host's encoder (ffmpeg cannot change the rate of a running encoder), and each restart costs a key frame. So the host keeps such changes rare when the limit is not the network:</p>
 <ul>
-<li>确认回来得越来越晚时，只有路径能解释这段延迟，才降低码率：QUIC 自己测得的往返时间变长，或者视频在被控端排队等待发出。两者都不是时（查看端在性能较弱的机器上解码慢，或者在本机查看本机屏幕，查看端和被控端共用 CPU&nbsp;和&nbsp;GPU），被控端把它当作查看端跟不上，降低的是帧率而不是码率。</li>
-<li>不行的帧率（查看端跟不上，或被控端的采集和编码跟不上）会被记住：被控端回升到略低于它的帧率，过一分钟后（被控端自身的上限为两分钟）才尝试高出四分之一。尝试失败就直接回到原来可行的帧率，并把下一次尝试前的等待加倍，最多八倍。任何一步回升前的等待，也会按最近两分钟内除第一次外每降低一次而加倍，最多八倍（局域网上第一次为 5&nbsp;秒）。</li>
-<li><strong>统计</strong>会显示编码器上次重启的原因和确认要等多久；被控端日志里每次重启都有一行，写明原因和被控端测得的数据。</li>
+<li>Acknowledgements that come back ever later lower the bitrate only when the path accounts for the delay: QUIC's own round trip grows, or video waits on the host to go out. When neither does (a viewer slow to decode on a weak machine, or a computer's own screen viewed on itself, where viewer and host share the CPU and GPU), the host takes it as the viewer falling behind, which lowers the frame rate, not the bitrate.</li>
+<li>A frame rate that did not work (the viewer fell behind, or the host's capture and encoder could not keep up) is remembered: the host comes back to just below it, and tries a quarter higher only after a minute (two minutes for the host's own limit). A try that fails goes straight back to the rate that worked and doubles the wait before the next, up to eight times. The wait before any step back up also doubles with every rate lowered in the last two minutes beyond the first, up to eight times (on the local network the first is 5&nbsp;s).</li>
+<li><strong>Stats</strong> shows why the encoder last restarted and how long acknowledgements take, and the host's log has a line for every restart with its reason and what the host measured.</li>
 </ul>
-<details><summary>测量方法</summary>
-<p>1280x720 的动画屏幕，60&nbsp;fps，经回环连接（局域网码率），查看端每秒只能解码 45 帧（<code>REMOHOP_CHURN_REPORT=1 go test ./internal/svc/desktop -run TestChurnReportXvfb -v</code>）：</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="查看端 / 之前 / 现在">
+<details><summary>How it was measured</summary>
+<p>A 1280x720 animated screen at 60&nbsp;fps over loopback (the local network's bitrate) with a viewer that decodes 45 frames a second (<code>REMOHOP_CHURN_REPORT=1 go test ./internal/svc/desktop -run TestChurnReportXvfb -v</code>):</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Viewer / Before / Now">
 <table>
-<thead><tr><th scope="col">查看端</th><th scope="col">之前</th><th scope="col">现在</th></tr></thead>
+<thead><tr><th scope="col">Viewer</th><th scope="col">Before</th><th scope="col">Now</th></tr></thead>
 <tbody>
-<tr><td>像网页查看器一样报告自己跟不上</td><td>2&nbsp;分钟内重启 37 次：60 和 40&nbsp;fps 轮流</td><td>4&nbsp;分钟内 10 次：前 46&nbsp;秒找到合适帧率时 6 次，之后在 1.5&nbsp;分钟和 3.5&nbsp;分钟各尝试一次更高的；43&nbsp;fps</td></tr>
-<tr><td>只是确认回来得晚</td><td>2&nbsp;分钟内重启 36 次，码率降到下限（16.6&nbsp;Mbit/s 降到 1.7）</td><td>4&nbsp;分钟内 10 次；43&nbsp;fps，11.9&nbsp;Mbit/s，即局域网上 43&nbsp;fps 对应的码率</td></tr>
+<tr><td>Reports that it falls behind, as the web viewer does</td><td>37 restarts in 2&nbsp;minutes: 60 and 40&nbsp;fps by turns</td><td>10 in 4&nbsp;minutes: 6 in the first 46&nbsp;s while it finds the rate, then one try past it at 1.5 and at 3.5&nbsp;minutes; 43&nbsp;fps</td></tr>
+<tr><td>Only its acknowledgements come late</td><td>36 restarts in 2&nbsp;minutes, and the bitrate down to its floor (1.7 of 16.6&nbsp;Mbit/s)</td><td>10 in 4&nbsp;minutes; 43&nbsp;fps at 11.9&nbsp;Mbit/s, the local network's bitrate for 43&nbsp;fps</td></tr>
 </tbody>
 </table>
 </div>
-<p>瓶颈在被控端自身时（1920x1080，60&nbsp;fps，ffmpeg 限定在一个 CPU 核上，查看端跟得上）：之前 6&nbsp;分钟内重启 12 次，因为每两分钟帧率就回升到 60，然后又被调低；现在 4 次。重启时新的编码器在旧的仍在运行时启动，画面不会中断：在这台被控端上，每次重启后约 2&nbsp;秒内延迟多 10 到 20&nbsp;ms；如果先停掉旧的编码器，查看端会有约 200&nbsp;ms 收不到画面。</p>
+<p>With the host itself the limit (1920x1080 at 60&nbsp;fps, ffmpeg pinned to one core, a viewer that keeps up): 12 restarts in 6&nbsp;minutes before, as every two minutes the frame rate went back up to 60 and was fitted down again; 4 now. A restart starts the new encoder while the old one still runs, so that the picture does not stop: on that host this added 10 to 20&nbsp;ms of latency for about 2&nbsp;s after each restart, where stopping the old encoder first left the viewer without a frame for about 200&nbsp;ms.</p>
 </details>
 </li>
 <li>
-<p><strong>放大查看。</strong> 当你放大一个被控机缩小过的画面时（例如 1440p 或 4K 屏幕用“最高 1080p”预设，或手机请求的较小画面），被控机会把你看到的那一部分按最高为屏幕原始分辨率发送，放大后的文字和屏幕上一样清晰。这是自动的，网页控制台、桌面应用的“桌面”标签页和手机应用都支持：停止缩放或平移后，页面请求它显示的部分外加一圈余量，被控机用一个关键帧切换过去，每秒最多两次。平移超出余量时，先用整幅画面填补，直到清晰的部分到达。缩小回整幅画面后，被控机也回到整幅画面。在被控机上设置 <code>REMOHOP_DESKTOP_ROI=0</code> 可关闭此功能。</p>
-<details><summary>工作原理、哪些编码器支持，以及清晰了多少</summary>
-<p>被控机先把屏幕裁剪到请求的部分，再缩放到视频流的尺寸，因此视频流的尺寸和码率都不变。裁剪区域会扩展到视频流的宽高比（画面不会被拉伸），并至少与视频流一样大（不会被放大），且始终在屏幕之内。输入仍然落在正确的屏幕像素上，页面绘制的指针也不变。</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="采集方式 / 在哪里裁剪 / 如何切换">
+<p><strong>Zooming in.</strong> When you zoom into a picture the host scaled down (a "Max 1080p" preset on a 1440p or 4K screen, or the smaller picture a phone asks for), the host sends the part you see at up to the screen's full resolution, so zoomed-in text is as sharp as on the screen. It is automatic, in the web console, the desktop app's Desktop tab and the phone apps: once you stop zooming or panning, the page asks for the part it shows plus a margin, and the host switches to it with a key frame, at most twice a second. While you pan past the margin, the whole picture fills in until the sharp part arrives. Zooming back out brings the whole picture back. <code>REMOHOP_DESKTOP_ROI=0</code> on the host turns it off.</p>
+<details><summary>How it works, which encoders do it, and how much sharper it is</summary>
+<p>The host crops the screen to the part asked for before it scales the picture to the stream's size, so the stream's size and bitrate do not change. The part is grown to the stream's aspect ratio (the picture is never stretched) and to at least the stream's size (never scaled up), and kept inside the screen. Input still goes to the right screen pixel, and the pointer the page draws is unchanged.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Capture / Where the crop runs / How a change is made">
 <table>
-<thead><tr><th scope="col">采集方式</th><th scope="col">在哪里裁剪</th><th scope="col">如何切换</th></tr></thead>
+<thead><tr><th scope="col">Capture</th><th scope="col">Where the crop runs</th><th scope="col">How a change is made</th></tr></thead>
 <tbody>
-<tr><td>macOS，被控端进程内的 VideoToolbox（默认）</td><td>VideoToolbox 的像素转换，在 GPU 上随缩放一起完成</td><td>在运行中的编码器上直接切换，下一帧即为关键帧（在一台 Mac mini 上从请求到放大后的画面约 30-50&nbsp;毫秒），第一次放大也一样：不重启编码器</td></tr>
-<tr><td>Linux（x11grab）、设置了 <code>REMOHOP_MAC_ENCODER=ffmpeg</code> 的 macOS、Windows GDI，以及 Windows 桌面复制（Desktop Duplication）接 NVENC&nbsp;或&nbsp;AMF（它们的 GPU 路径只处理未缩放的画面，缩放过的画面本来就走 CPU）</td><td>ffmpeg 的 <code>crop</code> 滤镜，在 CPU 上、缩放之前</td><td>libx264、libx265、NVENC、VAAPI、VideoToolbox&nbsp;和&nbsp;libaom：向正在运行的编码器发送命令，下一帧即为关键帧（libx264 约 15-30&nbsp;毫秒）；会话中第一次放大需要重启编码器。SVT-AV1、AMF&nbsp;和&nbsp;Media Foundation 不一定把强制关键帧编成完整的关键帧：每次切换都重启编码器</td></tr>
-<tr><td>Windows 桌面复制接 Quick Sync</td><td>视频处理器（<code>vpp_qsv</code>），在 GPU 上随缩放一起完成</td><td>重启编码器（约 100-300&nbsp;毫秒，先启动新的再停旧的：旧编码器持续输出画面）</td></tr>
+<tr><td>macOS, VideoToolbox in the host (the default)</td><td>VideoToolbox's pixel transfer, on the GPU, as it scales</td><td>in place on the next frame, which is made a key frame (about 30-50&nbsp;ms from the request to the zoomed picture on a Mac mini), the first zoom included: no encoder restart</td></tr>
+<tr><td>Linux (x11grab), macOS with <code>REMOHOP_MAC_ENCODER=ffmpeg</code>, Windows GDI, and Windows Desktop Duplication into NVENC or AMF (their GPU path takes only an unscaled picture, so a scaled one already goes through the CPU)</td><td>ffmpeg's <code>crop</code> filter on the CPU, before scaling</td><td>with libx264, libx265, NVENC, VAAPI, VideoToolbox and libaom: a command to the running encoder, which makes the next frame a key frame (15-30&nbsp;ms with libx264); the first zoom of a session takes an encoder restart. With SVT-AV1, AMF and Media Foundation, which may not make a forced key frame a full one: an encoder restart</td></tr>
+<tr><td>Windows Desktop Duplication into Quick Sync</td><td>the video processor (<code>vpp_qsv</code>), on the GPU, as it scales</td><td>an encoder restart (about 100-300&nbsp;ms, made before break: the old encoder keeps the picture coming)</td></tr>
 </tbody>
 </table>
 </div>
-<p>如果编码器无法裁剪到该区域（失败或没有输出），会话会从此回到整幅画面。手机应用自身的屏幕共享只有一个编码器服务所有查看端，不支持此功能。独立查看器（<code>remohop dev desktop</code>）不能缩放，因此录制的始终是整幅画面。</p>
-<p>测量条件：3840x2160 的文字屏幕，以“最高 1080p”的视频流发送（libx264，局域网码率），在中央放大 4 倍；用 RGB PSNR&nbsp;和&nbsp;SSIM 比较视图显示的内容与屏幕本身（<code>REMOHOP_ROI_REPORT=/tmp/roi go test ./internal/svc/desktop -run TestROISharpnessReportXvfb -v</code>）：</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="视图显示的内容 / PSNR / SSIM">
+<p>An encoder that cannot crop to the part (it fails or delivers nothing) sends the session back to the whole picture for good. The phone apps' own screen sharing has one encoder for every viewer and does not do it. The standalone viewer (<code>remohop dev desktop</code>) does not zoom, so recordings always hold the whole picture.</p>
+<p>Measured on a 3840x2160 screen of text sent as a "Max 1080p" stream (libx264, the local network's bitrate), zoomed 4x about the middle; RGB PSNR and SSIM of what the view shows against the screen (<code>REMOHOP_ROI_REPORT=/tmp/roi go test ./internal/svc/desktop -run TestROISharpnessReportXvfb -v</code>):</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="What the view shows / PSNR / SSIM">
 <table>
-<thead><tr><th scope="col">视图显示的内容</th><th scope="col">PSNR</th><th scope="col">SSIM</th></tr></thead>
+<thead><tr><th scope="col">What the view shows</th><th scope="col">PSNR</th><th scope="col">SSIM</th></tr></thead>
 <tbody>
-<tr><td>之前：整幅画面，清晰像素绘制</td><td>20.3 dB</td><td>0.833</td></tr>
-<tr><td>之前：整幅画面，平滑绘制</td><td>20.2 dB</td><td>0.816</td></tr>
-<tr><td>区域的第一帧（其关键帧），请求后 170&nbsp;毫秒</td><td>32.9 dB</td><td>0.988</td></tr>
-<tr><td>2.5&nbsp;秒后的区域画面</td><td>35.2 dB</td><td>0.995</td></tr>
+<tr><td>Before: the whole picture, drawn sharp</td><td>20.3 dB</td><td>0.833</td></tr>
+<tr><td>Before: the whole picture, smoothed</td><td>20.2 dB</td><td>0.816</td></tr>
+<tr><td>The region's first frame (its key frame), 170&nbsp;ms after asking</td><td>32.9 dB</td><td>0.988</td></tr>
+<tr><td>The region 2.5&nbsp;s later</td><td>35.2 dB</td><td>0.995</td></tr>
 </tbody>
 </table>
 </div>
-<p>该协议经过协商：不支持它的旧版查看端和被控机继续发送和显示整幅画面。</p>
+<p>The protocol is negotiated: viewers and hosts that predate it go on sending and showing the whole picture.</p>
 </details>
 </li>
 <li>
-<p><strong>编码器没有输出时。</strong> 采集或编码器可能启动后什么也不输出（在 Windows 上，桌面复制要等屏幕有变化才给第一帧，或者显示器已关闭）。重启后的新编码器卡住时，被控端最多等 8&nbsp;秒就放弃它，期间旧编码器继续出画面；然后先停掉旧编码器再重启，回到上次能出画面的设置，再逐一尝试：用 CPU 代替 GPU 处理链、用 GDI 采集代替桌面复制（Windows）、不用按需关键帧、把指针画进视频、换下一个编码器，并在“统计”里说明换成了什么。只有全部失败才结束会话，错误信息会列出试过的办法（见<a href="/en/docs/troubleshooting/#ffmpeg-and-encoders">故障排查</a>，英文）。</p>
+<p><strong>An encoder that delivers nothing.</strong> A capture or encoder can start and then produce nothing (on Windows, Desktop Duplication waiting for the screen to change, or a display that is off). A restart that hangs is given up after 8&nbsp;seconds while the old encoder keeps the picture coming; the host then restarts with the old encoder stopped first, goes back to the last settings that worked, and tries the CPU path instead of the GPU chain, GDI capture instead of Desktop Duplication (Windows), no key frames on demand, the pointer in the video and the next encoder, one at a time, saying in Stats what it switched to. The session ends only when all of them failed, with a message that lists them (<a href="/docs/troubleshooting/#ffmpeg-and-encoders">Troubleshooting</a>).</p>
 </li>
 <li>
-<p><strong>查看器。</strong> 页面上有按钮可以发送浏览器自己会拦截的组合键（Ctrl+Alt+Del、Alt+Tab、Windows 键），还可以输入任意 Unicode 文本、切换画质预设（原始分辨率，或最高 2160p 到 480p）、选择帧率、切换显示器、锁定远程屏幕、传输剪贴板、上传文件、音频和录制。帧率可选“自动”、30、60、90、120 或 144&nbsp;fps；“自动”在显示器刷新率达到 90&nbsp;Hz 及以上时按刷新率请求（最高 120），否则用 60，选择立即生效并记在本设备上。<strong>统计</strong>按钮会在画面上叠加分辨率、编码格式（AV1、HEVC&nbsp;或&nbsp;H.264，以及是否 10&nbsp;位）和编码器（GPU&nbsp;或&nbsp;CPU）、码率、延迟和往返时间、被控端等一帧的确认要多久、被控端帧率、被控端采集和编码一帧各用多少时间、被控端丢帧和本端跳过的帧数（累计和近 10&nbsp;秒），以及编码器重启次数和上次重启的原因。</p>
+<p><strong>Viewer.</strong> The page has buttons for key combinations a browser keeps to itself (Ctrl+Alt+Del, Alt+Tab, the Windows key), Unicode typing, quality presets (native size, or at most 2160p down to 480p), a frame-rate menu, monitor switching, locking the remote screen, clipboard transfer, file upload, audio and recording. The frame rate is Auto, 30, 60, 90, 120 or 144&nbsp;fps; Auto asks for the display's refresh rate when it is 90&nbsp;Hz or more (at most 120), else 60, and the choice applies at once and is remembered on the device. <strong>Stats</strong> overlays the resolution, codec (AV1, HEVC or H.264, and 10-bit) and encoder (GPU or CPU), bitrate, latency and round trip, how long the host waits for a frame's acknowledgement, the host's frame rate, how long the host takes to capture a frame and to encode it, the frames dropped at the host and skipped in the viewer, in total and over the last 10&nbsp;seconds, and the encoder restarts with the reason for the last one.</p>
 </li>
 <li>
-<p><strong>连接中。</strong> 远程桌面启动时，网页控制台、桌面应用的“桌面”标签页和手机应用都会说明正在等待什么：正在打开会话、正在等待被控端开始共享屏幕，或者在被控端告知时，正在等待那边的人允许（例如开启了被控模式的手机，机主还没接受系统的屏幕录制提示），或显示被控端自己给出的原因（例如 Windows 正在显示安全桌面）。15&nbsp;秒内没有画面时，会出现“重试”和“取消”，可能要等这么久的原因放在 ⓘ 按钮后面；75&nbsp;秒后放弃并说明原因，网关无论如何会在 80&nbsp;秒时结束这次尝试。等待时关闭页面，被控端那边的等待也会随之结束。切换到另一台被控端时，标签页从空白画面开始，不会留下上一台的画面、统计、显示器列表或缩放；连接中断后重连同一台被控端时，上一帧画面会变暗留在提示下面，直到桌面恢复。被控端结束会话时，标签页会说明这一点并提供“重新连接”，点按即重新连接到该被控端。</p>
+<p><strong>Connecting.</strong> While the desktop starts, the web console, the desktop app's Desktop tab and the phone apps say what they are waiting for: the session being opened, the host starting its screen, or, when the host says so, someone at the host allowing it (a phone in host mode whose owner has not yet accepted the system's screen recording prompt) or the host's own reason (Windows showing a secure screen, say). After 15&nbsp;seconds without a picture they offer <strong>Retry</strong> and <strong>Cancel</strong>, with the reasons it can take that long behind the ⓘ button; after 75&nbsp;seconds they give up and say so, and the gateway closes the attempt at 80&nbsp;seconds in any case. A page that is closed while it waits stops the wait on the host too. The tab shown for another host starts on an empty stage, with none of the last host's picture, Stats, monitors or zoom; after a drop the same host's last picture stays, dimmed, under the message until the desktop is back. When the host ends the session, the tab says so with <strong>Reconnect</strong>, which connects to the host again.</p>
 </li>
 <li>
-<p><strong>被控端只允许查看。</strong> 被控端只允许这次会话观看时（机主没有允许控制，或手机的机主没有勾选“控制”），画面角落会显示 <strong>仅查看</strong> 和 <strong>请求控制</strong>，全屏和手机上也一样（工具栏这时可能看不到）。点“请求控制”会询问被控端的主人，对方在被控端上回答；允许后桌面会带着控制权重新打开。旁边的 ⓘ 说明原因；完全无法控制的被控端（iPhone、设为只能查看的被控端）会在那里说明自己的原因，不提供请求。</p>
+<p><strong>View only by the host.</strong> When the host lets a session only watch (its owner did not allow control, or a phone's owner did not tick Control), the picture says <strong>View only</strong> in its bottom corner, with <strong>Request control</strong>, also in full screen and on a phone, where the toolbar may be out of sight. Request control asks the host's owner, who answers on the host; once allowed, the desktop reopens with control. The ⓘ next to it says why; a host that cannot be controlled at all (an iPhone, a host set to view only) says its reason there and offers nothing to ask.</p>
 </li>
 <li>
-<p><strong>隐私模式。</strong> 控制被控机时，网页控制台工具栏上的<strong>隐私模式</strong>按钮会用黑色遮罩盖住被控机自己的屏幕，遮罩上写明这台电脑正在被远程控制，同时暂停它的本地键盘和鼠标；你这边看到的仍是真实桌面。只有被控机表示能让遮罩不出现在自己的屏幕采集中时才提供这个按钮，而且只提供给可以控制被控机的会话。关闭隐私模式、结束会话、被控机主人关闭输入，或者被控端进程退出，都一定会撤掉遮罩；控制端被强行结束或网络突然断开时，被控机在 6&nbsp;秒内收不到它的任何消息，也会立即撤掉遮罩。被控机锁屏或显示安全界面（Win+L、Ctrl+Alt+Del、UAC 提示）时，隐私模式也会结束，保证电脑前的人随时能登录；控制台会说明原因，之后需要你重新开启。Windows&nbsp;10 2004 及更新版本、<code>remohop</code> 运行在用户会话中时可用（Ctrl+Alt+Del 和安全桌面仍然对电脑前的人可用）。macOS 被控机在用 ScreenCaptureKit 采屏时可用（<code>REMOHOP_MAC_CAPTURE=sck</code>，或没有 ffmpeg 的 Mac）：遮罩是一个单独的进程，采屏会把它排除在外；暂停本地输入需要“辅助功能”权限；被控端卡住时（6&nbsp;秒没有它的消息）遮罩也会撤掉。已在 Mac mini 上验证。带无人值守访问的 Windows 服务、使用 AVFoundation 采屏的 macOS 被控机和 Linux 被控机会说明不可用及原因。Windows 遮罩在 Linux 上交叉编译并做了单元测试，尚未在真实 Windows 机器上运行。设计说明（英文）：<a href="https://github.com/readori/RemoHop/blob/main/docs/design/privacy-mode.md">privacy-mode.md</a>。</p>
+<p><strong>Privacy mode.</strong> While you control a host, <strong>Privacy</strong> in the web console's toolbar covers the host's own screen with a black cover that says the computer is being controlled remotely, and pauses its local keyboard and mouse; you keep seeing the real desktop. It is offered only when the host says it can hide the cover from its own capture, and only to a session that may control the host. Switching it off, closing the session, the host's owner switching input off, or the host process ending always takes the cover down, and so does a controller that is cut off or killed without a word: the host takes the cover down when it has heard nothing from it for 6&nbsp;seconds. Privacy mode also ends when the host's screen locks or shows a secure screen (Win+L, Ctrl+Alt+Del, a UAC prompt), so the person at the computer can always sign in; the console says why, and it stays off until you switch it on again. Windows&nbsp;10 version 2004 and later, with <code>remohop</code> running in the user's session, have it (Ctrl+Alt+Del and the secure desktop stay available to the person at the computer). macOS hosts have it when they capture with ScreenCaptureKit (<code>REMOHOP_MAC_CAPTURE=sck</code>, or a Mac without ffmpeg): the cover is a separate process that the capture leaves out, it needs the Accessibility permission to pause local input, and it also comes down when the host hangs (it hears nothing from it for 6&nbsp;seconds); verified on a Mac mini. The Windows service with unattended access, macOS hosts on the AVFoundation capture and Linux hosts say it is not available, with the reason. The Windows cover is cross-compiled and unit-tested on Linux, not yet run on a real Windows machine. Design: <a href="https://github.com/readori/RemoHop/blob/main/docs/design/privacy-mode.md">privacy-mode.md</a>.</p>
 </li>
 <li>
-<p><strong>在屏幕上标注。</strong> 控制被控机时，网页控制台工具栏上的<strong>标注</strong>按钮把鼠标变成画笔：在画面上拖动，可以用画笔、箭头或荧光笔画出红、蓝、黄色的笔迹；<strong>撤销</strong>和<strong>清除</strong>收回你画的内容，<strong>完成</strong>或 Esc 回到控制被控机（工具条也可以用键盘操作）。被控机把笔迹画在自己屏幕上的一个窗口里，这个窗口不拦截任何点击，所以电脑前的人能看到；而且这个窗口就在屏幕上，画面会把笔迹带回给你、其他正在观看的人，也会录进录像。每个会话画在自己的一层上：只能撤销或清除自己的笔迹；会话结束、被控机主人关闭输入，或者采集的屏幕变了（换了显示器、改了分辨率）时，笔迹都会消失。只能观看的会话不能标注。使用 X11 的 Linux 被控机支持此功能（有合成管理器时荧光笔是半透明的，没有时所有笔迹都不透明）。<code>remohop</code> 运行在用户会话中的 Windows 被控机也支持：笔迹画在它覆盖到的每台显示器上的一个置顶透明窗口里，这个窗口不接收点击、也从不获得焦点，桌面复制（Desktop Duplication）和 GDI 采屏会把它和屏幕其余部分一起采进画面。macOS 被控机无论用哪种采屏方式（AVFoundation&nbsp;或&nbsp;ScreenCaptureKit）都支持：笔迹画在一个透明窗口里，位于其他窗口之上、出现在所有桌面空间，由一个单独的进程显示（和隐私模式的遮罩一样），不接收鼠标；隐私模式的遮罩仍在它之上。Windows&nbsp;和&nbsp;macOS 上的这些行为目前只在 GitHub 托管的 windows-2025&nbsp;和&nbsp;macos-15 CI 运行器上验证过（在测试窗口上显示已知图形，截图中只在该处找到它，透明处能看到下面的窗口，点击能落到下面的窗口，不抢焦点，清除和会话结束后消失），尚未在真实的电脑或 Mac 上验证：没有测过多显示器、缩放比例不同的显示器或 Retina 屏幕；运行器上没有 ffmpeg 时也没有经过被控端自己的采屏验证（桌面复制和 AVFoundation 只在装有 ffmpeg 时检查，ScreenCaptureKit 在能启动时检查）。在 Mac 上，如果两个会话同时显示不同的显示器，它们的笔迹都会画在先画的那个会话的显示器上。带无人值守访问的 Windows 服务（它显示登录界面和 UAC 提示）和 Wayland 被控机会说明暂不支持及原因。</p>
+<p><strong>Drawing on the screen.</strong> While you control a host, <strong>Draw</strong> in the web console's toolbar turns the pointer into a pen: drag over the picture to draw with the pen, an arrow or a highlight, in red, blue or yellow; <strong>Undo</strong> and <strong>Clear</strong> take back what you drew, and <strong>Done</strong> or Esc goes back to controlling the host (the tool bar works from the keyboard too). The host draws the strokes over its own screen in a window that lets every click through, so the person at the computer sees them, and since that window is on the screen the picture brings them back to you, to anyone else watching and into recordings. Each session draws on its own layer: it can undo or clear only its own strokes, and they go when it ends, when the host's owner switches input off, or when the captured screen changes (another monitor, a new resolution). A session that may only watch cannot draw. Linux hosts with X11 have it (under a compositing manager highlights are see-through; without one every stroke is opaque). Windows hosts with <code>remohop</code> running in the user's session have it: the drawing is a topmost, see-through window on each monitor it covers, which takes no clicks and never the focus, and which Desktop Duplication and GDI capture with the rest of the screen. macOS hosts have it with either capture (AVFoundation or ScreenCaptureKit): the drawing is a transparent window, above other windows on every Space, shown by a separate process as privacy mode's cover is, which ignores the mouse; privacy mode's cover stays above it. On Windows and macOS this has been checked only by CI on GitHub's hosted windows-2025 and macos-15 runners (a known drawing over a test window found in a screenshot and nowhere else, see-through where it is transparent, a click on it reaching the window under it, no focus taken, gone after Clear and when the session ends), not yet on a real PC or Mac: not with several monitors, monitors at different scales or a Retina display, and not through the host's own capture where the runner has no ffmpeg (Desktop Duplication and AVFoundation are checked only where ffmpeg is installed; ScreenCaptureKit where it starts). On a Mac, two sessions showing different displays at once both draw on the display of the one that drew first. The Windows service with unattended access (which shows the sign-in screen and UAC prompts) and Wayland hosts say it is not available yet, with the reason.</p>
 </li>
 <li>
-<p><strong>重启电脑。</strong> 控制被控机时，网页控制台工具栏上的<strong>重启这台电脑…</strong>（或命令 <code>remohop restart TARGET [--wait]</code>，也可写作 <code>remohop &lt;ID&gt; restart</code>）会重启它。因为你已经可以控制它，被控机的主人不会被再次询问；被控端会把这次重启写进审计日志，那边的桌面应用会在重启前的几秒里显示通知。电脑重新启动后，你的会话会自动恢复，并使用之前的登录方式（保存的配对或密钥，或你输入的密码，只保存在内存中）；被控端如果换了身份密钥，照常会被拒绝。等待期间控制台会显示已等待的时间，10&nbsp;分钟后放弃。<strong>如果被控端只是以用户账户运行的桌面应用（或 <code>remohop host</code>），只有在有人登录、RemoHop 启动之后才能再次连接；没有开启无人值守访问（<code>remohop service install</code>）时，它不会自动恢复。</strong>控制台和命令会在你确认前说明这一点；Windows 电脑已锁屏、只能强制关闭打开的应用（不保存）才能重启时，以及你的会话使用的是电脑的临时密码（重启后会更换）时，也会事先说明（对方允许时，控制台和 <code>--wait</code> 会先获取一次性的“重启配对”：它只允许本设备在重启后 11&nbsp;分钟内登录一次，不会作为已配对设备保留，用过或过期即删除）。只有电脑真正重启之后，会话才算恢复；重启失败时会显示电脑给出的原因。并不是每个账户都能重启电脑：Linux 上 polkit 规则只允许坐在电脑屏幕前的用户重启，后台会话不行；macOS 上第一次重启时，可能会请电脑前的人允许 RemoHop 控制“系统事件”。各系统的重启调用已交叉编译并用模拟实现做了单元测试，仍需在真实的 Windows、macOS&nbsp;和&nbsp;Linux 机器上验证。设计说明（英文）：<a href="https://github.com/readori/RemoHop/blob/main/docs/design/restart-reconnect.md">restart-reconnect.md</a>。</p>
+<p><strong>Restart the computer.</strong> While you control a host, <strong>Restart this computer…</strong> in the web console's toolbar (or <code>remohop restart TARGET [--wait]</code>, also <code>remohop &lt;ID&gt; restart</code>) restarts it. The host's owner is not asked again, since you may already control it; the host writes it to its audit log, and the desktop app there shows a notice for the few seconds before the restart. Your session comes back by itself once the computer is up again, logged in with what you used before (the saved pairing or key, or the password you typed, kept in memory only); a host that comes back with another identity key is refused as always. The console counts the time while it waits and gives up after 10&nbsp;minutes. <strong>A host that is only the desktop app (or <code>remohop host</code>) under a user account is reachable again only after someone logs in and RemoHop starts; without unattended access (<code>remohop service install</code>) it will not come back by itself.</strong> The console and the command say so before you confirm, and also when a locked Windows computer can only be restarted by closing its open applications without saving, and when your session used the computer's temporary password, which changes when it restarts (where the computer allows it, the console and <code>--wait</code> first get a one-time restart pairing: it lets this device log in once within 11&nbsp;minutes after the restart, is not a remembered device, and is deleted when used or expired). The session counts as back only once the computer has really restarted; a restart that fails is reported with the computer's reason. Not every account may restart its computer: on Linux the polkit rules allow it for the user at the computer's own screen, not for a background session; on macOS the first restart may ask the person at the computer to allow RemoHop to control System Events. The per-system restart calls are cross-compiled and unit-tested with a fake; they still need a run on real Windows, macOS and Linux machines. Design: <a href="https://github.com/readori/RemoHop/blob/main/docs/design/restart-reconnect.md">restart-reconnect.md</a>.</p>
 </li>
 <li>
-<p><strong>鼠标指针。</strong> 页面自己绘制远程鼠标指针，作为画面上的光标，因此它按本机鼠标自身的速率跟手移动，而不是随下一帧视频才到达。被控机在视频中不画指针，而是在指针形状变化时发送形状（带热点的图像，只发送一次，之后用 ID 指代），在位置或显隐变化时发送位置和显隐；页面按画面在屏幕上的大小缩放形状，在高像素密度屏幕上也保持清晰。当被控机上的程序自己移动了指针、鼠标在画面之外、或者会话是只读的时候，页面还会在被控机报告的位置画出指针；它从不移动你自己的指针。远程程序隐藏的指针（游戏、视频播放器）在画面上也会隐藏。Windows 被控机（GetCursorInfo；会反色屏幕的单色指针，例如文本输入的 I 形光标，画成带白色轮廓的黑色）、Linux X11 被控机（XFixes）和 macOS 被控机（位置来自 Quartz 事件，形状来自 NSCursor 的当前系统指针并按显示器的 Retina 缩放比例生成，采集时关闭 AVFoundation 的 <code>capture_cursor</code>；需要屏幕录制权限，采集本来就需要它）支持这一功能。macOS 没有公开的方法判断程序是否隐藏了指针，所以在 Mac 上被游戏隐藏的指针可能仍会画出来；这时请改用鼠标锁定。同一台 Mac 的两个查看端共用一个采集：只要其中一个需要视频里有指针（旧版查看端、录制中），两者的视频里都会有指针，另一个页面则隐藏自己画的指针。macOS 部分在 Linux 上编译并做了单元测试，尚未在真实 Mac 上运行。桌面应用的“桌面”标签页和浏览器客户端（<code>remohop web</code>）也以同样方式绘制指针。Windows 服务的控制台采集（登录和锁屏界面、UAC 提示）以及旧版被控机仍把指针画在视频里；被控机读不到指针时（两秒后回退）以及录制期间的视频也是如此。Windows 部分在 Linux 上交叉编译并做了单元测试，尚未在真实 Windows 机器上运行；那里的指针图像大小与 Windows 按指针大小设置和显示缩放生成的一致。</p>
+<p><strong>Pointer.</strong> The page draws the remote mouse pointer itself, as the picture's cursor, so it follows your hand at your mouse's own rate instead of arriving with the next frame. The host leaves the pointer out of the video and sends its shape when it changes (an image with its hotspot, sent once and then named by an ID) and its position and visibility when they change; the page scales the shape to the picture's size on screen, sharp on high-density displays. When an application on the host moves the pointer itself, or the mouse is outside the picture, or the session is view-only, the page also draws the pointer where the host says it is; it never moves your own pointer. A pointer that the remote app hides (a game, a video player) is hidden over the picture too. This works on Windows hosts (GetCursorInfo; monochrome pointers such as the text I-beam, which invert the screen, are drawn black with a white outline), on Linux X11 hosts (XFixes) and on macOS hosts (the position from Quartz events, the shape from NSCursor's current system pointer at the display's Retina scale, the capture with AVFoundation's <code>capture_cursor</code> off; it needs the Screen Recording permission, which capture needs anyway). macOS has no public way to tell that an application hid the pointer, so there a pointer hidden by a game may stay drawn; lock the mouse instead. Two viewers of one Mac share its capture: while one of them needs the pointer in the video (an older viewer, a recording), both get it there, and the other's page hides its own. The macOS side is built and unit-tested on Linux, not yet run on a real Mac. The desktop app's Desktop tab and the browser client (<code>remohop web</code>) draw the pointer the same way. The Windows service's console capture (sign-in and lock screens, UAC prompts) and older hosts keep the pointer in the video, as does a pointer the host cannot read (it falls back after two seconds), and so does the video while a recording runs. The Windows side is cross-compiled and unit-tested on Linux, not run on a real Windows machine yet; pointer images there are as large as Windows makes them for the pointer size setting and display scale.</p>
 </li>
 <li>
-<p><strong>鼠标锁定。</strong> 用于游戏和 3D 程序：<strong>Lock mouse</strong>（或 Ctrl+Alt+Shift+M，页面自己处理、不传给远程机器）用浏览器的 Pointer Lock 把鼠标锁定在画面上，发送鼠标的移动量而不是位置；按 Esc 或再按一次快捷键解除。浏览器支持时（Chromium 的 <code>unadjustedMovement</code>），页面请求原始移动量，这样本机的指针加速（尤其是 macOS 的）不会叠加到被控机的加速上。远程程序隐藏指针时页面会建议锁定；打开 <strong>Auto lock</strong> 后，在画面上的下一次点击会锁定鼠标（这次点击不会传给远程）。被控机像真实鼠标一样注入相对移动：Windows 上用不带绝对坐标的 SendInput（Windows 会应用其指针速度设置；读取原始输入的游戏收到的就是发送的移动量），X11 上用 XTEST 相对移动，macOS 上用带增量字段的 Quartz 事件（未在 Mac 上验证）。相对移动与其他输入一样：需要被控机的 <code>input</code> 功能，只读会话中会被拒绝。桌面应用的“桌面”标签页和 <code>remohop web</code> 也有同样的“锁定鼠标”和“自动锁定”按钮及快捷键（触摸屏上不显示）；在那里，网关只在会话不是只读时才转发相对移动。</p>
+<p><strong>Mouse lock.</strong> For games and 3D apps, <strong>Lock mouse</strong> (or Ctrl+Alt+Shift+M, which the page keeps for itself) locks the mouse to the picture with the browser's Pointer Lock and sends its movement instead of positions; Esc or the shortcut releases it. The page asks for raw movement where the browser offers it (<code>unadjustedMovement</code>, Chromium), so this machine's pointer acceleration, macOS's in particular, does not add to the host's. When a remote app hides its pointer the page suggests the lock; with <strong>Auto lock</strong> on, the next click on the picture locks the mouse (that click is not passed on). The host injects relative moves as a mouse does: SendInput without absolute coordinates on Windows (Windows applies its pointer speed; games that read raw input get the movement as sent), XTEST relative motion on X11, and Quartz events with their delta fields on macOS (not verified on a Mac). Relative movement is input like any other: it needs the host's <code>input</code> feature and is refused in a view-only session. The desktop app's Desktop tab and <code>remohop web</code> have the same <strong>Lock mouse</strong> and <strong>Auto lock</strong> buttons and shortcut (hidden on touch screens); there the gateway passes relative movement on only while the session is not view-only.</p>
 </li>
 <li>
-<p><strong>录制。</strong> <code>--record FILE.mp4</code>（或页面上的录制按钮）把收到的视频流写成本机上的分片 MP4，不重新编码。被控端也可以自己录制会话：用带 <code>--record</code> 的授权（<code>remohop host grant NAME --allow desktop --record</code>）登录的会话会在被控端录制，保存在配置目录的 <code>recordings/NAME/</code> 中，内容是被控端发给该查看者的视频，写成分片 MP4 文件，不重新编码。录像就是查看者看到的画面：查看者放大时录到的是放大的那一部分屏幕，画质和显示器也是查看者选的那样；录制期间被控端把鼠标指针留在视频里，所以录像中有指针。编码格式或画面尺寸变化时会开始一个新文件。声音不录制。一个会话的录像最多 2&nbsp;GiB，达到后停止录制，会话继续。被控端的审计日志会记录录制的开始和结束，被控端上的桌面应用会弹出通知，说明该会话正在被录制。详见 <a href="/en/docs/agents/#audit-log-and-recordings">agents.md</a>。</p>
+<p><strong>Recording.</strong> <code>--record FILE.mp4</code> (or the Record button) writes the received stream to a fragmented MP4 on this machine without re-encoding. A host can also record sessions itself: a session that logged in with a grant issued with <code>--record</code> (<code>remohop host grant NAME --allow desktop --record</code>) is recorded on the host, in the config directory's <code>recordings/NAME/</code>, as fragmented MP4 files of the video the host sent that viewer, not re-encoded. The recording shows what the viewer saw: a zoomed-in part of the screen when the viewer zoomed, the quality and monitor the viewer chose, and the mouse pointer, which the host keeps in the video while it records. A new file starts when the codec or the picture size changes. Sound is not recorded. A session's recording stops at 2&nbsp;GiB, and the session goes on. The host's audit log says when a recording starts and ends, and the desktop app on the host shows a notification that the session is being recorded. See <a href="/docs/agents/#audit-log-and-recordings">agents.md</a>.</p>
 </li>
 <li>
-<p><strong>音频。</strong> <code>--audio</code>（或页面上的“Audio”按钮；“Mute”只静音、不停止传输）转发被控机正在播放的声音：被控机用 ffmpeg 采集系统输出，编码为 Opus（libopus，低延迟模式，20&nbsp;ms 帧，96&nbsp;kbit/s），在视频旁边的独立流上发送，所以视频帧晚到不会拖慢声音。页面用 WebCodecs 解码，通过 Web Audio 配合抖动缓冲播放，每个包按其采集时间和视频自身的延迟来安排播放，使画面与声音保持同步。音频默认关闭、需要主动请求；它属于被控机的 <code>screen</code> 功能（<code>screen</code> 关闭的主机不提供音频），也可以在被控机上用 <code>REMOHOP_DESKTOP_AUDIO=off</code> 单独关闭；只会采集机器的输出，绝不采集麦克风。被控机无法采集时，<code>--audio</code> 会停止并说明原因和需要安装什么，页面上的按钮也会显示同样的信息。桌面应用的“桌面”标签页和 <code>remohop web</code> 也有同样的“声音”和“静音”按钮；没有 WebCodecs 音频解码器的网页引擎会直接提示（桌面应用在 Linux 上使用的 WebKitGTK 可能没有）。被控机的要求：</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="被控机 / 如何采集输出">
+<p><strong>Audio.</strong> <code>--audio</code> (or the page's Audio button; Mute silences it without stopping it) forwards what the host plays: the host captures its output with ffmpeg, encodes Opus (libopus, low-delay mode, 20&nbsp;ms frames, 96&nbsp;kbit/s) and sends it on its own stream next to the video, so a late video frame never delays sound. The page decodes it with WebCodecs and plays it through Web Audio with a jitter buffer, scheduling every packet against its capture time and the video's own latency so picture and sound stay together. Audio is off unless asked for, belongs to the host's <code>screen</code> feature (a host with <code>screen</code> off serves none), can be switched off alone with <code>REMOHOP_DESKTOP_AUDIO=off</code> on the host, and only ever captures the machine's output, never a microphone. When the host cannot capture, <code>--audio</code> stops with the reason and what to install, and the page's button shows the same message. The desktop app's Desktop tab and <code>remohop web</code> have the same <strong>Audio</strong> and <strong>Mute</strong> buttons; a web engine without a WebCodecs audio decoder says so instead (WebKitGTK, which the desktop app uses on Linux, may have none). What the host needs:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Host / How the output is captured">
 <table>
-<thead><tr><th scope="col">被控机</th><th scope="col">如何采集输出</th></tr></thead>
+<thead><tr><th scope="col">Host</th><th scope="col">How the output is captured</th></tr></thead>
 <tbody>
-<tr><td>Linux</td><td>运行 <code>remohop</code> 的进程能连上 PulseAudio，或带 <code>pipewire-pulse</code> 的 PipeWire（录制默认输出的 monitor），且 ffmpeg 带 libpulse&nbsp;与&nbsp;libopus。已在 PulseAudio null sink 上测试。</td></tr>
-<tr><td>Windows</td><td>无需安装任何东西，也不需要“立体声混音”：<code>remohop</code> 自己用 WASAPI loopback 录制默认输出，再把声音通过管道交给 ffmpeg（需带 libopus）。没有声音播放时发送静音，流不会中断；默认输出改变（插上耳机、选了别的设备）或有应用以独占模式占用设备时，会自动重新打开新的默认输出，期间发送静音。只有 WASAPI 失败时才尝试 DirectShow 回环设备（<code>virtual-audio-capturer</code> 或已启用的“立体声混音”）。声音处理部分已在 Linux 上做单元测试；WASAPI 调用本身尚未在真实 Windows 机器上运行过，无人值守服务（会话 0）中的采集也未验证。</td></tr>
-<tr><td>macOS</td><td>macOS 无法录制自身的输出：需安装 BlackHole 之类的回环驱动，在“音频 MIDI 设置”中创建包含扬声器和 BlackHole 的“多输出设备”并设为输出，还要给 <code>remohop</code> 麦克风权限。没有这类设备时 <code>--audio</code> 会如实说明；绝不会自动选用麦克风。未在真实 Mac 上验证。</td></tr>
+<tr><td>Linux</td><td>PulseAudio, or PipeWire with <code>pipewire-pulse</code>, reachable from the process running <code>remohop</code> (it records the monitor of the default output), and an ffmpeg with libpulse and libopus. Tested with a PulseAudio null sink.</td></tr>
+<tr><td>Windows</td><td>Nothing to install, no "Stereo Mix" needed: <code>remohop</code> records the default output itself with WASAPI loopback and pipes the sound to ffmpeg (which needs libopus). While nothing plays it sends silence, so the stream never stalls; when the default output changes (headphones plugged in, another device picked) or an app holds the device in exclusive mode, it opens the new default again by itself and sends silence meanwhile. Only if WASAPI fails does it try a DirectShow loopback device (<code>virtual-audio-capturer</code> or an enabled "Stereo Mix"). The sound handling is unit-tested on Linux; the WASAPI calls themselves have not run on a real Windows machine yet, nor has capture from the service with unattended access (session 0).</td></tr>
+<tr><td>macOS</td><td>macOS cannot record its own output: install a loopback driver such as BlackHole, create a Multi-Output Device (speakers plus BlackHole) in Audio MIDI Setup, select it as the output, and give <code>remohop</code> the Microphone permission. Without such a device <code>--audio</code> says so; a microphone is never picked on its own. Not verified on a real Mac.</td></tr>
 </tbody>
 </table>
 </div>
-<p>被控机上的 <code>REMOHOP_DESKTOP_AUDIO_SOURCE</code> 可指定其他音源（PulseAudio 源、DirectShow 设备、AVFoundation 设备名或序号）。</p>
+<p><code>REMOHOP_DESKTOP_AUDIO_SOURCE</code> on the host names a different source (a PulseAudio source, a DirectShow device, an AVFoundation device name or index).</p>
 </li>
 <li>
-<p><strong>和被控机前的人说话。</strong> 控制被控机时，网页控制台工具栏上的<strong>对讲</strong>（桌面应用的远程桌面标签页里也有）会把你的麦克风声音在被控机的扬声器上播放，直到你再点一次，这样不用另打电话就能一边操作一边告诉电脑前的人你在做什么。第一次使用时浏览器会询问麦克风权限；麦克风只在对讲开启时打开，你再点一次、会话结束或断开、切换到仅查看、被控机的主人关闭输入或关闭页面时都会停止。声音以 32&nbsp;kbit/s 的 Opus 编码，并启用浏览器的回声消除和降噪，在良好的链路上说话后约十分之一秒就能听到；链路较慢时，页面和被控端会丢掉会迟到的声音，而不是越拖越久。对讲属于输入：它需要被控机的 <code>input</code> 功能，不会提供给仅查看的会话或不含输入的授权。被控端会把对讲的开始和结束以及是谁在说话写进审计日志和日志，那边的桌面应用会显示一条写有你名字的通知。被控机上的 <code>REMOHOP_DESKTOP_TALK=off</code> 可以单独关闭对讲。被控端用 ffmpeg 在默认输出上播放：Linux 上用 PulseAudio&nbsp;或&nbsp;PipeWire（<code>pipewire-pulse</code>），否则用 ALSA（已在 PipeWire 上测试）；macOS 上用 AudioToolbox；Windows 上由 <code>remohop</code> 通过 waveOut 播放 ffmpeg 解码出的声音。macOS&nbsp;和&nbsp;Windows 部分在 Linux 上交叉编译并做了单元测试，尚未在真实的 Mac&nbsp;或&nbsp;Windows 电脑上运行。浏览器需要支持 WebCodecs 的 Opus 编码器（Chrome&nbsp;和&nbsp;Edge、较新的 Firefox；Safari 要看版本），目前只在 Chromium 上测试过；不支持的浏览器会给出说明。手机应用不提供对讲；Linux 上的桌面应用也不提供，因为它的网页引擎没有设置为把麦克风交给页面。Windows 上的桌面应用提供，macOS 上的 RemoHop.app 也提供：macOS 会在第一次使用时询问一次麦克风权限，页面需要系统 WebKit 带 Opus 编码器（两者都尚未在真实电脑上试过）。设计：<a href="https://github.com/readori/RemoHop/blob/main/docs/design/talk.md">talk.md</a>。</p>
+<p><strong>Talking to the host.</strong> While you control a host, <strong>Talk</strong> in the web console's toolbar (also in the desktop app's Desktop tab) plays your microphone on the host's speakers until you click it again, so you can talk the person at the computer through what you do without a phone call. The browser asks for the microphone the first time; it is open only while Talk is on, and it stops when you click again, the session ends or drops, you switch to view only, the host's owner switches input off, or you close the page. The sound is Opus at 32&nbsp;kbit/s with the browser's echo cancellation and noise suppression, and arrives about a tenth of a second after you speak on a good link; on a slow one the page and the host drop what would play late instead of falling behind. Talking is input: it needs the host's <code>input</code> feature and is not offered to a view-only session or a grant without input. The host writes when a talk starts and ends, and who talks, to its audit log and its log, and the desktop app there shows a notice that names you. <code>REMOHOP_DESKTOP_TALK=off</code> on the host switches talking off alone. Hosts play it on the default output with ffmpeg: PulseAudio or PipeWire (<code>pipewire-pulse</code>), else ALSA, on Linux (tested with PipeWire); AudioToolbox on macOS; on Windows <code>remohop</code> plays what ffmpeg decodes through waveOut. The macOS and Windows sides are cross-compiled and unit-tested on Linux, not yet run on a real Mac or Windows machine. It needs a browser with WebCodecs' Opus encoder (Chrome and Edge, recent Firefox; Safari only where it has one), and is tested in Chromium only; a browser without one says so. The phone apps do not offer it, nor does the desktop app on Linux, whose web engine is not set up to give it the microphone. The desktop app on Windows does, and so does RemoHop.app on macOS, where macOS asks once for the microphone and the page needs a system WebKit with an Opus encoder (neither yet tried on a real machine). Design: <a href="https://github.com/readori/RemoHop/blob/main/docs/design/talk.md">talk.md</a>.</p>
 </li>
 <li>
-<p><strong>显示器。</strong> 页面的显示器菜单可在会话进行中切换：单个显示器，或<strong>全部显示器</strong>（整个虚拟桌面合成一幅画面，显示器大小和位置不同也可以，空隙为黑色）。指针输入会映射到当前显示的区域。<code>--display all</code> 或 <code>--display N</code> 指定起始画面；命令会列出被控机的显示器。Linux 上“全部显示器”就是整个 X11 根窗口；Windows 上是用 GDI 采集虚拟桌面的外接矩形（Desktop Duplication 一次只处理一个显示器，所以这个视图更耗 CPU；未在多显示器的 Windows 机器上验证）。macOS 没有“全部显示器”：AVFoundation 一次只采集一个显示器，被控机会如实报告而不是假装提供。</p>
+<p><strong>Monitors.</strong> The page's monitor menu switches while the session runs, between one monitor and <strong>All monitors</strong>, a single picture of the whole virtual desktop (also with monitors of different sizes and positions; the gaps are black). Pointer input is mapped onto what is shown. <code>--display all</code> or <code>--display N</code> starts on one; the command lists the host's monitors. All monitors is one X11 root window on Linux and a GDI capture of the virtual-desktop bounding box on Windows (Desktop Duplication is per monitor, so this view uses more CPU; not verified on a multi-monitor Windows machine). macOS has no all-monitors view: AVFoundation captures one display at a time, and the host reports that instead of offering it.</p>
 </li>
 <li>
-<p><strong>文件。</strong> 把文件从文件管理器拖到页面上，或用页面的 Upload 按钮，即可复制到被控机用户的下载目录（<code>--upload-dir DIR</code> 可指定被控机上的其他目录），每个文件有一行进度。它走被控机的文件服务，因此需要 <code>file</code> 功能；绝不覆盖（已存在的名字会加 <code> (1)</code>）；只读会话中会被拒绝。限制：只支持文件（不支持文件夹，请先压缩）；不支持文件的复制粘贴。页面把 Ctrl+V 交给远程机器，远程剪贴板只能承载文本和图片、没有文件列表，而浏览器只通过粘贴事件暴露粘贴的文件，这个事件会被远程键盘捕获取消。请先拖放或上传，再在远程的文件管理器中粘贴文件路径。</p>
+<p><strong>Files.</strong> Drop files from your file manager onto the page, or use its Upload button, to copy them to the host user's Downloads folder (<code>--upload-dir DIR</code> picks another host directory) with a progress row per file. It goes through the host's file service, so it needs the <code>file</code> feature, never overwrites (an existing name gets <code> (1)</code>), and is refused in a view-only session. Limits: files only (no folders: zip one first); and no copy-and-paste of files. The page hands Ctrl+V to the remote machine, the remote clipboard carries text and images but no file lists, and a browser exposes pasted files only to a paste event, which the remote-keyboard capture would cancel. Drop or Upload, then paste the file's path from the remote file manager.</p>
 </li>
 <li>
-<p><strong>网页控制台和桌面应用中的文件。</strong> <code>remohop web</code> 和桌面应用的“桌面”标签页比独立页面支持更多。把文件<em>和文件夹</em>拖到画面上，会发送到被控机用户的“下载”文件夹，画面上的小面板显示与“文件”标签页相同的进度行，完成后说明保存位置，并提供 <strong>在“文件”中显示</strong>；同名文件会加 <code> (1)</code>，同名文件夹会加 <code> (2)</code>。一个文件夹最多发送 10,000&nbsp;个文件和文件夹、32 层深。在本机的资源管理器或访达中复制文件后，在画面中按粘贴快捷键（Ctrl+V、⌘V、Shift+Insert），会把文件上传到被控机上的暂存文件夹（在其临时目录中，一天后清除），并以文件的形式放到被控机的剪贴板上，之后在被控机的文件夹中粘贴即可复制过去；剪贴板上是文本时，快捷键照旧发给被控机。在被控机上复制文件时，工具栏会显示 <strong>被控端已复制：N</strong>，打开后列出这些文件，可 <strong>下载</strong> 或 <strong>全部下载</strong>；在你选择之前不会下载任何内容。以上都需要本次会话的 <code>file</code> 功能：没有它就不传输任何内容，也不会提示被控端复制的文件。拖放或粘贴会说明原因：被控端的主人未给本次会话文件权限时，提供 <strong>请求文件权限</strong>；主人在被控端上关闭了文件功能（<code>remohop config feature file off</code>）时，无从请求，只说明这一点。仅查看会话不发送任何内容。在授权（grant）下，剪贴板部分（粘贴和复制文件提示）会被拒绝；若授权允许写入“下载”文件夹，拖放可用。剪贴板中的文件支持 Windows 被控机（CF_HDROP）、macOS 被控机（剪贴板上的文件 URL），以及装有 xclip&nbsp;或&nbsp;wl-clipboard 的 Linux 被控机（<code>text/uri-list</code>；只读取 GNOME 自有类型的文件管理器，包括旧版 Nautilus，无法粘贴）；Windows&nbsp;和&nbsp;macOS 部分尚未在真机上验证，Windows 服务的控制台会话无法访问用户的剪贴板。粘贴能否带上文件取决于浏览器：基于 Chromium 的浏览器（Chrome、Edge、桌面应用的 WebView2）可以；Firefox&nbsp;和&nbsp;Safari 大多可以；WebKitGTK（Linux 上的桌面应用）和手机应用不行，此时快捷键会直接发给被控机。详见<a href="https://github.com/readori/RemoHop/blob/main/docs/design/desktop-file-transfer.md">设计说明</a>。</p>
+<p><strong>Files in the web console and the desktop app.</strong> The Desktop tab of <code>remohop web</code> and of the desktop app goes further than the standalone page. Files <em>and folders</em> dropped on the picture go to the host user's Downloads folder, with the Files tab's progress rows in a small panel on the picture, which then says where they went and offers <strong>Show in Files</strong>; a taken name gets <code> (1)</code>, a taken folder name <code> (2)</code>. A folder is sent up to 10,000 files and folders, 32 levels deep. With files copied in Explorer or Finder on this computer, the paste shortcut (Ctrl+V, ⌘V, Shift+Insert) in the picture uploads them to a staging folder on the host (in its temporary directory, cleared after a day) and puts them on the host's clipboard as files, so a paste in a folder on the host copies them there; with text on the clipboard the shortcut goes to the host as before. When files are copied on the host, the toolbar shows <strong>Copied on host: N</strong>, which lists them with <strong>Download</strong> and <strong>Download all</strong>; nothing is downloaded until you ask. All of it needs the session's <code>file</code> feature: without it nothing is transferred and no copied files are offered. A drop or paste says why: when the host's owner did not give files to this session it offers <strong>Request file access</strong>; when the owner switched files off on the host (<code>remohop config feature file off</code>) there is nothing to ask for, and it says only that. A view-only session sends nothing. Under a grant, the clipboard side (paste and the copied-files offer) is refused; dropping works where the grant lets the session write the Downloads folder. Files on the clipboard work on Windows hosts (CF_HDROP), macOS hosts (file URLs on the pasteboard) and Linux hosts with xclip or wl-clipboard (<code>text/uri-list</code>; file managers that read only GNOME's own type, older Nautilus among them, do not paste it); the Windows and macOS sides are not yet verified on real machines, and the Windows service's console session cannot reach the user's clipboard. Whether a paste brings files depends on the browser: Chromium-based ones (Chrome, Edge, the desktop app's WebView2) do; Firefox and Safari mostly do; WebKitGTK (the desktop app on Linux) and the phone apps do not, and there the shortcut simply reaches the host. See <a href="https://github.com/readori/RemoHop/blob/main/docs/design/desktop-file-transfer.md">the design note</a>.</p>
 </li>
 <li>
-<p><strong>性能数据。</strong> <code>remohop &lt;ID&gt; desktop --bench</code>（可加 <code>--bench-duration 20s</code>、<code>--audio</code>、<code>--json</code>）不开浏览器，直接打开一个会话，报告帧率、视频码率和采集到接收的延迟（被控机时钟到到达时刻，使用会话的时钟偏移估计），以及被控机自身的流水线延迟（被控机的 ffmpeg 为 6.1 或更新时，分为采集（到编码器之前）和编码两部分）和丢帧。在一个 Linux 容器中的实测（4 vCPU，ffmpeg&nbsp;6.1.1，Xvfb 1280x720 且画面持续变化，两端之间是回环 QUIC，命令 <code>REMOHOP_BENCH_REPORT=1 go test ./internal/svc/desktop -run TestBenchReportXvfb -v</code>）：</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="流 / 帧率 / 视频码率 / 采集到接收（均值，p95）">
+<p><strong>Numbers.</strong> <code>remohop &lt;ID&gt; desktop --bench</code> (<code>--bench-duration 20s</code>, <code>--audio</code>, <code>--json</code>) opens a session without a browser and reports frame rate, video bitrate and capture-to-received latency (host clock to arrival, with the session's clock-offset estimate), plus the host's own pipeline delay (split into capture, up to the encoder, and encode, where the host's ffmpeg is 6.1 or newer) and drops. Measured in a Linux container (4 vCPU, ffmpeg&nbsp;6.1.1, Xvfb 1280x720 with a changing picture, loopback QUIC between the two ends, <code>REMOHOP_BENCH_REPORT=1 go test ./internal/svc/desktop -run TestBenchReportXvfb -v</code>):</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Stream / fps / video / capture to received (mean, p95)">
 <table>
-<thead><tr><th scope="col">流</th><th scope="col">帧率</th><th scope="col">视频码率</th><th scope="col">采集到接收（均值，p95）</th></tr></thead>
+<thead><tr><th scope="col">Stream</th><th scope="col">fps</th><th scope="col">video</th><th scope="col">capture to received (mean, p95)</th></tr></thead>
 <tbody>
-<tr><td>H.264 libx264，60&nbsp;fps</td><td>60.0</td><td>2.4&nbsp;Mbit/s</td><td>5.9&nbsp;ms，8.5&nbsp;ms</td></tr>
-<tr><td>H.264 libx264，30&nbsp;fps</td><td>30.0</td><td>1.5&nbsp;Mbit/s</td><td>6.7&nbsp;ms，9.0&nbsp;ms</td></tr>
-<tr><td>AV1 SVT-AV1（软件），30&nbsp;fps</td><td>30.0</td><td>1.7&nbsp;Mbit/s</td><td>70.0&nbsp;ms，72.1&nbsp;ms</td></tr>
-<tr><td>AV1 SVT-AV1（软件），10&nbsp;位，30&nbsp;fps</td><td>30.0</td><td>3.4&nbsp;Mbit/s</td><td>75.2&nbsp;ms，84.1&nbsp;ms</td></tr>
-<tr><td>HEVC libx265，30&nbsp;fps</td><td>29.9</td><td>3.2&nbsp;Mbit/s</td><td>57.3&nbsp;ms，133.2&nbsp;ms</td></tr>
-<tr><td>HEVC libx265，10&nbsp;位，30&nbsp;fps</td><td>29.4</td><td>3.1&nbsp;Mbit/s</td><td>134.9&nbsp;ms，193.0&nbsp;ms</td></tr>
-<tr><td>HEVC libx265，60&nbsp;fps</td><td>31.4</td><td>3.1&nbsp;Mbit/s</td><td>100.4&nbsp;ms，180.9&nbsp;ms</td></tr>
+<tr><td>H.264 libx264, 60&nbsp;fps</td><td>60.0</td><td>2.4&nbsp;Mbit/s</td><td>5.9&nbsp;ms, 8.5&nbsp;ms</td></tr>
+<tr><td>H.264 libx264, 30&nbsp;fps</td><td>30.0</td><td>1.5&nbsp;Mbit/s</td><td>6.7&nbsp;ms, 9.0&nbsp;ms</td></tr>
+<tr><td>AV1 SVT-AV1 (software), 30&nbsp;fps</td><td>30.0</td><td>1.7&nbsp;Mbit/s</td><td>70.0&nbsp;ms, 72.1&nbsp;ms</td></tr>
+<tr><td>AV1 SVT-AV1 (software), 10-bit, 30&nbsp;fps</td><td>30.0</td><td>3.4&nbsp;Mbit/s</td><td>75.2&nbsp;ms, 84.1&nbsp;ms</td></tr>
+<tr><td>HEVC libx265, 30&nbsp;fps</td><td>29.9</td><td>3.2&nbsp;Mbit/s</td><td>57.3&nbsp;ms, 133.2&nbsp;ms</td></tr>
+<tr><td>HEVC libx265, 10-bit, 30&nbsp;fps</td><td>29.4</td><td>3.1&nbsp;Mbit/s</td><td>134.9&nbsp;ms, 193.0&nbsp;ms</td></tr>
+<tr><td>HEVC libx265, 60&nbsp;fps</td><td>31.4</td><td>3.1&nbsp;Mbit/s</td><td>100.4&nbsp;ms, 180.9&nbsp;ms</td></tr>
 </tbody>
 </table>
 </div>
-<p>HEVC 和 10&nbsp;位的几行是之后在同一容器中测得的，当时还有其他任务共用 CPU（同一时间 libx264 在 30&nbsp;fps 下为 14.9&nbsp;ms，p95 25.0）；libx265 对此很敏感：在空闲时 720p30 为 25&nbsp;ms（p95 32&nbsp;ms），1080p30 为 141&nbsp;ms，而同条件下 libx264 为 25&nbsp;ms、SVT-AV1 为 87&nbsp;ms。它在 4&nbsp;核上跟不上 720p 的 60&nbsp;fps，被控机会降低帧率。因此软件 HEVC 的优先级排在 libx264&nbsp;和&nbsp;SVT-AV1 之后；HEVC 主要面向 GPU 编码器，而这里没有 GPU。</p>
-<p>这些数字止于帧到达查看器进程的时刻，而 x11grab 在抓取时才给帧打时间戳，比屏幕变化最多晚一个帧周期。从屏幕变化到画面出现的真实数字在无头 Chromium&nbsp;157 中测得（H.264，800x300，30&nbsp;fps；测试让远程屏幕上的一块区域闪烁，页面里的 <code>requestAnimationFrame</code> 循环记录画布何时显示出来，所以包含最多 33&nbsp;ms 的抓取等待和最多 16&nbsp;ms 的检测误差）：40 次闪烁的中位数 31&nbsp;ms，p95 为 47&nbsp;ms（<code>go test ./internal/svc/desktop -run TestViewerPageXvfb -v</code>）。96&nbsp;kbit/s 的音频每秒增加 50&nbsp;个包；它的采集时间是根据包的到达时间估计的（被控机假定采集加编码流水线为 37&nbsp;ms），所以采集到接收均值 47&nbsp;ms 主要就是这个假设，并非独立测量。真实链路还要加上自己的往返时间，GPU 编码器会改变编码部分的数字。</p>
+<p>The HEVC and 10-bit rows were measured later on the same container while other work shared its CPU (there libx264 at 30&nbsp;fps took 14.9&nbsp;ms, p95 25.0); libx265 is sensitive to that: on a quiet run it took 25&nbsp;ms (p95 32&nbsp;ms) at 720p30, and 141&nbsp;ms at 1080p30, where libx264 took 25&nbsp;ms and SVT-AV1 87&nbsp;ms. It cannot keep up with 60&nbsp;fps at 720p on 4 cores, so the host lowers the frame rate. That is why software HEVC ranks below libx264 and SVT-AV1; HEVC is meant for GPU encoders, which were not available here.</p>
+<p>These stop at the moment a frame reaches the viewer process, and x11grab stamps a frame when it grabs it, up to one frame period after the screen changed. The true change-to-picture figure, measured in headless Chromium&nbsp;157 (H.264, 800x300, 30&nbsp;fps; the test flashes a patch of the remote screen and a <code>requestAnimationFrame</code> loop notes when the canvas shows it, so it includes up to 33&nbsp;ms of grab wait and up to 16&nbsp;ms of detection): median 31&nbsp;ms, p95 47&nbsp;ms over 40 flashes (<code>go test ./internal/svc/desktop -run TestViewerPageXvfb -v</code>). Audio at 96&nbsp;kbit/s adds 50&nbsp;packets per second; its capture time is estimated from packet arrival (the host assumes a 37&nbsp;ms capture-and-encode pipeline), so its capture-to-received mean of 47&nbsp;ms is mostly that assumption, not an independent measurement. Real links add their own round trip, and a GPU encoder changes the encode figure.</p>
 </li>
 </ul>
-<p>查看器只监听 <code>127.0.0.1</code>，地址中带有随机路径，按 Ctrl-C 结束。被控机需要带 H.264、HEVC&nbsp;或&nbsp;AV1 编码器的 ffmpeg（见 <a href="#屏幕共享与-ffmpeg">屏幕共享与 ffmpeg</a> 和 <a href="/en/docs/troubleshooting/#ffmpeg-and-encoders">troubleshooting.md</a>）。</p>
-<p>macOS 被控端采集需要“屏幕录制”权限，输入需要“辅助功能”权限。macOS 同一时间只把屏幕交给一个采集进程，所以一台 macOS 被控端的所有会话共用一路采集；如果共享采集在某台 Mac 上工作不正常，可在被控端设置 <code>REMOHOP_MAC_DIRECT_CAPTURE=1</code> 关闭它（每个会话各自采集）。</p>
-<h2 id="实时模式">实时模式</h2>
-<p>在会话的可靠流上，一个丢失的包会把后面所有视频帧都挡住，直到 QUIC 把它重发过来，这要一个往返甚至更久。在 Wi-Fi、手机网络或很长的路径上，即使带宽还有富余，画面也会因此卡顿。实时模式改为把视频帧作为 QUIC 数据报（RFC 9221）在同一个会话里发送：和其他内容一样加密、认证，但从不重发，帧与帧之间也不会互相阻塞。其余内容仍走流：视频参数、输入、鼠标指针、统计信息、关键帧请求，以及音频（它有自己的流）。</p>
+<p>The viewer listens on <code>127.0.0.1</code> behind a random URL; Ctrl-C ends it. The host needs ffmpeg with an H.264, HEVC or AV1 encoder (see <a href="#screen-sharing-and-ffmpeg">Screen sharing and ffmpeg</a> and <a href="/docs/troubleshooting/#ffmpeg-and-encoders">troubleshooting.md</a>).</p>
+<p>A macOS host needs the Screen Recording permission to capture and Accessibility for input. macOS gives the screen to one capture at a time, so all sessions of a macOS host share a single capture; <code>REMOHOP_MAC_DIRECT_CAPTURE=1</code> on the host turns that off (one capture per session) if the shared one misbehaves.</p>
+<h2 id="real-time-mode">Real-time mode</h2>
+<p>On the session's reliable stream, one lost packet holds back every video frame behind it until QUIC has sent it again, a round trip or more later. On Wi-Fi, a phone's radio or a long path that is visible as stutter, although the link has bandwidth to spare. In real-time mode the video frames go as QUIC datagrams (RFC 9221) instead, inside the same session: as encrypted and authenticated as everything else, but never resent and never held up by one another. Everything else stays on the stream: the stream parameters, input, the pointer, statistics, key frame requests, and audio (its own stream).</p>
 <ul>
 <li>
-<p><strong>何时使用。</strong> 实时模式默认开启（<code>auto</code>），适用于所有 UDP 路径：局域网、直连、打洞、路由器端口映射和中继（中继原样转发会话的 UDP 包，数据报也在其中）。经 websocket 桥接时数据报实际跑在 TCP 上，没有任何好处，<code>auto</code> 会继续用流。<code>--transport realtime</code> 只要会话支持数据报就使用，<code>--transport stream</code> 则从不使用。画质菜单里的<strong>实时视频</strong>（自动、开、关）在页面、桌面应用的“桌面”标签页和 <code>remohop web</code> 中起同样作用，会立即切换正在进行的会话，并记在本设备上；会话开始时 <code>--transport</code> 优先于它。在被控机上设置 <code>REMOHOP_DESKTOP_TRANSPORT=stream</code> 可让它的所有会话都用流。<strong>统计</strong>会显示传输方式、查看端测得的丢包率、附加的冗余，以及恢复和丢失的帧数。</p>
+<p><strong>When.</strong> Real-time mode is on by default (<code>auto</code>) on every UDP path: LAN, direct, punched, router-mapped and relayed (a relay passes the session's UDP packets as they are, datagrams included). Over the websocket bridge, where datagrams ride on TCP and there is nothing to gain, <code>auto</code> keeps the stream. <code>--transport realtime</code> uses datagrams wherever the session has them, <code>--transport stream</code> never. The quality menu's <strong>Real-time video</strong> (auto, on, off) does the same in the page, in the desktop app's Desktop tab and in <code>remohop web</code>, switches the running session and is remembered on the device; <code>--transport</code> overrides it when the session starts. <code>REMOHOP_DESKTOP_TRANSPORT=stream</code> on the host keeps all its sessions on the stream. <strong>Stats</strong> shows the transport, the loss the viewer measures, the parity added, and the frames rebuilt and lost.</p>
 </li>
 <li>
-<p><strong>原理。</strong> 被控机把每一帧切成正好装进一个数据报的分片（大小由 QUIC 给出，随它探测到的路径 MTU 增大），并加上 Reed-Solomon 冗余：每组最多 32&nbsp;个分片，组内任意 32&nbsp;个分片即可恢复该组。查看端每秒报告两次收到了多少分片，被控机据此设定冗余：让一组分片的丢失概率约为千分之一（关键帧为万分之一），从干净链路上数据量的 10% 到丢包链路上的 50%（只有一个分片的帧总是附带一个冗余分片）。<strong>统计</strong>显示的冗余是它占所发字节的比例；屏幕只有小变化时，大多数帧只有一个分片，这个比例接近 100%，但数据量很小。不同组的分片交错发送，连续丢包会分散到各组。无法恢复的帧被丢弃：查看端继续显示它之前的画面，丢弃它之后直到下一个关键帧的帧，并立即请求关键帧，由正在运行的编码器直接给出（见“关键帧”）；途中丢失的帧和因此被丢弃的帧，查看端会自己确认（查看端还有帧可处理时随下一帧一起确认），被控机的流量控制不会一直等它们；如果因为什么都收不到（链路中断）而确认停止，被控机在一秒后把这些帧视为丢失，从关键帧重新开始。</p>
+<p><strong>How.</strong> The host cuts every frame into shards that fit one datagram (QUIC says how large they may be, which grows as it discovers the path's MTU) and adds Reed-Solomon parity: in groups of up to 32 shards, any 32 of a group's shards rebuild it. The viewer reports twice a second how many shards arrived, and the host sets the parity from that: enough that a group is lost about once in a thousand (once in ten thousand for key frames), from 10&nbsp;% of the data on a clean link to 50&nbsp;% on a lossy one (a frame of one shard always gets one parity shard). <strong>Stats</strong> shows the parity as a share of the bytes sent; on a screen with small changes, whose frames mostly fit one shard, that is close to 100&nbsp;% of very little. Shards of different groups are sent interleaved, so a burst of losses is spread over the groups. A frame that cannot be rebuilt is dropped, the viewer shows the frames before it, drops the frames after it up to the next key frame and asks for one at once, which the running encoder serves (see Key frames); the viewer acknowledges the frames lost on the way and those it drops after them itself (with the next frame while it still has frames to show), so the host's flow control does not wait for them, and when acknowledgements stop because nothing arrives at all (an outage), the host takes the frames as lost after a second and starts again from a key frame.</p>
 </li>
 <li>
-<p><strong>发送节奏。</strong> 数据报发得多快由 QUIC 的拥塞控制决定，和流一样。被控机按不超过 QUIC 拥塞窗口每个往返的速率发送分片，让发不出去的帧留在自己还能丢弃的地方：帧在那里排队达半秒时降低码率，就像确认迟迟不来时一样；排队达到流量控制窗口（300&nbsp;ms 或更长）时丢帧。在此范围内，普通大小的帧立即发出，关键帧则分散到大半个帧周期内发送。</p>
+<p><strong>Pacing.</strong> QUIC's congestion control decides how fast datagrams leave, as it does for the stream. The host paces the shards at no more than QUIC's congestion window per round trip, so that frames that do not fit wait where it can still drop them: when frames queue there for half a second it lowers the bitrate, as it does when acknowledgements come back late, and it drops frames when the queue reaches the flow-control window (300&nbsp;ms or more). Within that, a frame of the usual size leaves at once and a key frame is spread over most of a frame period.</p>
 </li>
 <li>
-<p><strong>自动回退。</strong> 使用 <code>auto</code> 时，如果被控机在发送而 3&nbsp;秒内一个数据报都没收到，或者 5&nbsp;秒内超过四分之一的帧丢失，查看端会自动改回流；路径上的数据报装不下 256&nbsp;字节或发送失败时，被控机也会改回流。大于 4&nbsp;MB 的帧走流。</p>
+<p><strong>Falling back.</strong> The viewer goes back to the stream by itself (with <code>auto</code>) when no datagram arrives for 3&nbsp;s while the host is sending, or when more than a quarter of the frames are lost over 5&nbsp;s; the host does when the path's datagrams cannot carry 256&nbsp;bytes or sending fails. A frame larger than 4&nbsp;MB goes on the stream.</p>
 </li>
 <li>
-<p><strong>兼容性。</strong> 查看端在打开会话时提出使用实时模式，被控机回复是否采用；不支持它的旧版被控机或查看端照旧用流，与新版之间也是如此。手机应用的屏幕共享（被控模式）同样支持。</p>
+<p><strong>Compatibility.</strong> The viewer offers real-time mode when it opens the session and the host says whether it took it; a host or a viewer that predates it streams as before, with newer ones too. The phone apps' screen sharing (host mode) speaks it as well.</p>
 </li>
 <li>
-<p><strong>限制。</strong> 双方都限制对方能让自己占用多少内存：一帧最多 4&nbsp;MB，一个分片最多 1500&nbsp;字节，一组最多 32&nbsp;个数据分片和 32&nbsp;个冗余分片；查看端最多同时重组 48 帧（24&nbsp;MB），最多保留 64&nbsp;个等待前一帧的完整帧（24&nbsp;MB）。被控机不读取查看端发来的数据报。</p>
+<p><strong>Limits.</strong> Both sides bound what the other can make them hold: a frame is at most 4&nbsp;MB and a shard 1500&nbsp;bytes, a group has at most 32 data and 32 parity shards, and a viewer keeps at most 48 frames (24&nbsp;MB) in reassembly and 64 complete frames (24&nbsp;MB) waiting for an earlier one. The host does not read the viewer's datagrams.</p>
 </li>
 <li>
-<p><strong>性能数据。</strong> 在一台 Linux 机器（4 vCPU）上通过回环 QUIC 实测，双向模拟往返时延和随机丢包（命令 <code>REMOHOP_REALTIME_REPORT=1 go test ./internal/svc/desktop -run TestRealtimeReport -v</code>），使用合成的 60&nbsp;fps H.264 视频源，帧大小随被控机设定的码率变化（和编码器一样；不丢包时为 3&nbsp;Mbit/s），查看端立即处理每一帧；每行测 10&nbsp;秒。帧间隔和卡顿时间（帧间隔超过 50&nbsp;ms 的总和，按每 10&nbsp;秒计）在帧到达查看端处测量；延迟为从采集到到达。</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="往返，丢包 / 传输方式 / fps / 视频 / 帧间隔 p50 / p95 / 每 10 秒卡顿 / 延迟 p50 / p95">
+<p><strong>Numbers.</strong> Measured on one Linux machine (4 vCPU) over loopback QUIC with simulated round trip and random packet loss in both directions (<code>REMOHOP_REALTIME_REPORT=1 go test ./internal/svc/desktop -run TestRealtimeReport -v</code>), with a synthetic 60&nbsp;fps H.264 source whose frame sizes follow the bitrate the host sets (as an encoder's do; 3&nbsp;Mbit/s when nothing is lost) and a viewer that consumes every frame at once; 10&nbsp;s per row. Frame interval and stall time (the total of gaps between frames longer than 50&nbsp;ms, per 10&nbsp;s) are measured where the frames reach the viewer; latency from capture to arrival.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Round trip, loss / Transport / fps / Video / Frame interval p50 / p95 / Stall per 10 s / Latency p50 / p95">
 <table>
-<thead><tr><th scope="col">往返，丢包</th><th scope="col">传输方式</th><th scope="col">fps</th><th scope="col">视频</th><th scope="col">帧间隔 p50 / p95</th><th scope="col">每 10&nbsp;秒卡顿</th><th scope="col">延迟 p50 / p95</th></tr></thead>
+<thead><tr><th scope="col">Round trip, loss</th><th scope="col">Transport</th><th scope="col">fps</th><th scope="col">Video</th><th scope="col">Frame interval p50 / p95</th><th scope="col">Stall per 10&nbsp;s</th><th scope="col">Latency p50 / p95</th></tr></thead>
 <tbody>
-<tr><td>20&nbsp;ms，0%</td><td>流</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.7&nbsp;ms</td><td>0&nbsp;ms</td><td>11.6 / 12.5&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>59.9</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.7&nbsp;ms</td><td>0&nbsp;ms</td><td>11.5 / 12.7&nbsp;ms</td></tr>
-<tr><td>20&nbsp;ms，1%</td><td>流</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.5 / 36.2&nbsp;ms</td><td>159&nbsp;ms</td><td>12.0 / 33.4&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.7 / 22.0&nbsp;ms</td><td>0&nbsp;ms</td><td>11.9 / 42.6&nbsp;ms</td></tr>
-<tr><td>20&nbsp;ms，3%</td><td>流</td><td>60.8</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 42.2&nbsp;ms</td><td>811&nbsp;ms</td><td>20.8 / 120&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>58.1</td><td>2.1&nbsp;Mbit/s</td><td>16.8 / 22.2&nbsp;ms</td><td>390&nbsp;ms</td><td>12.5 / 192&nbsp;ms</td></tr>
-<tr><td>20&nbsp;ms，5%</td><td>流</td><td>59.5</td><td>2.2&nbsp;Mbit/s</td><td>16.4 / 45.0&nbsp;ms</td><td>1617&nbsp;ms</td><td>23.4 / 154&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>51.0</td><td>1.0&nbsp;Mbit/s</td><td>17.0 / 39.6&nbsp;ms</td><td>1158&nbsp;ms</td><td>11.8 / 345&nbsp;ms</td></tr>
-<tr><td>40&nbsp;ms，0%</td><td>流</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 19.1&nbsp;ms</td><td>0&nbsp;ms</td><td>21.7 / 24.1&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>59.8</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 20.1&nbsp;ms</td><td>62&nbsp;ms</td><td>21.8 / 26.3&nbsp;ms</td></tr>
-<tr><td>40&nbsp;ms，1%</td><td>流</td><td>58.9</td><td>2.4&nbsp;Mbit/s</td><td>16.4 / 42.1&nbsp;ms</td><td>1766&nbsp;ms</td><td>28.5 / 241&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>56.8</td><td>2.1&nbsp;Mbit/s</td><td>16.6 / 41.5&nbsp;ms</td><td>180&nbsp;ms</td><td>53.1 / 240&nbsp;ms</td></tr>
-<tr><td>40&nbsp;ms，3%</td><td>流</td><td>49.0</td><td>0.8&nbsp;Mbit/s</td><td>16.4 / 74.2&nbsp;ms</td><td>3828&nbsp;ms</td><td>22.3 / 463&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>42.5</td><td>0.7&nbsp;Mbit/s</td><td>16.7 / 42.4&nbsp;ms</td><td>2653&nbsp;ms</td><td>21.9 / 445&nbsp;ms</td></tr>
-<tr><td>40&nbsp;ms，5%</td><td>流</td><td>48.0</td><td>1.1&nbsp;Mbit/s</td><td>16.1 / 75.8&nbsp;ms</td><td>4547&nbsp;ms</td><td>27.5 / 653&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>36.7</td><td>0.6&nbsp;Mbit/s</td><td>16.9 / 70.6&nbsp;ms</td><td>3397&nbsp;ms</td><td>22.1 / 546&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms, 0&nbsp;%</td><td>stream</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.7&nbsp;ms</td><td>0&nbsp;ms</td><td>11.6 / 12.5&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>59.9</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.7&nbsp;ms</td><td>0&nbsp;ms</td><td>11.5 / 12.7&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms, 1&nbsp;%</td><td>stream</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.5 / 36.2&nbsp;ms</td><td>159&nbsp;ms</td><td>12.0 / 33.4&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.7 / 22.0&nbsp;ms</td><td>0&nbsp;ms</td><td>11.9 / 42.6&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms, 3&nbsp;%</td><td>stream</td><td>60.8</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 42.2&nbsp;ms</td><td>811&nbsp;ms</td><td>20.8 / 120&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>58.1</td><td>2.1&nbsp;Mbit/s</td><td>16.8 / 22.2&nbsp;ms</td><td>390&nbsp;ms</td><td>12.5 / 192&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms, 5&nbsp;%</td><td>stream</td><td>59.5</td><td>2.2&nbsp;Mbit/s</td><td>16.4 / 45.0&nbsp;ms</td><td>1617&nbsp;ms</td><td>23.4 / 154&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>51.0</td><td>1.0&nbsp;Mbit/s</td><td>17.0 / 39.6&nbsp;ms</td><td>1158&nbsp;ms</td><td>11.8 / 345&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms, 0&nbsp;%</td><td>stream</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 19.1&nbsp;ms</td><td>0&nbsp;ms</td><td>21.7 / 24.1&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>59.8</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 20.1&nbsp;ms</td><td>62&nbsp;ms</td><td>21.8 / 26.3&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms, 1&nbsp;%</td><td>stream</td><td>58.9</td><td>2.4&nbsp;Mbit/s</td><td>16.4 / 42.1&nbsp;ms</td><td>1766&nbsp;ms</td><td>28.5 / 241&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>56.8</td><td>2.1&nbsp;Mbit/s</td><td>16.6 / 41.5&nbsp;ms</td><td>180&nbsp;ms</td><td>53.1 / 240&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms, 3&nbsp;%</td><td>stream</td><td>49.0</td><td>0.8&nbsp;Mbit/s</td><td>16.4 / 74.2&nbsp;ms</td><td>3828&nbsp;ms</td><td>22.3 / 463&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>42.5</td><td>0.7&nbsp;Mbit/s</td><td>16.7 / 42.4&nbsp;ms</td><td>2653&nbsp;ms</td><td>21.9 / 445&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms, 5&nbsp;%</td><td>stream</td><td>48.0</td><td>1.1&nbsp;Mbit/s</td><td>16.1 / 75.8&nbsp;ms</td><td>4547&nbsp;ms</td><td>27.5 / 653&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>36.7</td><td>0.6&nbsp;Mbit/s</td><td>16.9 / 70.6&nbsp;ms</td><td>3397&nbsp;ms</td><td>22.1 / 546&nbsp;ms</td></tr>
 </tbody>
 </table>
 </div>
-<p>丢包 1% 时，实时模式在相同帧率、几乎相同码率下消除了卡顿（20&nbsp;ms 时为零，40&nbsp;ms 时为十分之一）。丢包更多时它仍然卡得更少、帧间隔更稳定，但 QUIC 的拥塞控制（Cubic）把每个丢包都当作拥塞，无论视频走哪种传输方式都会压低会话的速率；而在实时模式下，冗余（最多为数据量的一半，单分片的帧则为全部）也要从这个速率里出：码率降得更多，被控机更早降低帧率，最慢的那些帧（大的关键帧，挤在很窄的窗口里慢慢发）比走流时到得更晚。在这样的链路上，<code>--transport stream</code> 可能更合适。尚未测量：真实的 Wi-Fi 和移动网络（丢包成串出现，无线电本身也会重传）、在丢包链路上运行的真实编码器（每丢一帧就要一个关键帧，只有能强制关键帧时才由正在运行的编码器直接给出），以及带宽受限的链路。编码器没有使用帧内刷新（intra refresh），否则丢包后不需要整个关键帧就能恢复。</p>
+<p>At 1&nbsp;% loss real-time mode takes the stalls away (none at 20&nbsp;ms, a tenth at 40&nbsp;ms) at the same frame rate and nearly the same bitrate. With more loss it still stalls less and its frame intervals are steadier, but QUIC's congestion control (Cubic) reads every lost packet as congestion and holds the session's rate down whichever transport carries the video, and in real-time mode the parity (up to half of the data, all of it for frames of one shard) comes out of that rate: the bitrate falls further, the host lowers the frame rate sooner, and the slowest frames (large key frames, paced into a narrow window) arrive later than on the stream. On such links <code>--transport stream</code> may suit better. Not measured yet: real Wi-Fi and mobile links, whose losses come in bursts and whose radios retransmit themselves, a real encoder on a lossy link (each lost frame costs a key frame, served by the running encoder only where it can force one), and bandwidth-limited links. The encoders do not use intra refresh, which would heal a loss without a whole key frame.</p>
 </li>
 </ul>
-<h2 id="屏幕共享与-ffmpeg">屏幕共享与 ffmpeg</h2>
-<p>被控机（共享屏幕的那台电脑）用 ffmpeg 编码屏幕画面，ffmpeg 作为独立程序运行。被控机按下面的顺序查找：</p>
+<h2 id="screen-sharing-and-ffmpeg">Screen sharing and ffmpeg</h2>
+<p>The host (the computer whose screen is shared) encodes its screen with ffmpeg, which it runs as a separate program. It uses, in this order:</p>
 <ol>
-<li><code>REMOHOP_FFMPEG</code> 指向的程序；</li>
-<li><code>PATH</code> 上的 <code>ffmpeg</code>，即系统里装的（<code>winget install Gyan.FFmpeg</code>、<code>brew install ffmpeg</code>、<code>apt install ffmpeg</code>）；</li>
-<li>RemoHop 自己的副本，仅 Windows&nbsp;和&nbsp;macOS。</li>
+<li>the program that <code>REMOHOP_FFMPEG</code> names;</li>
+<li><code>ffmpeg</code> on <code>PATH</code>, the system's (<code>winget install Gyan.FFmpeg</code>, <code>brew install ffmpeg</code>, <code>apt install ffmpeg</code>);</li>
+<li>RemoHop's own copy, on Windows and macOS.</li>
 </ol>
-<p>只有在有人要求时才会下载 RemoHop 的副本：运行 <code>remohop ffmpeg install</code>，或在桌面应用（首页，“允许别人连接”打开时）和快速协助窗口中点 <strong>安装屏幕共享组件</strong>，窗口会显示进度。下载的是 RemoHop 源代码中固定的版本：一个固定、带版本号的文件及其 SHA-256。下载走 HTTPS（如果设置了 <code>HTTPS_PROXY</code>，就经过它指定的代理），解压前先用这个哈希校验，并且只从中取出 <code>ffmpeg</code> 程序。不匹配的文件会被删除，绝不会运行。</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="被控机 / 版本 / 下载大小">
+<p>RemoHop's copy is downloaded only when someone asks for it: <code>remohop ffmpeg install</code>, or <strong>Install screen sharing component</strong> in the desktop app (on Home, while incoming connections are on) and in the Quick Support window, which show its progress. It is a build pinned in RemoHop's source: a fixed, versioned file and its SHA-256. The download goes over HTTPS, through the proxy that <code>HTTPS_PROXY</code> names if there is one, is checked against that hash before it is unpacked, and only the <code>ffmpeg</code> program is taken out of it. A file that does not match is deleted and never run.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Host / Build / Download">
 <table>
-<thead><tr><th scope="col">被控机</th><th scope="col">版本</th><th scope="col">下载大小</th></tr></thead>
+<thead><tr><th scope="col">Host</th><th scope="col">Build</th><th scope="col">Download</th></tr></thead>
 <tbody>
-<tr><td>Windows x64 / arm64</td><td>来自 <a href="https://github.com/BtbN/FFmpeg-Builds">BtbN/FFmpeg-Builds</a> 的 ffmpeg&nbsp;9.0.2（2026 年 10 月 31 日的构建）</td><td>195&nbsp;MB / 137&nbsp;MB</td></tr>
-<tr><td>macOS，Apple 芯片 / Intel</td><td>来自 <a href="https://ffmpeg.martin-riedl.de/">Martin Riedl 的构建服务器</a> 的 ffmpeg&nbsp;9.1（已签名；需要 macOS&nbsp;12 或更新版本）</td><td>29&nbsp;MB / 34&nbsp;MB</td></tr>
+<tr><td>Windows x64 / arm64</td><td>ffmpeg&nbsp;9.0.2 from <a href="https://github.com/BtbN/FFmpeg-Builds">BtbN/FFmpeg-Builds</a> (the build of 31 October 2026)</td><td>195&nbsp;MB / 137&nbsp;MB</td></tr>
+<tr><td>macOS, Apple silicon / Intel</td><td>ffmpeg&nbsp;9.1 from <a href="https://ffmpeg.martin-riedl.de/">Martin Riedl's build server</a> (signed; macOS&nbsp;12 or newer)</td><td>29&nbsp;MB / 34&nbsp;MB</td></tr>
 </tbody>
 </table>
 </div>
-<p>这些都是 GPL 版本。它们包含 libx264：在没有可用硬件编码器的电脑上（虚拟机、没有 GPU 的电脑），被控机就退回到这个快速的 H.264 软件编码器；LGPL 版本没有它。Windows 版本还包含 libzmq，被控机靠它让正在运行的编码器直接出关键帧（见上文“关键帧”），而不必重启编码器；早先版本的 RemoHop 在 Windows x64 上下载的是 Gyan 的 “essentials” 版本，它没有 libzmq。RemoHop 把 ffmpeg 作为独立程序运行，安装包里不附带它：是这台电脑自己从发布者那里下载。</p>
-<p>程序存放在 Windows 的 <code>%LocalAppData%\remohop\ffmpeg\ffmpeg.exe</code>，macOS 的 <code>~/Library/Application Support/remohop/ffmpeg/ffmpeg</code>（设置了 <code>REMOHOP_CONFIG_DIR</code> 时放在它下面），旁边的 <code>ffmpeg.json</code> 记录它是什么版本。在 macOS 上，RemoHop 只清除这一个文件的下载隔离属性。<code>remohop ffmpeg</code>（以及 <code>remohop doctor</code>）显示当前用的是哪个 ffmpeg 及其版本；<code>remohop ffmpeg remove</code> 删除 RemoHop 的副本。新版 RemoHop 可能固定了另一个版本：这时 <code>remohop ffmpeg</code> 会提示，<code>remohop ffmpeg install</code> 会替换副本。桌面应用和快速协助窗口启动时也会在后台自行替换：新程序校验完毕并就位之前一直用旧的，下载失败时旧的保留。只替换 RemoHop 自己下载的副本（带 <code>ffmpeg.json</code> 的）：<code>REMOHOP_FFMPEG</code> 指向的或 <code>PATH</code> 上的 ffmpeg 绝不会被动，下载被关闭时也什么都不下载。</p>
-<p>在统一管理的电脑上，可以在环境变量中设置 <code>REMOHOP_FFMPEG_DOWNLOAD=off</code>（或运行 <code>remohop config set ffmpeg-download off</code>）关闭下载：窗口会说明这一点，不再显示按钮。已经存在的副本仍会被使用。</p>
-<p>Windows 服务（无人值守访问）以 LocalSystem 身份运行，使用自己的目录 <code>%ProgramData%\RemoHop</code>，不会使用某个用户配置文件里的副本：那个用户可以把它换成别的程序，服务就会以 LocalSystem 身份运行它。服务按同样的顺序、用自己的环境查找 ffmpeg：服务环境中的 <code>REMOHOP_FFMPEG</code>，系统的 <code>PATH</code>（不是某个用户的），然后是它自己在 <code>%ProgramData%\RemoHop\ffmpeg</code> 里的副本。桌面应用会为它装好这份副本：开启<strong>无人值守访问</strong>时，如果服务没有 ffmpeg，安装服务的那一步管理员操作会再次下载固定的版本、以同样方式校验，并安装到那里（完成前开关下显示“处理中…”）。如果无人值守访问已经开着，点<strong>安装屏幕共享组件</strong>时会再请求一次管理员授权，同时为服务安装一份。在管理员命令提示符中，<code>remohop ffmpeg install --service</code> 做的是同一件事，<code>remohop ffmpeg</code> 会显示服务使用哪个 ffmpeg。新版 RemoHop 固定了另一个版本时，服务的副本会在用户下一次本来就要做的管理员操作中替换：应用自我升级后的<strong>同时更新无人值守访问服务</strong>（固定版本的是服务自己的程序，它也只在这一步更新）、开启无人值守访问，或 <code>remohop ffmpeg install --service</code>。应用绝不会只为这件事请求管理员授权。</p>
-<p>服务的副本不是从用户的副本复制来的，而是以管理员身份重新下载并校验。它的目录属于 Administrators，只有 SYSTEM&nbsp;和&nbsp;Administrators 能打开，和 <code>%ProgramData%\RemoHop</code> 的其余部分一样；那里如果已有别人创建的目录，或其中有链接，会先被移到一旁。服务本身也只在这一点仍然成立时才运行这份副本。如果下载被关闭（用户或系统环境中的 <code>REMOHOP_FFMPEG_DOWNLOAD=off</code>、用户的设置，或服务自己的设置：以管理员身份运行 <code>set REMOHOP_CONFIG_DIR=%ProgramData%\RemoHop &amp; remohop config set ffmpeg-download off</code>），就不会为它安装。在 macOS&nbsp;和&nbsp;Linux 上，无人值守访问的服务以用户身份运行、使用用户的目录，因此用的就是用户的副本。</p>
-<h2 id="远程打印">远程打印</h2>
-<p>被控端可以有一台名为 <strong>RemoHop</strong> 的打印机：在它上面打印的内容会从你用来连接的电脑上出来。在被控端上添加一次即可：</p>
+<p>All of them are GPL builds. They include libx264, the fast software H.264 encoder the host falls back to where no hardware encoder works (a virtual machine, a computer without a GPU); builds under the LGPL lack it. The Windows builds also include libzmq, with which the host asks the running encoder for a key frame (see <em>Key frames</em> above) instead of restarting it; earlier versions of RemoHop downloaded Gyan's "essentials" build for Windows x64, which has no libzmq. RemoHop runs ffmpeg as a separate program and does not ship it: the computer downloads it from its publisher.</p>
+<p>The program goes to <code>%LocalAppData%\remohop\ffmpeg\ffmpeg.exe</code> on Windows and to <code>~/Library/Application Support/remohop/ffmpeg/ffmpeg</code> on macOS (under <code>REMOHOP_CONFIG_DIR</code>, when that is set), next to <code>ffmpeg.json</code>, which says what it is. On macOS RemoHop clears the download quarantine of that one file. <code>remohop ffmpeg</code> (and <code>remohop doctor</code>) shows which ffmpeg is used and its version; <code>remohop ffmpeg remove</code> deletes RemoHop's copy. A newer RemoHop may pin another build: <code>remohop ffmpeg</code> then says so, and <code>remohop ffmpeg install</code> replaces the copy. The desktop app and the Quick Support window replace it themselves, in the background, when they start; the old program is used until the new one is checked and in place, and stays if the download fails. Only a copy that RemoHop downloaded (with its <code>ffmpeg.json</code>) is replaced: an ffmpeg that <code>REMOHOP_FFMPEG</code> names or that is on <code>PATH</code> is never touched, and nothing is downloaded while downloads are switched off.</p>
+<p>On managed computers, <code>REMOHOP_FFMPEG_DOWNLOAD=off</code> in the environment (or <code>remohop config set ffmpeg-download off</code>) switches downloads off: the windows then say so and offer no button. A copy that is already there is still used.</p>
+<p>The Windows service (unattended access) runs as LocalSystem with its own directory, <code>%ProgramData%\RemoHop</code>, and never uses a copy from a user's profile: that user could replace it with a program the service would then run as LocalSystem. It finds ffmpeg the same way, with its own environment: <code>REMOHOP_FFMPEG</code> in the service's environment, the machine's <code>PATH</code> (not a user's), then a copy of its own in <code>%ProgramData%\RemoHop\ffmpeg</code>. The desktop app gives it that copy: when <strong>Unattended access</strong> is turned on and the service has no ffmpeg, the same administrator step that installs the service downloads the pinned build again, checks it the same way, and installs it there (the switch shows <em>Working…</em> until it is done). With unattended access already on, <strong>Install screen sharing component</strong> asks Windows for an administrator once more and installs the service's copy too. From an elevated prompt, <code>remohop ffmpeg install --service</code> does the same, and <code>remohop ffmpeg</code> shows what the service uses. When a newer RemoHop pins another build, the service's copy is replaced at the next administrator step the user takes anyway: <strong>Update the unattended-access service too</strong> after the app upgrades itself (the service's own program, which holds the pin, changes only then), turning unattended access on, or <code>remohop ffmpeg install --service</code>. The app never asks for an administrator just for that.</p>
+<p>The service's copy is not copied from the user's: it is downloaded and checked anew, as the administrator. Its directory belongs to the Administrators and only SYSTEM and the Administrators can open it, like the rest of <code>%ProgramData%\RemoHop</code>; a directory there that someone else made, or that contains links, is moved aside first. The service itself runs its copy only when that is still so. Downloads switched off by <code>REMOHOP_FFMPEG_DOWNLOAD=off</code> (in the user's or the machine's environment), by the user's setting or by the service's own (<code>set REMOHOP_CONFIG_DIR=%ProgramData%\RemoHop &amp; remohop config set ffmpeg-download off</code>, elevated) install nothing for it. On macOS and Linux the unattended-access service runs as the user, with the user's directory, and uses the user's copy.</p>
+<h2 id="remote-printing">Remote printing</h2>
+<p>A host can have a printer named <strong>RemoHop</strong>: what is printed on it comes out on the computer you connect from. Add it on the host once:</p>
 <pre tabindex="0"><code class="language-bash">remohop host printer install</code></pre>
-<p>打印机把文档以 PDF 交给同一台电脑上运行的被控端（<code>remohop host</code> 或 RemoHop 应用）。<code>remohop host printer status</code> 显示打印机是否已安装、有多少文档在等待；<code>remohop host printer remove</code> 删除打印机。</p>
+<p>The printer hands the document, as PDF, to the host running on the same computer (<code>remohop host</code>, or the RemoHop app). <code>remohop host printer status</code> says whether the printer is installed and how many documents wait; <code>remohop host printer remove</code> takes it away.</p>
 <ul>
-<li><strong>Linux&nbsp;和&nbsp;macOS</strong>：它是一台 CUPS 打印机。添加打印机需要管理打印机的权限：在大多数 Linux 系统上是 <code>lpadmin</code> 组的成员，在 macOS 上是管理员。没有这个权限时，<code>install</code> 会给出需要运行的 <code>sudo lpadmin</code> 命令。</li>
-<li><strong>Windows</strong>（Windows&nbsp;11 或 Windows Server 2025）：它是一台使用 Windows 自带 IPP 类驱动程序的打印机，不需要安装其他东西。请在用"以管理员身份运行"打开的终端里运行 <code>install</code> 和 <code>remove</code>。Windows 添加打印机时会询问打印机的能力：被控端没有运行时，由 <code>install</code> 代为回答。打印机属于命令所用目录的被控端；如果要给无人值守服务用，请在管理员命令提示符里运行 <code>set REMOHOP_CONFIG_DIR=%ProgramData%\RemoHop &amp; remohop host printer install</code>。</li>
+<li><strong>Linux and macOS</strong>: it is a CUPS printer. Adding it takes the right to manage printers: a member of the <code>lpadmin</code> group on most Linux systems, an administrator on macOS. Without it, <code>install</code> prints the <code>sudo lpadmin</code> command to run.</li>
+<li><strong>Windows</strong> (Windows&nbsp;11 or Windows Server 2025): it is a printer with the IPP class driver that comes with Windows, so nothing else is installed. Run <code>install</code> and <code>remove</code> in a terminal opened with <strong>Run as administrator</strong>. Windows asks the printer what it can do when it adds it: <code>install</code> answers for the host if the host is not running. The printer belongs to the host whose directory the command uses; for the unattended-access service, run <code>set REMOHOP_CONFIG_DIR=%ProgramData%\RemoHop &amp; remohop host printer install</code> in an elevated Command Prompt.</li>
 </ul>
-<p>文档会在被控端等待，直到有查看者取走它。在浏览器客户端的“桌面”标签页中，<strong>已打印</strong>按钮显示等待中的文档数，你正在查看时打印的文档会自动打开列表。<strong>打开并打印</strong>在新标签页中显示文档，用浏览器自带的查看器在你的打印机上打印（在桌面应用中，则用你电脑上的 PDF 查看器打开，再从那里打印；应用保留这份副本一天）；<strong>保存</strong>下载它；<strong>移除</strong>从被控端删除它。没有人取走的文档三天后删除；同时最多等待 20&nbsp;个文档，每个最大 100&nbsp;MB。</p>
-<p>打印属于 <code>file</code> 功能：被控端允许使用文件的每个查看者都能取走文档，授权（grant）不能。打印机只在 127.0.0.1 上监听，地址中有一段随机内容；同一台电脑的其他用户可以看到这个地址（用 <code>lpstat -v</code>，或在 Windows 打印机的设置里），因此也能向它发送文档。和电脑上的其他打印机一样，这台电脑的任何用户都能用它打印。设计：<a href="https://github.com/readori/RemoHop/blob/main/docs/design/remote-printing.md">remote-printing.md</a>。</p>
-<h2 id="图形界面自动化">图形界面自动化</h2>
-<p>下面的命令操作远程的鼠标和键盘。坐标是所选显示器在原尺寸截图中的像素，左上角为 0,0：</p>
+<p>The document waits in the host until a viewer takes it. In the browser client's Desktop tab, a <strong>Printed</strong> button counts the documents waiting, and a document printed while you watch opens the list. <strong>Open to print</strong> shows it in a new tab, where the browser's own viewer prints it on your printer (in the desktop app, it opens in your computer's PDF viewer instead, from which you print it; the app keeps that copy for a day); <strong>Save</strong> downloads it; <strong>Remove</strong> deletes it from the host. A document nobody takes is deleted after three days, and at most 20 wait at a time, of up to 100&nbsp;MB each.</p>
+<p>Printing belongs to the <code>file</code> feature: every viewer the host lets use files can take the documents, and a grant cannot. The printer listens on 127.0.0.1 only, at an address with a random part; other users of the same computer can see that address (with <code>lpstat -v</code>, or in the Windows printer's settings), and so could send it documents. Any user of the computer can print on it, as on any printer of the computer. Design: <a href="https://github.com/readori/RemoHop/blob/main/docs/design/remote-printing.md">remote-printing.md</a>.</p>
+<h2 id="gui-automation">GUI automation</h2>
+<p>These commands drive the remote pointer and keyboard. Coordinates are pixels of the selected display as a full-size screenshot shows it, with 0,0 at the top left:</p>
 <pre tabindex="0"><code class="language-bash">remohop dev click 412 230
 remohop dev move 800 12
 remohop dev type "hello world"
 remohop dev press ctrl+a Delete
 remohop dev scroll 0 5</code></pre>
-<p>如果坐标是在缩小后的截图上量出来的，把那张图的尺寸传给 <code>--scale-from</code>：</p>
+<p>If you measured coordinates in a downscaled screenshot, pass its size:</p>
 <pre tabindex="0"><code class="language-bash">remohop dev screenshot --max-width 1280 -o s.png
 remohop dev click 640 360 --scale-from 1280x720</code></pre>
-<p>用 <code>-d</code> 指定显示器，取值是 <code>screenshot --list</code> 给出的序号或名称。不要用 <code>type</code> 输入密码等机密：这些文字会留在你的终端或代理的对话记录里。</p>
-<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/zh/remote-desktop.md">源文件（GitHub）</a></p>
+<p>Use <code>-d</code> with a monitor index or name from <code>screenshot --list</code>. Do not type secrets with <code>type</code>: the text passes through your terminal or agent transcript.</p>
+<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/en/remote-desktop.md">Source file (GitHub)</a></p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>
