@@ -74,7 +74,7 @@ func TestUpdateCheck(t *testing.T) {
 	if l, _ := a.UpdateLink("notes", ""); l != "https://github.com/readori/RemoHop/releases/tag/v1.0.3" {
 		t.Fatalf("notes: %s", l)
 	}
-	if l, _ := a.UpdateLink("download", "zh"); l != "https://remohop.com/download/" {
+	if l, _ := a.UpdateLink("download", "zh"); l != "https://remohop.com/zh/download/" {
 		t.Fatalf("download: %s", l)
 	}
 	if _, err := a.UpdateLink("https://evil.example/", ""); err == nil {
@@ -231,16 +231,16 @@ func TestEditDeviceAndPages(t *testing.T) {
 	if err := a.EditDevice("nope", "x", true, true); err == nil {
 		t.Fatal("an unknown device was edited")
 	}
-	if u, _ := sitePage("privacy", "zh"); u != "https://remohop.com/privacy/" {
+	if u, _ := sitePage("privacy", "zh"); u != "https://remohop.com/zh/privacy/" {
 		t.Fatalf("privacy zh: %s", u)
 	}
-	if u, _ := sitePage("terms", "en"); u != "https://remohop.com/en/terms/" {
+	if u, _ := sitePage("terms", "en"); u != "https://remohop.com/terms/" {
 		t.Fatalf("terms en: %s", u)
 	}
 	if u, _ := sitePage("telegram", "zh"); u != "https://t.me/remohop" {
 		t.Fatalf("telegram: %s", u)
 	}
-	if u, _ := sitePage("docs/ai-agents", "en"); u != "https://remohop.com/en/docs/ai-agents/" {
+	if u, _ := sitePage("docs/ai-agents", "en"); u != "https://remohop.com/docs/ai-agents/" {
 		t.Fatalf("agents guide: %q", u)
 	}
 	if _, err := sitePage("https://evil.example", "en"); err == nil {

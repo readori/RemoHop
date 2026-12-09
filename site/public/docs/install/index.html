@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>安装 | RemoHop</title>
-<meta name="description" content="每次推送 v* 标签，发布工作流都会构建发布版本并发布到 GitHub Releases；下面的命令总是下载最新版本。也可以从源码编译。">
-<link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
+<title>Install | RemoHop</title>
+<meta name="description" content="Releases are built by the release workflow on every v* tag and published on GitHub Releases; the commands below always fetch the latest one. You can also…">
+<link rel="stylesheet" href="/assets/site.css?v=2a6203011a">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/docs/install/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/docs/install/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/docs/install/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/install/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/docs/install/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/install/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="安装 | RemoHop">
-<meta property="og:description" content="每次推送 v* 标签，发布工作流都会构建发布版本并发布到 GitHub Releases；下面的命令总是下载最新版本。也可以从源码编译。">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Install | RemoHop">
+<meta property="og:description" content="Releases are built by the release workflow on every v* tag and published on GitHub Releases; the commands below always fetch the latest one. You can also…">
 <meta property="og:url" content="https://remohop.com/docs/install/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,175 +29,175 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/" aria-current="true">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/" aria-current="true">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/docs/install/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/docs/install/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose doc">
-<p class="crumbs"><a href="/docs/#more">文档</a></p>
-<h1 id="安装">安装</h1>
-<p>每次推送 <code>v*</code> 标签，发布工作流都会构建发布版本并发布到 <a href="https://github.com/readori/RemoHop/releases">GitHub Releases</a>；下面的命令总是下载最新版本。也可以<a href="#从源码编译">从源码编译</a>。</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="平台 / 命令">
+<p class="crumbs"><a href="/docs/#more">Docs</a></p>
+<h1 id="install">Install</h1>
+<p>Releases are built by the release workflow on every <code>v*</code> tag and published on <a href="https://github.com/readori/RemoHop/releases">GitHub Releases</a>; the commands below always fetch the latest one. You can also <a href="#from-source">build from source</a>.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Platform / Command">
 <table>
-<thead><tr><th scope="col">平台</th><th scope="col">命令</th></tr></thead>
+<thead><tr><th scope="col">Platform</th><th scope="col">Command</th></tr></thead>
 <tbody>
-<tr><td>Linux、macOS</td><td><code>curl -fsSLO https://github.com/readori/RemoHop/releases/latest/download/install.sh</code>，先读一遍，再执行 <code>sh install.sh</code></td></tr>
-<tr><td>Windows</td><td><code>Invoke-WebRequest https://github.com/readori/RemoHop/releases/latest/download/install.ps1 -OutFile install.ps1</code>，先读一遍，再执行 <code>powershell -ExecutionPolicy Bypass -File .\install.ps1</code></td></tr>
-<tr><td>Debian、Ubuntu</td><td>从发布页下载 <code>remohop_&lt;版本&gt;_&lt;amd64|arm64&gt;.deb</code>，然后 <code>sudo apt install ./remohop_*.deb</code></td></tr>
-<tr><td>Fedora、RHEL、SUSE</td><td>下载 <code>remohop-&lt;版本&gt;-1.&lt;x86_64|aarch64&gt;.rpm</code>，然后 <code>sudo dnf install ./remohop-*.rpm</code></td></tr>
-<tr><td>Alpine</td><td>下载 <code>remohop_&lt;版本&gt;_&lt;x86_64|aarch64&gt;.apk</code>，然后 <code>sudo apk add --allow-untrusted ./remohop_*.apk</code></td></tr>
-<tr><td>Docker（仅汇合服务器）</td><td><code>docker run ... ghcr.io/readori/remohop-signal:&lt;版本&gt;</code>，见 <a href="https://github.com/readori/RemoHop/blob/main/packaging/docker/README.md">packaging/docker/README.md</a></td></tr>
+<tr><td>Linux, macOS</td><td><code>curl -fsSLO https://github.com/readori/RemoHop/releases/latest/download/install.sh</code>, read it, then <code>sh install.sh</code></td></tr>
+<tr><td>Windows</td><td><code>Invoke-WebRequest https://github.com/readori/RemoHop/releases/latest/download/install.ps1 -OutFile install.ps1</code>, read it, then <code>powershell -ExecutionPolicy Bypass -File .\install.ps1</code></td></tr>
+<tr><td>Debian, Ubuntu</td><td>download <code>remohop_&lt;version&gt;_&lt;amd64|arm64&gt;.deb</code> from the release, then <code>sudo apt install ./remohop_*.deb</code></td></tr>
+<tr><td>Fedora, RHEL, SUSE</td><td>download <code>remohop-&lt;version&gt;-1.&lt;x86_64|aarch64&gt;.rpm</code>, then <code>sudo dnf install ./remohop-*.rpm</code></td></tr>
+<tr><td>Alpine</td><td>download <code>remohop_&lt;version&gt;_&lt;x86_64|aarch64&gt;.apk</code>, then <code>sudo apk add --allow-untrusted ./remohop_*.apk</code></td></tr>
+<tr><td>Docker (rendezvous server only)</td><td><code>docker run ... ghcr.io/readori/remohop-signal:&lt;version&gt;</code>, see <a href="https://github.com/readori/RemoHop/blob/main/packaging/docker/README.md">packaging/docker/README.md</a></td></tr>
 </tbody>
 </table>
 </div>
-<p>安装脚本会下载与你的系统和 CPU 对应的压缩包，用发布页的 <code>SHA256SUMS</code> 校验；如果装了 <a href="https://docs.sigstore.dev/cosign/system_config/installation/">cosign</a>，还会校验该文件的签名（签名必须出自本仓库针对所安装标签运行的发布工作流；“最新版本”会先解析成具体标签）；并确认二进制报告的正是这个版本；然后把 <code>remohop</code> 复制到 <code>~/.local/bin</code>（root 用户为 <code>/usr/local/bin</code>；Windows 为 <code>%LOCALAPPDATA%\Programs\RemoHop</code>，并加入当前用户的 <code>PATH</code>）。脚本从不使用 <code>sudo</code>，也不会修改 shell 配置文件。选项：<code>--version vX.Y.Z</code>、<code>--bindir DIR</code>、<code>--verify require</code>（签名校验不通过就失败）；<code>install.ps1</code> 对应 <code>-Version</code>、<code>-BinDir</code>、<code>-Verify</code>、<code>-NoPath</code>。</p>
-<p>包管理器：</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="包管理器 / 命令">
+<p>The scripts download the archive for your OS and CPU, check it against the release's <code>SHA256SUMS</code>, check that file's signature when <a href="https://docs.sigstore.dev/cosign/system_config/installation/">cosign</a> is installed (it must come from this repository's release workflow for exactly the tag being installed; "latest" is first resolved to its tag), check that the binary reports that version, and copy <code>remohop</code> to <code>~/.local/bin</code> (as root: <code>/usr/local/bin</code>; Windows: <code>%LOCALAPPDATA%\Programs\RemoHop</code>, added to your user <code>PATH</code>). They never use <code>sudo</code> and never edit shell profiles. Options: <code>--version vX.Y.Z</code>, <code>--bindir DIR</code>, <code>--verify require</code> (fail unless the signature checks out); <code>install.ps1</code> takes <code>-Version</code>, <code>-BinDir</code>, <code>-Verify</code>, <code>-NoPath</code>.</p>
+<p>Package managers:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Manager / Command">
 <table>
-<thead><tr><th scope="col">包管理器</th><th scope="col">命令</th></tr></thead>
+<thead><tr><th scope="col">Manager</th><th scope="col">Command</th></tr></thead>
 <tbody>
-<tr><td>Homebrew（macOS、Linux）</td><td><code>brew install readori/tap/remohop</code></td></tr>
-<tr><td>Homebrew cask（macOS，桌面应用）</td><td><code>brew install --cask readori/tap/remohop-quick</code></td></tr>
-<tr><td>Scoop（Windows）</td><td><code>scoop bucket add readori https://github.com/readori/scoop-bucket</code>，然后 <code>scoop install remohop</code></td></tr>
-<tr><td>winget（Windows；<strong>尚未发布</strong>）</td><td><code>winget install RemoHop.RemoHop</code></td></tr>
-<tr><td>AUR（Arch；<strong>尚未发布</strong>）</td><td><code>yay -S remohop-bin</code></td></tr>
-<tr><td>Snap（Linux；<strong>即将推出</strong>：Snap Store 页面尚未公开）</td><td><code>sudo snap install remohop --classic</code>；同时以 <code>remohop.quick</code> 安装快速协助，并带有启动器图标。见 <a href="https://github.com/readori/RemoHop/blob/main/packaging/snap/README.md">packaging/snap/README.md</a></td></tr>
-<tr><td>Nix</td><td>对生成的 <code>remohop.nix</code> 使用 <code>callPackage</code></td></tr>
+<tr><td>Homebrew (macOS, Linux)</td><td><code>brew install readori/tap/remohop</code></td></tr>
+<tr><td>Homebrew cask (macOS, the desktop app)</td><td><code>brew install --cask readori/tap/remohop-quick</code></td></tr>
+<tr><td>Scoop (Windows)</td><td><code>scoop bucket add readori https://github.com/readori/scoop-bucket</code> then <code>scoop install remohop</code></td></tr>
+<tr><td>winget (Windows; <strong>not published yet</strong>)</td><td><code>winget install RemoHop.RemoHop</code></td></tr>
+<tr><td>AUR (Arch; <strong>not published yet</strong>)</td><td><code>yay -S remohop-bin</code></td></tr>
+<tr><td>Snap (Linux; <strong>coming soon</strong>: the Snap Store listing is not public yet)</td><td><code>sudo snap install remohop --classic</code>; also installs quick support as <code>remohop.quick</code> with a launcher entry. See <a href="https://github.com/readori/RemoHop/blob/main/packaging/snap/README.md">packaging/snap/README.md</a></td></tr>
+<tr><td>Nix</td><td><code>callPackage</code> of the generated <code>remohop.nix</code></td></tr>
 </tbody>
 </table>
 </div>
-<p>tap&nbsp;和&nbsp;bucket 在每次发布后手动更新，所以可能会比最新发布版本晚一段时间。</p>
-<p>说明：</p>
+<p>The tap and the bucket are updated by hand after each release, so they can trail the newest release for a while.</p>
+<p>Notes:</p>
 <ul>
-<li><strong>macOS：</strong> 发布版本只有一个通用二进制（同时支持 Apple 芯片和 Intel），用 Developer ID 签名并经 Apple 公证；发布工作流会从打标签的源码重新构建，确认签过名的文件正是这份代码。首次运行时 Gatekeeper 会联网检查公证结果；裸可执行文件无法携带离线票据。</li>
-<li><strong>Windows：</strong> 二进制<strong>尚未做代码签名</strong>，首次运行时 SmartScreen 可能给出警告。在签名就绪之前，请用校验和与 cosign 签名来验证下载。</li>
-<li><strong>Linux 软件包</strong>会安装 <code>remohop</code> 和 systemd 单元文件，首次安装时不会启用任何东西。可以用 <code>systemctl</code> 启用单元（安装时会提示怎么做），也可以用 <code>remohop service install</code>；两种方式都可以用 <code>remohop service status</code>、<code>logs</code>、<code>restart</code> 和 <code>uninstall</code> 管理。</li>
+<li><strong>macOS:</strong> releases carry one universal (Apple silicon and Intel) binary, which is signed with a Developer ID and notarized by Apple; the release workflow rebuilds it from the tagged source and checks that the signed file is exactly that code. Gatekeeper checks the notarization online on first run; a bare executable cannot carry an offline ticket.</li>
+<li><strong>Windows:</strong> the binaries are <strong>not code-signed yet</strong>, so SmartScreen may warn on first run. The checksum and cosign signature are how to verify a download until signing is set up.</li>
+<li><strong>Linux packages</strong> install <code>remohop</code> and the systemd unit files and enable nothing on a first install. Enable a unit with <code>systemctl</code> (the package says how) or use <code>remohop service install</code>; either way <code>remohop service status</code>, <code>logs</code>, <code>restart</code> and <code>uninstall</code> manage it.</li>
 </ul>
-<h2 id="以服务方式运行被控端">以服务方式运行被控端</h2>
-<p><code>remohop service install</code> 让被控端开机或登录时自启（详见 <code>remohop service --help</code>）。</p>
+<h2 id="running-the-host-as-a-service">Running the host as a service</h2>
+<p><code>remohop service install</code> runs the host at boot or login (details: <code>remohop service --help</code>).</p>
 <ul>
-<li><strong>按用户</strong>的服务（非 root 时的默认方式）以你自己的身份运行，用的就是 <code>remohop</code> 所在的位置。</li>
-<li><strong>系统</strong>服务（Linux&nbsp;和&nbsp;macOS 上的 <code>sudo remohop service install --system</code>）以 root 运行，<strong>Windows</strong> 服务一律以 LocalSystem 运行。谁能改动它启动的二进制，谁就能拿到这些权限，因此：
+<li>A <strong>per-user</strong> service (the default without root) runs as you, from wherever <code>remohop</code> is installed.</li>
+<li>A <strong>system</strong> service (<code>sudo remohop service install --system</code> on Linux and macOS) runs as root, and every <strong>Windows</strong> service runs as LocalSystem. Whoever can change the binary it starts would get those rights, so:
 <ul>
-<li>在 Linux&nbsp;和&nbsp;macOS 上，如果二进制能被其他账户改动（例如 <code>~/.local/bin/remohop</code> 或 Homebrew 目录里的），安装会拒绝，并给出把它复制到只有 root 能写的位置的命令（<code>/usr/local/bin</code>，macOS 上为 <code>/Library/RemoHop</code>）。Linux 上最简单的做法：用 <code>sudo sh install.sh</code> 安装，<code>remohop</code> 就会放进 <code>/usr/local/bin</code>。</li>
-<li>在 Windows 上，安装会把 <code>remohop.exe</code> 复制到 <code>%ProgramFiles%\RemoHop</code>，服务运行的是这份副本。它的状态目录是 <code>%ProgramData%\RemoHop</code>，属主为 Administrators，只有 SYSTEM&nbsp;和&nbsp;Administrators 能访问；如果那里已经有其他用户创建的目录，安装会拒绝。</li>
+<li>On Linux and macOS, install refuses a binary that another account can change, such as <code>~/.local/bin/remohop</code> or one in a Homebrew prefix, and prints the commands that copy it where only root can write (<code>/usr/local/bin</code>, or <code>/Library/RemoHop</code> on macOS). Simplest on Linux: install with <code>sudo sh install.sh</code>, which puts <code>remohop</code> in <code>/usr/local/bin</code>.</li>
+<li>On Windows, install copies <code>remohop.exe</code> to <code>%ProgramFiles%\RemoHop</code> and the service runs that copy. Its state lives in <code>%ProgramData%\RemoHop</code>, owned by the Administrators and open only to SYSTEM and Administrators; install refuses an existing directory there that another user created.</li>
 </ul></li>
 </ul>
-<h2 id="升级">升级</h2>
-<p>用安装旧版本的同一种方式安装新版本。已经在运行的被控端在重启之前仍是旧版本：</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="安装方式 / 之后">
+<h2 id="upgrading">Upgrading</h2>
+<p>Install the new version the way you installed the old one. A host that is already running keeps the old version until it restarts:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Installed with / Then">
 <table>
-<thead><tr><th scope="col">安装方式</th><th scope="col">之后</th></tr></thead>
+<thead><tr><th scope="col">Installed with</th><th scope="col">Then</th></tr></thead>
 <tbody>
-<tr><td><code>install.sh</code></td><td><code>remohop service restart</code>（有服务在运行时脚本会提醒）。系统服务运行的是它自己那份属于 root 的副本：先替换它（<code>sudo sh install.sh</code>，或 <code>service install</code> 打印的 <code>sudo install</code> 命令），再执行 <code>sudo remohop service restart</code></td></tr>
-<tr><td><code>install.ps1</code>、Scoop</td><td>在管理员命令提示符中再执行一次 <code>remohop service install</code>：它会停止服务、替换 Program Files 里的副本并重新启动。自己启动的 <code>remohop host</code>：停止后重新启动</td></tr>
-<tr><td><code>.deb</code>、<code>.rpm</code></td><td>升级会重启正在运行的系统服务（<code>remohop.service</code>），除非升级本身是在 RemoHop shell 里执行的（重启会切断这个 shell）；这时请在升级完成后执行 <code>sudo systemctl restart remohop.service</code>。按用户的服务：<code>systemctl --user restart remohop.service</code></td></tr>
-<tr><td>Homebrew</td><td><code>brew upgrade remohop</code>，然后 <code>remohop service restart</code>（服务引用的是 Homebrew 的 <code>bin/remohop</code> 链接，升级后仍然有效）</td></tr>
-<tr><td>Snap</td><td>刷新后执行 <code>sudo remohop service restart</code>（单元运行的是 <code>/snap/remohop/current/...</code>，会跟随刷新）</td></tr>
+<tr><td><code>install.sh</code></td><td><code>remohop service restart</code> (the script reminds you when a service runs). A system service runs its own root-owned copy: replace it (<code>sudo sh install.sh</code>, or the <code>sudo install</code> command <code>service install</code> printed) and run <code>sudo remohop service restart</code></td></tr>
+<tr><td><code>install.ps1</code>, Scoop</td><td>from an elevated prompt, <code>remohop service install</code> again: it stops the service, replaces its copy in Program Files and starts it. A <code>remohop host</code> you started yourself: stop and start it</td></tr>
+<tr><td><code>.deb</code>, <code>.rpm</code></td><td>a running system service (<code>remohop.service</code>) is restarted by the upgrade, unless the upgrade runs inside a RemoHop shell (a restart would cut that shell off); then run <code>sudo systemctl restart remohop.service</code> afterwards. Per-user services: <code>systemctl --user restart remohop.service</code></td></tr>
+<tr><td>Homebrew</td><td><code>brew upgrade remohop</code>, then <code>remohop service restart</code> (the service names Homebrew's <code>bin/remohop</code> link, which the upgrade keeps)</td></tr>
+<tr><td>Snap</td><td>after a refresh, <code>sudo remohop service restart</code> (the unit runs <code>/snap/remohop/current/...</code>, which follows refreshes)</td></tr>
 </tbody>
 </table>
 </div>
-<h2 id="卸载">卸载</h2>
-<p>先删除服务，再删除二进制，否则服务会不停尝试启动一个已经不存在的程序：<code>remohop service uninstall</code>（系统服务加 <code>sudo</code>；Windows 上在管理员命令提示符中执行，同时会删除 Program Files 里的副本）。然后再卸载软件包或删除二进制。卸载 <code>.deb</code>/<code>.rpm</code> 会停止并禁用系统单元；<code>apt purge remohop</code> 还会删除 <code>/var/lib/remohop</code>。</p>
-<p>留下的是被控端的状态（身份密钥、密码、配对）：<code>~/.config/remohop</code>（macOS：<code>~/Library/Application Support/remohop</code>），系统服务则是 <code>/var/lib/remohop</code>、<code>/Library/Application Support/remohop</code> 或 <code>%ProgramData%\RemoHop</code>。删除这些目录即可让这台机器的身份作废。</p>
-<h2 id="桌面应用">桌面应用</h2>
-<p><a href="/docs/desktop-app/">桌面应用</a>（连接你的电脑，也让别人连接这台电脑）在每个发布版本里单独提供：</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="系统 / 文件 / 然后">
+<h2 id="uninstalling">Uninstalling</h2>
+<p>Remove the service before the binary, or it keeps trying to start a program that no longer exists: <code>remohop service uninstall</code> (<code>sudo</code> for a system service; elevated on Windows, which also deletes the copy in Program Files). Then remove the package or the binary. Removing the <code>.deb</code>/<code>.rpm</code> stops and disables the system unit; <code>apt purge remohop</code> also deletes <code>/var/lib/remohop</code>.</p>
+<p>What stays behind is the hosts' state (identity key, password, pairings): <code>~/.config/remohop</code> (macOS: <code>~/Library/Application Support/remohop</code>), and for a system service <code>/var/lib/remohop</code>, <code>/Library/Application Support/remohop</code> or <code>%ProgramData%\RemoHop</code>. Delete those directories to forget the machine's identity.</p>
+<h2 id="desktop-app">Desktop app</h2>
+<p>The <a href="/docs/desktop-app/">desktop app</a> (connect to your computers, let others connect to this one) is a download of its own in each release:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="System / File / Then">
 <table>
-<thead><tr><th scope="col">系统</th><th scope="col">文件</th><th scope="col">然后</th></tr></thead>
+<thead><tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Then</th></tr></thead>
 <tbody>
-<tr><td>Windows&nbsp;10/11</td><td><code>RemoHop-windows-amd64.zip</code>（ARM64：<code>RemoHop-windows-arm64.zip</code>）</td><td>解压，双击 <code>RemoHop.exe</code>；尚未做代码签名，SmartScreen 会提示（点“更多信息”，再点“仍要运行”）。<code>install.ps1 -App</code> 会安装它并添加开始菜单项</td></tr>
-<tr><td>macOS&nbsp;12+</td><td><code>RemoHop-macos.dmg</code>（Apple 芯片和 Intel）</td><td>打开后把 <code>RemoHop.app</code> 拖到“应用程序”文件夹，再从那里打开；已用 Developer ID 签名、经 Apple 公证并附带公证票据</td></tr>
-<tr><td>Linux</td><td><code>remohop-app_linux_amd64.tar.gz</code>（ARM64：<code>..._arm64.tar.gz</code>）</td><td>解压，运行 <code>./remohop-app</code>（<code>remohop.desktop</code> 和 <code>remohop.png</code> 是菜单项及其图标）。它需要 glibc，自己的窗口还需要 WebKitGTK（否则在浏览器中打开）；在 Alpine 等 musl 系统上，请改用静态链接的 <code>remohop</code> 运行 <code>remohop app</code>，它会在浏览器中打开</td></tr>
+<tr><td>Windows&nbsp;10/11</td><td><code>RemoHop-windows-amd64.zip</code> (ARM64: <code>RemoHop-windows-arm64.zip</code>)</td><td>unzip, double-click <code>RemoHop.exe</code>; not code-signed yet, so SmartScreen warns ("More info", "Run anyway"). <code>install.ps1 -App</code> installs it with a Start menu entry</td></tr>
+<tr><td>macOS&nbsp;12+</td><td><code>RemoHop-macos.dmg</code> (Apple silicon and Intel)</td><td>open it, drag <code>RemoHop.app</code> to Applications, open it from there; signed with a Developer ID, notarized and stapled</td></tr>
+<tr><td>Linux</td><td><code>remohop-app_linux_amd64.tar.gz</code> (ARM64: <code>..._arm64.tar.gz</code>)</td><td>unpack, run <code>./remohop-app</code> (<code>remohop.desktop</code> and <code>remohop.png</code> are a menu entry and its icon). It needs glibc, and WebKitGTK for its own window (else it opens in a browser); on musl systems such as Alpine, run <code>remohop app</code> from the static <code>remohop</code> instead, which opens in a browser</td></tr>
 </tbody>
 </table>
 </div>
-<h2 id="快速协助">快速协助</h2>
-<p>给被协助的人双击打开的程序（见<a href="/docs/quick-support/">快速协助</a>）：无需安装，关闭窗口即结束。它与桌面应用是同一个程序，只是换了一个让它以快速协助方式启动的名字：</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="系统 / 文件 / 然后">
+<h2 id="quick-support">Quick support</h2>
+<p>The double-click program for the person being helped (<a href="/docs/quick-support/">Quick support</a>): nothing to install, closing its window ends it. It is the same program as the desktop app under a name that makes it start in quick-support mode:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="System / File / Then">
 <table>
-<thead><tr><th scope="col">系统</th><th scope="col">文件</th><th scope="col">然后</th></tr></thead>
+<thead><tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Then</th></tr></thead>
 <tbody>
-<tr><td>Windows&nbsp;10/11</td><td><code>RemoHop-QuickSupport-windows-amd64.zip</code>（ARM64：<code>RemoHop-QuickSupport-windows-arm64.zip</code>）</td><td>解压，双击 <code>RemoHop-QuickSupport.exe</code>（SmartScreen 提示同上）</td></tr>
-<tr><td>macOS&nbsp;12+</td><td><code>RemoHop-QuickSupport-macos.zip</code>（Apple 芯片和 Intel）</td><td>解压（Safari 会自动解压），打开 <code>RemoHop Quick Support.app</code>；已签名、经公证并附带公证票据</td></tr>
-<tr><td>Linux</td><td><code>remohop-quick_linux_amd64.tar.gz</code>（ARM64：<code>..._arm64.tar.gz</code>）</td><td>解压，运行 <code>./remohop-quick</code></td></tr>
+<tr><td>Windows&nbsp;10/11</td><td><code>RemoHop-QuickSupport-windows-amd64.zip</code> (ARM64: <code>RemoHop-QuickSupport-windows-arm64.zip</code>)</td><td>unzip, double-click <code>RemoHop-QuickSupport.exe</code> (SmartScreen as above)</td></tr>
+<tr><td>macOS&nbsp;12+</td><td><code>RemoHop-QuickSupport-macos.zip</code> (Apple silicon and Intel)</td><td>unzip (Safari does it by itself), open <code>RemoHop Quick Support.app</code>; signed, notarized and stapled</td></tr>
+<tr><td>Linux</td><td><code>remohop-quick_linux_amd64.tar.gz</code> (ARM64: <code>..._arm64.tar.gz</code>)</td><td>unpack, run <code>./remohop-quick</code></td></tr>
 </tbody>
 </table>
 </div>
-<p>下载地址都是 <code>https://github.com/readori/RemoHop/releases/latest/download/&lt;文件名&gt;</code>，都列在发布页的 <code>SHA256SUMS</code> 里。Microsoft Store 版本正在准备中。</p>
-<h2 id="校验下载">校验下载</h2>
-<p>发布版本里的每个文件都列在 <code>SHA256SUMS</code> 中，这个文件带有 <a href="https://docs.sigstore.dev/cosign/system_config/installation/">cosign</a> 无密钥签名，证明它出自本仓库针对该标签运行的发布工作流。把 <code>SHA256SUMS</code>、<code>SHA256SUMS.sigstore.json</code> 和要校验的文件下载到同一个目录，然后执行：</p>
+<p>Each is at <code>https://github.com/readori/RemoHop/releases/latest/download/&lt;file&gt;</code> and covered by the release's <code>SHA256SUMS</code>. A Microsoft Store version is in preparation.</p>
+<h2 id="verifying-a-download">Verifying a download</h2>
+<p>Every file of a release is listed in its <code>SHA256SUMS</code>, and that file carries a keyless <a href="https://docs.sigstore.dev/cosign/system_config/installation/">cosign</a> signature which ties it to this repository's release workflow and the tag. Download <code>SHA256SUMS</code>, <code>SHA256SUMS.sigstore.json</code> and the files you want into one directory, then:</p>
 <pre tabindex="0"><code class="language-bash">sha256sum --ignore-missing -c SHA256SUMS
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-identity https://github.com/readori/RemoHop/.github/workflows/release.yml@refs/tags/vX.Y.Z \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS</code></pre>
-<p>把 <code>vX.Y.Z</code> 换成你下载的标签：签名里写明了它所属的标签，旧版本就无法冒充你要的版本。</p>
-<p>每个发布版本还附带 <code>remohop_sbom.cdx.json</code>（CycloneDX 格式的依赖清单）。</p>
-<h2 id="从源码编译">从源码编译</h2>
-<p>使用 <code>go.mod</code> 中指定的 Go 版本：</p>
+<p>Put the tag you downloaded in place of <code>vX.Y.Z</code>: a signature names the tag it was made for, so an older release cannot pass for the one you asked for.</p>
+<p>Each release also lists its dependencies in <code>remohop_sbom.cdx.json</code> (CycloneDX).</p>
+<h2 id="from-source">From source</h2>
+<p>With the Go version given in <code>go.mod</code>:</p>
 <pre tabindex="0"><code class="language-bash">make build</code></pre>
-<p>这会以 <code>CGO_ENABLED=0</code> 生成 <code>bin/remohop</code>。把它放进 <code>PATH</code> 即可。直接执行 <code>go build -o remohop ./cmd/remohop</code> 也可以。</p>
-<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/zh/install.md">源文件（GitHub）</a></p>
+<p>This writes <code>bin/remohop</code> with <code>CGO_ENABLED=0</code>. Put it on your <code>PATH</code>. A plain <code>go build -o remohop ./cmd/remohop</code> also works.</p>
+<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/en/install.md">Source file (GitHub)</a></p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>

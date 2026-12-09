@@ -1,0 +1,7 @@
+# Cloudflare Pages redirects. https://developers.cloudflare.com/pages/configuration/redirects/
+#
+# English moved from /en/ to the root (Chinese is now under /zh/), so links to
+# the old English addresses, from the apps released before that and from
+# elsewhere, keep working.
+/en      /        301
+/en/*    /:splat  301

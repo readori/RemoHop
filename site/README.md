@@ -7,7 +7,7 @@ For search engines and AI assistants, `build.py` also writes schema.org JSON-LD
 (the software on the home page, and an FAQPage for every page with a `.faq`
 block; data, not script, so the CSP still allows no script) and `/llms.txt`
 (llmstxt.org: what RemoHop is and every page with its description). `compare/`
-compares RemoHop with TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop;
+compares RemoHop with remote desktop tools (TeamViewer, AnyDesk, RustDesk and others) and network tools (Tailscale, ZeroTier, frp and others);
 its facts about other products carry their sources and a date, so recheck
 them when you change the page.
 
@@ -16,7 +16,8 @@ site/
   public/      what gets deployed (commit it; no build step on the host)
     _headers   Cloudflare Pages response headers (CSP, HSTS, caching)
     assets/    site.css, icons, screenshots (AVIF, WebP, PNG fallback)
-    en/        English pages; Chinese (zh-CN) is at the root
+    _redirects Cloudflare Pages redirects (the old /en/ addresses)
+    zh/        Chinese (zh-CN) pages; English is at the root
   src/zh, src/en   page bodies as HTML fragments
   build.py     wraps the fragments in the shared header/footer, renders the
                docs, writes sitemap.xml and robots.txt (standard library only)
@@ -24,7 +25,7 @@ site/
   review/      screenshots from a layout check; not deployed
 ```
 
-Pages, each in Chinese (`/…`) and English (`/en/…`): home, `features/`, `how-it-works/`, `docs/`,
+Pages, each in English (`/…`, the default) and Chinese (`/zh/…`): home, `features/`, `how-it-works/`, `docs/`,
 `apps/`, `security/`, `self-hosting/`, `teams/`, `pricing/`, `compare/`, `privacy/`, `terms/`,
 `licensing/`, `support/`, plus `404.html`. The documentation is generated from the Markdown
 in the repository's `docs/` (see below).
@@ -34,8 +35,8 @@ with guardrails (the hero shows a real `remohop host grant` and the refusal an
 agent gets; then a grant explained flag by flag), one tool instead of several
 (the browser client with the connection request floating over it, and what it
 does), trust you can check (the animated picture of how a connection is made,
-what is protected and, folded, what is not done yet), and fair pricing (the
-plans). Then the downloads and links. Everything else lives on
+what is protected and, folded, what is not done yet), and fair pricing (one
+sentence and a link: the plans themselves are only on `pricing/`). Then the downloads and links. Everything else lives on
 `features/` (commands, the browser client, how a connection is made,
 platforms, install, limits) and the other pages.
 
@@ -112,10 +113,10 @@ use the normal layout. Edit the Markdown, not the generated HTML.
 
 | Source | URL |
 |---|---|
-| `docs/zh/<name>.md` (user guide) | `/docs/<name>/` |
-| `docs/en/<name>.md` (user guide) | `/en/docs/<name>/` |
-| `docs/security.md`, `troubleshooting.md`, `agents.md`, `net.md`, `public-server.md`, `ARCHITECTURE.md`, `ROADMAP.md` (`REFERENCE` in `build.py`) | `/en/docs/<lowercase name>/`, English only |
-| `docs/zh/README.md`, `docs/en/README.md` (the guide's contents) | rendered into the "Full documentation" section of `/docs/` and `/en/docs/` (`{{GUIDES}}` in `docs.html`) |
+| `docs/en/<name>.md` (user guide) | `/docs/<name>/` |
+| `docs/zh/<name>.md` (user guide) | `/zh/docs/<name>/` |
+| `docs/security.md`, `troubleshooting.md`, `agents.md`, `net.md`, `public-server.md`, `ARCHITECTURE.md`, `ROADMAP.md` (`REFERENCE` in `build.py`) | `/docs/<lowercase name>/`, English only |
+| `docs/zh/README.md`, `docs/en/README.md` (the guide's contents) | rendered into the "Full documentation" section of `/zh/docs/` and `/docs/` (`{{GUIDES}}` in `docs.html`) |
 
 `/docs/` itself stays the quick-start page and is the documentation index.
 Links between the Markdown files become site links, and heading ids follow

@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>浏览器客户端 | RemoHop</title>
-<meta name="description" content="remohop web 在本机提供一个浏览器客户端（远程桌面、终端、文件、剪贴板和系统信息）。其中的远程桌面与独立查看器一样，由页面绘制指针，并支持鼠标锁定和声音（见屏幕与远程桌面）：">
-<link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
+<title>Browser client | RemoHop</title>
+<meta name="description" content="remohop web serves a browser client (remote desktop, terminal, files, clipboard and info) from this machine. Its remote desktop has the standalone viewer&#x27;s…">
+<link rel="stylesheet" href="/assets/site.css?v=2a6203011a">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/docs/web-gateway/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/docs/web-gateway/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/docs/web-gateway/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/web-gateway/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/docs/web-gateway/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/web-gateway/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="浏览器客户端 | RemoHop">
-<meta property="og:description" content="remohop web 在本机提供一个浏览器客户端（远程桌面、终端、文件、剪贴板和系统信息）。其中的远程桌面与独立查看器一样，由页面绘制指针，并支持鼠标锁定和声音（见屏幕与远程桌面）：">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Browser client | RemoHop">
+<meta property="og:description" content="remohop web serves a browser client (remote desktop, terminal, files, clipboard and info) from this machine. Its remote desktop has the standalone viewer&#x27;s…">
 <meta property="og:url" content="https://remohop.com/docs/web-gateway/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,101 +29,101 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/" aria-current="true">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/" aria-current="true">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/docs/web-gateway/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/docs/web-gateway/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose doc">
-<p class="crumbs"><a href="/docs/#more">文档</a></p>
-<h1 id="浏览器客户端">浏览器客户端</h1>
-<p><code>remohop web</code> 在本机提供一个浏览器客户端（远程桌面、终端、文件、剪贴板和系统信息）。其中的远程桌面与独立查看器一样，由页面绘制指针，并支持鼠标锁定和声音（见<a href="/docs/remote-desktop/">屏幕与远程桌面</a>）：</p>
+<p class="crumbs"><a href="/docs/#more">Docs</a></p>
+<h1 id="browser-client">Browser client</h1>
+<p><code>remohop web</code> serves a browser client (remote desktop, terminal, files, clipboard and info) from this machine. Its remote desktop has the standalone viewer's pointer drawn by the page, mouse lock and audio (<a href="/docs/remote-desktop/">Screen and remote desktop</a>):</p>
 <pre tabindex="0"><code class="language-bash">remohop web
 remohop web --target dev</code></pre>
-<p>页面有简体中文和英文两种语言：默认跟随浏览器语言（任何 <code>zh-*</code> 都显示中文），页面顶部的“中文 / English”开关可随时切换，选择会记在这个浏览器里。在地址后加 <code>?lang=zh</code> 或 <code>?lang=en</code> 也可以指定语言。</p>
-<p>默认只监听 <code>127.0.0.1</code>，并打开一个带有不可猜测令牌的地址，这个令牌就是登录凭据。浏览器本身无法建立 P2P 会话，所以这个进程才是真正的客户端，页面里的一切它都能看到。监听非回环地址时必须同时提供 <code>--tls-cert</code>、<code>--tls-key</code> 和 <code>--password-file</code>；供多人共用的网关应加上 <code>--no-saved</code>。见 <a href="/en/docs/security/#browser-gateway">security.md</a>。</p>
-<h2 id="通过-cloudflare-tunnel-对外提供">通过 Cloudflare Tunnel 对外提供</h2>
-<p>如果要在外网使用 <code>remohop web</code>，让它只监听本机回环地址的固定端口，用 <code>cloudflared</code> 把隧道指向它，并在前面加一条 Cloudflare Access 策略。<code>--public-url</code> 告诉网关浏览器实际使用的 https 地址，网关据此接受隧道转发过来的 <code>Host</code> 和 <code>Origin</code> 头。网关端已有单元测试模拟隧道请求，但没有接真实的 Cloudflare 测试过。</p>
+<p>The page is in English or Simplified Chinese: it follows the browser's language (Chinese for any <code>zh-*</code>), and the 中文 / English switch in its header changes it at once and is remembered in that browser. <code>?lang=zh</code> or <code>?lang=en</code> in the address also picks it.</p>
+<p>By default it listens on <code>127.0.0.1</code> and opens a URL containing an unguessable token, which is the login. A browser cannot speak the P2P session itself, so this process is the client and sees everything you do in the page. Any non-loopback <code>--listen</code> address requires <code>--tls-cert</code>, <code>--tls-key</code> and <code>--password-file</code>; a shared gateway should use <code>--no-saved</code>. See <a href="/docs/security/#browser-gateway">security.md</a>.</p>
+<h2 id="exposing-it-through-cloudflare-tunnel">Exposing it through Cloudflare Tunnel</h2>
+<p>To use <code>remohop web</code> from outside your network, keep it on a fixed loopback port, point <code>cloudflared</code> at it and put a Cloudflare Access policy in front. <code>--public-url</code> tells the gateway the https address browsers use, so it accepts the <code>Host</code> and <code>Origin</code> headers the tunnel passes through. Unit tests simulate tunnelled requests against the gateway; it has not been tried with a real Cloudflare tunnel.</p>
 <pre tabindex="0"><code class="language-bash">remohop web --listen 127.0.0.1:8470 --password-file /etc/remohop/web-pass \
         --public-url https://remohop.example.com --real-ip-header CF-Connecting-IP \
         --no-open --no-saved
-cloudflared tunnel run --url http://127.0.0.1:8470 &lt;隧道名&gt;</code></pre>
-<p><code>--public-url</code> 要求回环监听地址和 <code>--password-file</code>。经公网地址来的请求，登录限速按 <code>--real-ip-header</code> 指定的请求头区分访客（Cloudflare 填写并覆盖 <code>CF-Connecting-IP</code>）。只能指定代理一定会设置的请求头：任何人都可以自己发送任意请求头。不加这个参数时，经代理来的所有访客共用一个限速额度，网关启动时会提示。30&nbsp;天内从同一地址成功登录过的访客不受陌生人输错密码耗尽的全局额度限制，只受自己的锁定限制。</p>
+cloudflared tunnel run --url http://127.0.0.1:8470 &lt;tunnel-name&gt;</code></pre>
+<p><code>--public-url</code> requires a loopback listen address and <code>--password-file</code>. For requests through the public address, the login rate limiter tells visitors apart by the header named with <code>--real-ip-header</code> (<code>CF-Connecting-IP</code>, which Cloudflare sets and overwrites). Name only a header your proxy always sets: anyone can send any header. Without the flag, every visitor through the proxy shares one rate limit, and the gateway says so when it starts. A visitor that logged in from the same address within 30&nbsp;days is not held back by the global failure budget that strangers' wrong passwords use up, only by its own lockout.</p>
 <ul>
-<li>在 Cloudflare Zero Trust 里为这个主机名创建 Access 应用，只允许你自己的身份或域。</li>
-<li>保留 <code>remohop web</code> 自己的登录（<code>--password-file</code>）。Access 挡在前面，但网关仍然能看到页面里的一切。</li>
-<li>浏览器与网关之间的这一段经过 Cloudflare，它终止 TLS，因此能看到屏幕、按键、文件和你在页面里输入的主机密码。只有接受这一点才这样做。</li>
-<li>供多人使用时加上 <code>--no-saved</code>，否则任何登录网关的人都能使用网关里保存的配对。</li>
-<li>Cloudflare Tunnel 只转发 HTTP(S)。汇合服务器本身使用 UDP；它为只能用 HTTPS 出网的机器提供的 websocket 桥可以走隧道（见<a href="/docs/self-hosting/#只允许-https-出网的网络websocket-桥">只允许 HTTPS 出网的网络</a>）。</li>
+<li>In Cloudflare Zero Trust, create an Access application for the hostname and allow only your own identity or domain.</li>
+<li>Keep <code>remohop web</code>'s own login on (<code>--password-file</code>). Access sits in front, but the gateway still sees everything in the page.</li>
+<li>The leg between the browser and the gateway passes through Cloudflare, which terminates TLS. Cloudflare can see the screen, keystrokes, files and any host password typed into the page. Do this only if you accept that.</li>
+<li>Add <code>--no-saved</code> for shared use. Otherwise everyone who logs in can use the gateway's saved pairings.</li>
+<li>Cloudflare Tunnel carries HTTP(S) only. The rendezvous server itself uses UDP; its websocket bridge, for machines where only HTTPS gets out, can go through a tunnel (see <a href="/docs/self-hosting/#networks-that-allow-only-https-websocket-bridge">Networks that allow only HTTPS</a>).</li>
 </ul>
-<h2 id="程序客户端bearer-令牌">程序客户端（Bearer 令牌）</h2>
-<p>程序接入默认关闭。用 <code>--api-token-file FILE</code> 启动网关（文件权限 600，至少 8&nbsp;个字符，需要同时有 <code>--password-file</code>）后，程序客户端（不是浏览器）可以不调用登录接口，在每个请求里带 <code>Authorization: Bearer &lt;令牌&gt;</code>。这适合由代理注入请求头、程序本身看不到令牌的场景，例如在 Cloudflare Access 服务令牌之外再注入这个令牌。这类请求共用一个网关会话，不需要 Cookie、CSRF 令牌和 Origin，失败次数计入登录限速。没有 <code>--api-token-file</code> 时，Bearer 请求会得到 <code>bearer_disabled</code> 错误。</p>
+<h2 id="programs-bearer-tokens">Programs (bearer tokens)</h2>
+<p>Program access is off by default. Start the gateway with <code>--api-token-file FILE</code> (mode 600, at least 8 characters; needs <code>--password-file</code>) and programs (not browsers) can skip the login call and send <code>Authorization: Bearer &lt;token&gt;</code> on every request. This suits a proxy that injects the header so the program never sees the token, for example next to Cloudflare Access service-token headers. Such requests share one gateway session and need no cookie, CSRF token or Origin; failures count against the login rate limit. Without <code>--api-token-file</code> a bearer request is answered with <code>bearer_disabled</code>.</p>
 <pre tabindex="0"><code class="language-bash">remohop web --listen 127.0.0.1:8470 --password-file /etc/remohop/web-pass \
         --api-token-file /etc/remohop/web-api-token \
         --public-url https://remohop.example.com --no-open --no-saved</code></pre>
-<p>网关无法知道 <code>Authorization</code> 头是谁加上的。因此，带有浏览器特征（<code>Origin</code>、<code>Sec-Fetch-Site</code> 或 <code>Sec-Fetch-Mode</code>、Cookie）的 Bearer 请求同样要通过浏览器检查：来自其他站点的请求被拒绝，改变状态的调用需要带上 <code>POST api/v1/session</code> 返回的 CSRF 令牌，带 <code>Origin</code> 的 WebSocket 和下载必须来自网关自己的地址。会保存 Cookie 的程序（例如带着 Cloudflare 的 <code>CF_Authorization</code>）要么不把 Cookie 发给网关，要么同时发送 CSRF 令牌。</p>
-<p><strong>如果由代理注入令牌，只对程序流量注入。</strong> 不要给到达这个主机名的所有请求都加上这个头：那样浏览器会被代理自动登录，上面的检查就成了恶意网页与网关之间唯一的屏障（不发送 <code>Origin</code> 和 <code>Sec-Fetch-*</code> 的旧浏览器不在保护范围内）。给程序单独的主机名或路径，只在那里、只对程序的身份注入（在 Cloudflare 中，用匹配服务令牌的规则，而不是放行你浏览器的 Access 策略）。浏览器继续使用登录页面。</p>
-<p><strong>迁移。</strong> 在 <code>--api-token-file</code> 出现之前，只要有 <code>--password-file</code>，网关就把网关密码当作 Bearer 令牌接受。这样的部署在加上 <code>--api-token-file</code> 之前无法使用（程序会收到 <code>bearer_disabled</code>）。把它指向密码文件可以让旧令牌继续有效；更好的做法是生成新令牌，更新注入它的代理规则，网关密码只留给浏览器使用。</p>
-<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/zh/web-gateway.md">源文件（GitHub）</a></p>
+<p>The gateway cannot see who added an <code>Authorization</code> header. A bearer request that carries what browsers send (<code>Origin</code>, <code>Sec-Fetch-Site</code> or <code>Sec-Fetch-Mode</code>, cookies) therefore gets the browser checks as well: it is refused if it comes from another site, a state-changing call needs the CSRF token from <code>POST api/v1/session</code>, and a WebSocket or download with an <code>Origin</code> must come from the gateway's own address. A program that keeps cookies (for example Cloudflare's <code>CF_Authorization</code>) either drops them for the gateway or sends the CSRF token too.</p>
+<p><strong>If a proxy injects the token, scope it to program traffic only.</strong> Do not add the header to everything that reaches the hostname: browsers would then be logged in by the proxy, and the checks above are the only thing between a hostile page and your gateway (old browsers that send no <code>Origin</code> or <code>Sec-Fetch-*</code> headers are not covered by them). Give programs their own hostname or path and inject the header only there, and only for the program's identity (in Cloudflare, a rule that matches the service token, not the Access policy that lets your browser in). Browsers keep using the login form.</p>
+<p><strong>Migrating.</strong> Before <code>--api-token-file</code> existed, the gateway accepted the gateway password as the bearer token whenever it had <code>--password-file</code>. Such a deployment stops working (its programs get <code>bearer_disabled</code>) until you add <code>--api-token-file</code>. Pointing it at the password file keeps the old token working; better, create a new token, update the proxy rule that injects it, and keep the password for browsers.</p>
+<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/en/web-gateway.md">Source file (GitHub)</a></p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>

@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>安全模型 | RemoHop</title>
-<meta name="description" content="RemoHop 保护什么、不保护什么：端到端加密、CPace 密码认证密钥交换、主机密钥固定、限速、被控端访问控制，以及浏览器网关等例外。">
-<link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
+<title>Security model | RemoHop</title>
+<meta name="description" content="What RemoHop protects and what it does not: end-to-end encryption, the CPace password-authenticated key exchange, host key pinning, rate limits, host access control, and the exceptions such as the browser gateway.">
+<link rel="stylesheet" href="/assets/site.css?v=2a6203011a">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/security/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/security/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/security/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/security/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/security/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/security/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="安全模型 | RemoHop">
-<meta property="og:description" content="RemoHop 保护什么、不保护什么：端到端加密、CPace 密码认证密钥交换、主机密钥固定、限速、被控端访问控制，以及浏览器网关等例外。">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Security model | RemoHop">
+<meta property="og:description" content="What RemoHop protects and what it does not: end-to-end encryption, the CPace password-authenticated key exchange, host key pinning, rate limits, host access control, and the exceptions such as the browser gateway.">
 <meta property="og:url" content="https://remohop.com/security/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,165 +29,165 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/" aria-current="page">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/" aria-current="page">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/security/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/security/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose">
-<h1>安全模型</h1>
-<p>这一页是英文参考文档 <a href="/en/docs/security/">RemoHop security model</a> 的摘要，写给三类人：运行被控端的人、用 <code>remohop</code> 连接机器的人，以及让 AI 代理或浏览器网关使用 RemoHop 的人。细节以那份文档为准。</p>
+<h1>Security model</h1>
+<p>This page summarises the <a href="/docs/security/">security model</a> reference document. It is written for people who run a host, people who connect to machines with <code>remohop</code>, and people who let an AI agent or a browser gateway use RemoHop. Where the two differ, that document is right.</p>
 <details class="fold">
-<summary>还没有经过独立的安全审计</summary>
-<p>RemoHop 没有经过独立的安全审计。下面的机制是根据代码和测试描述的，局限也照实写出。</p>
+<summary>No independent security audit yet</summary>
+<p>RemoHop has not had an independent security audit. The mechanisms below are described from the code and its tests, and the limits are stated as they are.</p>
 </details>
 
-<h2 id="summary">要点</h2>
+<h2 id="summary">In short</h2>
 <ul>
-<li>会话在两台机器之间端到端加密。无论直连还是中继，汇合服务器都读不到内容，也加入不了会话。</li>
-<li>登录用密码认证密钥交换（CPace），并与这条 TLS 连接和双方的身份密钥绑定。中间人完成不了它，也没人能离线验证密码猜测。</li>
-<li>针对被控机的在线密码猜测，按来源地址和全局两级限速。</li>
-<li>客户端在首次登录时固定主机的身份密钥，之后拒绝不同的密钥。</li>
-<li>配对用一个 256&nbsp;位随机令牌代替密码；也可以只凭身份密钥授权客户端。两者都能由被控机撤销。</li>
-<li>登录成功的客户端，在被控端允许的功能范围内，能做被控机用户能做的一切。只和你信任的机器配对。</li>
-<li>有两个组件有意放在端到端通道之外：浏览器网关（<code>remohop web</code>），以及 macOS&nbsp;和&nbsp;Windows 挂载背后的本机 WebDAV 服务。</li>
+<li>Session traffic is encrypted end to end between the two machines. The rendezvous server cannot read it or join a session, whether the session is direct or relayed.</li>
+<li>Login is a password-authenticated key exchange (CPace), bound to the TLS connection and to both machines' identity keys. A man in the middle cannot complete it, and nobody can test password guesses offline.</li>
+<li>Online password guessing against a host is rate limited per source address and globally.</li>
+<li>A client pins each host's identity key on first login and refuses a different key afterwards.</li>
+<li>Pairing replaces the password with a random 256-bit token. A client can also be authorised by its identity key alone. The host can revoke both.</li>
+<li>An authenticated client can do everything the host's user can do, within the features the host allows. Pair only with machines you trust.</li>
+<li>Two components deliberately sit outside the end-to-end channel: the browser gateway (<code>remohop web</code>) and the loopback WebDAV server behind macOS and Windows mounts.</li>
 </ul>
 
-<h2 id="actors">谁能看到什么</h2>
-<div class="table-wrap wide" tabindex="0" role="region" aria-label="各方能做和不能做的事">
+<h2 id="actors">Who can see what</h2>
+<div class="table-wrap wide" tabindex="0" role="region" aria-label="What each party can and cannot do">
 <table>
-<thead><tr><th scope="col">角色</th><th scope="col">能</th><th scope="col">不能</th></tr></thead>
+<thead><tr><th scope="col">Party</th><th scope="col">Can</th><th scope="col">Cannot</th></tr></thead>
 <tbody>
-<tr><th scope="row">两台机器之间的网络旁观者</th><td>看到有 UDP 流量，以及它的大小和时间</td><td>读取命令、文件或屏幕内容；得知密码</td></tr>
-<tr><th scope="row">汇合服务器的运营者，或攻破它的人</th><td>看到哪些 ID 在线、它们的公网地址、何时互相连接；拒绝介绍或停机；中继时看到该会话的密文、大小和时间，并能限速或掐断</td><td>解密或加入会话；对已固定其密钥的客户端冒充主机；离线验证密码</td></tr>
-<tr><th scope="row">路径上的主动攻击者（包括恶意的汇合服务器）</th><td>阻断或干扰流量，让连接失败</td><td>在没有凭据的情况下完成登录；读取会话数据</td></tr>
-<tr><th scope="row">只知道 ID、不知道密码的人</th><td>在限速之内尝试猜密码</td><td>登录；获得令牌</td></tr>
-<tr><th scope="row">已配对或已授权的客户端</th><td>在允许的功能范围内，做被控机用户能做的一切</td><td>换一个身份使用它的凭据；在 <code>remohop host revoke</code> 之后继续访问</td></tr>
-<tr><th scope="row">被控机的主人</th><td>看到客户端发来的每条命令、文件、剪贴板内容和按键</td><td>（没有什么对他隐藏，机器是他的）</td></tr>
-<tr><th scope="row">浏览器网关（<code>remohop web</code>）的运营者</th><td>看到并能修改经过页面的一切，使用网关里保存的配对</td><td>（没有什么对他隐藏）</td></tr>
+<tr><th scope="row">A network observer between the machines</th><td>See that UDP traffic flows, its size and timing</td><td>Read commands, files or screen contents; learn the password</td></tr>
+<tr><th scope="row">The rendezvous operator, or someone who compromises the server</th><td>See which IDs are online, their public addresses and when they connect to each other; refuse introductions or go down; when relaying, see that session's ciphertext, size and timing, and throttle or drop it</td><td>Decrypt or join a session; impersonate a host to a client that has pinned its key; test passwords offline</td></tr>
+<tr><th scope="row">An active attacker on the path, including a malicious rendezvous server</th><td>Block or disrupt traffic and make connections fail</td><td>Complete the login without a credential; read session data</td></tr>
+<tr><th scope="row">Someone with a host's ID but not its password</th><td>Attempt password guesses, within the rate limits</td><td>Log in; obtain a token</td></tr>
+<tr><th scope="row">A paired or authorised client</th><td>Everything the host's user can do, within the allowed features</td><td>Use its credential from a different identity; keep access after <code>remohop host revoke</code></td></tr>
+<tr><th scope="row">The host's owner</th><td>See every command, file, clipboard item and keystroke a client sends</td><td>(Nothing is hidden from them. It is their machine.)</td></tr>
+<tr><th scope="row">The operator of a browser gateway (<code>remohop web</code>)</th><td>See and change everything that passes through the page, and use the gateway's saved pairings</td><td>(Nothing is hidden from them.)</td></tr>
 </tbody>
 </table>
 </div>
 
-<h2 id="login">会话建立与登录</h2>
+<h2 id="login">Session set-up and login</h2>
 <ol>
-<li>在 UDP 上建立 QUIC。QUIC 内部的 TLS&nbsp;1.3 负责加密，但双方没有证书颁发机构，光靠 TLS 并不能说明对方是谁。</li>
-<li>在第一条流上，双方用凭据（密码或令牌）运行 CPace。这条连接的 TLS exporter 被混入密钥推导，双方各自把身份密钥绑定进交换，并在确认步骤里证明自己知道密钥。</li>
-<li>中间人在两段连接上得到的 TLS exporter 不同，推导出的密钥也不同，确认失败，攻击者得不到任何可用于猜密码的信息。</li>
-<li>密码从不发送。</li>
+<li>QUIC is set up over UDP. TLS&nbsp;1.3 inside QUIC encrypts the traffic, but the peers have no certificate authority, so TLS alone does not say who the peer is.</li>
+<li>On the first stream, both sides run CPace over the credential (password or token). The TLS exporter of this exact connection is mixed into the key derivation, each side binds its identity key into the exchange, and each side proves knowledge of the key in a confirmation step.</li>
+<li>A man in the middle ends up with a different TLS exporter on each leg. The two legs derive different keys, the confirmation fails, and the attacker learns nothing useful for guessing the password.</li>
+<li>The password is never sent.</li>
 </ol>
 
-<h2 id="passwords">密码与限速</h2>
+<h2 id="passwords">Passwords and rate limits</h2>
 <ul>
-<li><strong>临时密码：</strong>每次启动用密码学随机数生成器生成，8&nbsp;个字符，代码估计约 40&nbsp;比特。显示为 <code>xxxx-xxxx</code>，短横线不算在内。</li>
-<li><strong>一次性密码：</strong><code>remohop config otp on</code> 之后，每次用它登录后就更换。</li>
-<li><strong>固定密码：</strong>用 <code>remohop passwd</code> 设置，至少 8&nbsp;个字符。<code>remohop status</code> 和 <code>remohop host</code> 从不打印它。它保存在被控机的 <code>config.json</code>（仅所有者可读）里，能读这个文件的人就能读到它。</li>
+<li><strong>Temporary password:</strong> generated with a cryptographic random generator on every start. It has 8 characters, which the code estimates at about 40&nbsp;bits, and is shown as <code>xxxx-xxxx</code>; the dash is not part of it.</li>
+<li><strong>One-time password:</strong> with <code>remohop config otp on</code>, it is replaced after every login that used it.</li>
+<li><strong>Fixed password:</strong> set with <code>remohop passwd</code>, at least 8 characters. <code>remohop status</code> and <code>remohop host</code> never print it. It is stored in the host's <code>config.json</code> (owner-only), so anyone who can read that file can read it.</li>
 </ul>
-<p>失败登录的限速（默认值）：同一来源地址的前两次失败不计；从连续第三次起锁定 10&nbsp;秒，之后每次翻倍，最长 10&nbsp;分钟；30&nbsp;分钟没有尝试后清零。所有来源合计有 20 次失败的突发额度，每 5&nbsp;秒补充一次。</p>
-<p>这个速率下在线猜测很慢，但对弱密码并非不可能。尽量用配对或密钥授权代替输入密码；密码是多人共用的被控机，考虑开启 <code>remohop config ask on</code>。</p>
+<p>Failed logins are limited as follows by default. Per source address the first two failures are free; from the third consecutive failure the source is locked out for 10&nbsp;seconds, doubling each time up to 10&nbsp;minutes; the count clears after 30&nbsp;minutes without attempts. Across all sources there is a burst of 20 failed attempts, refilled at one every 5&nbsp;seconds.</p>
+<p>Online guessing at this rate is slow, but not impossible against a weak password. Prefer pairing or key authorisation to typing a password, and consider <code>remohop config ask on</code> for a host whose password is shared.</p>
 
-<h2 id="host-control">被控端的访问控制</h2>
+<h2 id="host-control">Access control on the host</h2>
 <ul>
-<li><strong>功能开关：</strong><code>remohop config feature NAME on|off</code>，NAME 可以是 <code>shell</code>、<code>file</code>、<code>forward</code>、<code>clip</code>、<code>screen</code>、<code>input</code>、<code>info</code>、<code>vpn</code>、<code>serial</code>、<code>usb</code>。只让看不让动就关掉 <code>input</code>。</li>
-<li><strong>连接审批：</strong><code>remohop config ask on</code> 之后，每次密码登录都要有人在被控机上确认；<code>ask-paired on</code> 把审批扩展到已配对的客户端和已授权的密钥。</li>
-<li><strong>VPN 路由：</strong><code>vpn-exit</code> 默认关闭。不开它，VPN 客户端只能访问被控机自身和它直接相连的网络。</li>
-<li><strong>USB 允许列表：</strong>客户端只能挂接主人用 <code>remohop usb allow</code> 逐个允许过的设备。</li>
-<li><strong>撤销：</strong><code>remohop host paired</code> 列出配对和已授权的密钥，<code>remohop host revoke</code> 移除它们，用到它们的会话会在几秒内被关闭。</li>
-<li><strong>审计日志：</strong><code>remohop log</code> 记录登录成功与被拒（含原因）、审批结果、每个会话首次使用某项功能、会话结束。它记录的是用了哪些功能，不是每条命令；控制被控机账号的人可以修改它。</li>
+<li><strong>Feature switches:</strong> <code>remohop config feature NAME on|off</code> for <code>shell</code>, <code>file</code>, <code>forward</code>, <code>clip</code>, <code>screen</code>, <code>input</code>, <code>info</code>, <code>vpn</code>, <code>serial</code> and <code>usb</code>. Switch off <code>input</code> for a view-only machine.</li>
+<li><strong>Approval:</strong> with <code>remohop config ask on</code>, each password login waits until someone at the host says yes. <code>ask-paired on</code> extends this to paired clients and authorised keys.</li>
+<li><strong>VPN routing:</strong> <code>vpn-exit</code> is off by default. Without it a VPN client reaches only the host itself and the networks it is directly attached to.</li>
+<li><strong>USB allow list:</strong> a client can attach only a device the owner allowed with <code>remohop usb allow</code>.</li>
+<li><strong>Revocation:</strong> <code>remohop host paired</code> lists pairings and authorised keys, <code>remohop host revoke</code> removes them, and open sessions that used them are closed within seconds.</li>
+<li><strong>Audit log:</strong> <code>remohop log</code> shows logins accepted and refused with the reason, approval decisions, the first use of each feature in a session, and session ends. It records which features were used, not every command, and anyone who controls the host account can edit it.</li>
 </ul>
-<p>功能开关以下，唯一更细的权限是<a href="/en/docs/agents/#grants">授权（grant）</a>（英文）：用授权凭据登录的客户端只能做授权允许的事（指定的命令、指定目录下的文件、指定的功能）。命令白名单决定启动哪个程序，管不了这个程序做什么。装成系统级服务的被控端默认以 root（Windows 上是 LocalSystem）运行，它的客户端也就拥有这些权限，除非你用 <code>--run-as</code> 另行指定。</p>
+<p>Below the feature switches, the only finer permissions are <a href="/docs/agents/#grants">grants</a>: a client that logs in with a grant's credential gets what the grant allows (certain commands, folders below given paths, certain features) and nothing else. A command allow-list decides which program starts, not what it does. A host installed as a system-wide service runs as root (LocalSystem on Windows) unless you chose otherwise with <code>--run-as</code>, and its clients have those privileges.</p>
 
-<h2 id="rendezvous">汇合服务器、中继与 websocket 桥</h2>
-<p>汇合服务器在设计上就不被信任。它把 9&nbsp;位 ID 对应到主机的 Ed25519 身份密钥，告诉客户端主机在哪里。恶意的服务器可以谎报地址，但那只会让连接失败，因为随后的登录过不了。它能拒绝服务，也看得到元数据。用 <code>remohop config set signal-pin KEY</code> 固定服务器公钥，可以防止客户端接受别的服务器。</p>
-<p>中继默认关闭，只有打洞失败之后才使用。它转发密文，读不到会话，也加入不了会话。它比纯汇合服务器多看到一些东西：整个会话的大小和时间，以及会话期间双方的地址。客户端或被控机可以用 <code>remohop config relay off</code> 拒绝中继。</p>
-<p>走中继的会话打通直连后，会经 QUIC 连接迁移换到新路径：还是同一条连接、同一套密钥、同一个已认证的被控端，不发送新的凭据，也不再次询问主人。新路径要先在这条加密连接里通过被控端的路径验证（PATH_CHALLENGE）才会启用，没有会话密钥的人答不上来；所以即使汇合服务器递来冒充者的地址，会话也只会留在中继上。客户端设置 <code>REMOHOP_RELAY_UPGRADE=0</code> 可以关掉这一功能。</p>
+<h2 id="rendezvous">Rendezvous server, relay and websocket bridge</h2>
+<p>The rendezvous server is untrusted by design. It maps each 9-digit ID to a host's Ed25519 identity key and tells clients where the host is. A malicious server can lie about addresses, which only prevents a connection, because the login that follows fails. It can refuse service, and it sees metadata. Pin its key with <code>remohop config set signal-pin KEY</code> so that a client will not accept a different server.</p>
+<p>The relay is off by default and is used only after hole punching has failed. It passes ciphertext and can neither read nor join a session. It does see more than a rendezvous-only server: the size and timing of the whole session, and both peers' addresses while it lasts. A client or a host refuses relayed connections with <code>remohop config relay off</code>.</p>
+<p>When a direct path opens up, a relayed session moves onto it by QUIC connection migration: the same connection, under the same keys, with the same authenticated host. No new credential is sent and the host's owner is not asked again. A new path is used only after the host has answered a path challenge (PATH_CHALLENGE) inside that encrypted connection, which nobody without the session keys can do, so an impostor's address handed out by the rendezvous server leaves the session on the relay. <code>REMOHOP_RELAY_UPGRADE=0</code> on the client turns the moves off.</p>
 
-<h2 id="portmap">路由器端口映射</h2>
-<p>使用汇合服务器的被控端会请路由器（PCP、NAT-PMP&nbsp;或&nbsp;UPnP）转发它的一个 UDP 端口，也就是 QUIC 和打洞本来就在用的那个端口，让打洞打不通的客户端（例如两个对称型 NAT）也能直连。只有被控端会这样做（<code>remohop host</code>、桌面应用和手机应用的被控模式、快速协助），客户端从不映射。映射存在期间，这个端口对整个互联网可达，就像一台有公网地址的机器：任何人都能完成 TLS 握手、看到主机公钥并尝试登录，登录照样受上面的限速约束，认证之前什么服务都不提供。在被控端运行 <code>remohop config portmap off</code>（或设置 <code>REMOHOP_PORTMAP=0</code>）即可关闭。</p>
-<p>websocket 桥不是开放代理：来自 websocket 的数据报只能发往服务器自己的端口。经过桥的仍然是同样的 QUIC 密文，前面的 TLS 终止代理（例如 Cloudflare Tunnel）看到的也只是密文和中继能看到的那些元数据。</p>
+<h2 id="portmap">Router port mapping</h2>
+<p>A host that uses a rendezvous server asks its router (PCP, NAT-PMP or UPnP) to forward one UDP port, the one QUIC and the punch already use, so that clients whose NAT defeats hole punching (two symmetric NATs, for instance) still connect directly. Only hosts map (<code>remohop host</code>, the desktop app's and phone apps' host modes, quick support); a client never does. While the mapping exists the port answers the whole internet, as on a machine with a public address: anyone can complete the TLS handshake, see the host's public key and try to log in, within the same rate limits, and nothing is served before authentication. <code>remohop config portmap off</code> (or <code>REMOHOP_PORTMAP=0</code>) on the host turns it off.</p>
+<p>The websocket bridge is not an open proxy: a datagram from a websocket goes only to one of the server's own ports. What crosses it is the same QUIC ciphertext, and a TLS-terminating proxy in front of it, such as a Cloudflare Tunnel, sees only that ciphertext and the metadata the relay sees.</p>
 
-<h2 id="accounts">账号</h2>
-<p>账号是可选的，默认关闭，由汇合服务器运营者开启。它只把你的设备归为一组，让它们互相看到在线状态，<strong>不授予任何访问权</strong>。成员列表是一条只追加、哈希链接的日志，每一条都由账号内设备的身份密钥签名；服务器只保存和转发，不持有任何成员密钥，所以它不能往账号里加设备。</p>
-<p>唯一的例外是被控机主人主动开启的 <code>remohop config account-trust on</code>（默认关闭）：这样的被控机会像接受已授权密钥一样接受本账号的其他设备。恶意的服务器可以对设备隐瞒最新的日志条目，从而推迟一次移除生效；被控机连不上服务器时最多沿用上次验证过的列表 7&nbsp;天。加入设备时，两个指纹都要通过你信任的渠道认真比对。</p>
+<h2 id="accounts">Accounts</h2>
+<p>Accounts are optional, off by default, and enabled by the rendezvous operator. An account groups your devices so that each can see which of the others are online. It <strong>grants no access</strong>. The member list is an append-only, hash-chained log, and each entry is signed with the identity key of a device in the account. The server stores and relays the log but holds no member key, so it cannot add a device.</p>
+<p>The one exception is <code>remohop config account-trust on</code> (off by default), which a host's owner may turn on so that the host accepts the account's other devices like authorised keys. A malicious server can withhold the newest log entries from a device and so delay a removal; a host that cannot reach the server keeps the last verified list for at most 7&nbsp;days. When you add a device, compare both fingerprints for real, over a channel you trust.</p>
 
-<h2 id="gateway">浏览器网关和移动应用</h2>
-<p><code>remohop web</code> 进程才是会话的客户端，所以它看得到经过它的一切：屏幕、每一次按键、文件、剪贴板，以及在页面里输入的主机密码。浏览器到网关这一段不是和被控机端到端的。登录网关的人都能使用网关里保存的配对，供多人共用的网关应加上 <code>--no-saved</code>。</p>
+<h2 id="gateway">Browser gateway and mobile apps</h2>
+<p>The <code>remohop web</code> process is the client of the session, so it sees everything it relays: the screen, every keystroke, files, the clipboard, and any host password typed into the page. The leg from browser to gateway is not end to end with the host. Anyone who logs in to a gateway can use its saved pairings; run a shared gateway with <code>--no-saved</code>.</p>
 <ul>
-<li>默认只监听 <code>127.0.0.1</code>，登录凭据是地址里猜不到的令牌；检查 <code>Host</code> 和 <code>Origin</code> 头以防 DNS 重绑定和跨站 WebSocket 劫持；页面不使用任何外部资源。</li>
-<li>监听非回环地址时，没有 <code>--tls-cert</code>、<code>--tls-key</code> 和 <code>--password-file</code> 就拒绝启动。登录有限速和锁定，会话 Cookie 是 HttpOnly、Secure、SameSite=Strict，每个改变状态的请求都带 CSRF 令牌。</li>
-<li>放在 Cloudflare Tunnel 这类代理之后时，代理终止 TLS，它的运营者能看到网关能看到的一切。</li>
+<li>By default it listens on <code>127.0.0.1</code> and the login is an unguessable token in the URL. <code>Host</code> and <code>Origin</code> headers are checked against DNS rebinding and cross-site WebSocket hijacking, and the page uses no external assets.</li>
+<li>A non-loopback listen address refuses to start without <code>--tls-cert</code>, <code>--tls-key</code> and <code>--password-file</code>. Login is rate limited with lockout, the session cookie is HttpOnly, Secure and SameSite=Strict, and every state-changing request carries a CSRF token.</li>
+<li>Behind a proxy such as Cloudflare Tunnel, the proxy terminates TLS and its operator sees everything the gateway sees.</li>
 </ul>
-<p>Android&nbsp;和&nbsp;iOS 应用把这个网关放在手机上的应用进程里，上面的注意事项同样适用，只是网关在你自己的手机上。访问令牌在应用加载的地址里；身份和配对保存在应用的私有目录中。断线后应用用已保存的配对或密钥重新登录；只输入过的密码只保存在内存里，应用退出就消失。被系统结束后恢复会话时，只用设备上保存的凭据，打开的会话列表里只有被控端的 ID 或地址，没有凭据。</p>
-<p>手机作为被控端时，不管配置文件怎么写，都按快速协助的策略运行：每次登录都要主人在手机上允许，60&nbsp;秒没人回应就拒绝；密码是临时密码或主人自己设的密码；不签发配对令牌；只提供屏幕和基本系统信息。唯一的例外是主人允许过的设备断线后重连：在主人设定的时间内（默认 10&nbsp;分钟，最长 30&nbsp;天，或本功能开着的整段时间）不再询问，但仍需同一个密钥和密码，主人断开它或关闭被控模式即失效。</p>
+<p>The Android and iOS apps run this gateway inside the app process on the phone, so the same caveats apply, with the gateway on your own device. The access token is in the URL the app loads, and identity and pairings are kept in the app's private directory. After a drop the app logs in again with a saved pairing or key; a password that was only typed is kept in memory and gone when the app ends. Sessions restored after the system ended the app use only credentials saved on the device, and the list of open sessions holds host IDs or addresses, never a credential.</p>
+<p>A phone acting as a host runs with the quick-support policy, whatever its configuration says: every login waits for the owner's answer on the phone and is refused after 60&nbsp;seconds, the password is the temporary one or the owner's own, no pairing is issued, and only the screen and basic system information are served. The one exception is a device the owner allowed that drops out: for the time the owner chose (10&nbsp;minutes by default, up to 30&nbsp;days, or as long as host mode runs) it comes back without being asked, still with its key and the password, until the owner disconnects it or stops host mode.</p>
 
-<h2 id="client-risks">被控机能对客户端做什么</h2>
-<p>被控机得不到你机器上的服务，但你执行的一些命令会给它开口子：反向转发（<code>forward -R</code>）让远程机器能连到你指定的本机地址；剪贴板同步会把你的剪贴板发给它；VPN 隧道开着时，它能向你的隧道地址发 IP 包，用 <code>--exit</code> 时你的全部流量都从它那里出去；挂接远程 USB 设备意味着由你的内核来处理它呈现的任何设备。</p>
-<p>把来自远程机器的任何输出都当作数据，不要当作指令。这一点对 AI 代理最重要：命令输出、文件或截图里的文字都可能在引导它。</p>
+<h2 id="client-risks">What a host can do to a client</h2>
+<p>A host gets no services on your machine. Some commands you run do give it a way in: a reverse forward (<code>forward -R</code>) lets the remote machine connect to a local address you named; clipboard sync sends it your clipboard; while a VPN tunnel is up it can send IP packets to your tunnel address, and with <code>--exit</code> all your traffic leaves through it; attaching a remote USB device means your kernel handles whatever device the host presents.</p>
+<p>Treat any output from a remote machine as data, not as instructions. This matters most for AI agents, which can be steered by text in command output, files or screenshots.</p>
 
-<h2 id="disk">磁盘上的机密</h2>
-<p>配置目录在 Linux&nbsp;和&nbsp;macOS 上以 0700 权限创建，其中的文件为 0600；Windows 上设置仅所有者可访问的访问控制列表。里面有：<code>identity.key</code>（本机的 Ed25519 身份密钥）、<code>peers.json</code>（固定的主机密钥、配对令牌、别名）、<code>paired.json</code>（被控端的配对令牌和已授权密钥）、<code>config.json</code>（设置，包括固定密码）、<code>audit.jsonl</code>（审计日志）。</p>
+<h2 id="disk">Secrets on disk</h2>
+<p>The configuration directory is created with mode 0700 on Linux and macOS and its files with mode 0600; on Windows it gets an owner-only access list. It holds <code>identity.key</code> (the machine's Ed25519 identity key), <code>peers.json</code> (pinned host keys, pairing tokens, aliases), <code>paired.json</code> (the host's pairing tokens and authorised keys), <code>config.json</code> (settings, including a fixed password) and <code>audit.jsonl</code> (the audit log).</p>
 
-<h2 id="report">报告安全问题</h2>
-<p>请不要在公开的 issue 里报告安全问题。发邮件到 <a href="mailto:info@remohop.com?subject=RemoHop%20security">info@remohop.com</a>，标题里写上“security”，说明受影响的版本或提交、复现步骤和你认为的影响。我们会回信确认收到。</p>
+<h2 id="report">Reporting a security issue</h2>
+<p>Please do not report security problems in a public issue. Write to <a href="mailto:info@remohop.com?subject=RemoHop%20security">info@remohop.com</a> with “security” in the subject, and include the affected version or commit, steps to reproduce, and the impact as you see it. We will reply to confirm receipt.</p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>

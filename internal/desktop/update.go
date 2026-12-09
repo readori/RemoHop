@@ -447,7 +447,7 @@ func sitePage(page, lang string) (string, error) {
 		return "", Errorf("bad_request", "unknown page")
 	}
 	if normLang(lang) == "zh" {
-		return "https://remohop.com/" + page + "/", nil
+		return "https://remohop.com/zh/" + page + "/", nil
 	}
-	return "https://remohop.com/en/" + page + "/", nil
+	return "https://remohop.com/" + page + "/", nil
 }

@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>工作原理：P2P 打洞与端到端加密 | RemoHop</title>
-<meta name="description" content="RemoHop 怎样把两台设备直接连起来：汇合服务器的职责，局域网、打洞、路由器端口映射、端口预测、中继和 WebSocket 桥这几条路径按什么顺序尝试，默认端口，六步连接流程，以及 QUIC、TLS 1.3 和 CPace 怎样保护会话。">
-<link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
+<title>How it works: P2P hole punching and end-to-end encryption | RemoHop</title>
+<meta name="description" content="How RemoHop connects two devices directly: what the rendezvous server does, the order in which it tries the paths (LAN, hole punching, router port mapping, port prediction, relay, websocket bridge), the default ports, the six connection steps, and how QUIC, TLS 1.3 and CPace protect the session.">
+<link rel="stylesheet" href="/assets/site.css?v=2a6203011a">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/how-it-works/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/how-it-works/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/how-it-works/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/how-it-works/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/how-it-works/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/how-it-works/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="工作原理：P2P 打洞与端到端加密 | RemoHop">
-<meta property="og:description" content="RemoHop 怎样把两台设备直接连起来：汇合服务器的职责，局域网、打洞、路由器端口映射、端口预测、中继和 WebSocket 桥这几条路径按什么顺序尝试，默认端口，六步连接流程，以及 QUIC、TLS 1.3 和 CPace 怎样保护会话。">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="How it works: P2P hole punching and end-to-end encryption | RemoHop">
+<meta property="og:description" content="How RemoHop connects two devices directly: what the rendezvous server does, the order in which it tries the paths (LAN, hole punching, router port mapping, port prediction, relay, websocket bridge), the default ports, the six connection steps, and how QUIC, TLS 1.3 and CPace protect the session.">
 <meta property="og:url" content="https://remohop.com/how-it-works/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,23 +29,23 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/" aria-current="page">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/" aria-current="page">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/how-it-works/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/how-it-works/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
@@ -78,105 +78,105 @@
 </svg>
 
 <header class="hiw-head">
-<h1>工作原理：P2P 打洞与端到端加密</h1>
-<p class="lede">RemoHop 怎样把两台设备直接连起来：汇合服务器负责什么、几条连接路径按什么顺序尝试、默认端口、连接建立的六个步骤，以及会话为什么只有两端能读。更细的说明见文档《<a href="/docs/how-it-works/">工作原理</a>》和<a href="/security/">安全模型</a>。</p>
+<h1>How it works: P2P hole punching and end-to-end encryption</h1>
+<p class="lede">How RemoHop connects two devices directly: what the rendezvous server does, the connection paths and the order they are tried in, the default ports, the six steps of a connection, and why only the two ends can read a session. For the details, see the <a href="/docs/how-it-works/">How it works</a> guide and the <a href="/security/">security model</a>.</p>
 </header>
 
 <div class="note hiw-overview">
 <svg class="ic" aria-hidden="true"><use href="#i-info"/></svg>
-<p><b>概述：</b>被控端和控制端先联系 RemoHop 汇合服务器（<code>remohop signal</code>），完成 ID 注册、在线状态、NAT 类型探测和候选地址交换；随后双方同时互发 UDP 探测包打洞，在第一条有应答的路径上建立 <b>QUIC 直连</b>，用 <b>TLS&nbsp;1.3 + CPace 密码认证（绑定 Ed25519 身份密钥）</b>做端到端加密。远程桌面、终端、文件等全部功能都在这一条会话里多路传输；被控端还会请路由器映射端口，并为按顺序分配端口的对称型 NAT 预测端口，所以多数网络都能直连。实在打不通时约 1.5&nbsp;秒内切到（可选的）中继，中继也只转发密文；之后一旦打通，会话会不中断地挪回直连。</p>
+<p><b>In short:</b> the host and the controller first talk to the RemoHop rendezvous server (<code>remohop signal</code>) for ID registration, presence, NAT type detection and the exchange of candidate addresses. Then both send UDP probes to each other at the same time to punch through their NATs, and set up a <b>direct QUIC connection</b> on the first path that answers, end-to-end encrypted with <b>TLS&nbsp;1.3 + CPace password authentication (bound to the Ed25519 identity keys)</b>. Remote desktop, terminal, files and every other feature are multiplexed over that one session. The host also asks its router to map its port, and the ports of symmetric NATs that allocate in sequence are predicted, so most networks connect directly. If nothing gets through, the connection switches to the (optional) relay within about 1.5&nbsp;seconds; the relay only forwards ciphertext, and the session moves back to a direct path, without a break, once one works.</p>
 </div>
 
 <section aria-labelledby="map-h">
-<h2 id="map-h" class="vh">连接示意图</h2>
+<h2 id="map-h" class="vh">Connection diagram</h2>
 <div class="hiw-map">
 
 <section class="node srv" aria-labelledby="srv-h">
-<h3 id="srv-h"><svg class="ic" aria-hidden="true"><use href="#i-server"/></svg>RemoHop 汇合服务器 <span class="pill">remohop signal</span></h3>
-<p><span class="where">signal.remohop.com:<wbr>21116/udp（官方，可自建）</span></p>
+<h3 id="srv-h"><svg class="ic" aria-hidden="true"><use href="#i-server"/></svg>RemoHop rendezvous server <span class="pill">remohop signal</span></h3>
+<p><span class="where">signal.remohop.com:<wbr>21116/udp (official; or run your own)</span></p>
 <ul class="dots">
-<li>ID 分配与在线状态（9&nbsp;位 ID ↔ Ed25519 身份密钥）</li>
-<li>NAT 类型探测（21117/udp）与候选地址交换</li>
-<li>可选：中继（默认关闭）、WebSocket 桥（仅 HTTPS 出网时）</li>
-<li>只看到密文，<strong>无法冒充任何一端</strong>（CPace + 身份固定）</li>
+<li>Assigns IDs and tracks presence (9-digit ID ↔ Ed25519 identity key)</li>
+<li>NAT type detection (21117/udp) and candidate address exchange</li>
+<li>Optional: relay (off by default), websocket bridge (for networks that only allow HTTPS out)</li>
+<li>Sees only ciphertext and <strong>cannot impersonate either end</strong> (CPace + key pinning)</li>
 </ul>
 </section>
 
 <div class="sig-steps a">
-<p class="who" aria-hidden="true">设备 A ↔ 服务器</p>
-<ol aria-label="控制端与汇合服务器之间">
-<li><span class="num">1</span><span>注册 / 心跳 <span class="arr" aria-hidden="true"></span></span></li>
-<li><span class="num">2</span><span>查询 ID、交换候选地址 <span class="arr" aria-hidden="true"></span></span></li>
+<p class="who" aria-hidden="true">Device A ↔ server</p>
+<ol aria-label="Between the controller and the rendezvous server">
+<li><span class="num">1</span><span>Register / heartbeat <span class="arr" aria-hidden="true"></span></span></li>
+<li><span class="num">2</span><span>Look up ID, swap candidates <span class="arr" aria-hidden="true"></span></span></li>
 </ol>
 </div>
 
 <div class="sig-steps b">
-<p class="who" aria-hidden="true">设备 B ↔ 服务器</p>
-<ol aria-label="被控端与汇合服务器之间">
-<li><span class="num">1</span><span><span class="arr" aria-hidden="true"></span> 注册 / 心跳</span></li>
-<li><span class="num">2</span><span><span class="arr" aria-hidden="true"></span> 收到对方候选地址</span></li>
+<p class="who" aria-hidden="true">Device B ↔ server</p>
+<ol aria-label="Between the host and the rendezvous server">
+<li><span class="num">1</span><span><span class="arr" aria-hidden="true"></span> Register / heartbeat</span></li>
+<li><span class="num">2</span><span><span class="arr" aria-hidden="true"></span> Receive the peer's candidates</span></li>
 </ol>
 </div>
 
 <section class="node dev-a" aria-labelledby="a-h">
-<h3 id="a-h"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>控制端 <span class="pill">你的设备 A</span></h3>
-<p class="runs">桌面应用 · 网页控制台 · iOS / Android · 命令行 · AI（MCP）</p>
+<h3 id="a-h"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Controller <span class="pill">your device A</span></h3>
+<p class="runs">Desktop app · web console · iOS / Android · command line · AI (MCP)</p>
 <dl class="kv">
-<dt><abbr title="设备 ID">ID</abbr>输入</dt><dd>707 612 667</dd>
-<dt><abbr title="IP 地址">IP</abbr>本地地址</dt><dd>192.168.1.20</dd>
-<dt><span class="tag" aria-hidden="true"><svg class="ic"><use href="#i-swap"/></svg></span>公网映射</dt><dd>203.0.113.5:54321</dd>
+<dt><abbr title="Device ID">ID</abbr>Enters</dt><dd>707 612 667</dd>
+<dt><abbr title="IP address">IP</abbr>Local address</dt><dd>192.168.1.20</dd>
+<dt><span class="tag" aria-hidden="true"><svg class="ic"><use href="#i-swap"/></svg></span>Public mapping</dt><dd>203.0.113.5:54321</dd>
 </dl>
-<p class="foot">身份：Ed25519 密钥；连过一次即固定对方密钥</p>
+<p class="foot">Identity: an Ed25519 key; the peer's key is pinned after the first connection</p>
 </section>
 
 <div class="p2p">
-<p><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg><span>P2P 直连 · QUIC 端到端加密</span><small>两台设备之间直接传输，不经服务器</small></p>
+<p><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg><span>Direct P2P · end-to-end encrypted QUIC</span><small>straight between the two devices, not through the server</small></p>
 </div>
 
 <section class="node dev-b" aria-labelledby="b-h">
-<h3 id="b-h"><svg class="ic" aria-hidden="true"><use href="#i-monitor"/></svg>被控端 <span class="pill">你的设备 B</span></h3>
-<p class="runs">Windows · macOS · Linux · 无显示器服务器 · Android · <span class="nobr">iPhone / iPad</span>（只能观看）</p>
+<h3 id="b-h"><svg class="ic" aria-hidden="true"><use href="#i-monitor"/></svg>Host <span class="pill">your device B</span></h3>
+<p class="runs">Windows · macOS · Linux · headless servers · Android · iPhone / iPad (view only)</p>
 <dl class="kv">
-<dt><abbr title="设备 ID">ID</abbr>设备 ID</dt><dd>707 612 667</dd>
-<dt><abbr title="IP 地址">IP</abbr>本地地址</dt><dd>10.0.0.234</dd>
-<dt><span class="tag" aria-hidden="true"><svg class="ic"><use href="#i-swap"/></svg></span>公网映射</dt><dd>198.51.100.8:21118</dd>
+<dt><abbr title="Device ID">ID</abbr>Device ID</dt><dd>707 612 667</dd>
+<dt><abbr title="IP address">IP</abbr>Local address</dt><dd>10.0.0.234</dd>
+<dt><span class="tag" aria-hidden="true"><svg class="ic"><use href="#i-swap"/></svg></span>Public mapping</dt><dd>198.51.100.8:21118</dd>
 </dl>
-<p class="foot">临时密码 / 配对 / 授权范围 · 每次连接可弹窗批准</p>
+<p class="foot">Temporary password / pairing / access scopes · can ask for approval on every connection</p>
 </section>
 
 <section class="node data" aria-labelledby="data-h">
-<h3 id="data-h"><svg class="ic" aria-hidden="true"><use href="#i-box"/></svg>会话里传输的数据（不经服务器）</h3>
+<h3 id="data-h"><svg class="ic" aria-hidden="true"><use href="#i-box"/></svg>What the session carries (never via the server)</h3>
 <ul class="dots">
-<li>远程桌面视频 H.264 / AV1，最高 4K，帧率最高 144&nbsp;fps</li>
-<li>键盘、鼠标（连发、组合键）</li>
-<li>音频 Opus</li>
-<li>终端与后台任务</li>
-<li>文件（断点续传）</li>
-<li>剪贴板双向同步</li>
-<li>端口转发 / VPN / 虚拟组网</li>
-<li>串口、USB、屏幕截图</li>
+<li>Remote desktop video, H.264 / AV1, up to 4K and 144&nbsp;fps</li>
+<li>Keyboard and mouse (key repeat, shortcuts)</li>
+<li>Opus audio</li>
+<li>Terminal and background jobs</li>
+<li>Files (resumable transfers)</li>
+<li>Two-way clipboard sync</li>
+<li>Port forwarding / VPN / mesh networking</li>
+<li>Serial ports, USB, screenshots</li>
 </ul>
 </section>
 
 <section class="node opt" aria-labelledby="opt-h">
-<h3 id="opt-h"><svg class="ic" aria-hidden="true"><use href="#i-buoy"/></svg>特殊网络与可选项</h3>
+<h3 id="opt-h"><svg class="ic" aria-hidden="true"><use href="#i-buoy"/></svg>Special networks and options</h3>
 <ul class="dots">
-<li><strong>按地址直连</strong>：输入 地址:端口，完全不用服务器</li>
-<li><strong>Tailscale</strong>：双方在同一 tailnet 时优先走它</li>
-<li><strong>NAT64</strong>：纯 IPv6 网络（如 iOS 审核网络）</li>
-<li><strong>拒绝中继</strong>：<code>remohop config relay off</code></li>
+<li><strong>Connect by address</strong>: enter address:port, no server at all</li>
+<li><strong>Tailscale</strong>: preferred when both sides are on the same tailnet</li>
+<li><strong>NAT64</strong>: IPv6-only networks (such as Apple's app review network)</li>
+<li><strong>Refuse relays</strong>: <code>remohop config relay off</code></li>
 </ul>
 </section>
 
 <section class="node rel" aria-labelledby="rel-h">
-<h3 id="rel-h"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>稳定性</h3>
+<h3 id="rel-h"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Reliability</h3>
 <ul class="dots">
-<li>短暂断网不掉线，会话断开自动重连</li>
-<li>走中继的会话在后台继续打洞，打通后不中断地换到直连</li>
-<li>手机应用被系统结束后，再打开时自动恢复会话</li>
-<li>被控端换网、地址变化：几秒内重新登记</li>
-<li>小 MTU 网络（1200&nbsp;字节起步）也能连</li>
-<li>对方意外离线约 25&nbsp;秒内发现</li>
+<li>Survives short network drops; a broken session reconnects by itself</li>
+<li>A relayed session keeps punching in the background and moves to a direct path without a break</li>
+<li>The phone apps restore their sessions after the system ended the app</li>
+<li>Host changes network or address: registered again within seconds</li>
+<li>Works on small-MTU networks (starts at 1200&nbsp;bytes)</li>
+<li>A peer that vanishes is noticed within about 25&nbsp;seconds</li>
 </ul>
 </section>
 
@@ -184,187 +184,187 @@
 </section>
 
 <section aria-labelledby="paths-h">
-<h2 id="paths-h"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg>连接路径：先直连，最后才中继</h2>
-<p class="paths-lede">被控端的候选地址（局域网、公网、映射端口、预测端口、IPv6、Tailscale）同时探测，第一条有应答的路径胜出，局域网优先；1.5&nbsp;秒内还没有路径，就并行建立中继。<code>remohop &lt;ID&gt; ping</code> 显示当前走的是哪一条。</p>
+<h2 id="paths-h"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg>Connection paths: direct first, the relay last</h2>
+<p class="paths-lede">All of the host's candidates (LAN, public, mapped port, predicted ports, IPv6, Tailscale) are probed at once, and the first path that answers wins, LAN first; if none has answered after 1.5&nbsp;s, a relay is set up in parallel. <code>remohop &lt;ID&gt; ping</code> shows which path a session uses.</p>
 <ol class="paths six">
-<li><h3>① 局域网 <code>lan</code></h3><p>同一网络里直接连，数据不出局域网</p><p class="chip">建立约几毫秒</p></li>
-<li><h3>② 直连与打洞 <code>direct</code> <code>punched</code></h3><p>被控端有公网地址时直接连；在 NAT 后面时两边同时发包打洞，锥形 NAT 基本都能打通</p><p class="chip">建立约 30–60&nbsp;ms</p></li>
-<li><h3>③ 路由器端口映射</h3><p>被控端用 PCP、NAT-PMP&nbsp;或&nbsp;UPnP 请路由器转发它的 UDP 端口；不管对方在哪种 NAT 后面，包括两个对称型 NAT，都能直接连上。<code>remohop config portmap off</code> 关闭</p><p class="chip">后台约 3&nbsp;秒内完成</p></li>
-<li><h3>④ 端口预测</h3><p>对称型 NAT 按顺序分配端口时（家用路由器和运营商 NAT 很常见），另一边如果是锥形 NAT，会探测预测出的端口</p><p class="chip">最多探测 48&nbsp;个端口</p></li>
-<li class="opt"><h3>⑤ 中继 <code>relayed</code>（可选）</h3><p>以上都不通时才用，只转发密文。会话在后台继续打洞，打通后经 QUIC 连接迁移换到直连，不中断、不重新登录</p><p class="chip wait">约 1.5&nbsp;秒内接上</p></li>
-<li class="opt"><h3>⑥ WebSocket 桥（可选）</h3><p>只能访问网页（HTTPS 443）的网络；经过桥没法打洞，所以一定走中继</p><p class="chip wait">记住后几十毫秒</p></li>
+<li><h3>① LAN <code>lan</code></h3><p>Same network, direct connection; the data never leaves the LAN</p><p class="chip">set up in a few ms</p></li>
+<li><h3>② Direct and punched <code>direct</code> <code>punched</code></h3><p>Straight to a host with a public address; behind NATs both sides send at once to punch through, which almost always works with cone NATs</p><p class="chip">set up in about 30–60&nbsp;ms</p></li>
+<li><h3>③ Router port mapping</h3><p>The host asks its router to forward its UDP port (PCP, NAT-PMP or UPnP), so a client behind any NAT, even two symmetric NATs, connects directly. <code>remohop config portmap off</code> turns it off</p><p class="chip">mapped within about 3&nbsp;s</p></li>
+<li><h3>④ Port prediction</h3><p>A symmetric NAT that hands out its ports in sequence (common on home routers and carrier NATs) has its next ports predicted, and a cone NAT on the other side probes them</p><p class="chip">up to 48 predicted ports</p></li>
+<li class="opt"><h3>⑤ Relay <code>relayed</code> (optional)</h3><p>Only when nothing else gets through; forwards ciphertext only. The session keeps punching in the background and moves to a direct path by QUIC connection migration, without a break or a new login</p><p class="chip wait">takes over within about 1.5&nbsp;s</p></li>
+<li class="opt"><h3>⑥ Websocket bridge (optional)</h3><p>Networks that only reach the web (HTTPS on 443); there is no punching through the bridge, so it is always relayed</p><p class="chip wait">tens of ms once remembered</p></li>
 </ol>
 </section>
 
 <div class="hiw-cards">
 <section class="panel" aria-labelledby="parts-h">
-<h2 id="parts-h"><svg class="ic" aria-hidden="true"><use href="#i-parts"/></svg>关键组件与职责</h2>
+<h2 id="parts-h"><svg class="ic" aria-hidden="true"><use href="#i-parts"/></svg>Key components</h2>
 <table>
-<thead><tr><th scope="col">组件</th><th scope="col">职责</th></tr></thead>
+<thead><tr><th scope="col">Component</th><th scope="col">What it does</th></tr></thead>
 <tbody>
-<tr><th scope="row">remohop signal</th><td>汇合服务器：ID、在线、打洞协调、可选中继</td></tr>
-<tr><th scope="row">remohop host</th><td>被控端：注册、认证、按授权提供各项服务</td></tr>
-<tr><th scope="row">remohop &lt;ID&gt;</th><td>控制端命令行：解析、打洞、连接、认证</td></tr>
-<tr><th scope="row">RemoHop App</th><td>Windows、macOS&nbsp;和&nbsp;Linux 上的<a href="/docs/desktop-app/">桌面应用</a>（一个窗口里既能控制也能被控，另有一次性的快速协助），以及 iOS / Android 应用</td></tr>
-<tr><th scope="row">remohop web</th><td>网页控制台：浏览器里完整操作</td></tr>
-<tr><th scope="row">remohop mcp</th><td>让 AI 智能体安全地操作电脑</td></tr>
+<tr><th scope="row">remohop signal</th><td>Rendezvous server: IDs, presence, punch coordination, optional relay</td></tr>
+<tr><th scope="row">remohop host</th><td>Host: registers, authenticates, serves what each grant allows</td></tr>
+<tr><th scope="row">remohop &lt;ID&gt;</th><td>Command-line controller: resolves, punches, connects, authenticates</td></tr>
+<tr><th scope="row">RemoHop App</th><td>The <a href="/docs/desktop-app/">desktop app</a> for Windows, macOS and Linux (controller and host in one window, with Quick Support for one-off help), and the iOS / Android apps</td></tr>
+<tr><th scope="row">remohop web</th><td>Web console: full control from a browser</td></tr>
+<tr><th scope="row">remohop mcp</th><td>Lets AI agents operate a computer safely</td></tr>
 </tbody>
 </table>
 </section>
 
 <section class="panel" aria-labelledby="ports-h">
-<h2 id="ports-h"><svg class="ic" aria-hidden="true"><use href="#i-plug"/></svg>使用的主要端口（默认）</h2>
+<h2 id="ports-h"><svg class="ic" aria-hidden="true"><use href="#i-plug"/></svg>Main ports (defaults)</h2>
 <table>
-<thead><tr><th scope="col">端口</th><th scope="col">协议</th><th scope="col">用途</th></tr></thead>
+<thead><tr><th scope="col">Port</th><th scope="col">Protocol</th><th scope="col">Used for</th></tr></thead>
 <tbody>
-<tr><th scope="row">21116</th><td>UDP</td><td>汇合服务器（QUIC）</td></tr>
-<tr><th scope="row">21117</th><td>UDP</td><td>NAT 类型探测</td></tr>
-<tr><th scope="row">443</th><td>TCP</td><td>WebSocket 桥（可选，经反向代理）</td></tr>
-<tr><th scope="row" class="word">自选范围</th><td>UDP</td><td>中继（可选，<code>--relay-ports</code>）</td></tr>
-<tr><th scope="row" class="word">随机 / 固定</th><td>UDP</td><td>被控端 P2P 端口（<code>--listen</code> 可固定；路由器支持时自动映射）</td></tr>
+<tr><th scope="row">21116</th><td>UDP</td><td>Rendezvous server (QUIC)</td></tr>
+<tr><th scope="row">21117</th><td>UDP</td><td>NAT type detection</td></tr>
+<tr><th scope="row">443</th><td>TCP</td><td>Websocket bridge (optional, behind a reverse proxy)</td></tr>
+<tr><th scope="row" class="word">Your range</th><td>UDP</td><td>Relay (optional, <code>--relay-ports</code>)</td></tr>
+<tr><th scope="row" class="word">Random / fixed</th><td>UDP</td><td>Host P2P port (fix it with <code>--listen</code>; mapped on the router when it agrees)</td></tr>
 </tbody>
 </table>
 </section>
 
 <section class="panel" aria-labelledby="proto-h">
-<h2 id="proto-h"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>主要协议与技术</h2>
+<h2 id="proto-h"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>Protocols and technology</h2>
 <ul class="dots">
-<li>UDP 打洞（低 TTL 预热、同时发探测）+ QUIC</li>
-<li>TLS&nbsp;1.3 加密，CPace 密码认证绑定 TLS 与双方身份</li>
-<li>配对令牌：配对后免密码，可随时撤销</li>
-<li>授权范围（只看 / 控制 / 文件 / 命令白名单）+ 审计日志</li>
-<li>硬件编码 NVENC / QSV / AMF / VideoToolbox / VAAPI</li>
+<li>UDP hole punching (low-TTL priming, simultaneous probes) + QUIC</li>
+<li>TLS&nbsp;1.3 encryption; CPace password authentication binds TLS to both identities</li>
+<li>Pairing tokens: no password after pairing, revocable at any time</li>
+<li>Access scopes (view only / control / files / allowed commands) + audit log</li>
+<li>Hardware encoding: NVENC / QSV / AMF / VideoToolbox / VAAPI</li>
 </ul>
 </section>
 </div>
 
 <div class="hiw-cards four">
 <section class="panel" aria-labelledby="seq-h">
-<h2 id="seq-h"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>连接建立流程（时序）</h2>
+<h2 id="seq-h"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>How a connection is set up</h2>
 <ol class="steps">
-<li><span><b>注册：</b>被控端用 Ed25519 身份向汇合服务器注册，拿到 9&nbsp;位 ID 并保持心跳。</span></li>
-<li><span><b>发起：</b>控制端输入 ID（或直接输入 地址:端口，无需服务器）。</span></li>
-<li><span><b>交换：</b>服务器下发双方候选地址（局域网 / 公网 / 路由器映射 / IPv6 / Tailscale）、NAT 类型和端口预测。</span></li>
-<li><span><b>打洞：</b>双方同时互发探测包，第一条应答的路径胜出（局域网优先）；1.5&nbsp;秒无路径则并行走中继，之后打通再换回直连。</span></li>
-<li><span><b>认证：</b>在 QUIC（TLS&nbsp;1.3）上跑 CPace，密码或配对令牌从不上网传输；可弹窗批准。</span></li>
-<li><span><b>会话：</b>桌面、终端、文件等在同一条加密会话里多路传输，断线自动重连。</span></li>
+<li><span><b>Register:</b> the host registers with the rendezvous server using its Ed25519 identity, gets its 9-digit ID and keeps sending heartbeats.</span></li>
+<li><span><b>Start:</b> the controller enters the ID (or an address:port directly, with no server).</span></li>
+<li><span><b>Exchange:</b> the server sends both sides each other's candidate addresses (LAN / public / router-mapped / IPv6 / Tailscale), NAT types and port predictions.</span></li>
+<li><span><b>Punch:</b> both send probes at the same time and the first path that answers wins (LAN first); with no path after 1.5&nbsp;s, the relay is tried in parallel, and a later punch moves the session back to direct.</span></li>
+<li><span><b>Authenticate:</b> CPace runs over QUIC (TLS&nbsp;1.3); the password or pairing token never crosses the network. The host can ask for approval.</span></li>
+<li><span><b>Session:</b> desktop, terminal, files and the rest are multiplexed over one encrypted session that reconnects after a drop.</span></li>
 </ol>
 </section>
 
 <section class="panel" aria-labelledby="nat-h">
-<h2 id="nat-h"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>NAT 打洞（UDP Hole Punching）原理</h2>
+<h2 id="nat-h"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>NAT hole punching</h2>
 <div class="lanes">
-<span class="when before">打洞前</span>
-<div class="lane" role="img" aria-label="打洞前：设备 A 和设备 B 各在一个 NAT 后面，对方的包进不来">
-<span class="dev"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>设备 A</span>
+<span class="when before">Before</span>
+<div class="lane" role="img" aria-label="Before punching: device A and device B are each behind a NAT, and the other side's packets cannot get in">
+<span class="dev"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Device A</span>
 <span class="wall">NAT</span><span class="x">✕</span><span class="wall r">NAT</span>
-<span class="dev"><svg class="ic" aria-hidden="true"><use href="#i-monitor"/></svg>设备 B</span>
+<span class="dev"><svg class="ic" aria-hidden="true"><use href="#i-monitor"/></svg>Device B</span>
 </div>
-<span class="when after">打洞后</span>
-<div class="lane ok" role="img" aria-label="打洞后：设备 A 和设备 B 之间是 QUIC 直连，端到端加密">
-<span class="dev"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>设备 A</span>
-<span class="go">⟵ QUIC 直连 · 端到端加密 ⟶</span>
-<span class="dev"><svg class="ic" aria-hidden="true"><use href="#i-monitor"/></svg>设备 B</span>
+<span class="when after">After</span>
+<div class="lane ok" role="img" aria-label="After punching: a direct, end-to-end encrypted QUIC connection between device A and device B">
+<span class="dev"><svg class="ic" aria-hidden="true"><use href="#i-laptop"/></svg>Device A</span>
+<span class="go">⟵ direct QUIC · end-to-end encrypted ⟶</span>
+<span class="dev"><svg class="ic" aria-hidden="true"><use href="#i-monitor"/></svg>Device B</span>
 </div>
 </div>
 <ul class="dots">
-<li>双方先向汇合服务器登记，服务器看到各自的公网地址和端口。</li>
-<li>服务器把对方的候选地址告诉双方，双方同时向对方发 UDP 探测。</li>
-<li>出站的探测在各自 NAT 上“开洞”，对方的包就能进来。</li>
-<li>锥形 NAT 基本都能打通；按顺序分配端口的对称型 NAT 靠端口预测打通；路由器映射了端口时，双方都是对称型 NAT 也能直连。都不行才走中继。</li>
+<li>Both sides register with the rendezvous server, which sees each one's public address and port.</li>
+<li>The server tells each side the other's candidate addresses, and both send UDP probes to each other at the same time.</li>
+<li>Each outgoing probe opens a hole in its own NAT, so the other side's packets can come in.</li>
+<li>Cone NATs can almost always be punched; symmetric NATs that allocate ports in sequence are reached by port prediction; with a port mapped on the router, even two symmetric NATs connect directly. Only when none of this works is the relay used.</li>
 </ul>
 </section>
 
 <section class="panel" aria-labelledby="sec-h">
-<h2 id="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>会话安全与协议细节</h2>
+<h2 id="sec-h"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Session security and protocol details</h2>
 <table>
-<thead><tr><th scope="col">项目</th><th scope="col">说明</th></tr></thead>
+<thead><tr><th scope="col">Item</th><th scope="col">Details</th></tr></thead>
 <tbody>
-<tr><th scope="row" class="word">加密</th><td>QUIC 内 TLS&nbsp;1.3；CPace 认证绑定本次连接</td></tr>
-<tr><th scope="row" class="word">身份</th><td>Ed25519 密钥，首次连接固定，变化即告警</td></tr>
-<tr><th scope="row" class="word">授权</th><td>临时密码 / 配对 / 限时授权；陌生设备默认只看</td></tr>
-<tr><th scope="row" class="word">视频</th><td>H.264、AV1；BT.709 色彩；局域网 1080p 15、2K 27、4K 60&nbsp;Mbit/s</td></tr>
-<tr><th scope="row" class="word">音频</th><td>Opus 低延迟（20&nbsp;ms 帧）</td></tr>
-<tr><th scope="row" class="word">发布</th><td>开源 AGPL；cosign 签名；macOS 签名公证并逐字节核对</td></tr>
+<tr><th scope="row" class="word">Encryption</th><td>TLS&nbsp;1.3 inside QUIC; CPace authentication bound to this connection</td></tr>
+<tr><th scope="row" class="word">Identity</th><td>Ed25519 keys, pinned on first connection; a change raises a warning</td></tr>
+<tr><th scope="row" class="word">Access</th><td>Temporary password / pairing / time-limited grants; unknown devices can only watch by default</td></tr>
+<tr><th scope="row" class="word">Video</th><td>H.264, AV1; BT.709 colour; on a LAN 15&nbsp;Mbit/s at 1080p, 27 at 2K, 60 at 4K</td></tr>
+<tr><th scope="row" class="word">Audio</th><td>Low-latency Opus (20&nbsp;ms frames)</td></tr>
+<tr><th scope="row" class="word">Releases</th><td>Open source (AGPL); cosign signatures; macOS builds signed, notarized and checked byte for byte</td></tr>
 </tbody>
 </table>
 </section>
 
 <section class="panel good" aria-labelledby="sum-h">
-<h2 id="sum-h"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>关键结论</h2>
+<h2 id="sum-h"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Key takeaways</h2>
 <ul class="checks">
-<li>汇合服务器只负责注册、在线、打洞协调（和可选中继），从不接触明文。</li>
-<li>打洞成功后数据在两台设备之间直接传输，端到端加密。</li>
-<li>不需要注册账号；也能完全不用服务器，按地址直连。</li>
-<li>一个程序：控制、被控、服务器、网页、AI 接口全包含，可自建。</li>
-<li>体验主要取决于 NAT 类型与网络质量；连不通 1.5&nbsp;秒内转中继，打通后再自动换回直连。</li>
+<li>The rendezvous server only handles registration, presence and punch coordination (and the optional relay); it never touches plaintext.</li>
+<li>Once punched, data flows directly between the two devices, end-to-end encrypted.</li>
+<li>No account needed, and you can skip the server entirely by connecting to an address.</li>
+<li>One program: controller, host, server, web console and AI interface, all self-hostable.</li>
+<li>The experience depends mostly on NAT type and network quality; if no direct path works, the relay takes over within 1.5&nbsp;s and hands the session back to a direct path once one opens.</li>
 </ul>
 </section>
 </div>
 
 <section class="hiw-more" aria-labelledby="feat-h">
-<h2 id="feat-h" class="vh">一条会话里的功能</h2>
+<h2 id="feat-h" class="vh">What runs in one session</h2>
 <ul class="feats">
-<li><svg class="ic" aria-hidden="true"><use href="#i-monitor"/></svg><b>远程桌面</b>2K / 4K · 低延迟</li>
-<li><svg class="ic" aria-hidden="true"><use href="#i-term"/></svg><b>终端</b>后台任务</li>
-<li><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg><b>文件</b>断点续传</li>
-<li><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg><b>剪贴板</b>双向同步</li>
-<li><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg><b>VPN / 组网</b>端口转发</li>
-<li><svg class="ic" aria-hidden="true"><use href="#i-help"/></svg><b>快速协助</b>免安装</li>
-<li><svg class="ic" aria-hidden="true"><use href="#i-bot"/></svg><b>AI（MCP）</b>智能体接口</li>
+<li><svg class="ic" aria-hidden="true"><use href="#i-monitor"/></svg><b>Remote desktop</b>2K / 4K · low latency</li>
+<li><svg class="ic" aria-hidden="true"><use href="#i-term"/></svg><b>Terminal</b>background jobs</li>
+<li><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg><b>Files</b>resumable</li>
+<li><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg><b>Clipboard</b>two-way sync</li>
+<li><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg><b>VPN / mesh</b>port forwarding</li>
+<li><svg class="ic" aria-hidden="true"><use href="#i-help"/></svg><b>Quick support</b>no install</li>
+<li><svg class="ic" aria-hidden="true"><use href="#i-bot"/></svg><b>AI (MCP)</b>agent interface</li>
 </ul>
 </section>
 
 <div class="actions">
-<a class="btn primary" href="/docs/how-it-works/">文档：工作原理详解</a>
-<a class="btn" href="/security/">安全模型</a>
-<a class="btn" href="/features/">功能与限制</a>
+<a class="btn primary" href="/docs/how-it-works/">Guide: how it works in detail</a>
+<a class="btn" href="/security/">Security model</a>
+<a class="btn" href="/features/">Features and limits</a>
 </div>
 </div>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>
