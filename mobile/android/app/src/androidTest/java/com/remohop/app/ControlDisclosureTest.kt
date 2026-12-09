@@ -107,9 +107,24 @@ class ControlDisclosureTest {
         }
     }
 
+    @Test fun agreeBeforeReadingToTheEndReadsOn() {
+        disclosure().use { s ->
+            var scrollable = false
+            s.onActivity { a -> scrollable = a.findViewById<androidx.core.widget.NestedScrollView>(R.id.ax_disclosure_scroll).canScrollVertically(1) }
+            if (!scrollable) return // the whole text fits this screen
+            s.onActivity { a -> a.findViewById<Button>(R.id.ax_disclosure_agree).performClick() }
+            Thread.sleep(800)
+            assertEquals(Lifecycle.State.RESUMED, s.state)
+            assertFalse(ControlConsent.agreed(ctx))
+        }
+    }
+
     @Test fun agreeRecordsTheAgreement() {
         disclosure().use { s ->
             val before = System.currentTimeMillis()
+            // Read to the end, then wait past the scroll guard (AgreeGuard).
+            s.onActivity { a -> a.findViewById<androidx.core.widget.NestedScrollView>(R.id.ax_disclosure_scroll).fullScroll(android.view.View.FOCUS_DOWN) }
+            Thread.sleep(1_000)
             s.onActivity { a -> a.findViewById<Button>(R.id.ax_disclosure_agree).performClick() }
             assertTrue(waitUntil(5_000) { s.state == Lifecycle.State.DESTROYED })
             assertTrue(ControlConsent.agreedAt(ctx) >= before)

@@ -100,6 +100,7 @@
     <string name="hm_ax_off_t">How to turn it off</string>
     <string name="hm_ax_off">In RemoHop: Settings → This device → Turn off and withdraw consent. Or in Android: Settings → Accessibility → RemoHop remote control. You can also take control away from a device, or disconnect it, at any time.</string>
     <string name="hm_ax_choice">Tap Agree to open Android\'s accessibility settings, where you switch on RemoHop remote control. Tap No thanks to leave it off: devices you allow can then still view this phone, but not control it.</string>
+    <string name="hm_ax_read_on">Read on</string>
     <string name="hm_ax_agree">Agree</string>
     <string name="hm_ax_not_now">No thanks</string>
     <!-- The This device page's card, and the row on the main Settings page. -->

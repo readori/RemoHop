@@ -163,4 +163,19 @@ class ControlConsentTest {
         val need = c.substringAfter("private fun need(): ControlService {").substringBefore("\n    }")
         assertTrue(need, need.contains("ControlPolicy.mayAct(ControlConsent.agreedAt(context))"))
     }
+
+    // Agree counts only as a deliberate tap on the read disclosure: a swipe
+    // through the text once recorded agreement without a tap.
+    @Test fun agreeIsADeliberateTapOnTheReadDisclosure() {
+        val slop = 16
+        val lp = 400L
+        fun v(read: Boolean, since: Long, moved: Float, press: Long) = AgreeGuard.verdict(read, since, moved, slop, press, lp)
+        assertEquals(AgreeGuard.Verdict.AGREE, v(true, 2_000, 3f, 90))
+        assertEquals(AgreeGuard.Verdict.AGREE, v(true, Long.MAX_VALUE, 0f, 0)) // fits without scrolling; a click with no touch (accessibility)
+        assertEquals(AgreeGuard.Verdict.READ_ON, v(false, Long.MAX_VALUE, 0f, 80))
+        assertEquals(AgreeGuard.Verdict.IGNORE, v(true, 2_000, 40f, 90)) // a swipe that ended on the button
+        assertEquals(AgreeGuard.Verdict.IGNORE, v(true, 100, 0f, 90)) // the tail of a scroll
+        assertEquals(AgreeGuard.Verdict.IGNORE, v(true, 2_000, 0f, 600)) // held
+        assertEquals(AgreeGuard.Verdict.IGNORE, v(false, 100, 0f, 80)) // still scrolling: neither agree nor jump
+    }
 }

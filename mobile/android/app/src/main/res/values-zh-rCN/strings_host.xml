@@ -90,6 +90,7 @@
     <string name="hm_ax_off_t">如何关闭</string>
     <string name="hm_ax_off">在 RemoHop 中：设置 → 本机 → 关闭并撤回同意。或在 Android 中：设置 → 无障碍 → RemoHop 远程控制。你也可以随时收回某台设备的控制权，或断开它。</string>
     <string name="hm_ax_choice">点“同意”会打开 Android 的无障碍设置，你在那里开启“RemoHop 远程控制”。点“不同意”则保持关闭：你允许的设备仍可以查看这台手机，但不能控制。</string>
+    <string name="hm_ax_read_on">继续阅读</string>
     <string name="hm_ax_agree">同意</string>
     <string name="hm_ax_not_now">不同意</string>
     <!-- The This device card and the main Settings row. -->
