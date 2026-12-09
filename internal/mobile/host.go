@@ -1093,6 +1093,34 @@ func (r *hostState) allowed(now time.Time, connected map[string]bool) []hostAllo
 	return out
 }
 
+// noteReadmit is setReadmit that can be taken back: undo puts back what
+// identity had before (nothing, or its earlier readmission), unless
+// something changed it since.
+func (r *hostState) noteReadmit(identity, label string, control bool) (undo func()) {
+	if identity == "" {
+		return func() {}
+	}
+	r.mu.Lock()
+	prev, had := r.readmit[identity]
+	r.mu.Unlock()
+	r.setReadmit(identity, label, control)
+	r.mu.Lock()
+	set := r.readmit[identity]
+	r.mu.Unlock()
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if cur, ok := r.readmit[identity]; !ok || cur != set {
+			return
+		}
+		if had {
+			r.readmit[identity] = prev
+		} else {
+			delete(r.readmit, identity)
+		}
+	}
+}
+
 func (r *hostState) forget(identity string) {
 	r.mu.Lock()
 	delete(r.readmit, identity)
@@ -1447,16 +1475,24 @@ func DecideHostRequest(n int, allow, control bool) error {
 	if p == nil {
 		return errors.New("that request is no longer waiting")
 	}
+	// The device may come back without asking from the moment the answer
+	// lets it in: it is noted first, so that a connection that drops at
+	// once (before the answer returns) is not asked about again. Undone if
+	// the answer does not go through.
+	undo := func() {}
 	if len(p.Access) > 0 || p.Action != "" {
+		if allow && slices.Contains(p.Access, perm.Input) && controlOffered() {
+			undo = run.noteReadmit(p.Identity, approvalLabel(p), true)
+		}
 		err = run.h.Decide(n, allow)
-		if err == nil && allow && slices.Contains(p.Access, perm.Input) && controlOffered() {
-			run.setReadmit(p.Identity, approvalLabel(p), true)
-		}
 	} else {
-		err = run.h.DecideWith(n, allow, hostFeatures(control && controlOffered()))
-		if err == nil && allow {
-			run.setReadmit(p.Identity, approvalLabel(p), control && controlOffered())
+		if allow {
+			undo = run.noteReadmit(p.Identity, approvalLabel(p), control && controlOffered())
 		}
+		err = run.h.DecideWith(n, allow, hostFeatures(control && controlOffered()))
+	}
+	if err != nil {
+		undo()
 	}
 	quietLogger().Info("host request answered", "n", n, "allow", allow, "control", control)
 	run.poke()
