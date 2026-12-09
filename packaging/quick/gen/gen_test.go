@@ -166,13 +166,16 @@ func TestBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"<string>1.2.3</string>", "<key>LSUIElement</key>\n\t<true/>", "com.remohop.quick", "<key>CFBundleExecutable</key>\n\t<string>RemoHop</string>",
-		"<key>CFBundleIconFile</key>\n\t<string>RemoHop</string>"} {
+		"<key>CFBundleIconFile</key>\n\t<string>RemoHop</string>", "<key>NSMicrophoneUsageDescription</key>\n\t<string>RemoHop uses"} {
 		if !strings.Contains(string(plist), want) {
 			t.Errorf("Info.plist lacks %q", want)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(app, "Contents", "Resources", "RemoHop.icns")); err != nil {
 		t.Error(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(app, "Contents", "Resources", "zh_CN.lproj", "InfoPlist.strings")); err != nil || !strings.HasPrefix(string(b), `"NSMicrophoneUsageDescription" = "`) || !strings.HasSuffix(string(b), "\";\n") {
+		t.Errorf("zh_CN InfoPlist.strings: %q, %v", b, err)
 	}
 	st, err := os.Stat(filepath.Join(app, "Contents", "MacOS", "RemoHop"))
 	// Windows has no execute bits; the bundle's mode matters where it is unpacked (macOS).

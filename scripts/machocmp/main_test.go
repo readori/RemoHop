@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"debug/macho"
 	"encoding/binary"
+	"encoding/hex"
+	"os"
 	"strings"
 	"testing"
 )
@@ -37,6 +39,8 @@ type signOpts struct {
 	ident        string
 	flags        uint32
 	entitlements bool
+	ents         [][]byte // real entitlement blobs, hashed into their slots
+	badEntHash   bool
 	trailer      []byte
 	corruptHash  bool
 }
@@ -73,9 +77,12 @@ func sign(ref []byte, o signOpts) []byte {
 	be.PutUint32(cd[48:], uint32(teamOff))
 	copy(cd[identOff:], ident)
 	copy(cd[teamOff:], team)
-	nblobs, entLen := 1, 0
+	nblobs, entLen := 1+len(o.ents), 0
 	if o.entitlements {
 		nblobs, entLen = 2, 16
+	}
+	for _, e := range o.ents {
+		entLen += len(e)
 	}
 	sigLen := 12 + 8*nblobs + len(cd) + entLen + len(o.trailer)
 	le.PutUint32(b[off+8:], uint32(codeEnd))
@@ -86,6 +93,14 @@ func sign(ref []byte, o signOpts) []byte {
 	le.PutUint64(b[32+72+48:], ls)
 	if o.entitlements {
 		cd[hashOff-5*32] = 1
+	}
+	for _, e := range o.ents {
+		slot := entSlot(e)
+		s := sha256.Sum256(e)
+		copy(cd[hashOff-slot*32:], s[:])
+		if o.badEntHash {
+			cd[hashOff-slot*32] ^= 1
+		}
 	}
 	for i := 0; i < n; i++ {
 		s := sha256.Sum256(b[i*page : min((i+1)*page, codeEnd)])
@@ -100,6 +115,9 @@ func sign(ref []byte, o signOpts) []byte {
 		be.PutUint32(ent[0:], 0xfade7171)
 		be.PutUint32(ent[4:], 16)
 		blobs = append(blobs, [2]any{uint32(csSlotEntitlements), ent})
+	}
+	for _, e := range o.ents {
+		blobs = append(blobs, [2]any{uint32(entSlot(e)), e})
 	}
 	sb := make([]byte, 12+8*len(blobs))
 	be.PutUint32(sb[0:], csMagicEmbeddedSignature)
@@ -202,5 +220,108 @@ func TestSlicesUniversal(t *testing.T) {
 	s, err := slices(fat)
 	if err != nil || len(s) != 2 || !bytes.Equal(s[archKey(uint32(macho.CpuAmd64), 0)], x) {
 		t.Fatalf("slices: %v %v", err, keys(s))
+	}
+}
+
+func entSlot(blob []byte) int {
+	if binary.BigEndian.Uint32(blob) == csMagicDEREntitlements {
+		return csSlotDEREntitlements
+	}
+	return csSlotEntitlements
+}
+
+// What codesign (macOS 27.2) wrote for packaging/quick/RemoHop.entitlements:
+// the XML blob holds the file as it is, the DER blob its DER form.
+func realEntitlements(t *testing.T) (xmlBlob, derBlob []byte) {
+	t.Helper()
+	plist, err := os.ReadFile("../../packaging/quick/RemoHop.entitlements")
+	if err != nil {
+		t.Fatal(err)
+	}
+	xmlBlob = binary.BigEndian.AppendUint32(nil, csMagicEntitlements)
+	xmlBlob = binary.BigEndian.AppendUint32(xmlBlob, uint32(8+len(plist)))
+	xmlBlob = append(xmlBlob, plist...)
+	derBlob, err = hex.DecodeString("fade71720000003b7031020101b02c302a0c25636f6d2e6170706c652e73656375726974792e6465766963652e617564696f2d696e7075740101ff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return xmlBlob, derBlob
+}
+
+func TestEntitlements(t *testing.T) {
+	code := bytes.Repeat([]byte("remohop app "), 900)
+	ref := unsigned(code)
+	ents, err := readEntitlements("../../packaging/quick/RemoHop.entitlements")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := entList(ents); got != "[com.apple.security.device.audio-input]" {
+		t.Fatalf("RemoHop.entitlements: %s", got)
+	}
+	xmlBlob, derBlob := realEntitlements(t)
+	base := signOpts{team: "ABCDE12345", ident: "com.remohop.quick", flags: csRuntime}
+	with := func(o signOpts, e ...[]byte) signOpts { o.ents = e; return o }
+	w := want{team: "ABCDE12345", ident: "com.remohop.quick", runtime: true, ents: ents}
+	none := w
+	none.ents = nil
+
+	if err := compareSlice(sign(ref, with(base, xmlBlob, derBlob)), ref, w); err != nil {
+		t.Fatalf("the app signed with its entitlements is refused: %v", err)
+	}
+	if err := compareSlice(sign(ref, with(base, xmlBlob)), ref, w); err != nil {
+		t.Errorf("the XML form alone is refused: %v", err)
+	}
+	more := []byte(strings.Replace(string(xmlBlob[8:]), "<true/>", "<true/>\n\t<key>com.apple.security.cs.disable-library-validation</key>\n\t<true/>", 1))
+	moreBlob := append(binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(nil, csMagicEntitlements), uint32(8+len(more))), more...)
+	falseVal := []byte(strings.Replace(string(xmlBlob[8:]), "<true/>", "<false/>", 1))
+	falseBlob := append(binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(nil, csMagicEntitlements), uint32(8+len(falseVal))), falseVal...)
+	otherDER := bytes.Clone(derBlob)
+	otherDER[len(otherDER)-4] = 'X' // another key
+	cases := map[string]struct {
+		o   signOpts
+		w   want
+		err string
+	}{
+		"none wanted":     {with(base, xmlBlob, derBlob), none, "signed without any"},
+		"none given":      {base, w, "carries no entitlements"},
+		"DER alone":       {with(base, derBlob), w, "carries no entitlements"},
+		"one more":        {with(base, moreBlob, derBlob), w, "disable-library-validation"},
+		"false value":     {with(base, falseBlob), w, "only keys that are true"},
+		"other DER":       {with(base, xmlBlob, otherDER), w, "entitlements are"},
+		"hash mismatch":   {func() signOpts { o := with(base, xmlBlob, derBlob); o.badEntHash = true; return o }(), w, "do not match their hash"},
+		"two of one kind": {with(base, xmlBlob, xmlBlob), w, "two entitlement blobs"},
+		"bogus test blob": {signOpts{team: base.team, ident: base.ident, flags: csRuntime, entitlements: true}, w, "entitlements"},
+	}
+	for name, c := range cases {
+		err := compareSlice(sign(ref, c.o), ref, c.w)
+		if err == nil || !strings.Contains(err.Error(), c.err) {
+			t.Errorf("%s: got %v, want an error containing %q", name, err, c.err)
+		}
+	}
+}
+
+func TestParseEntitlements(t *testing.T) {
+	for _, bad := range []string{
+		`<plist><dict><key>a</key></dict></plist>`,
+		`<plist><dict><true/></dict></plist>`,
+		`<plist><dict><key>a</key><string>x</string></dict></plist>`,
+		`<plist><dict><key>a</key><true/><key>a</key><true/></dict></plist>`,
+		`<plist><array/></plist>`,
+		`<plist><dict>text</dict></plist>`,
+		`<plist><dict><key>a</key><true/></dict>`,
+	} {
+		if m, err := parsePlistEntitlements([]byte(bad)); err == nil {
+			t.Errorf("%s: accepted as %v", bad, m)
+		}
+	}
+	for _, bad := range []string{"", "70", "7003020101", "7005020102b000", "7007020101b0023000", "700c020101b00730050c01610100"} {
+		b, _ := hex.DecodeString(bad)
+		if m, err := parseDEREntitlements(b); err == nil {
+			t.Errorf("DER %s: accepted as %v", bad, m)
+		}
+	}
+	b, _ := hex.DecodeString("7005020101b000")
+	if m, err := parseDEREntitlements(b); err != nil || len(m) != 0 {
+		t.Errorf("empty DER dictionary: %v %v", m, err)
 	}
 }

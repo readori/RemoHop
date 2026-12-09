@@ -96,6 +96,22 @@ origin only and delegates it to the frame (`allow="... microphone"`).
 The phone apps do not offer Talk: their web views do not give the page the
 microphone.
 
+In the desktop app on macOS (RemoHop.app), WKWebView asks its UI delegate
+(`webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:`,
+macOS 12 and later). The app grants the microphone alone, never the camera,
+and only when both the window's page and the frame asking are the app's own
+loopback HTTP pages; anything else is denied. It also denies when the running
+bundle's `Info.plist` has no `NSMicrophoneUsageDescription` (the `remohop`
+command run outside the bundle), because macOS ends a process that opens the
+microphone without one. The bundle declares it, in English and in Chinese
+(`zh_CN.lproj/InfoPlist.strings`), and is signed with the hardened runtime
+and the one entitlement `com.apple.security.device.audio-input`
+(`packaging/quick/RemoHop.entitlements`), without which the hardened runtime
+gives no microphone at all. macOS asks the user once, the first time Talk
+starts. The release check (`scripts/machocmp -entitlements`) requires exactly
+that entitlement, in its XML and DER forms and covered by the code
+directory, on both app bundles, and none on the `remohop` binary.
+
 ## Latency and memory
 
 Both ends bound what they hold. The page sends a packet only while the
@@ -113,12 +129,12 @@ packet was sent.
   unattended access in session 0, which has no user's audio device) or a
   real Mac (audiotoolbox); both are cross-compiled and their portable parts
   unit-tested on Linux.
-- The desktop app's web engines: WebView2 asks for the microphone as Edge
-  does; WebKitGTK (Linux) and WKWebView (macOS) are not set up to grant it,
-  and the macOS app has no microphone usage description (asking without
-  one can get the app stopped). So the page offers Talk in the desktop app
-  only on Windows: embedded (`embed=1`) with a user agent that is not
-  Windows, the button stays hidden.
+- The desktop app on Linux: WebKitGTK is not set up to grant the
+  microphone, so embedded (`embed=1`) with a user agent that is neither
+  Windows nor macOS, the button stays hidden. WebView2 asks as Edge does.
+- The macOS app needs a WKWebView with an Opus `AudioEncoder` (WebCodecs
+  audio); where the system's WebKit has none, the page says so. Not yet
+  tried on a real Mac.
 - The host plays on its clock, the page records on its own: over a long
   talk the two drift apart by a fraction of a percent, which the 200 ms lead
   absorbs by dropping a packet now and then.
