@@ -29,13 +29,24 @@ RemoHop 是一个点对点远程控制工具。一个静态链接的 Go 程序 `
 
 ## 与同类产品对比
 
-RemoHop 与 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面的区别，于 2026 年 12 月对照各厂商的公开页面核对。完整对比（含资料来源，以及 RemoHop 还不如别人的地方）见 [remohop.com/compare](https://remohop.com/compare/)。
+RemoHop 与远程桌面类工具（TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面）和组网、穿透类工具（Tailscale、ZeroTier、NetBird、frp、ngrok）的区别，于 2026 年 12 月对照各厂商的公开页面核对。完整对比（还包括 Parsec、Splashtop、RealVNC Connect、MeshCentral 和 Windows 远程桌面，含资料来源，以及 RemoHop 还不如别人的地方）见 [remohop.com/compare](https://remohop.com/compare/)。
 
 | | RemoHop | TeamViewer | AnyDesk | RustDesk | Chrome 远程桌面 |
 |---|---|---|---|---|---|
 | 源代码 | 开源（AGPL-3.0，或商业许可证） | 闭源 | 闭源 | 开源（AGPL-3.0） | 闭源 |
 | 工作中能否免费使用 | 能，任何用途都免费，也不检查 | 不能：免费版只限私人用途 | 不能：免费版只限个人用途 | 能，开源版 | 能 |
 | 能否自建服务器 | 能，免费：就是同一个程序（`remohop signal`） | 使用厂商的云 | On-Premises 版，需要 Ultimate 许可证 | 能，免费；Pro 服务器收费 | 使用 Google 的基础设施 |
+
+组网工具负责把机器连通，然后再在上面跑 SSH、RDP 或 VNC。RemoHop 自己建立连接（打洞，最后才用中继），并在上面直接承载远程桌面、命令行、文件和端口转发：
+
+| | RemoHop | Tailscale | ZeroTier | NetBird | frp | ngrok |
+|---|---|---|---|---|---|---|
+| 是什么 | 远程控制，附带转发、VPN 和组网 | 组网 VPN（WireGuard） | 虚拟局域网 | 组网 VPN（WireGuard） | 反向代理 | 托管的公网隧道 |
+| 源代码 | 开源（AGPL-3.0） | 客户端开源（BSD-3-Clause），协调服务器闭源 | 核心开源（MPL-2.0），网络控制器源码可见、商业许可 | 开源（BSD-3-Clause，服务器部分 AGPL-3.0） | 开源（Apache-2.0） | 闭源 |
+| 自建服务器 | 可以，免费 | Headscale，独立的开源项目 | 控制器使用源码可见的商业许可 | 可以，免费的社区版 | 可以，而且必须有（frps） | 托管服务 |
+| 工作用途免费 | 是 | 否：免费的 Personal 计划限非商业用途 | 有带限制的免费计划 | 自建时是 | 是 | 有带限制的免费计划 |
+
+Tailscale 是更完整的组网产品（单点登录、共享、管理控制台、Funnel）；RemoHop 可以和它一起用，把 tailnet 地址当作又一条路径。见[组网与 Tailscale](docs/zh/mesh-and-tailscale.md)。
 
 RemoHop 的不同之处：
 
@@ -44,7 +55,7 @@ RemoHop 的不同之处：
 - **直连，端到端加密**：QUIC 加 TLS 1.3 和 CPace，能直连就直接在两台机器之间走；只有需要且被允许时才走中继。
 - **一个程序，可以写进脚本**：客户端、被控端和服务器都是同一个 `remohop` 程序，每个功能都是一条命令。
 
-还不如别人的地方：项目还年轻，还没有经过独立的安全审计；Windows 程序还没有代码签名。
+还不如别人的地方：项目还年轻，还没有经过独立的安全审计；Windows 程序还没有代码签名；作为组网工具，`remohop net` 比 Tailscale 小得多。
 
 ## 平台与状态
 

@@ -195,10 +195,10 @@ PAGES = {
         f"RemoHop pricing: the open-source edition is free for any use; the team edition is free for up to {PRICES['free_users']} users, then ${PRICES['user_month']} per user per month billed yearly, self-hosted with an offline license file; more than {PRICES['enterprise_users']} users, contact us.",
     ),
     "compare": (
-        "RemoHop 与 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面对比",
-        "RemoHop 和 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面有什么不同：开源与否、工作中能否免费使用、能否自建服务器，AI 代理访问、命令行和端到端加密直连，以及 RemoHop 还不如别人的地方。",
-        "RemoHop vs TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop",
-        "How RemoHop differs from TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop: source code, free use at work, running your own server, AI agent access, the command line and direct end-to-end encryption, and where RemoHop is still behind.",
+        "RemoHop 与 TeamViewer、AnyDesk、RustDesk、Tailscale 等对比",
+        "RemoHop 和 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面，以及 Tailscale、ZeroTier、NetBird、frp、ngrok、Parsec 等有什么不同：开源与否、工作中能否免费使用、能否自建服务器，打洞直连、AI 代理访问和命令行，以及 RemoHop 还不如别人的地方。",
+        "RemoHop vs TeamViewer, AnyDesk, RustDesk, Tailscale and others",
+        "How RemoHop differs from TeamViewer, AnyDesk, RustDesk, Chrome Remote Desktop, Tailscale, ZeroTier, NetBird, frp, ngrok, Parsec and others: source code, free use at work, running your own server, NAT hole punching, AI agent access and the command line, and where RemoHop is still behind.",
     ),
     "support": (
         "支持与联系",
@@ -996,6 +996,7 @@ def llms_txt():
         "- Open source under AGPL-3.0 (a commercial license is also available); free for any use, commercial use included. No account needed.",
         "- AI agents: built-in MCP server (29 tools) and Agent Skills; hosts enforce grants that limit commands, folders and time and can require approval and recording.",
         "- Beyond remote desktop: shells and background jobs, files (copy, sync, mount), TCP/UDP port forwarding, VPN, a mesh network, serial and USB, clipboard, remote printing.",
+        "- Compared with network tools such as Tailscale, ZeroTier or frp: RemoHop makes the connection itself (NAT hole punching) and carries the remote desktop, shell, files and forwards, so remote access needs no separate VPN; its mesh network is much smaller than Tailscale's and works alongside a tailnet.",
         f"- RemoHop Teams: self-hosted team edition, free up to {PRICES['free_users']} users, then ${PRICES['user_month']} per user per month.",
         f"- Latest desktop release: {LATEST_RELEASE}.",
         "",

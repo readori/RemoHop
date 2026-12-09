@@ -1,6 +1,6 @@
-<h1>RemoHop compared with TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop</h1>
+<h1>RemoHop compared with TeamViewer, AnyDesk, RustDesk, Tailscale and other remote access tools</h1>
 
-<p class="lead">RemoHop is an open-source, peer-to-peer remote control tool. One program, <code>remohop</code>, is the remote desktop, the command line, the host, the rendezvous server and an MCP server for AI agents. This page sets out where it differs from the tools people usually compare it with, and where those tools are still ahead.</p>
+<p class="lead">RemoHop is an open-source, peer-to-peer remote control tool. One program, <code>remohop</code>, is the remote desktop, the command line, the host, the rendezvous server and an MCP server for AI agents. This page sets out where it differs from the tools people usually compare it with (remote desktop tools such as TeamViewer, AnyDesk and RustDesk, and network tools such as Tailscale, ZeroTier and frp), and where those tools are still ahead.</p>
 
 <p>Checked in December 2026 against each vendor's own public pages (linked under <a href="#sources">Sources</a>). Plans and prices change; check them before you decide.</p>
 
@@ -38,12 +38,48 @@
 <h2 id="chrome-remote-desktop">RemoHop vs Chrome Remote Desktop</h2>
 <p>Chrome Remote Desktop is free and quick to start if you already use Chrome, but it is tied to a Google account and runs through Google's infrastructure, with no server of your own. RemoHop needs no account, can run entirely on your own server or with none on a local network, and adds the command line, files, forwarding and AI agent access.</p>
 
+<h2 id="network">Network tools: Tailscale, ZeroTier, NetBird, frp and ngrok</h2>
+<p>These tools connect machines; you then run SSH, RDP or VNC over the connection. RemoHop is a remote control tool that makes the connection itself (hole punching, port mapping, a relay as a last resort) and carries the desktop, shell, files and forwards over it. It also has a small mesh network of your own devices, <code>remohop net</code>.</p>
+<div class="table-wrap compare vs" tabindex="0" role="region" aria-labelledby="network">
+<table>
+<thead><tr><th scope="col"><span class="vh">Question</span></th><th scope="col">RemoHop</th><th scope="col">Tailscale</th><th scope="col">ZeroTier</th><th scope="col">NetBird</th><th scope="col">frp</th><th scope="col">ngrok</th></tr></thead>
+<tbody>
+<tr><th scope="row">What it is</th><td>Remote control, with forwarding, a VPN and a mesh network</td><td>Mesh VPN (WireGuard)</td><td>Virtual network</td><td>Mesh VPN (WireGuard)</td><td>Reverse proxy</td><td>Hosted tunnels to the internet</td></tr>
+<tr><th scope="row">Source code</th><td>Open (AGPL-3.0)</td><td>Client open (BSD-3-Clause); coordination server closed</td><td>Core open (MPL-2.0); network controller source-available</td><td>Open (BSD-3-Clause; servers AGPL-3.0)</td><td>Open (Apache-2.0)</td><td>Closed</td></tr>
+<tr><th scope="row">Your own server</th><td>Yes, free (<code>remohop signal</code>)</td><td>Headscale, a separate open-source project</td><td>Controller under a commercial source-available license</td><td>Yes, the free Community Edition</td><td>Yes, required (frps)</td><td>Hosted service</td></tr>
+<tr><th scope="row">Free for work use</th><td>Yes</td><td>No: the free Personal plan is for non-commercial use</td><td>A free plan with limits; see its terms</td><td>Yes, self-hosted</td><td>Yes</td><td>A free plan with limits</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>Tailscale</strong> is the more complete mesh network: single sign-on, sharing with other people, an admin console, access rules and public sharing (Funnel), none of which <code>remohop net</code> has. The two work together: when both machines are on the same tailnet, RemoHop uses the tailnet address as one more path, and the session over it is still RemoHop's own, end-to-end encrypted. See <a href="{{L:docs/mesh-and-tailscale}}">Mesh network and Tailscale</a>.</li>
+<li><strong>ZeroTier and NetBird</strong> build a virtual network like Tailscale's; NetBird's servers can be self-hosted for free. RemoHop's difference is the same: it is a remote control tool first, with remote desktop, shells, files and AI agent access, and needs no separate VPN for them.</li>
+<li><strong>frp</strong> exposes a service behind NAT through your own public server, and can try a direct (hole-punched) path. RemoHop's <code>remohop ID forward</code> forwards TCP and UDP ports, and reverse ports, between your machines over an end-to-end encrypted session, direct when it can be, with no server of yours in the data path.</li>
+<li><strong>ngrok</strong> puts a local service on a public internet address. RemoHop does not: its forwards are private between your own machines.</li>
+</ul>
+
+<h2 id="others">Other remote desktop tools</h2>
+<div class="table-wrap compare vs" tabindex="0" role="region" aria-labelledby="others">
+<table>
+<thead><tr><th scope="col"><span class="vh">Tool</span></th><th scope="col">Source code</th><th scope="col">Free for work use</th><th scope="col">Notes</th></tr></thead>
+<tbody>
+<tr><th scope="row">Parsec</th><td>Closed</td><td>No: the free plan is for personal, non-commercial use</td><td>Low-latency streaming for games and creative work; work use needs Teams or Enterprise</td></tr>
+<tr><th scope="row">Splashtop</th><td>Closed</td><td>No: the free Personal plan is for home use on the local network</td><td>Subscription plans for remote access and support</td></tr>
+<tr><th scope="row">RealVNC Connect</th><td>Closed</td><td>No: the free Lite plan is for non-commercial use</td><td>Yearly subscriptions</td></tr>
+<tr><th scope="row">MeshCentral</th><td>Open (Apache-2.0)</td><td>Yes</td><td>A self-hosted web site for managing many computers</td></tr>
+<tr><th scope="row">Windows Remote Desktop (RDP)</th><td>Closed, part of Windows</td><td>Comes with Windows Pro and Enterprise; Windows Home cannot be a host</td><td>Needs a network path to the host (a VPN or an open port); no hole punching</td></tr>
+</tbody>
+</table>
+</div>
+<p>Next to these, RemoHop is open source and free at work, runs on Linux, macOS and Windows hosts (and Android phones), makes its own direct connection through NAT, and adds the command line, files, forwarding and AI agent access. MeshCentral is the closest in spirit: open source and self-hosted, centred on a web site that manages a fleet; RemoHop centres on one program and direct sessions.</p>
+
 <h2 id="limits">Where RemoHop is behind</h2>
 <ul>
 <li>It is a young project, and it has not had an independent security audit yet. See the <a href="{{L:security}}">security model</a>.</li>
 <li>The Windows binaries are not code-signed yet.</li>
 <li>Linux is the reference platform. The main macOS and Windows features are tested end to end on hosted CI runners, not yet by people on physical desktops. See <a href="{{L:docs/platforms}}">Platform support and limitations</a>.</li>
 <li>The Android app is not on Google Play yet; the iOS app is on the App Store.</li>
+<li>As a network, <code>remohop net</code> is small next to Tailscale: no single sign-on, no sharing with other people, no admin console; only Linux devices can be exit nodes or subnet routers.</li>
 </ul>
 
 <h2 id="faq">Questions</h2>
@@ -68,6 +104,14 @@
 <summary>Does RemoHop need an account?</summary>
 <p>No. You connect with a host's ID and password, or with keys. Accounts are optional, only group your own devices, and grant no access.</p>
 </details>
+<details>
+<summary>Is RemoHop an alternative to Tailscale?</summary>
+<p>Partly. RemoHop is a remote control tool: it connects two machines directly through NAT and carries the remote desktop, shells, files and port forwards itself, so for remote access you need no VPN. Its own mesh network (<code>remohop net</code>) is much smaller than Tailscale. The two also work together: RemoHop uses a tailnet as one more path.</p>
+</details>
+<details>
+<summary>Can RemoHop replace frp or ngrok?</summary>
+<p>For reaching a service on your own machines, yes: <code>remohop ID forward</code> forwards TCP and UDP ports, and reverse ports, over a direct, end-to-end encrypted session. For putting a service on a public internet address, no: RemoHop does not publish services to the internet.</p>
+</details>
 </div>
 
 <h2 id="sources">Sources</h2>
@@ -76,4 +120,9 @@
 <li>AnyDesk: <a href="https://anydesk.com/en/professional-use">Free for personal use</a>, <a href="https://support.anydesk.com/docs/on-premises">AnyDesk On-Premises</a></li>
 <li>RustDesk: <a href="https://github.com/rustdesk/rustdesk">Source code</a>, <a href="https://rustdesk.com/pricing">Pricing</a></li>
 <li>Chrome Remote Desktop: <a href="https://support.google.com/chromebook/answer/1649523">Access another computer with Chrome Remote Desktop</a></li>
+<li>Tailscale: <a href="https://tailscale.com/kb/1154/free-plans">Free plans and discounts</a>, <a href="https://github.com/tailscale/tailscale">Source code</a>; Headscale: <a href="https://github.com/juanfont/headscale">Source code</a></li>
+<li>ZeroTier: <a href="https://docs.zerotier.com/changelog/2025/08/21/zt1-v1.16.0">ZeroTier One 1.16.0 (controller license)</a>, <a href="https://www.zerotier.com/pricing">Pricing</a></li>
+<li>NetBird: <a href="https://github.com/netbirdio/netbird">Source code and licenses</a>, <a href="https://docs.netbird.io/selfhosted/enterprise">Self-hosted editions</a></li>
+<li>frp: <a href="https://github.com/fatedier/frp">Source code</a>; ngrok: <a href="https://ngrok.com/docs/pricing-limits/free-plan-limits">Free plan limits</a></li>
+<li>Parsec: <a href="https://parsec.app/pricing">Plans and pricing</a>; Splashtop: <a href="https://www.splashtop.com/products/personal">Splashtop Personal</a>; RealVNC: <a href="https://www.realvnc.com/en/connect/plan/lite/">Lite plan</a>; MeshCentral: <a href="https://github.com/Ylianst/MeshCentral">Source code</a></li>
 </ul>

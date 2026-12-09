@@ -29,13 +29,24 @@ Security: QUIC with TLS 1.3 inside, a password-authenticated key exchange (CPace
 
 ## How RemoHop compares
 
-How RemoHop differs from TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop, checked in December 2026 against each vendor's public pages. The full comparison, with sources and the places where RemoHop is still behind, is at [remohop.com/en/compare](https://remohop.com/en/compare/).
+How RemoHop differs from remote desktop tools (TeamViewer, AnyDesk, RustDesk, Chrome Remote Desktop) and from network tools (Tailscale, ZeroTier, NetBird, frp, ngrok), checked in December 2026 against each vendor's public pages. The full comparison, which also covers Parsec, Splashtop, RealVNC Connect, MeshCentral and Windows Remote Desktop, with sources and the places where RemoHop is still behind, is at [remohop.com/en/compare](https://remohop.com/en/compare/).
 
 | | RemoHop | TeamViewer | AnyDesk | RustDesk | Chrome Remote Desktop |
 |---|---|---|---|---|---|
 | Source code | Open (AGPL-3.0, or a commercial license) | Closed | Closed | Open (AGPL-3.0) | Closed |
 | Free for work use | Yes, any use, never checked | No: free for private use only | No: free for personal use only | Yes, the open-source edition | Yes |
 | Run your own server | Yes, free: the same program (`remohop signal`) | The vendor's cloud | On-Premises, with the Ultimate license | Yes, free; the Pro server is paid | Google's infrastructure |
+
+Network tools connect machines, and you then run SSH, RDP or VNC over them. RemoHop makes the connection itself (hole punching, a relay only as a last resort) and carries the desktop, shell, files and forwards over it:
+
+| | RemoHop | Tailscale | ZeroTier | NetBird | frp | ngrok |
+|---|---|---|---|---|---|---|
+| What it is | Remote control, with forwarding, a VPN and a mesh network | Mesh VPN (WireGuard) | Virtual network | Mesh VPN (WireGuard) | Reverse proxy | Hosted tunnels to the internet |
+| Source code | Open (AGPL-3.0) | Client open (BSD-3-Clause); coordination server closed | Core open (MPL-2.0); network controller source-available | Open (BSD-3-Clause; servers AGPL-3.0) | Open (Apache-2.0) | Closed |
+| Your own server | Yes, free | Headscale, a separate open-source project | Controller under a commercial source-available license | Yes, the free Community Edition | Yes, required (frps) | Hosted service |
+| Free for work use | Yes | No: the free Personal plan is non-commercial | A free plan with limits | Yes, self-hosted | Yes | A free plan with limits |
+
+Tailscale is the more complete mesh network (single sign-on, sharing, an admin console, Funnel); RemoHop works alongside it and uses a tailnet address as one more path. See [Mesh network and Tailscale](docs/en/mesh-and-tailscale.md).
 
 What RemoHop does differently:
 
@@ -44,7 +55,7 @@ What RemoHop does differently:
 - **Direct and end-to-end encrypted**: QUIC with TLS 1.3 and CPace, straight between the two machines when possible; a relay only when needed and allowed.
 - **One program, scriptable**: the client, the host and the server are the same `remohop` binary, and every feature is a command.
 
-Where it is behind: it is a young project without an independent security audit yet, and the Windows binaries are not code-signed yet.
+Where it is behind: it is a young project without an independent security audit yet, the Windows binaries are not code-signed yet, and as a network `remohop net` is small next to Tailscale.
 
 ## Platforms and status
 

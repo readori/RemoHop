@@ -9,6 +9,7 @@ Key facts:
 - Open source under AGPL-3.0 (a commercial license is also available); free for any use, commercial use included. No account needed.
 - AI agents: built-in MCP server (29 tools) and Agent Skills; hosts enforce grants that limit commands, folders and time and can require approval and recording.
 - Beyond remote desktop: shells and background jobs, files (copy, sync, mount), TCP/UDP port forwarding, VPN, a mesh network, serial and USB, clipboard, remote printing.
+- Compared with network tools such as Tailscale, ZeroTier or frp: RemoHop makes the connection itself (NAT hole punching) and carries the remote desktop, shell, files and forwards, so remote access needs no separate VPN; its mesh network is much smaller than Tailscale's and works alongside a tailnet.
 - RemoHop Teams: self-hosted team edition, free up to 5 users, then $3 per user per month.
 - Latest desktop release: v1.0.14.
 
@@ -27,7 +28,7 @@ Key facts:
 - [Licensing: AGPL-3.0 and commercial](https://remohop.com/en/licensing/): RemoHop is dual-licensed: everyone may use it under the GNU AGPL-3.0, and a commercial license is available from the RemoHop project where the AGPL does not fit.
 - [RemoHop Teams: policies, approvals and audit for a team](https://remohop.com/en/teams/): RemoHop Teams is the self-hosted commercial edition: people and devices in groups, policies that become grants on each host, OIDC or SAML sign-in, SCIM provisioning, admin approvals, central audit and recordings, and a membership log signed by admin keys that the team server cannot forge.
 - [Pricing](https://remohop.com/en/pricing/): RemoHop pricing: the open-source edition is free for any use; the team edition is free for up to 5 users, then $3 per user per month billed yearly, self-hosted with an offline license file; more than 500 users, contact us.
-- [RemoHop vs TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop](https://remohop.com/en/compare/): How RemoHop differs from TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop: source code, free use at work, running your own server, AI agent access, the command line and direct end-to-end encryption, and where RemoHop is still behind.
+- [RemoHop vs TeamViewer, AnyDesk, RustDesk, Tailscale and others](https://remohop.com/en/compare/): How RemoHop differs from TeamViewer, AnyDesk, RustDesk, Chrome Remote Desktop, Tailscale, ZeroTier, NetBird, frp, ngrok, Parsec and others: source code, free use at work, running your own server, NAT hole punching, AI agent access and the command line, and where RemoHop is still behind.
 - [Support and contact](https://remohop.com/en/support/): Contact RemoHop at support@remohop.com: what to include in a report, where the troubleshooting guide is, and how to report a security issue privately.
 
 ## 页面（简体中文）
@@ -45,5 +46,5 @@ Key facts:
 - [许可证：AGPL-3.0 与商业授权](https://remohop.com/licensing/): RemoHop 采用双许可：所有人都可按 GNU AGPL-3.0 使用；AGPL 不适合的场景可向 RemoHop 项目购买商业授权。
 - [RemoHop 团队版：团队的策略、审批与审计](https://remohop.com/teams/): RemoHop 团队版是自托管的商业版：人员与设备分组，按策略授权，OIDC 或 SAML 登录、SCIM 同步，管理员审批，集中审计和录像，团队成员与策略记在由管理员密钥签名的日志里，团队服务器无法伪造。
 - [价格](https://remohop.com/pricing/): RemoHop 的价格：开源版任何用途都免费；团队版 5 人以内免费，之后每用户每月 3 美元（按年付费），自托管，离线许可证文件；超过 500 人请联系我们。
-- [RemoHop 与 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面对比](https://remohop.com/compare/): RemoHop 和 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面有什么不同：开源与否、工作中能否免费使用、能否自建服务器，AI 代理访问、命令行和端到端加密直连，以及 RemoHop 还不如别人的地方。
+- [RemoHop 与 TeamViewer、AnyDesk、RustDesk、Tailscale 等对比](https://remohop.com/compare/): RemoHop 和 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面，以及 Tailscale、ZeroTier、NetBird、frp、ngrok、Parsec 等有什么不同：开源与否、工作中能否免费使用、能否自建服务器，打洞直连、AI 代理访问和命令行，以及 RemoHop 还不如别人的地方。
 - [支持与联系](https://remohop.com/support/): 通过 support@remohop.com 联系 RemoHop：报告问题时需要附带的信息、排障文档入口，以及如何私下报告安全问题。
