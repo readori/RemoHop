@@ -63,6 +63,7 @@ import (
 	"github.com/readori/RemoHop/internal/svc/desktop"
 	"github.com/readori/RemoHop/internal/svc/hint"
 	"github.com/readori/RemoHop/internal/svc/sysinfo"
+	"github.com/readori/RemoHop/internal/wire"
 )
 
 // HostAskTimeout is how long a connection request waits for the owner.
@@ -621,7 +622,31 @@ func phoneServices(screen *desktop.Screen) *peer.Registry {
 	// console), and a client then opens its Terminal tab first, which the
 	// phone does not serve: its screen is what it shares.
 	reg.Handle("sysinfo", sysinfo.Handler(phoneInfo))
+	// A computer also serves single actions on its screen, which the
+	// command line and AI agents use (remohop ID click, press, type,
+	// screenshot). A phone takes control and shares its screen only in a
+	// remote desktop session, where its owner sees who is connected and
+	// what is allowed. Say so, rather than "unknown service".
+	reg.Handle(inputService, phoneDesktopOnly)
+	reg.Handle(screenshotService, phoneDesktopOnly)
 	return reg
+}
+
+// The services of single actions on a screen (internal/svc/input and
+// internal/svc/screenshot; the names are tested to match). Not imported:
+// the phone serves neither.
+const (
+	inputService      = "input"
+	screenshotService = "screenshot"
+)
+
+// errPhoneDesktopOnly is how a phone answers them.
+const errPhoneDesktopOnly = "this phone is controlled and viewed only in a remote desktop session (remohop ID desktop, or the Desktop tab of an app); single actions such as click, press, type and screenshot are not available on a phone"
+
+// phoneDesktopOnly answers a request for one of those services with
+// errPhoneDesktopOnly, in the reply both services read first ({"error"}).
+func phoneDesktopOnly(_ context.Context, _ *peer.Conn, s peer.Stream, _ json.RawMessage) error {
+	return wire.WriteJSON(s, map[string]string{"error": errPhoneDesktopOnly})
 }
 
 // phoneInfo adjusts the phone's description for viewers. It has a screen,
