@@ -3,6 +3,14 @@
 Static site for RemoHop: plain HTML and one stylesheet. No JavaScript, no web
 fonts, no CDN, no analytics, no cookies.
 
+For search engines and AI assistants, `build.py` also writes schema.org JSON-LD
+(the software on the home page, and an FAQPage for every page with a `.faq`
+block; data, not script, so the CSP still allows no script) and `/llms.txt`
+(llmstxt.org: what RemoHop is and every page with its description). `compare/`
+compares RemoHop with TeamViewer, AnyDesk, RustDesk and Chrome Remote Desktop;
+its facts about other products carry their sources and a date, so recheck
+them when you change the page.
+
 ```
 site/
   public/      what gets deployed (commit it; no build step on the host)
@@ -17,7 +25,7 @@ site/
 ```
 
 Pages, each in Chinese (`/…`) and English (`/en/…`): home, `features/`, `how-it-works/`, `docs/`,
-`apps/`, `security/`, `self-hosting/`, `teams/`, `pricing/`, `privacy/`, `terms/`,
+`apps/`, `security/`, `self-hosting/`, `teams/`, `pricing/`, `compare/`, `privacy/`, `terms/`,
 `licensing/`, `support/`, plus `404.html`. The documentation is generated from the Markdown
 in the repository's `docs/` (see below).
 
