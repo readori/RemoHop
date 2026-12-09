@@ -1,0 +1,565 @@
+package nat
+
+import (
+	"crypto/hmac"
+	crand "crypto/rand"
+	"encoding/binary"
+	"errors"
+	"math/rand/v2"
+	"net"
+	"net/netip"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// # Hard-NAT punching
+//
+// A symmetric NAT that picks each new mapping's public port at random
+// gives its side's probes to the peer a port nobody can know. Facing a full
+// or restricted cone that does not matter: such a NAT lets in any port of
+// an address it has sent to, and the probe's port is adopted as a
+// peer-reflexive candidate. Facing a port-restricted cone it does, and
+// port prediction (predict.go) cannot help either: there is nothing to
+// predict. Such pairs used to end up on the relay.
+//
+// They can still meet by numbers, the "birthday" way. The symmetric side
+// opens many mappings towards the one address of the peer it knows: the
+// address the rendezvous server observed the cone side at, which is where
+// all of the cone side's packets come from. Each mapping lets in packets
+// from exactly that address. The cone side meanwhile probes random ports
+// on the address the server observed the symmetric side at ("the spray").
+// A probe that lands on one of the mappings is let in, and the answer to
+// it goes back out through the same mapping, to a port the cone side's
+// NAT has just sent to, so it is let in there too. With maxSpares
+// mappings among the 64,512 ports above 1023, each sprayed port has a 1 in
+// 252 chance of being one of them: the first hit comes after about 250
+// probes, 1024 probes miss them all about once in 60 attempts, and
+// maxSpray about once in 3,000.
+//
+// A NAT reuses the mapping of one socket towards one destination, so each
+// mapping needs a socket of its own: a spare (Socket.ListenSpare), which
+// probes the peer's observed address. Its first probes go out with low
+// TTLs, as a host's priming does (see "Who sends first" in the package
+// comment): they open our own NAT without reaching the peer's, so that a
+// cone NAT that remembers unsolicited packets is not given a stray entry
+// for a port it is about to spray. The later rounds use the normal TTL,
+// for a NAT farther away than the low TTLs reach and for sockets that
+// cannot set a TTL per packet; such a probe gets in where the spray has
+// already opened the cone side's NAT for its port, and is answered from
+// there. The spray itself goes out with the normal TTL, as it must reach
+// the other NAT. A host that sprays waits sprayLead first, for the client
+// to open its spares; a host's spares are open before it answers the
+// introduction, so a client sprays at once.
+//
+// # Which socket the session runs on
+//
+// The path the spray finds runs through one spare on the symmetric side,
+// so the QUIC connection has to run on that socket: what the main socket
+// sends leaves the NAT through its own mapping, which the cone side never
+// sent to. Feeding the spare's packets into the main socket's QUIC
+// transport instead would mean reading the main socket through a wrapper,
+// which would cost every session the batched receive path quic-go uses.
+// So the session moves instead: the spare a valid probe of the session
+// arrives on is taken over as a Socket of its own the moment it arrives,
+// before it is answered, so that the QUIC handshake that follows finds a
+// transport there.
+//
+//   - A client dials QUIC from it. Connect returns it in Punched.Socket;
+//     the caller runs the session on it and closes it after.
+//   - A host serves QUIC on it as on its main socket (ServeSpare), and the
+//     client dials it like any peer-reflexive candidate.
+//
+// What runs on the spare is an ordinary session, with one limit: the path
+// keeper and the relay upgrade (internal/dial) do not punch this way. Both
+// move the connection that exists to a new path rather than making a new
+// one, and the host's end of a connection stays on the socket it was
+// accepted on. A session on a spare whose path dies is repaired like any
+// other, but without this kind of punching, so usually by moving it to the
+// relay.
+//
+// A spare is taken over only for a probe from the peer, which the peer
+// sends only to a port of ours it sprayed or adopted, and so will listen
+// to (see read). The spares not taken over are closed when the punch ends
+// or spareLife after they were opened, whichever comes first.
+//
+// # Who takes part
+//
+// Both sides have to take part, and know that the other does; otherwise
+// one sends hundreds of probes nobody waits for. Each says so with a hint
+// in its candidates (HardHint): its own address as the server observes it,
+// once more, before any port prediction's hint. To an older peer it is a
+// duplicate of a candidate it already probes, so it costs nothing, and an
+// older server passes it on like any candidate on the observed address. A
+// client adds it only when it asks for a new session, not for the path
+// keeper or a relay upgrade; a host only when the client's request had
+// it. A side adds it only when it can do its part: a cone (it sprays), or
+// a symmetric NAT without a prediction that has spares (a host also needs
+// ServeSpare). Neither the server nor an older peer needs to change.
+//
+// # Bounds
+//
+// The spray goes to one address only: the IP the rendezvous server
+// observed the peer at, from which the peer's own packets came (the same
+// rule as for a prediction). It is never aimed at an address the peer
+// merely names. It is at most maxSpray probes of 36 bytes, sprayBatch every
+// sprayTick (1,000 a second), once per introduction, and it stops as soon
+// as anything is heard from the peer. The spares send to one address and
+// port only, the peer's observed one: at most maxSpares sockets with
+// len(spareRounds) rounds each, most of them with a TTL too low to leave
+// our own network. Neither the peer nor the server can point any of this
+// elsewhere or make it more. A dishonest server could, as for every
+// candidate, claim a third party's address as the peer's: that party would
+// then receive at most maxSpray probes (74 KB over two seconds) and the
+// spares' maxSpares × 3 normal probes (28 KB) per introduction, the third
+// from spares that cannot set a TTL per packet.
+
+const (
+	// maxSpares bounds the spare sockets, and so the mappings, the
+	// symmetric side opens for one punch.
+	maxSpares = 256
+
+	// maxSpray bounds the random ports the cone side probes in one punch.
+	maxSpray = 2048
+
+	// sprayBatch probes go out every sprayTick: 1,000 a second, a pace a
+	// home router and the NATs on the way take without dropping, which
+	// sprays maxSpray ports in two seconds.
+	sprayBatch = 4
+	sprayTick  = 4 * time.Millisecond
+
+	// sprayLead is how long a host waits before it sprays: the client
+	// opens its spares within a round trip of the host's answer. Spraying
+	// before they exist wastes the probes, and a symmetric NAT that keeps
+	// state for unsolicited packets would avoid the very ports sprayed.
+	sprayLead = 500 * time.Millisecond
+
+	// spareLife is how long the spares wait for the spray, from when they
+	// were opened: past the end of a host's spray (sprayLead plus two
+	// seconds) with margin for the client's late start.
+	spareLife = 5 * time.Second
+
+	// maxSpareErrors ends a spare whose reads keep failing.
+	maxSpareErrors = 16
+)
+
+// spareRounds are the rounds of probes each spare sends the peer's
+// observed address: when (from the moment it was opened), and with which
+// TTLs; none means the normal one. The low TTLs cover a NAT up to four
+// routers away and stay well short of the peer's. The normal rounds come
+// late, once most of the spray has gone out: a normal probe that reaches
+// a cone NAT which remembers unsolicited packets before the spray has
+// opened it for the probe's port loses that port. Until then they only
+// matter where the low TTLs do not reach our NAT. A spare that cannot set
+// a TTL per packet sends one normal probe in the first round instead and
+// skips the other low one.
+var spareRounds = [...]struct {
+	after time.Duration
+	ttls  []int
+}{
+	{0, []int{2, 3}},
+	{150 * time.Millisecond, []int{4, 6}},
+	{1600 * time.Millisecond, nil},
+	{2800 * time.Millisecond, nil},
+}
+
+// HardHint returns the candidate that tells the peer this side takes part
+// in hard-NAT punching, if it can for natType, the NAT type it reports: a
+// cone sprays; a symmetric NAT without a prediction opens spares, which
+// takes ListenSpare and, for a host, ServeSpare. The candidate is the
+// address the rendezvous server observes the socket at, as ProbeNAT saw it;
+// signal puts it right before a prediction's hint (see ReadHardHint).
+func (s *Socket) HardHint(natType Type, role Role) (netip.AddrPort, bool) {
+	s.mu.Lock()
+	observed, pred := s.observed, s.pred
+	s.mu.Unlock()
+	if !observed.Addr().Is4() || observed.Port() == 0 {
+		return netip.AddrPort{}, false
+	}
+	switch {
+	case natType == TypeCone:
+	case natType == TypeSymmetric && !pred.Valid() && s.ListenSpare != nil && (role == RoleClient || s.ServeSpare != nil):
+	default:
+		return netip.AddrPort{}, false
+	}
+	return observed, true
+}
+
+// ReadHardHint looks for a HardHint at the end of a peer's self-reported
+// candidates local (after any prediction's hint has been taken off, see
+// ReadHint): the address the rendezvous server observed it at, reflexive.
+// It reports whether there is one, and returns the candidates without it.
+// No honest list ends with that address otherwise: a peer behind a NAT has
+// no interface with its public address, and a router-mapped address that
+// happens to equal it comes first, before the interface addresses.
+func ReadHardHint(reflexive netip.AddrPort, local []netip.AddrPort) (bool, []netip.AddrPort) {
+	n := len(local)
+	if n == 0 || !reflexive.Addr().Is4() || local[n-1] != reflexive {
+		return false, local
+	}
+	return true, local[: n-1 : n-1]
+}
+
+// UsesHardNAT reports whether a punch between two sides with these NAT
+// types takes the hard-NAT way: one is symmetric without a prediction
+// (localPred, remotePred), the other a cone, and the peer said it takes
+// part (peerHard). Both sides come to the same answer.
+func UsesHardNAT(local, remote Type, localPred, remotePred, peerHard bool) bool {
+	return peerHard && ((local == TypeSymmetric && !localPred && remote == TypeCone) ||
+		(local == TypeCone && remote == TypeSymmetric && !remotePred))
+}
+
+// hardPlan decides this side's part in a punch: the ports to spray, or the
+// address to open spares towards (see UsesHardNAT). observed must be a
+// candidate the session probes anyway, globally routable, IPv4.
+func (p *Session) hardPlan(cfg PunchConfig, natType Type) (spray []netip.AddrPort, spares netip.AddrPort) {
+	s := p.sock
+	obs := normalize(cfg.Observed)
+	if !cfg.PeerHard || !obs.Addr().Is4() || obs.Port() == 0 || !Routable(obs.Addr()) || s.excludes(obs.Addr()) || !p.known[obs] {
+		return nil, netip.AddrPort{}
+	}
+	_, ownPred := s.Prediction()
+	if !UsesHardNAT(natType, cfg.PeerNAT, ownPred, cfg.Predicted.Valid(), true) {
+		return nil, netip.AddrPort{}
+	}
+	if natType == TypeCone {
+		return sprayTargets(obs.Addr(), maxSpray, p.known, newSprayRand()), netip.AddrPort{}
+	}
+	if s.ListenSpare == nil || (p.role == RoleHost && s.ServeSpare == nil) {
+		return nil, netip.AddrPort{}
+	}
+	return nil, obs
+}
+
+// spraySeed, when not zero, seeds every spray instead of crypto/rand.
+var spraySeed atomic.Uint64
+
+// SetSpraySeedForTest makes the random ports of every spray come from seed
+// (tests of other packages that need a reproducible punch), until restore.
+func SetSpraySeedForTest(seed uint64) (restore func()) {
+	old := spraySeed.Swap(seed)
+	return func() { spraySeed.Store(old) }
+}
+
+func newSprayRand() *rand.Rand {
+	seed := spraySeed.Load()
+	if seed == 0 {
+		var b [8]byte
+		crand.Read(b[:])
+		seed = binary.LittleEndian.Uint64(b[:])
+	}
+	return rand.New(rand.NewPCG(seed, seed^0x6a09e667f3bcc909))
+}
+
+// sprayTargets returns n distinct random ports on ip, from the range NATs
+// allocate from (1024 and up), none of them among skip.
+func sprayTargets(ip netip.Addr, n int, skip map[netip.AddrPort]bool, r *rand.Rand) []netip.AddrPort {
+	seen := make(map[uint16]bool, n)
+	out := make([]netip.AddrPort, 0, n)
+	for len(out) < n {
+		port := uint16(1024 + r.IntN(65536-1024))
+		to := netip.AddrPortFrom(ip, port)
+		if seen[port] || skip[to] {
+			continue
+		}
+		seen[port] = true
+		out = append(out, to)
+	}
+	return out
+}
+
+// spray probes targets, sprayBatch every sprayTick after lead, until the
+// peer is heard from or the session ends.
+func (p *Session) spray(targets []netip.AddrPort, lead time.Duration) {
+	if lead > 0 && !p.sprayWait(lead) {
+		return
+	}
+	for i := 0; i < len(targets); i += sprayBatch {
+		for _, to := range targets[i:min(i+sprayBatch, len(targets))] {
+			p.sock.send(p.packet(pktProbe, nil), to)
+		}
+		if !p.sprayWait(sprayTick) {
+			return
+		}
+	}
+}
+
+// sprayWait waits for d, and reports false if the spray should stop.
+func (p *Session) sprayWait(d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-p.heard:
+	case <-p.closed:
+	case <-p.sock.done:
+	}
+	return false
+}
+
+// spares are the spare sockets of one punch, each with a mapping of its own
+// towards target, the peer's observed address.
+type spares struct {
+	sess   *Session
+	target netip.AddrPort
+	opened time.Time
+	taken  atomic.Int32 // how many have been taken over
+
+	closeOnce sync.Once
+	done      chan struct{}
+
+	mu   sync.Mutex
+	open []*spare // the ones not taken over, until closed
+}
+
+type spare struct {
+	pc  net.PacketConn
+	ttl func(p []byte, to netip.AddrPort, ttl int) error
+}
+
+// openSpares opens up to maxSpares spares and sends their first round; the
+// later ones follow in the background.
+func openSpares(sess *Session, target netip.AddrPort) *spares {
+	ss := &spares{sess: sess, target: target, opened: time.Now(), done: make(chan struct{})}
+	for range maxSpares {
+		pc, err := sess.sock.ListenSpare()
+		if err != nil {
+			break // out of sockets: do with the ones there are
+		}
+		sp := &spare{pc: pc, ttl: ttlWriter(pc)}
+		ss.mu.Lock()
+		ss.open = append(ss.open, sp)
+		ss.mu.Unlock()
+		ss.probe(sp, 0)
+		go ss.read(sp)
+	}
+	go ss.run()
+	return ss
+}
+
+// run sends the later rounds and closes the spares when their time is up.
+func (ss *spares) run() {
+	defer ss.close()
+	for i := 1; i < len(spareRounds); i++ {
+		t := time.NewTimer(time.Until(ss.opened.Add(spareRounds[i].after)))
+		select {
+		case <-t.C:
+		case <-ss.done:
+			t.Stop()
+			return
+		case <-ss.sess.closed:
+			t.Stop()
+			return
+		}
+		ss.mu.Lock()
+		open := append([]*spare(nil), ss.open...)
+		ss.mu.Unlock()
+		for _, sp := range open {
+			ss.probe(sp, i)
+		}
+	}
+	t := time.NewTimer(time.Until(ss.opened.Add(spareLife)))
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-ss.done:
+	case <-ss.sess.closed:
+	}
+}
+
+// probe sends round i of sp's probes.
+func (ss *spares) probe(sp *spare, i int) {
+	r := spareRounds[i]
+	pkt := ss.sess.packet(pktProbe, nil)
+	switch {
+	case r.ttls == nil || (sp.ttl == nil && i == 0):
+		sp.pc.WriteTo(pkt, net.UDPAddrFromAddrPort(ss.target))
+	case sp.ttl != nil:
+		for _, ttl := range r.ttls {
+			sp.ttl(pkt, ss.target, ttl)
+		}
+	}
+}
+
+// read waits for the session's first valid probe from the target on sp,
+// and takes sp over when it comes.
+//
+// Only a probe: the peer probes an address of ours only when it has
+// sprayed it or adopted it as a candidate, so it will take an answer from
+// it. An ack only says that our probe got through, and the peer may have
+// run out of candidates it adopts (maxLearned) by then, if several
+// spares' probes reached it: a spare taken over for that would answer a
+// peer that does not listen, while the spares it does listen to closed.
+func (ss *spares) read(sp *spare) {
+	buf := make([]byte, 128)
+	failures := 0
+	for {
+		n, from, err := sp.pc.ReadFrom(buf)
+		if err != nil {
+			// Closed, or something like an oversized datagram on
+			// Windows: only the former ends the spare, unless errors
+			// keep coming.
+			if failures++; errors.Is(err, net.ErrClosed) || failures == maxSpareErrors {
+				return
+			}
+			continue
+		}
+		failures = 0
+		src, ok := addrPortOf(from)
+		if !ok || src != ss.target || n != probeLen {
+			continue
+		}
+		pkt := buf[:n]
+		if pkt[0] != pktProbe || !hasHeader(pkt, pkt[0]) || [8]byte(pkt[4:12]) != ss.sess.tag ||
+			!hmac.Equal(pkt[20:36], ss.sess.mac(pkt[:20], ss.sess.role.peer())) {
+			continue
+		}
+		ss.takeOver(sp, append([]byte(nil), pkt...), src)
+		return
+	}
+}
+
+// takeOver makes sp, on which the probe pkt from the peer arrived, a
+// Socket that the session can run on (see "Which socket the session runs
+// on"), with a punch session of its own that answers pkt and the probes
+// after it. At most maxLearned spares are taken over, as many as the peer
+// adopts: usually one, the spray's first hit; more when the spares' own
+// probes reach a peer whose NAT lets them in. The others stay open until
+// the punch ends, in case the peer still probes one.
+func (ss *spares) takeOver(sp *spare, pkt []byte, src netip.AddrPort) {
+	if ss.taken.Add(1) > maxLearned {
+		return // the peer has all it adopts; this one is closed with the rest
+	}
+	ss.mu.Lock()
+	for i, o := range ss.open {
+		if o == sp {
+			ss.open = append(ss.open[:i], ss.open[i+1:]...)
+			break
+		}
+	}
+	ss.mu.Unlock()
+
+	p := ss.sess
+	life := time.Until(p.deadline)
+	if life <= 0 {
+		sp.pc.Close()
+		return
+	}
+	var aux *Socket
+	var err error
+	if p.role == RoleHost {
+		aux, err = p.sock.ServeSpare(sp.pc) // it owns the socket from now on
+	} else {
+		aux, err = NewSocket(sp.pc)
+	}
+	if err != nil {
+		sp.pc.Close()
+		return
+	}
+	aux.Locals, aux.Excluded = p.sock.Locals, p.sock.Excluded
+	aux.mu.Lock()
+	aux.natType = TypeSymmetric // so that a host's session on it does not hold back
+	aux.mu.Unlock()
+	drop := func() {
+		if p.role == RoleClient {
+			aux.Close()
+		}
+	}
+	sub, err := aux.PunchWith(PunchConfig{Nonce: p.nonce, Role: p.role, Remote: []netip.AddrPort{src}, Lifetime: life, parent: p})
+	if err != nil {
+		drop()
+		return
+	}
+	if !p.adopt(aux, sub) {
+		sub.Close()
+		drop()
+		return
+	}
+	sub.handle(pkt, src)
+}
+
+// close closes every spare not taken over.
+func (ss *spares) close() {
+	ss.closeOnce.Do(func() {
+		close(ss.done)
+		ss.mu.Lock()
+		open := ss.open
+		ss.open = nil
+		ss.mu.Unlock()
+		for _, sp := range open {
+			sp.pc.Close()
+		}
+	})
+}
+
+// count is the number of spares still open, for tests.
+func (ss *spares) count() int {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	return len(ss.open)
+}
+
+// sparePath is a path proven on a spare that was taken over.
+type sparePath struct {
+	addr netip.AddrPort
+	sock *Socket
+}
+
+// adopt records a spare taken over, with the punch session on it; it
+// reports false if the session has ended meanwhile.
+func (p *Session) adopt(aux *Socket, sub *Session) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.ended {
+		return false
+	}
+	p.subs = append(p.subs, sub)
+	if p.role == RoleClient {
+		p.spareSocks = append(p.spareSocks, aux)
+	}
+	return true
+}
+
+// take hands a spare taken over to the caller, who closes it from then on.
+func (p *Session) take(aux *Socket) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i, s := range p.spareSocks {
+		if s == aux {
+			p.spareSocks = append(p.spareSocks[:i], p.spareSocks[i+1:]...)
+			return
+		}
+	}
+}
+
+// closeSpares ends what hard-NAT punching left running: spares not taken
+// over, the punch sessions on those that were, and (for a client) the
+// sockets nobody took.
+func (p *Session) closeSpares() {
+	p.mu.Lock()
+	p.ended = true
+	ss, subs, socks := p.spares, p.subs, p.spareSocks
+	p.subs, p.spareSocks = nil, nil
+	p.mu.Unlock()
+	if ss != nil {
+		ss.close()
+	}
+	for _, sub := range subs {
+		sub.Close()
+	}
+	for _, s := range socks {
+		s.Close()
+	}
+}
+
+// spareCount is the number of the session's spares still open, for tests.
+func (p *Session) spareCount() int {
+	p.mu.Lock()
+	ss := p.spares
+	p.mu.Unlock()
+	if ss == nil {
+		return 0
+	}
+	return ss.count()
+}

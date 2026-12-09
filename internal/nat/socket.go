@@ -42,6 +42,21 @@ type Socket struct {
 	// registered with ExcludeNetworks); tests replace it before use.
 	Excluded func(netip.Addr) bool
 
+	// ListenSpare opens one more UDP socket for hard-NAT punching (see
+	// hard.go): a spare the punch opens a mapping of its own on. Nil means
+	// there are none, and this side does not offer to take part. Listen
+	// sets it to open IPv4 sockets beside the main one; a socket made
+	// with NewSocket needs it set by whoever knows where to open them.
+	ListenSpare func() (net.PacketConn, error)
+
+	// ServeSpare, for a host, takes over the spare socket a punch found
+	// the path on: it wraps pc in a Socket (NewSocketWith, with the same
+	// options as this one), serves QUIC on it as on this one, and closes
+	// it once no connection runs on it any more, or when none arrived
+	// soon after. The punch keeps answering probes on it for a moment.
+	// Nil means a host opens no spares and does not offer to take part.
+	ServeSpare func(pc net.PacketConn) (*Socket, error)
+
 	cancel context.CancelFunc
 	done   chan struct{}
 
@@ -59,6 +74,10 @@ type Socket struct {
 	// mapping with.
 	pred    Prediction
 	predAlt netip.AddrPort
+	// observed is the public address ProbeNAT saw the socket at towards
+	// the rendezvous server's main port: the address the server observes
+	// the socket at, which the hard-NAT hint repeats (hard.go).
+	observed netip.AddrPort
 }
 
 type reflectWait struct {
@@ -115,7 +134,27 @@ func ListenWith(addr string, o SocketOptions) (*Socket, error) {
 	if os.Getenv("QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING") == "" {
 		os.Setenv("QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING", "true")
 	}
-	return NewSocketWith(pc, o)
+	s, err := NewSocketWith(pc, o)
+	if err != nil {
+		return nil, err
+	}
+	// Spares for hard-NAT punching (hard.go) are IPv4 only, as the
+	// punches they serve are, and bound to the main socket's address if
+	// that is one.
+	spare := &net.UDPAddr{}
+	if ua.IP != nil && !ua.IP.IsUnspecified() {
+		spare.IP = ua.IP
+	}
+	if spare.IP == nil || spare.IP.To4() != nil {
+		s.ListenSpare = func() (net.PacketConn, error) {
+			uc, err := net.ListenUDP("udp4", spare)
+			if err != nil {
+				return nil, err
+			}
+			return softErrors(uc), nil
+		}
+	}
+	return s, nil
 }
 
 // NewSocket wraps an existing packet connection, which the Socket then owns.
@@ -138,14 +177,7 @@ func NewSocketWith(pc net.PacketConn, o SocketOptions) (*Socket, error) {
 		relayWaits: map[netip.AddrPort]relayWait{},
 		natType:    TypeUnknown,
 	}
-	if tc, ok := raw.(ttlPacketConn); ok {
-		s.ttl = func(p []byte, to netip.AddrPort, ttl int) error {
-			_, err := tc.WriteToTTL(p, net.UDPAddrFromAddrPort(to), ttl)
-			return err
-		}
-	} else {
-		s.ttl = udpTTLWriter(raw)
-	}
+	s.ttl = ttlWriter(raw)
 	// The transport only starts queueing non-QUIC packets once somebody has
 	// asked for one. Ask now, synchronously, so no probe that arrives after
 	// NewSocket returns is thrown away.
@@ -159,6 +191,18 @@ func NewSocketWith(pc net.PacketConn, o SocketOptions) (*Socket, error) {
 	}
 	go s.readLoop(ctx)
 	return s, nil
+}
+
+// ttlWriter returns a function that sends one packet on pc with a given IP
+// TTL, or nil where pc cannot do that per packet.
+func ttlWriter(pc net.PacketConn) func(p []byte, to netip.AddrPort, ttl int) error {
+	if tc, ok := pc.(ttlPacketConn); ok {
+		return func(p []byte, to netip.AddrPort, ttl int) error {
+			_, err := tc.WriteToTTL(p, net.UDPAddrFromAddrPort(to), ttl)
+			return err
+		}
+	}
+	return udpTTLWriter(pc)
 }
 
 // Transport is the QUIC transport on this socket, for Listen and Dial.
@@ -364,15 +408,16 @@ func (s *Socket) reflectSent(ctx context.Context, server netip.AddrPort, sent ch
 // the one towards the second port.
 func (s *Socket) ProbeNAT(ctx context.Context, server netip.AddrPort) Type {
 	server = normalize(server)
-	typ, pred, alt := s.probeNAT(ctx, server)
+	typ, pred, alt, observed := s.probeNAT(ctx, server)
 	s.mu.Lock()
 	s.natType = typ
 	s.pred, s.predAlt = pred, alt
+	s.observed = observed
 	s.mu.Unlock()
 	return typ
 }
 
-func (s *Socket) probeNAT(ctx context.Context, server netip.AddrPort) (Type, Prediction, netip.AddrPort) {
+func (s *Socket) probeNAT(ctx context.Context, server netip.AddrPort) (Type, Prediction, netip.AddrPort, netip.AddrPort) {
 	type result struct {
 		r   reflection
 		err error
@@ -394,7 +439,7 @@ func (s *Socket) probeNAT(ctx context.Context, server netip.AddrPort) (Type, Pre
 
 	primary := <-mainCh
 	if primary.err != nil || primary.r.altPort == 0 {
-		return TypeUnknown, Prediction{}, netip.AddrPort{}
+		return TypeUnknown, Prediction{}, netip.AddrPort{}, netip.AddrPort{}
 	}
 	second := guessCh
 	alt := netip.AddrPortFrom(server.Addr(), primary.r.altPort)
@@ -406,24 +451,24 @@ func (s *Socket) probeNAT(ctx context.Context, server netip.AddrPort) (Type, Pre
 	}
 	other := <-second
 	if other.err != nil {
-		return TypeUnknown, Prediction{}, netip.AddrPort{}
+		return TypeUnknown, Prediction{}, netip.AddrPort{}, netip.AddrPort{}
 	}
 	if other.r.addr != primary.r.addr {
 		pred, ok := predictionFrom(primary.r.addr, other.r.addr, between)
 		if !ok {
-			return TypeSymmetric, Prediction{}, netip.AddrPort{}
+			return TypeSymmetric, Prediction{}, netip.AddrPort{}, primary.r.addr
 		}
-		return TypeSymmetric, pred, alt
+		return TypeSymmetric, pred, alt, primary.r.addr
 	}
 	if primary.r.addr.Addr().IsLoopback() {
-		return TypeNone, Prediction{}, netip.AddrPort{}
+		return TypeNone, Prediction{}, netip.AddrPort{}, primary.r.addr
 	}
 	for _, ip := range s.Locals() {
 		if ip == primary.r.addr.Addr() {
-			return TypeNone, Prediction{}, netip.AddrPort{}
+			return TypeNone, Prediction{}, netip.AddrPort{}, primary.r.addr
 		}
 	}
-	return TypeCone, Prediction{}, netip.AddrPort{}
+	return TypeCone, Prediction{}, netip.AddrPort{}, primary.r.addr
 }
 
 // NATType returns the result of the last ProbeNAT, or TypeUnknown.

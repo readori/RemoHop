@@ -87,6 +87,12 @@ type Client struct {
 	// at the given address. Returning an error declines the relay.
 	OnRelay func(nonce []byte, relay netip.AddrPort) error
 
+	// OfferHardNAT, set by a client before Connect, offers to take part
+	// in hard-NAT punching (see internal/nat, hard.go) if this side can:
+	// for a new session, not for moving one that exists to a new path,
+	// which hard-NAT punching cannot do.
+	OfferHardNAT bool
+
 	natCh     chan nat.Type
 	natOnce   sync.Once
 	natType   nat.Type
@@ -422,6 +428,11 @@ type Peer struct {
 	// travels as a hint at the end of the peer's self-reported candidates
 	// (nat.Prediction.Hint), which is taken out of Local.
 	Prediction nat.Prediction
+	// HardNAT says the peer takes part in hard-NAT punching (see
+	// internal/nat, hard.go). It travels as a hint at the end of its
+	// self-reported candidates, before a prediction's (nat.HardHint),
+	// which is taken out of Local.
+	HardNAT bool
 }
 
 // Candidates lists every address worth probing: the reflexive one, which
@@ -458,6 +469,9 @@ func parsePeer(pi *peerInfo) (Peer, error) {
 		// Only on the observed address, whatever the list says.
 		p.Prediction, p.Local = nat.ReadHint(p.Reflexive, p.Local)
 	}
+	if !p.Bridged && (p.NAT == nat.TypeCone || p.NAT == nat.TypeSymmetric) {
+		p.HardNAT, p.Local = nat.ReadHardHint(p.Reflexive, p.Local)
+	}
 	return p, nil
 }
 
@@ -470,7 +484,13 @@ func parsePeer(pi *peerInfo) (Peer, error) {
 // private address (the last one) in the rare case it would not. The hint
 // goes only with a NAT type of symmetric (natType, what we tell the peer),
 // the only one the peer reads it with.
-func advertise(local []netip.AddrPort, natType nat.Type, sock *nat.Socket) []string {
+//
+// With hard set, the hard-NAT hint (nat.Socket.HardHint) goes right before
+// the prediction's, if this side can take part as role, and only if there
+// is room: unlike a prediction it never costs a LAN candidate. To a peer
+// that predates it, it is a second copy of our observed address, which it
+// already probes.
+func advertise(local []netip.AddrPort, natType nat.Type, sock *nat.Socket, hard bool, role nat.Role) []string {
 	var hint []netip.AddrPort
 	if p, ok := sock.Prediction(); ok && natType == nat.TypeSymmetric {
 		hint = p.Hint()
@@ -485,6 +505,11 @@ func advertise(local []netip.AddrPort, natType nat.Type, sock *nat.Socket) []str
 			}
 		}
 		local = slices.Delete(local, drop, drop+1)
+	}
+	if hard && len(local)+len(hint) < maxCandidates {
+		if h, ok := sock.HardHint(natType, role); ok {
+			local = append(local, h)
+		}
 	}
 	return formatCandidates(slices.Concat(local, hint))
 }
@@ -582,7 +607,7 @@ func (c *Client) Presence(ctx context.Context, ids []string) (map[string]string,
 func (c *Client) Connect(ctx context.Context, id string, local []netip.AddrPort, natType nat.Type) (*Introduction, error) {
 	var resp response
 	err := c.roundTrip(ctx, func(st *quic.Stream) error {
-		req := request{T: "connect", V: protoVersion, ID: id, Candidates: advertise(local, natType, c.sock), NAT: string(natType)}
+		req := request{T: "connect", V: protoVersion, ID: id, Candidates: advertise(local, natType, c.sock, c.OfferHardNAT, nat.RoleClient), NAT: string(natType)}
 		if err := writeMsg(st, req); err != nil {
 			return err
 		}
@@ -619,6 +644,9 @@ type Answer struct {
 	Decline string
 	Local   []netip.AddrPort // the host's interface candidates right now
 	NAT     nat.Type
+	// HardNAT offers to take part in hard-NAT punching (see internal/nat,
+	// hard.go) if this side can; only for an offer whose client did.
+	HardNAT bool
 }
 
 // ServeOffers handles introductions for a registered host, calling handle
@@ -665,7 +693,7 @@ func (c *Client) ServeOffers(ctx context.Context, handle func(Offer) Answer) err
 				writeMsg(st, response{Code: CodeDeclined, Error: ans.Decline})
 				return
 			}
-			writeMsg(st, response{OK: true, Candidates: advertise(ans.Local, ans.NAT, c.sock), NAT: string(ans.NAT)})
+			writeMsg(st, response{OK: true, Candidates: advertise(ans.Local, ans.NAT, c.sock, ans.HardNAT && peer.HardNAT, nat.RoleHost), NAT: string(ans.NAT)})
 		}()
 	}
 }

@@ -79,8 +79,10 @@
 // filter by port, the punch still works if the symmetric NAT hands out its
 // ports in sequence: the symmetric side advertises a prediction of its
 // next ports and the other side probes a bounded window of them (see
-// predict.go). Two symmetric NATs, or one with random ports and a
-// port-restricted one, cannot be punched.
+// predict.go). When it hands them out at random, the symmetric side opens
+// many spare mappings towards the other side and the other side probes a
+// bounded number of random ports until one meets (see hard.go). Two
+// symmetric NATs cannot be punched.
 package nat
 
 import (
@@ -171,13 +173,29 @@ func Explain(local, remote Type, predicted bool) string {
 	}
 }
 
+// ExplainHard is Explain for a punch that took the hard-NAT way (see
+// UsesHardNAT) and found no path.
+func ExplainHard(local, remote Type) string {
+	types := fmt.Sprintf("NAT here: %s, NAT at the peer: %s", local, remote)
+	side := "this side is"
+	if remote == TypeSymmetric {
+		side = "the peer is"
+	}
+	return side + " behind a symmetric NAT that picks its ports at random, so it opened many extra ports towards the other side " +
+		"while the other side probed many random ports on its address, but none met: a firewall may limit how many ports one machine " +
+		"may open or how many packets may arrive, or the NAT may allocate ports from a range too wide for the probes; " +
+		"one side needs a different network, a forwarded UDP port, or IPv6 (" + types + ")"
+}
+
 // PunchTime is how long it is worth probing given what both sides measured.
 // Two symmetric NATs cannot be punched, so only a moment is spent on the
 // chance that a LAN or IPv6 candidate answers; with one symmetric NAT it
 // either works within the first few probes (the other NAT does not filter
 // by port) or never. With port prediction (predicted, see UsesPrediction)
 // the window of predicted ports is probed in several passes over the first
-// few seconds, the first of them possibly only after predictLead.
+// few seconds, the first of them possibly only after predictLead. A
+// hard-NAT punch (UsesHardNAT) sprays for two seconds, after sprayLead on
+// a host, which the four seconds cover.
 func PunchTime(local, remote Type, predicted bool) time.Duration {
 	switch {
 	case local == TypeSymmetric && remote == TypeSymmetric:
