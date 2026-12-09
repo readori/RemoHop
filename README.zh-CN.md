@@ -31,13 +31,39 @@ RemoHop 是一个点对点远程控制工具。一个静态链接的 Go 程序 `
 
 RemoHop 与远程桌面类工具（TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面）和组网、穿透类工具（Tailscale、ZeroTier、NetBird、frp、ngrok）的区别，于 2026 年 12 月对照各厂商的公开页面核对。完整对比（还包括 Parsec、Splashtop、RealVNC Connect、MeshCentral 和 Windows 远程桌面，含资料来源，以及 RemoHop 还不如别人的地方）见 [remohop.com/compare](https://remohop.com/compare/)。
 
+**RemoHop 的优势：**
+
+- **开源，工作中也免费**：AGPL-3.0；开源版任何用途都免费，包括商业用途，程序里也没有任何检查。
+- **自建服务器只要一条命令，甚至不需要服务器**：`remohop signal` 就是完整的汇合服务器；局域网里直接用地址连接，不需要服务器。
+- **自己穿透 NAT 直连，端到端加密**：RemoHop 自己打洞，不需要公网 IP、不需要开端口、也不需要 VPN。QUIC 加 TLS 1.3 和 CPace；中继只是最后的手段。
+- **内置 AI 代理访问，权限由被控机把关**：MCP 服务器（29 个工具）和 Agent Skills；被控机的授权限定命令、目录和时限，可以要求批准和录制。
+- **一个连接，什么都能做**：远程桌面、断线不丢的终端和后台任务、文件（复制、同步、挂载）、TCP 和 UDP 端口转发、VPN、组网、串口和 USB、剪贴板、远程打印。
+- **什么设备都能连，什么方式都能控**：被控端支持 Linux、macOS、Windows 和 Android；控制端可以是桌面应用、浏览器、iPhone 和 Android 应用或命令行；不会用终端的人可以用快速协助。
+- **每个功能都是一条命令**：可以放进脚本、CI 任务和运维手册。
+- **被控机的主人说了算**：逐项关闭功能、每次登录都要批准、一次性密码、审计日志。
+
+**用它能做什么：**
+
+| 场景 | 命令（`dev` 是配对过的被控机） |
+|---|---|
+| 帮家人或客户解决电脑问题：对方双击“快速协助” | `remohop 276941009 desktop` |
+| 在外面连家里或公司在 NAT 后面的电脑，不需要公网 IP | `remohop dev desktop`、`remohop dev shell` |
+| 让 AI 代理在限定权限内操作一台机器 | `remohop host grant ... --for 2h --cmd "go test" --approve first`，然后 `remohop mcp` |
+| 访问 NAT 后面的服务（像 `ssh -L` / `ssh -R`，TCP 或 UDP） | `remohop dev forward -b 18080:8080`、`remohop dev forward -R 9000:3000` |
+| 传文件、同步目录、挂载远程目录 | `remohop dev cp`、`remohop dev sync`、`remohop dev mount` |
+| 跑长任务，过会儿再回来看 | `remohop dev spawn --name build make -j8`、`remohop dev logs -f build` |
+| 把所有设备组成一个私有网络 | `sudo remohop net up`、`ping nas.remohop` |
+| 远程使用开发板的串口 | `remohop dev serial -b ttyUSB0 115200 --local /tmp/board` |
+
+**与远程桌面工具对比：**
+
 | | RemoHop | TeamViewer | AnyDesk | RustDesk | Chrome 远程桌面 |
 |---|---|---|---|---|---|
 | 源代码 | 开源（AGPL-3.0，或商业许可证） | 闭源 | 闭源 | 开源（AGPL-3.0） | 闭源 |
 | 工作中能否免费使用 | 能，任何用途都免费，也不检查 | 不能：免费版只限私人用途 | 不能：免费版只限个人用途 | 能，开源版 | 能 |
 | 能否自建服务器 | 能，免费：就是同一个程序（`remohop signal`） | 使用厂商的云 | On-Premises 版，需要 Ultimate 许可证 | 能，免费；Pro 服务器收费 | 使用 Google 的基础设施 |
 
-组网工具负责把机器连通，然后再在上面跑 SSH、RDP 或 VNC。RemoHop 自己建立连接（打洞，最后才用中继），并在上面直接承载远程桌面、命令行、文件和端口转发：
+**与组网工具对比**：组网工具负责把机器连通，然后再在上面跑 SSH、RDP 或 VNC。RemoHop 自己建立连接（打洞，最后才用中继），并在上面直接承载远程桌面、命令行、文件和端口转发：
 
 | | RemoHop | Tailscale | ZeroTier | NetBird | frp | ngrok |
 |---|---|---|---|---|---|---|
@@ -47,8 +73,6 @@ RemoHop 与远程桌面类工具（TeamViewer、AnyDesk、RustDesk、Chrome 远�
 | 工作用途免费 | 是 | 否：免费的 Personal 计划限非商业用途 | 有带限制的免费计划 | 自建时是 | 是 | 有带限制的免费计划 |
 
 Tailscale 是更完整的组网产品（单点登录、共享、管理控制台、Funnel）；RemoHop 可以和它一起用，把 tailnet 地址当作又一条路径。见[组网与 Tailscale](docs/zh/mesh-and-tailscale.md)。
-
-RemoHop 的不同之处：
 
 - **AI 代理可以用，权限由被控机把关**：内置 MCP 服务器（29 个工具）和 Agent Skills；被控机执行的授权限定命令、目录和时限，可以要求批准和录制。
 - **不只是远程看屏幕**：远程桌面、终端和后台任务、文件（复制、同步、挂载）、TCP 和 UDP 端口转发、VPN、组网、串口和 USB、剪贴板、远程打印，都在一个连接里。

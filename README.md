@@ -31,13 +31,39 @@ Security: QUIC with TLS 1.3 inside, a password-authenticated key exchange (CPace
 
 How RemoHop differs from remote desktop tools (TeamViewer, AnyDesk, RustDesk, Chrome Remote Desktop) and from network tools (Tailscale, ZeroTier, NetBird, frp, ngrok), checked in December 2026 against each vendor's public pages. The full comparison, which also covers Parsec, Splashtop, RealVNC Connect, MeshCentral and Windows Remote Desktop, with sources and the places where RemoHop is still behind, is at [remohop.com/en/compare](https://remohop.com/en/compare/).
 
+**RemoHop's advantages:**
+
+- **Open source, and free at work**: AGPL-3.0; the open-source edition is free for any use, commercial use included, and nothing in it checks.
+- **Your own server is one command, or none**: `remohop signal` is the whole rendezvous server; on a LAN, connect by address with no server.
+- **Direct through NAT, end-to-end encrypted**: RemoHop punches through NAT itself, so you need no public IP, no open port and no VPN. QUIC with TLS 1.3 and CPace; a relay only as a last resort.
+- **AI agents built in, under limits the host enforces**: an MCP server (29 tools) and Agent Skills; the host's grant limits commands, folders and time, and can require approval and recording.
+- **Every job over one connection**: remote desktop, persistent shells and background jobs, files (copy, sync, mount), TCP and UDP port forwarding, a VPN, a mesh network, serial and USB, clipboard and remote printing.
+- **Any device, any client**: hosts on Linux, macOS, Windows and Android; control from the desktop app, a browser, the iPhone and Android apps or the command line; Quick Support for people who never open a terminal.
+- **Every feature is a command**: it fits in scripts, CI jobs and runbooks.
+- **The host's owner stays in charge**: features switched off one by one, approval for every login, one-time passwords and an audit log.
+
+**What you can do with it:**
+
+| Job | Command (`dev` is a paired host) |
+|---|---|
+| Help family or a customer: they double-click Quick Support | `remohop 276941009 desktop` |
+| Reach a home or office machine behind NAT, no public IP | `remohop dev desktop`, `remohop dev shell` |
+| Let an AI agent work on a machine within limits | `remohop host grant ... --for 2h --cmd "go test" --approve first`, then `remohop mcp` |
+| Open a service behind NAT (like `ssh -L` / `ssh -R`, TCP or UDP) | `remohop dev forward -b 18080:8080`, `remohop dev forward -R 9000:3000` |
+| Copy, sync and mount files | `remohop dev cp`, `remohop dev sync`, `remohop dev mount` |
+| Run a long job and come back later | `remohop dev spawn --name build make -j8`, `remohop dev logs -f build` |
+| Put all your devices on one private network | `sudo remohop net up`, `ping nas.remohop` |
+| Use a serial port on a remote board | `remohop dev serial -b ttyUSB0 115200 --local /tmp/board` |
+
+**Compared with remote desktop tools:**
+
 | | RemoHop | TeamViewer | AnyDesk | RustDesk | Chrome Remote Desktop |
 |---|---|---|---|---|---|
 | Source code | Open (AGPL-3.0, or a commercial license) | Closed | Closed | Open (AGPL-3.0) | Closed |
 | Free for work use | Yes, any use, never checked | No: free for private use only | No: free for personal use only | Yes, the open-source edition | Yes |
 | Run your own server | Yes, free: the same program (`remohop signal`) | The vendor's cloud | On-Premises, with the Ultimate license | Yes, free; the Pro server is paid | Google's infrastructure |
 
-Network tools connect machines, and you then run SSH, RDP or VNC over them. RemoHop makes the connection itself (hole punching, a relay only as a last resort) and carries the desktop, shell, files and forwards over it:
+**Compared with network tools:** network tools connect machines, and you then run SSH, RDP or VNC over them. RemoHop makes the connection itself (hole punching, a relay only as a last resort) and carries the desktop, shell, files and forwards over it:
 
 | | RemoHop | Tailscale | ZeroTier | NetBird | frp | ngrok |
 |---|---|---|---|---|---|---|
@@ -47,8 +73,6 @@ Network tools connect machines, and you then run SSH, RDP or VNC over them. Remo
 | Free for work use | Yes | No: the free Personal plan is non-commercial | A free plan with limits | Yes, self-hosted | Yes | A free plan with limits |
 
 Tailscale is the more complete mesh network (single sign-on, sharing, an admin console, Funnel); RemoHop works alongside it and uses a tailnet address as one more path. See [Mesh network and Tailscale](docs/en/mesh-and-tailscale.md).
-
-What RemoHop does differently:
 
 - **AI agents with limits the host enforces**: a built-in MCP server (29 tools) and Agent Skills; the host enforces grants that limit commands, folders and time, and can require approval and recording.
 - **More than a remote screen**: remote desktop, shells and background jobs, files (copy, sync, mount), TCP and UDP port forwarding, a VPN, a mesh network, serial and USB, clipboard and remote printing over one connection.

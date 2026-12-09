@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>RemoHop vs TeamViewer, AnyDesk, RustDesk, Tailscale and others | RemoHop</title>
 <meta name="description" content="How RemoHop differs from TeamViewer, AnyDesk, RustDesk, Chrome Remote Desktop, Tailscale, ZeroTier, NetBird, frp, ngrok, Parsec and others: source code, free use at work, running your own server, NAT hole punching, AI agent access and the command line, and where RemoHop is still behind.">
-<link rel="stylesheet" href="/assets/site.css?v=03aa2ba7ce">
+<link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -53,9 +53,71 @@
 <div class="wrap prose">
 <h1>RemoHop compared with TeamViewer, AnyDesk, RustDesk, Tailscale and other remote access tools</h1>
 
-<p class="lead">RemoHop is an open-source, peer-to-peer remote control tool. One program, <code>remohop</code>, is the remote desktop, the command line, the host, the rendezvous server and an MCP server for AI agents. This page sets out where it differs from the tools people usually compare it with (remote desktop tools such as TeamViewer, AnyDesk and RustDesk, and network tools such as Tailscale, ZeroTier and frp), and where those tools are still ahead.</p>
+<p class="lead">RemoHop is an open-source, peer-to-peer remote control tool. One program, <code>remohop</code>, is the remote desktop, the command line, the host, the rendezvous server and an MCP server for AI agents. This page sets out its advantages, what you can do with it, and where it differs from the tools people usually compare it with (remote desktop tools such as TeamViewer, AnyDesk and RustDesk, and network tools such as Tailscale, ZeroTier and frp), and where those tools are still ahead.</p>
 
 <p>Checked in December 2026 against each vendor's own public pages (linked under <a href="#sources">Sources</a>). Plans and prices change; check them before you decide.</p>
+
+<h2 id="advantages">RemoHop's advantages</h2>
+<ul class="adv">
+<li><strong>Open source, and free at work.</strong> The code is open (AGPL-3.0). The open-source edition is free for any use, commercial use included, and nothing in it checks whether your use is commercial. Teams that want a central console use <a href="/en/teams/">RemoHop Teams</a>: self-hosted, free up to 5 users, then $3 per user per month.</li>
+<li><strong>Your own server is one command, or none at all.</strong> <code>remohop signal</code> on a small VM is the whole rendezvous server, with an optional relay. On a local network you need no server: connect by address. To start, the official <code>signal.remohop.com</code> works too. See <a href="/en/self-hosting/">Self-hosting</a>.</li>
+<li><strong>Direct through NAT, end-to-end encrypted.</strong> RemoHop punches through NAT itself (and uses router port mapping), so the machines talk directly: no public IP, no open port and no VPN needed. The session is QUIC with TLS&nbsp;1.3 and a password-authenticated key exchange (CPace); a relay is the last resort and carries the same encrypted session. See <a href="/en/how-it-works/">How it works</a>.</li>
+<li><strong>AI agents built in, under limits the host enforces.</strong> An MCP server with 29 tools and six Agent Skills let Claude Code, Cursor and other agents run commands, read and write files and use the screen of another machine. The host's grant decides which commands, which folders and for how long, and can require a person's approval and record the session. See <a href="/en/docs/ai-agents/">AI agents</a>.</li>
+<li><strong>Every job over one connection.</strong> Remote desktop, persistent shells and background jobs, file copy, sync and mounts, TCP and UDP port forwarding (also reverse), a VPN, a mesh network of your devices, serial ports and USB, the clipboard, remote printing and talking through the host's speakers. See <a href="/en/features/">Features</a>.</li>
+<li><strong>Any device, any client.</strong> Hosts run on Linux, macOS, Windows and Android phones. You control them from the desktop app, a web browser, the iPhone and Android apps or the command line. Quick Support is a single double-click for someone who never opens a terminal.</li>
+<li><strong>Every feature is a command.</strong> <code>remohop ID shell</code>, <code>remohop ID cp</code>, <code>remohop ID forward</code> and the rest work in scripts, CI jobs and runbooks, with machine-readable output where it matters.</li>
+<li><strong>The host's owner stays in charge.</strong> Switch features off one by one, approve every login at the host, use one-time passwords and read the audit log; changes apply at once, to sessions already connected too.</li>
+</ul>
+
+<h2 id="can-do">What you can do with RemoHop</h2>
+<p>In the examples, <code>dev</code> is a saved name for a host (<code>remohop 276941009 pair --name dev</code>; the password is typed once).</p>
+<div class="tasks">
+<section class="task">
+<div><h3>Help family or a customer</h3><p>They double-click Quick Support, read you the ID and password, and press Allow. You see and control their screen from the app, a browser or your phone.</p></div>
+<div><pre tabindex="0"><code>remohop 276941009 desktop</code></pre></div>
+</section>
+<section class="task">
+<div><h3>Reach a home or office machine behind NAT</h3><p>Start the host on it (or install it as a service); from anywhere, connect directly with no public IP and no port opened on the router.</p></div>
+<div><pre tabindex="0"><code><span class="c"># on the machine at home</span>
+remohop host
+<span class="c"># from anywhere</span>
+remohop dev desktop
+remohop dev shell</code></pre></div>
+</section>
+<section class="task">
+<div><h3>Let an AI agent work on another machine, safely</h3><p>Issue a grant on the host that limits the agent to certain commands and folders for two hours, with your approval for the first command; then add RemoHop to the agent as an MCP server.</p></div>
+<div><pre tabindex="0"><code>remohop host grant claude-session --for 2h \
+    --allow files:read:~/project,screenshot --cmd "go test" --approve first
+claude mcp add remohop -- remohop mcp --target 276941009</code></pre></div>
+</section>
+<section class="task">
+<div><h3>Open a service on a machine behind NAT</h3><p>Forward a web port, a database or a UDP service, or the other way round, like <code>ssh -L</code> and <code>ssh -R</code> but direct and with no SSH server.</p></div>
+<div><pre tabindex="0"><code>remohop dev forward -b 18080:8080
+remohop dev forward -b --udp 5353:53
+remohop dev forward -R 9000:3000</code></pre></div>
+</section>
+<section class="task">
+<div><h3>Move, sync and mount files</h3><p>Copies resume after an interruption; sync sends only what changed; a remote folder can be mounted as a local one.</p></div>
+<div><pre tabindex="0"><code>remohop dev cp ./build.tar.gz :/tmp/
+remohop dev sync --delete --exclude node_modules ./site :/var/www/site
+remohop dev mount :~/src/app ~/mnt/app</code></pre></div>
+</section>
+<section class="task">
+<div><h3>Run long jobs and come back later</h3><p>The shell keeps running after you disconnect and replays what you missed; background jobs have their own logs.</p></div>
+<div><pre tabindex="0"><code>remohop dev spawn --name build make -j8
+remohop dev logs -f build</code></pre></div>
+</section>
+<section class="task">
+<div><h3>Put all your devices on one private network</h3><p>Each device of your account gets a stable address and a name such as <code>nas.remohop</code>; a Linux machine can route a whole office subnet or be an exit node.</p></div>
+<div><pre tabindex="0"><code>sudo remohop net up
+ping nas.remohop</code></pre></div>
+</section>
+<section class="task">
+<div><h3>Work with boards and devices</h3><p>A serial port on the remote machine becomes a local one any terminal program can open; USB devices can be attached over USB/IP.</p></div>
+<div><pre tabindex="0"><code>remohop dev serial -b ttyUSB0 115200 --local /tmp/board
+picocom /tmp/board</code></pre></div>
+</section>
+</div>
 
 <h2 id="glance">At a glance</h2>
 <div class="table-wrap compare vs" tabindex="0" role="region" aria-labelledby="glance">
@@ -68,16 +130,6 @@
 </tbody>
 </table>
 </div>
-
-<h2 id="different">What RemoHop does differently</h2>
-<ul>
-<li><strong>AI agents with limits the host enforces.</strong> RemoHop has an MCP server (29 tools) and Agent Skills built in. An agent gets a grant that the host enforces: which commands, which folders, for how long, and whether a person must approve and the session is recorded. See <a href="/en/docs/ai-agents/">AI agents</a>.</li>
-<li><strong>More than a remote screen.</strong> The same connection carries remote desktop, interactive shells and background jobs, file copy and sync, a mounted remote folder, TCP and UDP port forwarding, a VPN, a mesh network of your devices, serial ports and USB, the clipboard, remote printing, and talking through the host's speakers. See <a href="/en/features/">Features</a>.</li>
-<li><strong>Direct and end-to-end encrypted.</strong> Sessions go straight between the two machines when they can (LAN, hole punching, port mapping), inside QUIC with TLS&nbsp;1.3 and a password-authenticated key exchange (CPace). A relay is used only when no direct path works, only if the server's operator turns it on, and it carries the same encrypted session. See <a href="/en/how-it-works/">How it works</a>.</li>
-<li><strong>Your server is one command.</strong> <code>remohop signal</code> on a small VM is the whole rendezvous server, with an optional relay and websocket bridge. See <a href="/en/self-hosting/">Self-hosting</a>.</li>
-<li><strong>Free at work, and nothing checks.</strong> The open-source edition is free for any use, commercial use included; it never decides whether your use is commercial. Teams with a central console pay for <a href="/en/teams/">RemoHop Teams</a>, which is self-hosted, free up to 5 users and $3 per user per month after that.</li>
-<li><strong>Works from a script.</strong> Every feature is a command (<code>remohop ID shell</code>, <code>remohop ID cp</code>, <code>remohop ID forward</code>…) with machine-readable output where it matters, so it fits in scripts, CI jobs and runbooks.</li>
-</ul>
 
 <h2 id="teamviewer">RemoHop vs TeamViewer</h2>
 <p>TeamViewer is closed source, and its free plan is for private use only: TeamViewer says that any use that is paid for directly or indirectly is commercial, home-office use included, and it limits connections when it suspects commercial use. RemoHop is open source and free for any use, and you can run its server yourself. TeamViewer is the more mature product: signed installers for every platform, a large enterprise feature set and a support organisation behind it.</p>

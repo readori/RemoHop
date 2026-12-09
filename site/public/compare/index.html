@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>RemoHop 与 TeamViewer、AnyDesk、RustDesk、Tailscale 等对比 | RemoHop</title>
 <meta name="description" content="RemoHop 和 TeamViewer、AnyDesk、RustDesk、Chrome 远程桌面，以及 Tailscale、ZeroTier、NetBird、frp、ngrok、Parsec 等有什么不同：开源与否、工作中能否免费使用、能否自建服务器，打洞直连、AI 代理访问和命令行，以及 RemoHop 还不如别人的地方。">
-<link rel="stylesheet" href="/assets/site.css?v=03aa2ba7ce">
+<link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -53,9 +53,71 @@
 <div class="wrap prose">
 <h1>RemoHop&nbsp;与&nbsp;TeamViewer、AnyDesk、RustDesk、Tailscale 等远程访问工具对比</h1>
 
-<p class="lead">RemoHop 是开源的点对点远程控制工具。一个 <code>remohop</code> 程序就是远程桌面、命令行、被控端、汇合服务器，以及给 AI 代理用的 MCP 服务器。本页说明它和大家常拿来比较的工具有什么不同（远程桌面类的 TeamViewer、AnyDesk、RustDesk 等，组网和打洞类的 Tailscale、ZeroTier、frp 等），也说明那些工具在哪些方面仍然领先。</p>
+<p class="lead">RemoHop 是开源的点对点远程控制工具。一个 <code>remohop</code> 程序就是远程桌面、命令行、被控端、汇合服务器，以及给 AI 代理用的 MCP 服务器。本页说明它的优势、用它能做什么，以及它和大家常拿来比较的工具有什么不同（远程桌面类的 TeamViewer、AnyDesk、RustDesk 等，组网和打洞类的 Tailscale、ZeroTier、frp 等），也说明那些工具在哪些方面仍然领先。</p>
 
 <p>本页内容于 2026 年 12 月对照各厂商自己的公开页面核对（链接见<a href="#sources">资料来源</a>）。各家的版本和价格会变，做决定前请再确认一次。</p>
+
+<h2 id="advantages">RemoHop 的优势</h2>
+<ul class="adv">
+<li><strong>开源，工作中也免费。</strong>代码开源（AGPL-3.0）。开源版任何用途都免费，包括商业用途，程序里也没有任何检查你是不是商业用途的机制。需要集中管理控制台的团队可以用 <a href="/teams/">RemoHop 团队版</a>：自托管，5 人以内免费，之后每用户每月 3 美元。</li>
+<li><strong>自建服务器只要一条命令，甚至不需要服务器。</strong>在一台小虚拟机上运行 <code>remohop signal</code> 就是完整的汇合服务器，可选中继。局域网里不需要服务器，直接用地址连接。想先试试，也可以用官方的 <code>signal.remohop.com</code>。见<a href="/self-hosting/">自建服务器</a>。</li>
+<li><strong>自己穿透 NAT 直连，端到端加密。</strong>RemoHop 自己打洞（也会用路由器的端口映射），让两台机器直接通信：不需要公网 IP，不需要在路由器上开端口，也不需要 VPN。会话是 QUIC 加 TLS&nbsp;1.3，再加基于密码的密钥交换（CPace）；中继只是最后的手段，传的也是同一个加密会话。见<a href="/how-it-works/">工作原理</a>。</li>
+<li><strong>内置 AI 代理访问，权限由被控机把关。</strong>内置 MCP 服务器（29&nbsp;个工具）和六个 Agent Skills，让 Claude Code、Cursor 等代理在另一台机器上运行命令、读写文件、看和操作屏幕。被控机签发的授权决定能运行哪些命令、能访问哪些目录、能用多久，还可以要求人来批准、全程录制。见 <a href="/docs/ai-agents/">AI 代理</a>。</li>
+<li><strong>一个连接，什么都能做。</strong>远程桌面、断线不丢的终端和后台任务、文件复制、同步和挂载、TCP&nbsp;和&nbsp;UDP 端口转发（也能反向）、VPN、把自己的设备组成私有网络、串口和 USB、剪贴板、远程打印，以及通过被控机的扬声器喊话。见<a href="/features/">功能</a>。</li>
+<li><strong>什么设备都能连，什么方式都能控。</strong>被控端支持 Linux、macOS、Windows&nbsp;和&nbsp;Android 手机。控制端可以是桌面应用、浏览器、iPhone&nbsp;和&nbsp;Android 应用，或者命令行。快速协助只要双击一下，适合从来不打开终端的人。</li>
+<li><strong>每个功能都是一条命令。</strong><code>remohop ID shell</code>、<code>remohop ID cp</code>、<code>remohop ID forward</code> 等都能放进脚本、CI 任务和运维手册，需要的地方有机器可读的输出。</li>
+<li><strong>被控机的主人说了算。</strong>可以逐项关闭功能、每次登录都在被控机上批准、使用一次性密码、查看审计日志；改动立即生效，对已经连上的会话也一样。</li>
+</ul>
+
+<h2 id="can-do">用 RemoHop 能做什么</h2>
+<p>例子里的 <code>dev</code> 是给被控机保存的名字（<code>remohop 276941009 pair --name dev</code>，密码只需输入一次）。</p>
+<div class="tasks">
+<section class="task">
+<div><h3>帮家人或客户解决电脑问题</h3><p>对方双击“快速协助”，把 ID 和密码念给你，再点“允许”。你可以用桌面应用、浏览器或手机看到并操作对方的屏幕。</p></div>
+<div><pre tabindex="0"><code>remohop 276941009 desktop</code></pre></div>
+</section>
+<section class="task">
+<div><h3>在外面连家里或公司的电脑（在 NAT 后面）</h3><p>在那台电脑上运行被控端；之后在任何地方都能直连，不需要公网 IP，也不用在路由器上开端口。</p></div>
+<div><pre tabindex="0"><code><span class="c"># 在家里的电脑上</span>
+remohop host
+<span class="c"># 在任何地方</span>
+remohop dev desktop
+remohop dev shell</code></pre></div>
+</section>
+<section class="task">
+<div><h3>让 AI 代理安全地在另一台机器上干活</h3><p>在被控机上签发一份授权：只能运行指定命令、只能读指定目录、两小时后失效、第一条命令要你批准；然后把 RemoHop 作为 MCP 服务器加到代理里。</p></div>
+<div><pre tabindex="0"><code>remohop host grant claude-session --for 2h \
+    --allow files:read:~/project,screenshot --cmd "go test" --approve first
+claude mcp add remohop -- remohop mcp --target 276941009</code></pre></div>
+</section>
+<section class="task">
+<div><h3>访问 NAT 后面机器上的服务</h3><p>转发网页端口、数据库或 UDP 服务，也可以反向转发，用法像 <code>ssh -L</code> 和 <code>ssh -R</code>，但是直连，也不需要 SSH 服务器。</p></div>
+<div><pre tabindex="0"><code>remohop dev forward -b 18080:8080
+remohop dev forward -b --udp 5353:53
+remohop dev forward -R 9000:3000</code></pre></div>
+</section>
+<section class="task">
+<div><h3>传文件、同步目录、挂载远程目录</h3><p>传输中断后可以续传；同步只传有变化的文件；远程目录可以挂载成本地目录。</p></div>
+<div><pre tabindex="0"><code>remohop dev cp ./build.tar.gz :/tmp/
+remohop dev sync --delete --exclude node_modules ./site :/var/www/site
+remohop dev mount :~/src/app ~/mnt/app</code></pre></div>
+</section>
+<section class="task">
+<div><h3>跑长任务，过会儿再回来看</h3><p>断开后终端继续运行，回来时补上你错过的输出；后台任务有自己的日志。</p></div>
+<div><pre tabindex="0"><code>remohop dev spawn --name build make -j8
+remohop dev logs -f build</code></pre></div>
+</section>
+<section class="task">
+<div><h3>把所有设备组成一个私有网络</h3><p>账号下的每台设备都有固定地址和 <code>nas.remohop</code> 这样的名字；Linux 机器可以把整个办公室网段路由进来，或者做出口节点。</p></div>
+<div><pre tabindex="0"><code>sudo remohop net up
+ping nas.remohop</code></pre></div>
+</section>
+<section class="task">
+<div><h3>远程调试开发板和设备</h3><p>远程机器上的串口变成本地串口，任何终端程序都能打开；USB 设备可以通过 USB/IP 挂过来。</p></div>
+<div><pre tabindex="0"><code>remohop dev serial -b ttyUSB0 115200 --local /tmp/board
+picocom /tmp/board</code></pre></div>
+</section>
+</div>
 
 <h2 id="glance">一览</h2>
 <div class="table-wrap compare vs" tabindex="0" role="region" aria-labelledby="glance">
@@ -68,16 +130,6 @@
 </tbody>
 </table>
 </div>
-
-<h2 id="different">RemoHop 有什么不同</h2>
-<ul>
-<li><strong>AI 代理可以用，权限由被控机把关。</strong>RemoHop 内置 MCP 服务器（29&nbsp;个工具）和 Agent Skills。代理拿到的是一份由被控机执行的授权：能运行哪些命令、能访问哪些目录、能用多久，是否需要人批准、是否录制。见 <a href="/docs/ai-agents/">AI 代理</a>。</li>
-<li><strong>不只是远程看屏幕。</strong>同一个连接里有远程桌面、交互式终端和后台任务、文件复制和同步、把远程目录挂载到本地、TCP&nbsp;和&nbsp;UDP 端口转发、VPN、把自己的设备组成私有网络、串口和 USB、剪贴板、远程打印，以及通过被控机的扬声器喊话。见<a href="/features/">功能</a>。</li>
-<li><strong>直连，端到端加密。</strong>能直连时，会话直接在两台机器之间走（局域网、打洞、路由器端口映射），外层是 QUIC 加 TLS&nbsp;1.3，再加上基于密码的密钥交换（CPace）。只有在直连不通、而且服务器运营者开了中继时才走中继，中继里传的也是同一个加密会话。见<a href="/how-it-works/">工作原理</a>。</li>
-<li><strong>自建服务器只要一条命令。</strong>在一台小虚拟机上运行 <code>remohop signal</code> 就是完整的汇合服务器，可选中继和 websocket 桥。见<a href="/self-hosting/">自建服务器</a>。</li>
-<li><strong>工作中也免费，没有任何检查。</strong>开源版任何用途都免费，包括商业用途，它也从不判断你的用途是不是商业用途。需要集中管理控制台的团队，可以用 <a href="/teams/">RemoHop 团队版</a>：自托管，5 人以内免费，之后每用户每月 3 美元。</li>
-<li><strong>可以写进脚本。</strong>每个功能都是一条命令（<code>remohop ID shell</code>、<code>remohop ID cp</code>、<code>remohop ID forward</code>……），需要的地方有机器可读的输出，方便放进脚本、CI 任务和运维手册。</li>
-</ul>
 
 <h2 id="teamviewer">RemoHop&nbsp;与&nbsp;TeamViewer</h2>
 <p>TeamViewer 是闭源的，免费版只限私人用途：TeamViewer 说，凡是直接或间接有报酬的使用都算商业用途，在家办公也算；怀疑是商业用途时它会限制连接。RemoHop 开源，任何用途都免费，服务器也可以自己运行。TeamViewer 更成熟：各平台都有签名的安装包，企业功能齐全，背后有专门的支持团队。</p>
