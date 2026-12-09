@@ -88,8 +88,9 @@
 //	A peer whose nat is "cone" or "symmetric" may say that it takes part
 //	in hard-NAT punching (internal/nat, hard.go) by repeating its observed
 //	address after its candidates, before any prediction (nat.HardHint;
-//	read back with nat.ReadHardHint). A client does so only for a new
-//	session, a host only when the client did. To the server, and to a peer
+//	read back with nat.ReadHardHint). A client does so for a new session,
+//	and for moving a relayed one to a direct path when it is the symmetric
+//	side; a host only when the client did. To the server, and to a peer
 //	that predates it, it is a duplicate candidate.
 //
 // ws is the URL of the server's websocket bridge, if its operator announces

@@ -151,7 +151,7 @@ type Session struct {
 	// such a spare belongs to. hardSlot says a host's session holds one of
 	// its Socket's maxHostHard places, given back once by endHard.
 	sprayed    map[netip.AddrPort]bool
-	sparePaths chan sparePath
+	sparePaths chan SparePath
 	parent     *Session
 	hardSlot   bool
 	hardOnce   sync.Once
@@ -232,7 +232,7 @@ func (s *Socket) PunchWith(cfg PunchConfig) (*Session, error) {
 		heard:      make(chan struct{}),
 		closed:     make(chan struct{}),
 		hit:        make(chan struct{}),
-		sparePaths: make(chan sparePath, 4),
+		sparePaths: make(chan SparePath, 4),
 		parent:     cfg.parent,
 		known:      map[netip.AddrPort]bool{},
 		working:    map[netip.AddrPort]bool{},
@@ -444,6 +444,13 @@ func (p *Session) primeTTLs() [2]int {
 // address proven reachable in both directions, in the order they answered.
 func (p *Session) Paths() <-chan netip.AddrPort { return p.paths }
 
+// SparePaths delivers, for a client, each path that hard-NAT punching
+// proved on one of its spares (see hard.go). Paths does not include them:
+// they do not run from this socket. Connect uses them itself; a caller
+// that punches with PunchWith and moves a connection onto one takes its
+// socket with TakeSpare.
+func (p *Session) SparePaths() <-chan SparePath { return p.sparePaths }
+
 // Close stops the session.
 func (p *Session) Close() {
 	p.closeOnce.Do(func() {
@@ -596,7 +603,7 @@ func (p *Session) handle(pkt []byte, src netip.AddrPort) {
 			// A path on a spare taken over is the punch's path.
 			up.provenOnce.Do(func() { close(up.proven) })
 			select {
-			case up.sparePaths <- sparePath{src, p.sock}:
+			case up.sparePaths <- SparePath{src, p.sock}:
 			default:
 			}
 		}
@@ -826,7 +833,7 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 		case addr := <-sess.Paths():
 			answered(path{addr, s})
 		case sp := <-sess.sparePaths:
-			answered(path{sp.addr, sp.sock})
+			answered(path{sp.Remote, sp.Socket})
 		case <-holdC:
 			holdC, holdOver = nil, true
 			if prefDone() {
@@ -868,7 +875,7 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 			}(active)
 			win := Punched{Remote: r.at.addr}
 			if r.at.sock != s {
-				sess.take(r.at.sock)
+				sess.TakeSpare(r.at.sock)
 				win.Socket, win.Hard = r.at.sock, true
 			} else {
 				win.Predicted = sess.predicted[r.at.addr]

@@ -758,8 +758,9 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 			// process may exit), and when the host ends it. Which relay
 			// session that is, if any, can change while the session lasts
 			// (upgrade.go, keeper.go): lp knows.
-			lp := &livePath{relayed: rt.path == PathRelayed && rt.nonce != nil, relay: rt.remote, nonce: rt.nonce}
-			release := func() { lp.release(sock) }
+			lp := &livePath{relayed: rt.path == PathRelayed && rt.nonce != nil, relay: rt.remote, nonce: rt.nonce, relaySock: sock,
+				sock: sock, dialled: rt.remote}
+			release := lp.release
 			conn := peer.NewConn(peer.QUICClientMux(q), peer.Options{Role: peer.RoleClient, RemoteID: t.canonical, OnClose: release})
 			d.markSeen(t)
 			conn.SetValue(infoKey{}, info)
@@ -773,7 +774,7 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 					if !upgrading.CompareAndSwap(false, true) {
 						return
 					}
-					u := &upgrader{d: d, t: t, sock: sock, q: q, conn: conn, lp: lp, release: release, start: time.Now(), timing: currentTiming()}
+					u := &upgrader{d: d, t: t, sock: lp.socket(), q: q, conn: conn, lp: lp, release: release, start: time.Now(), timing: currentTiming()}
 					if testHookUpgrader != nil {
 						testHookUpgrader(u)
 					}
@@ -792,15 +793,17 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 				// And when the path dies under the session, repair it
 				// (keeper.go).
 				if !d.opts.NoUpgrade && keeperAllowed() {
-					k := &keeper{d: d, t: t, sock: sock, q: q, conn: conn, lp: lp, upgrade: upgrade, dialled: rt.remote, timing: currentKeeperTiming()}
+					k := &keeper{d: d, t: t, q: q, conn: conn, lp: lp, upgrade: upgrade, timing: currentKeeperTiming()}
 					go k.run()
 				}
 			}
-			// The socket lives exactly as long as the session. A relay
-			// session is released first, so the relay frees it at once.
+			// The socket lives exactly as long as the session, and so do
+			// the spares an upgrade moved it to. A relay session is
+			// released first, so the relay frees it at once.
 			context.AfterFunc(conn.Context(), func() {
 				release()
 				sock.Close()
+				lp.closeOwned()
 			})
 			ok = true
 			return conn, nil

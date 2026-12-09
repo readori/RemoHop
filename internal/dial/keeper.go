@@ -105,14 +105,33 @@ type livePath struct {
 
 	releasing sync.Mutex // see release
 
+	// dialled is the address the connection was dialled at, which is what
+	// QUIC goes on calling the host whatever path it takes.
+	dialled netip.AddrPort
+
 	mu      sync.Mutex
 	relayed bool
 	relay   netip.AddrPort
 	nonce   []byte
+	// relaySock is the socket bound to the relay: the relay takes a
+	// release only from the address that bound.
+	relaySock *nat.Socket
+	// sock is the socket whose transport the connection sends on: the one
+	// it was dialled on, or a spare that a hard-NAT upgrade moved it to
+	// (upgrade.go). Binds, punches and redirects for the session belong
+	// on it.
+	sock *nat.Socket
 	// pc is the path the connection was moved onto by QUIC migration
-	// (upgrade.go), nil while it still sends from the socket's own
-	// transport, to the address it was dialled at.
+	// (upgrade.go), nil while it still sends from sock's own transport,
+	// to dialled or wherever sock redirects that.
 	pc *nat.PathConn
+	// owned are the spare sockets upgrades moved the connection to. Each
+	// stays open until the connection ends, also once the connection has
+	// moved on: closing a QUIC transport ends every connection that ever
+	// probed a path on it.
+	owned  []*nat.Socket
+	closed bool // the connection has ended and owned were closed
+	hard   hardState
 }
 
 // onPathConn records that the connection now sends through pc.
@@ -120,6 +139,39 @@ func (lp *livePath) onPathConn(pc *nat.PathConn) {
 	lp.mu.Lock()
 	lp.pc = pc
 	lp.mu.Unlock()
+}
+
+// socket is the socket the connection sends on now.
+func (lp *livePath) socket() *nat.Socket {
+	lp.mu.Lock()
+	defer lp.mu.Unlock()
+	return lp.sock
+}
+
+// own makes the connection's end close s; it reports false, having closed
+// s, if the connection has ended already.
+func (lp *livePath) own(s *nat.Socket) bool {
+	lp.mu.Lock()
+	if lp.closed {
+		lp.mu.Unlock()
+		s.Close()
+		return false
+	}
+	lp.owned = append(lp.owned, s)
+	lp.mu.Unlock()
+	return true
+}
+
+// closeOwned closes the spare sockets the connection was moved to, once it
+// has ended (and the relay has been released).
+func (lp *livePath) closeOwned() {
+	lp.mu.Lock()
+	owned := lp.owned
+	lp.owned, lp.closed = nil, true
+	lp.mu.Unlock()
+	for _, s := range owned {
+		s.Close()
+	}
 }
 
 func (lp *livePath) pathConn() *nat.PathConn {
@@ -134,24 +186,25 @@ func (lp *livePath) current() (relay netip.AddrPort, nonce []byte, relayed bool)
 	return lp.relay, lp.nonce, lp.relayed
 }
 
-// onRelay records that the session now runs over this relay session.
-func (lp *livePath) onRelay(relay netip.AddrPort, nonce []byte) {
+// onRelay records that the session now runs over this relay session,
+// bound from sock.
+func (lp *livePath) onRelay(relay netip.AddrPort, nonce []byte, sock *nat.Socket) {
 	lp.mu.Lock()
-	lp.relayed, lp.relay, lp.nonce = true, relay, nonce
+	lp.relayed, lp.relay, lp.nonce, lp.relaySock = true, relay, nonce, sock
 	lp.mu.Unlock()
 }
 
 // release frees the relay session, if the session is on one. Callers at
 // the same time wait for each other: the one that closes the socket next
 // must not get there before the other has sent the release.
-func (lp *livePath) release(sock *nat.Socket) {
+func (lp *livePath) release() {
 	lp.releasing.Lock()
 	defer lp.releasing.Unlock()
 	lp.mu.Lock()
-	relay, nonce, relayed := lp.relay, lp.nonce, lp.relayed
+	relay, nonce, relayed, sock := lp.relay, lp.nonce, lp.relayed, lp.relaySock
 	lp.relayed = false
 	lp.mu.Unlock()
-	if relayed && nonce != nil {
+	if relayed && nonce != nil && sock != nil {
 		sock.ReleaseRelay(relay, nonce, nat.RoleClient)
 	}
 }
@@ -229,19 +282,15 @@ func (w *pathWatch) checked(st quic.ConnectionStats, now time.Time) {
 type keeper struct {
 	d    *dialer
 	t    *target
-	sock *nat.Socket
 	q    *quic.Conn
 	conn *peer.Conn
-	lp   *livePath
+	// lp is the session's path, and the socket it sends on now.
+	lp *livePath
 	// upgrade, if set, starts looking for a direct path for a session the
 	// keeper has moved onto a relay.
 	upgrade func()
 
 	timing keeperTiming
-	// dialled is the address the connection was dialled at, which is what
-	// QUIC goes on calling the host while it sends from the socket's own
-	// transport.
-	dialled netip.AddrPort
 }
 
 func (k *keeper) run() {
@@ -305,11 +354,14 @@ func (k *keeper) repair(ctx context.Context) (how string, err error) {
 	k.lp.repair.Lock()
 	defer k.lp.repair.Unlock()
 	d, t := k.d, k.t
+	// Everything happens on the socket the session sends on now, which an
+	// upgrade may have changed (upgrade.go).
+	sock := k.lp.socket()
 
 	// A relayed session: bind again from wherever this machine is now.
 	if relay, nonce, relayed := k.lp.current(); relayed && nonce != nil {
 		bctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		err := k.sock.BindRelay(bctx, relay, nonce, nat.RoleClient)
+		err := sock.BindRelay(bctx, relay, nonce, nat.RoleClient)
 		cancel()
 		if err == nil && k.alive(ctx) {
 			return "bound to the relay again", nil
@@ -319,7 +371,7 @@ func (k *keeper) repair(ctx context.Context) (how string, err error) {
 
 	sctx, cancel := context.WithTimeout(ctx, signalTimeout)
 	defer cancel()
-	sc, err := signal.Dial(sctx, k.sock, d.signalAddr, d.sopts)
+	sc, err := signal.Dial(sctx, sock, d.signalAddr, d.sopts)
 	if err != nil {
 		return "", err
 	}
@@ -328,14 +380,14 @@ func (k *keeper) repair(ctx context.Context) (how string, err error) {
 	if natType == "" || natType == nat.TypeUnknown {
 		natType = sc.NATType()
 	}
-	intro, err := sc.Connect(sctx, t.id, k.sock.Candidates(), natType)
+	intro, err := sc.Connect(sctx, t.id, sock.Candidates(), natType)
 	if err != nil {
 		return "", err
 	}
 	if sc.Bridged() || intro.Peer.Bridged {
 		return "", errors.New("a websocket bridge is in the way")
 	}
-	_, ownPred := k.sock.Prediction()
+	_, ownPred := sock.Prediction()
 	predicted := nat.UsesPrediction(natType, intro.Peer.NAT, ownPred, intro.Peer.Prediction.Valid())
 	// A punch that is going to work does so within a second or two; with
 	// a relay to fall back on it is not given more.
@@ -346,7 +398,7 @@ func (k *keeper) repair(ctx context.Context) (how string, err error) {
 	if d.opts.PunchTime != 0 {
 		punchTime = d.opts.PunchTime
 	}
-	sess, err := k.sock.PunchWith(nat.PunchConfig{Nonce: intro.Nonce, Role: nat.RoleClient, Remote: intro.Peer.Candidates(),
+	sess, err := sock.PunchWith(nat.PunchConfig{Nonce: intro.Nonce, Role: nat.RoleClient, Remote: intro.Peer.Candidates(),
 		Lifetime: punchTime + probeTime, Predicted: intro.Peer.Prediction})
 	if err != nil {
 		return "", err
@@ -378,7 +430,7 @@ punch:
 				continue
 			}
 			k.moved(classify(addr, intro.Peer), addr)
-			k.lp.release(k.sock) // a relay it was on is no longer needed
+			k.lp.release() // a relay it was on is no longer needed
 			setRelayHint(d.dir, t.canonical, intro.Reflexive, intro.Peer.Reflexive, false)
 			return "moved to " + addr.String(), nil
 		case <-deadline.C:
@@ -401,16 +453,16 @@ punch:
 	if err != nil {
 		return "", fmt.Errorf("%w; the relay could not be used either: %v", noPath, err)
 	}
-	if err := k.sock.BindRelay(rctx, relay, intro.Nonce, nat.RoleClient); err != nil {
-		k.sock.ReleaseRelay(relay, intro.Nonce, nat.RoleClient)
+	if err := sock.BindRelay(rctx, relay, intro.Nonce, nat.RoleClient); err != nil {
+		sock.ReleaseRelay(relay, intro.Nonce, nat.RoleClient)
 		return "", fmt.Errorf("%w; the relay could not be used either: %v", noPath, err)
 	}
 	if !k.sendTo(ctx, relay) {
-		k.sock.ReleaseRelay(relay, intro.Nonce, nat.RoleClient)
+		sock.ReleaseRelay(relay, intro.Nonce, nat.RoleClient)
 		return "", fmt.Errorf("%w; no answer from the host through the relay", noPath)
 	}
-	k.lp.release(k.sock) // the relay session it was on before, if any
-	k.lp.onRelay(relay, intro.Nonce)
+	k.lp.release() // the relay session it was on before, if any
+	k.lp.onRelay(relay, intro.Nonce, sock)
 	k.moved(PathRelayed, relay)
 	setRelayHint(d.dir, t.canonical, intro.Reflexive, intro.Peer.Reflexive, true)
 	d.notify("the direct path to " + t.display + " was lost: the session continues through the rendezvous server's relay (still end-to-end encrypted, but slower)")
@@ -447,7 +499,7 @@ func (k *keeper) target(addr netip.AddrPort) {
 		pc.SetTarget(addr)
 		return
 	}
-	k.sock.Redirect(k.dialled, addr) // ends the redirect if addr is where it was dialled
+	k.lp.socket().Redirect(k.lp.dialled, addr) // ends the redirect if addr is where it was dialled
 }
 
 // moved records that the session now runs over addr.
