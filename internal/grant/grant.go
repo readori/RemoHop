@@ -2,8 +2,8 @@
 // anybody else a host owner wants to give less than everything): a grant
 // names what a credential may do on a host (which services, which file
 // roots, which commands), until when, how many sessions at once, whether
-// each action needs the owner's approval and whether terminal output is
-// recorded.
+// each action needs the owner's approval and whether terminal output and
+// remote desktop sessions are recorded.
 //
 // The host daemon (internal/hostd) stores grants and enforces them; this
 // package holds what both sides of that and the service packages share:
@@ -60,7 +60,9 @@ type Grant struct {
 	// MaxSessions bounds concurrent sessions under the grant.
 	MaxSessions int `json:"max_sessions"`
 	// Record keeps an asciicast recording of every command's and
-	// terminal's output in the host's config directory.
+	// terminal's output, and an MP4 recording of the video each remote
+	// desktop session is sent (internal/svc/desktop/hostrec.go), in the
+	// host's config directory.
 	Record  bool      `json:"record,omitempty"`
 	Created time.Time `json:"created"`
 	Expires time.Time `json:"expires"`

@@ -349,7 +349,7 @@ On Linux and macOS the directory is created with mode 0700 and the files below w
 | `audit.jsonl`, `audit-refused.jsonl` (host) | the audit log: records, and refused logins and grant refusals |
 | `grants.json` (host) | grants: names, limits, expiry; their credentials are in `paired.json` |
 | `panic.json` (host) | present after `remohop host panic` until `remohop host resume`: holds every grant, authorizers' included |
-| `recordings/` (host) | asciicast recordings of granted sessions made with `--record`; they contain whatever the commands printed |
+| `recordings/` (host) | recordings of granted sessions made with `--record`: asciicast files of terminals and commands, which contain whatever the commands printed, and MP4 files of remote desktop sessions, which contain whatever the viewer was shown of the screen |
 | `signal/` (rendezvous server) | the server key and the ID table |
 | `jobs/` (host) | background job records and logs; logs contain whatever the job prints |
 | `clip/` | clipboard history; on a host, `clip/host` records what passed through its clipboard during sessions. It contains clipboard text verbatim |

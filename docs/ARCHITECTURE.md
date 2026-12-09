@@ -47,7 +47,7 @@ and [zh/](zh/README.md); this page is for people reading the code.
 | Input | `internal/inject` | pointer and keyboard injection (XTEST on X11, Quartz events on macOS, SendInput on Windows) |
 | Permissions | `internal/perm` | which feature switch each host service belongs to |
 | Mobile core | `internal/mobile`, `mobile/` | the in-process gateway of the Android and iOS apps |
-| Grants | `internal/grant` | scoped, expiring access for agents: allow-list parsing, path and command checks, the `Guard` services ask, asciicast recording (stored and enforced by `internal/hostd`, see [agents.md](agents.md)) |
+| Grants | `internal/grant` | scoped, expiring access for agents: allow-list parsing, path and command checks, the `Guard` services ask, asciicast recording (stored and enforced by `internal/hostd`, see [agents.md](agents.md); the remote desktop of a recorded session is recorded as MP4 by `internal/svc/desktop`, hostrec.go) |
 
 ## Services
 

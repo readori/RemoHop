@@ -93,7 +93,7 @@ and <a href="/docs/#more">zh/</a>; this page is for people reading the code.</p>
 <tr><td>Input</td><td><code>internal/inject</code></td><td>pointer and keyboard injection (XTEST on X11, Quartz events on macOS, SendInput on Windows)</td></tr>
 <tr><td>Permissions</td><td><code>internal/perm</code></td><td>which feature switch each host service belongs to</td></tr>
 <tr><td>Mobile core</td><td><code>internal/mobile</code>, <code>mobile/</code></td><td>the in-process gateway of the Android and iOS apps</td></tr>
-<tr><td>Grants</td><td><code>internal/grant</code></td><td>scoped, expiring access for agents: allow-list parsing, path and command checks, the <code>Guard</code> services ask, asciicast recording (stored and enforced by <code>internal/hostd</code>, see <a href="/en/docs/agents/">agents.md</a>)</td></tr>
+<tr><td>Grants</td><td><code>internal/grant</code></td><td>scoped, expiring access for agents: allow-list parsing, path and command checks, the <code>Guard</code> services ask, asciicast recording (stored and enforced by <code>internal/hostd</code>, see <a href="/en/docs/agents/">agents.md</a>; the remote desktop of a recorded session is recorded as MP4 by <code>internal/svc/desktop</code>, hostrec.go)</td></tr>
 </tbody>
 </table>
 </div>

@@ -4,14 +4,15 @@ package hostd
 // the permission check (policy.go) lets through and that the audit log
 // records once per session and feature. A few do something the people at
 // the computer should hear about while it goes on (a viewer talking
-// through its speakers, internal/svc/desktop/talk.go), and record when it
-// starts and when it ends. These are the hooks they use; a service finds
+// through its speakers, internal/svc/desktop/talk.go; a remote desktop
+// session being recorded, recording.go), and record when it starts and
+// when it ends. These are the hooks they use; a service finds
 // its Session with SessionOf.
 
 // Notice is something a session does that the people at the computer
 // should know while it goes on. Config.OnNotice receives it.
 type Notice struct {
-	// Kind names what goes on: NoticeTalk.
+	// Kind names what goes on: NoticeTalk or NoticeRecording.
 	Kind string
 	// On is true when it starts and false when it ends.
 	On bool
@@ -23,6 +24,11 @@ type Notice struct {
 
 // NoticeTalk: a viewer talks through this computer's speakers.
 const NoticeTalk = "talk"
+
+// NoticeRecording: what a session's viewer sees of this computer's screen
+// is being recorded on this computer (a remote desktop session on a grant
+// that records; see Session.StartRecording).
+const NoticeRecording = "recording"
 
 // Notify tells the host's front end (Config.OnNotice) that the session
 // started (on) or stopped doing kind.

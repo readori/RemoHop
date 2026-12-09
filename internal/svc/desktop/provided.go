@@ -690,6 +690,12 @@ func (sc *Screen) Serve(ctx context.Context, c *peer.Conn, s peer.Stream, raw js
 	}
 	p := sc.newSession(ctx, s, opts, hostOff, c != nil && fastPath(c))
 	p.conn = c
+	if c != nil {
+		// A grant that records has the host record what this viewer is
+		// sent (hostrec.go).
+		p.rec = startHostRec(c, "remote desktop")
+	}
+	defer func() { p.rec.end(nil) }()
 	p.startRealtime(opts)
 	if err := sc.subscribe(p); err != nil {
 		p.stopRealtime(nil)
@@ -805,6 +811,9 @@ type providedSession struct {
 	// screen first.
 	waitOwner bool
 	startedAt time.Time // when the source was first seen running
+	// rec is the host's recording of the session, for a grant that
+	// records (hostrec.go); nil if there is none.
+	rec *hostRec
 
 	sentFrames  int
 	sentBytes   int64
@@ -1113,6 +1122,7 @@ func (p *providedSession) onFrame(f providedFrame) {
 		return
 	}
 	p.acks.onSend(p.seq, now)
+	p.rec.frame(f.key, hdr.pts, f.data)
 	p.sentFrames++
 	p.sentBytes += int64(len(f.data))
 }
@@ -1143,6 +1153,7 @@ func (p *providedSession) sendHello(conf *streamConf) bool {
 	if !p.enqueueJSON(frameHello, hello, false) {
 		return false
 	}
+	p.rec.stream(hello)
 	p.helloConf, p.needHello = conf, false
 	return true
 }

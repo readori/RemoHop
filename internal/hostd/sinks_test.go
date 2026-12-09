@@ -113,7 +113,8 @@ func TestRecordingSink(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("%d notifications", len(got))
 	}
-	if g := got[0]; g.Path != path || g.Grant != "g" || g.Kind != "exec" || g.Exit != "exit 0" || g.Dir != dir {
+	if g := got[0]; g.Path != path || g.Grant != "g" || g.Kind != "exec" || g.Exit != "exit 0" || g.Dir != dir ||
+		g.Format != FormatCast || len(g.Files) != 1 || g.Files[0] != path {
 		t.Errorf("recording: %+v", g)
 	}
 }
