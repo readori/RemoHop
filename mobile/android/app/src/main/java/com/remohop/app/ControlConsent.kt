@@ -284,3 +284,33 @@ object ControlPolicy {
     fun formatDate(at: Long, locale: Locale, zone: TimeZone): String =
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).apply { timeZone = zone }.format(Date(at))
 }
+
+/**
+ * When a tap on the disclosure's Agree counts as the owner's agreement.
+ * Pure Kotlin: unit-tested.
+ *
+ * Agreement must be a deliberate tap. In a test on the owner's phone,
+ * agreement was once recorded during a run of swipes up through the
+ * disclosure with no tap on Agree: a swipe that starts or ends on the
+ * button, which stays in view under the text, can reach it as a click. So
+ * Agree counts only:
+ * - once the owner has scrolled to the end of the disclosure (until then
+ *   the button scrolls the text on instead of agreeing);
+ * - for a tap that stayed within the touch slop and was not held as a
+ *   long press;
+ * - not at the tail of a scroll: some time after the text last moved.
+ */
+object AgreeGuard {
+    /** How long after the text last scrolled a tap on Agree is not taken. */
+    const val AFTER_SCROLL_MS = 500L
+
+    enum class Verdict { AGREE, READ_ON, IGNORE }
+
+    fun verdict(readToEnd: Boolean, msSinceScroll: Long, movedPx: Float, slopPx: Int, pressMs: Long, longPressMs: Long): Verdict = when {
+        movedPx > slopPx || pressMs >= longPressMs -> Verdict.IGNORE
+        msSinceScroll < AFTER_SCROLL_MS -> Verdict.IGNORE
+        !readToEnd -> Verdict.READ_ON
+        else -> Verdict.AGREE
+    }
+}
+

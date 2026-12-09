@@ -176,6 +176,7 @@ class HostPage(
     fun dispose() {
         HostMode.unlisten(listener)
         clock.removeCallbacks(second)
+        clock.removeCallbacks(axRecheck)
     }
 
     /** Masks the owner's own password again (the screen is left). */
@@ -193,10 +194,27 @@ class HostPage(
      * goes through the disclosure; withdrawing clears the agreement and
      * switches the service off (or opens the settings to).
      */
+    // "Starting": the card looks again every second for a while, so it
+    // never depends on a single notice that the service has connected.
+    private var axStartingSince = 0L
+    private val axRecheck = Runnable { updateAxCard() }
+
     private fun updateAxCard() {
         val card = axCard ?: return
         val state = ControlConsent.state(a)
         val at = ControlConsent.agreedAt(a)
+        clock.removeCallbacks(axRecheck)
+        if (state == ControlPolicy.State.STARTING) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (axStartingSince == 0L) {
+                axStartingSince = now
+                Diag.log("control: card shows Starting (agreed, switched on in the settings, service not connected in this process)")
+            }
+            if (now - axStartingSince < 15_000) clock.postDelayed(axRecheck, 1000)
+            else if (now - axStartingSince < 16_000) Diag.log("control: still Starting after 15 s; the service has not connected")
+        } else {
+            axStartingSince = 0L
+        }
         card.status.text = str(when (state) {
             ControlPolicy.State.OFF -> R.string.hm_ax_state_off
             ControlPolicy.State.STARTING -> R.string.hm_ax_state_starting

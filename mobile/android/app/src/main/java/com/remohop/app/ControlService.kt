@@ -219,10 +219,33 @@ class ControlInjector(private val context: Context) : InputInjector {
         val svc = need()
         Keys.action(code)?.let { svc.performGlobalAction(it); return }
         when (code) {
-            "Backspace" -> editFocused(svc) { it.dropLast(1) }
+            "Backspace" -> if (!editFocused(svc) { it.dropLast(1) }) cutBeforeCursor(svc)
             "Enter", "NumpadEnter" -> enter(svc)
-            else -> Keys.char(code, shift)?.let { c -> editFocused(svc) { it + c } }
+            // A field that does not take text directly (a web page, a
+            // custom view) gets the character pasted, as typeText does.
+            else -> Keys.char(code, shift)?.let { c -> if (!editFocused(svc) { it + c }) runCatching { paste(svc, c) } }
         }
+    }
+
+    /**
+     * Backspace in a field that does not take text directly: selects the
+     * character before the cursor (or keeps the owner's selection) and cuts
+     * it. Cutting puts that character on the clipboard, as pasting does.
+     */
+    private fun cutBeforeCursor(svc: ControlService) {
+        val node = svc.focused() ?: return
+        var start = node.textSelectionStart
+        val end = node.textSelectionEnd
+        if (start < 0 || end < 0) return
+        if (start == end) {
+            if (start == 0) return
+            start = end - 1
+        }
+        val sel = Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
+        }
+        if (node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)) node.performAction(AccessibilityNodeInfo.ACTION_CUT)
     }
 
     private fun enter(svc: ControlService) {
@@ -249,6 +272,11 @@ class ControlInjector(private val context: Context) : InputInjector {
         if (editFocused(svc) { it + text }) return
         // No editable field takes text directly (a web page, a custom
         // view): paste it from the clipboard into whatever has the focus.
+        paste(svc, text)
+    }
+
+    /** Pastes [text] from the clipboard into whatever has the focus. */
+    private fun paste(svc: ControlService, text: String) {
         val node = svc.focused() ?: error("no text field has the focus on the phone")
         val clip = context.getSystemService(ClipboardManager::class.java) ?: error("no clipboard")
         val latch = CountDownLatch(1)

@@ -4,7 +4,10 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -60,6 +63,16 @@ object ControlDisclosure {
 class ControlDisclosureActivity : AppCompatActivity() {
     private lateinit var ui: SettingsUi
     private var decided = false
+    // Agree's guard (see AgreeGuard): read to the end, when the text last
+    // moved, and the last press on Agree.
+    private var readToEnd = false
+    private lateinit var scroll: NestedScrollView
+    private lateinit var yes: android.widget.Button
+    private var lastScrollAt = 0L
+    private var downAt = 0L
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = 0f
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(Lang.wrap(newBase))
@@ -107,7 +120,8 @@ class ControlDisclosureActivity : AppCompatActivity() {
             paragraph(col, getString(b), top = 8)
         }
         paragraph(col, getString(R.string.hm_ax_choice), top = 24)
-        val scroll = NestedScrollView(this).apply { addView(col) }
+        val scroll = NestedScrollView(this).apply { id = R.id.ax_disclosure_scroll; addView(col) }
+        this.scroll = scroll
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         // The two answers, always in view under the text.
         val bar = LinearLayout(this).apply {
@@ -120,10 +134,21 @@ class ControlDisclosureActivity : AppCompatActivity() {
             id = R.id.ax_disclosure_decline
             setOnClickListener { decline("No thanks") }
         }
-        val yes = ui.button(getString(R.string.hm_ax_agree)).apply {
+        val yes = ui.button(getString(R.string.hm_ax_read_on)).apply {
             id = R.id.ax_disclosure_agree
-            setOnClickListener { agree() }
+            setOnTouchListener { _, e -> trackPress(e); false }
+            setOnClickListener { agreeTapped() }
         }
+        this.yes = yes
+        // No answer through an overlay drawn over this screen by another app.
+        no.filterTouchesWhenObscured = true
+        yes.filterTouchesWhenObscured = true
+        scroll.setOnScrollChangeListener(NestedScrollView.OnScrollChangeListener { _, _, _, _, _ ->
+            lastScrollAt = SystemClock.uptimeMillis()
+            checkReadToEnd()
+        })
+        // Text that fits without scrolling has been read to the end.
+        scroll.post { checkReadToEnd() }
         bar.addView(no, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(12) })
         bar.addView(yes, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -155,6 +180,41 @@ class ControlDisclosureActivity : AppCompatActivity() {
         }
         col.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(top) })
         return t
+    }
+
+    private fun checkReadToEnd() {
+        if (readToEnd || scroll.canScrollVertically(1)) return
+        readToEnd = true
+        yes.text = getString(R.string.hm_ax_agree)
+    }
+
+    private fun trackPress(e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downAt = e.eventTime; downX = e.rawX; downY = e.rawY; moved = 0f }
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP ->
+                moved = maxOf(moved, Math.hypot((e.rawX - downX).toDouble(), (e.rawY - downY).toDouble()).toFloat())
+        }
+    }
+
+    /** A click on Agree: agreement only if it was a deliberate tap on the read disclosure (AgreeGuard). */
+    private fun agreeTapped() {
+        val now = SystemClock.uptimeMillis()
+        val sinceScroll = if (lastScrollAt == 0L) Long.MAX_VALUE else now - lastScrollAt
+        val press = if (downAt == 0L) 0L else now - downAt
+        val vc = ViewConfiguration.get(this)
+        val v = AgreeGuard.verdict(readToEnd, sinceScroll, moved, vc.scaledTouchSlop, press, ViewConfiguration.getLongPressTimeout().toLong())
+        Diag.log("control: Agree pressed: ${v.name.lowercase()} (read to the end $readToEnd, ${if (sinceScroll == Long.MAX_VALUE) "no scroll" else "${sinceScroll} ms after scrolling"}, held ${press} ms, moved ${moved.toInt()} px)")
+        // This press is used up. A click with no touch of its own (Switch
+        // Access, an accessibility action) must not be judged by an earlier
+        // press's hold or movement.
+        downAt = 0L
+        moved = 0f
+        when (v) {
+            AgreeGuard.Verdict.AGREE -> agree()
+            // Not read yet: the button takes the owner on through the text.
+            AgreeGuard.Verdict.READ_ON -> scroll.smoothScrollBy(0, scroll.height * 4 / 5)
+            AgreeGuard.Verdict.IGNORE -> {}
+        }
     }
 
     private fun agree() {

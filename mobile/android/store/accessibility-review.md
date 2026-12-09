@@ -85,12 +85,25 @@ between the two, so that it is clear the input comes from it.
 | 0:10–0:15 | This device: the card at the top, state "Off: devices you allow can only view this phone". Tap **Turn on**. | "Turn on goes through the disclosure" |
 | 0:15–0:35 | The full-screen "Accessibility service disclosure". Scroll slowly through every section, top to bottom, so each can be read. | "Prominent disclosure: what it does, what data it accesses, how it is used" |
 | 0:35–0:40 | Tap **No thanks**. Back on the card: still "Off". | "Declining leaves control off" |
-| 0:40–0:45 | Tap **Turn on** again, then **Agree**. | "Agree is the only way on" |
+| 0:40–0:45 | Tap **Turn on** again. The button reads **Read on** until the text has been scrolled to the end; scroll to the end, then tap **Agree**. | "Agree is the only way on, after reading" |
 | 0:45–0:55 | Android's accessibility settings open. Open "RemoHop remote control" (under Downloaded apps or Installed apps), switch it on, confirm Android's own dialog. | "Enable the service in Android's settings" |
 | 0:55–1:00 | Back in RemoHop: the card says "On" and "Agreed on …". Switch on "Allow remote connection"; the ID and password show. | "Consent is recorded on the phone" |
 | 1:00–1:10 | On the second device, connect with the ID and password. On the phone the request dialog: tick "Also let them control this phone", tap Allow, then Android's screen sharing prompt: Start. | "The owner approves the session with Control" |
 | 1:10–1:25 | From the second device: tap an app icon on the phone, swipe back, scroll a list, tap a text field and type a few words, press Back and Home. Show both screens. | "Core feature: an approved device controls this phone" |
 | 1:25–1:30 | Disconnect. On the card tap **Turn off and withdraw consent**; it shows "Off". | "Turn it off and withdraw at any time" |
+
+The control part (1:00–1:25) is required: Play asks for a video
+"showcasing the core functionality feature that uses the
+AccessibilityService API", and that feature is the approved device
+controlling the phone. A video that stops at the settings toggle shows the
+disclosure but not the use. The owner types the phone's connection
+password on the second device (or pairs it first); whoever records does
+not need to know it, and the password must not be visible in the video
+(cover or crop that moment).
+
+Before recording, remove any other app that shows an accessibility service
+with the same name (an old test build), so that the list in Android's
+settings has one "RemoHop remote control".
 
 Do not show any real password, personal data or other apps' private
 content in the video.

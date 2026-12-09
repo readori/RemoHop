@@ -21,6 +21,7 @@
     <item name="ax_disclosure_title" type="id" />
     <item name="ax_disclosure_intro" type="id" />
     <item name="ax_disclosure_agree" type="id" />
+    <item name="ax_disclosure_scroll" type="id" />
     <item name="ax_disclosure_decline" type="id" />
     <item name="ax_card" type="id" />
     <item name="ax_card_action" type="id" />

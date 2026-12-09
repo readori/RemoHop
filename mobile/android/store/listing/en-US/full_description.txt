@@ -16,7 +16,7 @@ MORE THAN THE SCREEN
 • System information about the computer.
 
 LET SOMEONE SEE THIS PHONE (OPTIONAL)
-• Turn on "Allow remote connections" and the phone gets its own ID, so a device you trust can view it, for example to help you with a setting.
+• Turn on "Allow remote connection" and the phone gets its own ID, so a device you trust can view it, for example to help you with a setting.
 • Every connection has to be allowed by you on the phone, with a clear warning about phone scams. Then Android asks you to confirm the screen capture.
 • By default the other side can only watch. It can tap and type only if you turned on RemoHop's accessibility service and ticked "control" for that connection.
 • An ongoing notification shows who is connected, with a button to stop. "Disconnect all" ends every session at once.
