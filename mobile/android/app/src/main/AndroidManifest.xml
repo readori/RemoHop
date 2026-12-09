@@ -123,9 +123,23 @@
                 android:value="The user switched on Allow remote connection: the app must stay reachable so that connection requests to this phone reach the user, who approves or denies each one; it stops when the user switches it off from the app or the ongoing notification." />
         </service>
 
+        <!-- The accessibility service's prominent disclosure (Google Play's
+             User Data policy): a full screen with Agree and No thanks, the
+             only way to the system's accessibility settings for switching
+             the service on (ControlConsent). -->
+        <activity
+            android:name=".ControlDisclosureActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/hm_ax_title"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.RemoHop.Settings" />
+
         <!-- Host mode's control: an accessibility service the owner switches on
-             in the system settings, acting only during a session the owner
-             approved with control (ControlService). -->
+             in the system settings after agreeing to the disclosure, acting
+             only during a session the owner approved with control
+             (ControlService). Not an accessibility tool: isAccessibilityTool
+             is deliberately not set (res/xml/control_service.xml). -->
         <service
             android:name=".ControlService"
             android:exported="true"

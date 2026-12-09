@@ -27,18 +27,25 @@ import java.util.concurrent.TimeUnit
  * shade as global actions, and text into the focused field.
  *
  * The phone's owner switches it on in the system's accessibility settings,
- * after the in-app disclosure ([ControlDisclosure]). It does nothing by
- * itself: it reads no screen content and reacts to no events, and acts only
- * on input the core passes on, which the core does only for a session the
- * owner approved with control ticked (internal/mobile/host.go), while host
- * mode runs. [ControlInjector] checks that too before anything is
- * dispatched.
+ * after the in-app disclosure ([ControlDisclosureActivity]) and their
+ * Agree ([ControlConsent]). It does nothing by itself: it reacts to no
+ * events, and acts only on input the core passes on, which the core does
+ * only for a session the owner approved with control ticked
+ * (internal/mobile/host.go), while host mode runs. [ControlInjector] checks
+ * that, and the recorded agreement, before anything is dispatched.
+ *
+ * The system lets it read window content (canRetrieveWindowContent, which
+ * finding the focused field needs). It uses that only in [focused], to
+ * find the text field with the input focus and read its text when the
+ * controller types; that text stays on the phone (it is neither logged nor
+ * sent). The disclosure says so.
  */
 class ControlService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        Diag.log("control: accessibility service connected")
+        Diag.log(if (ControlConsent.agreed(this)) "control: accessibility service connected"
+            else "control: accessibility service connected without the owner's agreement; it stays idle")
         HostMode.refresh()
     }
 
@@ -93,16 +100,6 @@ class ControlService : AccessibilityService() {
             val short = "${context.packageName}/.${ControlService::class.java.simpleName}"
             return list.split(':').any { it.equals(me, ignoreCase = true) || it.equals(short, ignoreCase = true) }
         }
-
-        /** The system's accessibility settings, where the owner switches the service on and off. */
-        fun openSettings(context: Context) {
-            val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
-                context.startActivity(i)
-            } catch (e: Exception) {
-                Diag.log("control: accessibility settings did not open: ${e.javaClass.simpleName}")
-            }
-        }
     }
 }
 
@@ -120,11 +117,8 @@ class ControlInjector(private val context: Context) : InputInjector {
 
     private fun service(): ControlService? = ControlService.instance
 
-    override fun unavailable(): String = when {
-        service() != null -> ""
-        ControlService.enabledInSettings(context) -> "the phone's control service is starting"
-        else -> "the phone's owner has not switched on RemoHop's accessibility service, so it can only be viewed"
-    }
+    override fun unavailable(): String = ControlPolicy.unavailable(ControlConsent.agreedAt(context),
+        ControlService.enabledInSettings(context), service() != null)
 
     /** The display's size in its current rotation, in pixels. */
     private fun display(): Pair<Int, Int> = ScreenCapture.displaySize(context)
@@ -137,6 +131,8 @@ class ControlInjector(private val context: Context) : InputInjector {
 
     private fun need(): ControlService {
         check(HostMode.state.controlled) { "no session may control the phone" }
+        // Switched on without the owner's Agree (straight from the system settings): it does nothing.
+        if (!ControlPolicy.mayAct(ControlConsent.agreedAt(context))) error(unavailable())
         return service() ?: error(unavailable())
     }
 

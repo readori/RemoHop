@@ -14,4 +14,11 @@
     <!-- Host mode's approval dialog (for tests). -->
     <item name="host_scam_warning" type="id" />
     <item name="host_req_control" type="id" />
+    <!-- The accessibility service disclosure and the This device card (for tests). -->
+    <item name="ax_disclosure_title" type="id" />
+    <item name="ax_disclosure_intro" type="id" />
+    <item name="ax_disclosure_agree" type="id" />
+    <item name="ax_disclosure_decline" type="id" />
+    <item name="ax_card" type="id" />
+    <item name="ax_card_action" type="id" />
 </resources>

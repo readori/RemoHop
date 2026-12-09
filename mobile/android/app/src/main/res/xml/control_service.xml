@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- RemoHop's accessibility service (ControlService): it performs the input
      of a device the owner allowed to control the phone, during that session
-     only. It reacts to no events (one type must be set); window content is
-     retrieved only to find the focused text field when the controller
-     types. Deliberately not an accessibility tool (isAccessibilityTool is
-     not set). -->
+     only, and only after the owner agreed to the in-app disclosure
+     (ControlConsent). It reacts to no events (one type must be set); window
+     content can be retrieved, and is used only to find and edit the focused
+     text field when the controller types (the disclosure says so).
+     Deliberately not an accessibility tool (isAccessibilityTool is not set). -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/hm_ax_description"
     android:accessibilityEventTypes="typeWindowStateChanged"
