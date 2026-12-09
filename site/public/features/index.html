@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>功能与限制 | RemoHop</title>
-<meta name="description" content="RemoHop 的常用命令、浏览器客户端、连接如何建立、平台支持、安装方式和已知限制。">
-<link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
+<title>Features and limits | RemoHop</title>
+<meta name="description" content="RemoHop&#x27;s common commands, the browser client, how a connection is made, platform support, installation and known limits.">
+<link rel="stylesheet" href="/assets/site.css?v=2a6203011a">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/features/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/features/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/features/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/features/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/features/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/features/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="功能与限制 | RemoHop">
-<meta property="og:description" content="RemoHop 的常用命令、浏览器客户端、连接如何建立、平台支持、安装方式和已知限制。">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Features and limits | RemoHop">
+<meta property="og:description" content="RemoHop&#x27;s common commands, the browser client, how a connection is made, platform support, installation and known limits.">
 <meta property="og:url" content="https://remohop.com/features/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,48 +29,48 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/" aria-current="page">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/" aria-current="page">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/features/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/features/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose">
-<h1>功能与限制</h1>
-<p>RemoHop 能做什么、怎么做、在哪些平台上做过验证，以及还有哪些没做到。第一次使用请先看<a href="/docs/">快速开始</a>；每个命令的完整语法用 <code>remohop help &lt;命令&gt;</code> 查看。</p>
+<h1>Features and limits</h1>
+<p>What RemoHop does, how it does it, which platforms it has been checked on, and what it does not do yet. If this is your first time, start with the <a href="/docs/">quick start</a>; <code>remohop help &lt;command&gt;</code> prints the full syntax of every command.</p>
 <ul class="toc">
-<li><a href="#session">一次会话</a></li>
-<li><a href="#who">适合谁用</a></li>
-<li><a href="#agents">AI 代理</a></li>
-<li><a href="#commands">常用命令</a></li>
-<li><a href="#web">浏览器客户端</a></li>
-<li><a href="#how">连接怎么建立</a></li>
-<li><a href="#security">安全</a></li>
-<li><a href="#platforms">平台支持</a></li>
-<li><a href="#install">安装</a></li>
-<li><a href="#license">许可</a></li>
-<li><a href="#status">状态与限制</a></li>
+<li><a href="#session">A session</a></li>
+<li><a href="#who">Who it is for</a></li>
+<li><a href="#agents">AI agents</a></li>
+<li><a href="#commands">Commands</a></li>
+<li><a href="#web">Browser client</a></li>
+<li><a href="#how">How it connects</a></li>
+<li><a href="#security">Security</a></li>
+<li><a href="#platforms">Platforms</a></li>
+<li><a href="#install">Install</a></li>
+<li><a href="#license">License</a></li>
+<li><a href="#status">Status and limits</a></li>
 </ul>
 
-<h2 id="session">一次会话的样子</h2>
-<p>ID 来自被控机的身份密钥，重启后不变；临时密码每次启动都重新生成。配对之后就不再需要密码。</p>
+<h2 id="session">What a session looks like</h2>
+<p>The ID belongs to the host's identity key and survives restarts; the temporary password is new on every start. After pairing, no password is needed.</p>
 <div class="pair">
 <figure>
-<p class="term-title">被控机</p>
+<p class="term-title">the host</p>
 <pre tabindex="0"><code><span class="p">$ </span>remohop host
 RemoHop host ready
   ID:        276 941 009
@@ -80,7 +80,7 @@ RemoHop host ready
 Connect with `remohop 276941009 &lt;command&gt;`.</code></pre>
 </figure>
 <figure>
-<p class="term-title">你的机器</p>
+<p class="term-title">your machine</p>
 <pre tabindex="0"><code><span class="p">$ </span>remohop 127.0.0.1:21118 pair --name dev
 paired with 127.0.0.1:21118 (host identity 1242:02f7:9189:2d5f:d900)
 no password needed from now on: remohop dev &lt;command&gt;
@@ -96,43 +96,43 @@ Linux x86_64
 </figure>
 </div>
 
-<h2 id="who">适合谁用</h2>
+<h2 id="who">Who it is for</h2>
 <div class="cols-2">
 <div>
-<h3>适合</h3>
+<h3>A good fit</h3>
 <ul>
-<li>要管理自己的几台机器：家里的主机、办公室的工作站、NAT 后面的开发板，用桌面应用、浏览器、手机或命令行都行。</li>
-<li>要远程帮家人朋友看电脑：对方双击“快速协助”，念出 ID 和密码，点“允许”就行。</li>
-<li>想让 AI 代理（Claude Code、Cursor 等）在另一台机器上执行命令、读写文件、看屏幕。</li>
-<li>不想把会话内容交给第三方服务器，愿意自己运行一台很小的汇合服务器。</li>
-<li>需要的不只是屏幕：还要端口转发、挂载目录、串口、剪贴板或一条 VPN 链路。</li>
+<li>You manage a few machines of your own, a home server, an office workstation, a board behind NAT, from the desktop app, a browser, a phone or the command line.</li>
+<li>You help family or friends with their computers: they double-click Quick Support, read you the ID and password, and press Allow.</li>
+<li>You want an AI agent (Claude Code, Cursor and others) to run commands, read and write files, or look at the screen of another machine.</li>
+<li>You would rather not hand session content to someone else's server, and you are willing to run a very small rendezvous server.</li>
+<li>You need more than a screen: port forwards, a mounted directory, a serial port, the clipboard or a VPN link.</li>
 </ul>
 </div>
 <div>
-<h3>目前不适合</h3>
+<h3>Not a fit yet</h3>
 <ul>
-<li>需要经过代码签名的 Windows 程序。Windows 版还没有代码签名，SmartScreen 会提示（macOS 版已签名并经过公证）。</li>
-<li>要控制 iPhone&nbsp;或&nbsp;iPad。iOS 不允许任何应用控制设备，<span class="nobr">iPhone&nbsp;和&nbsp;iPad</span> 只能共享屏幕给别人看（Android 手机可以被控制）。</li>
-<li>需要经过第三方审计的产品。RemoHop 还没有做过独立审计。</li>
-<li>被控机用的是原生 Wayland 桌面。屏幕采集目前只支持 X11、macOS&nbsp;和&nbsp;Windows。</li>
+<li>You need code-signed Windows programs. The Windows downloads are not code-signed yet and SmartScreen warns (the macOS ones are signed and notarized).</li>
+<li>You want to control an iPhone or iPad. iOS lets no app control the device, so an iPhone or iPad can only share its screen for viewing (Android phones can be controlled).</li>
+<li>You need a product with a third-party audit. RemoHop has not had one.</li>
+<li>Your host runs a native Wayland desktop. Screen capture supports X11, macOS and Windows.</li>
 </ul>
 </div>
 </div>
 
-<h2 id="commands">常做的事，对应的命令</h2>
-<p>远程命令的格式都是 <code>remohop &lt;ID&gt; &lt;命令&gt;</code>。下面用别名 <code>dev</code> 代替 ID，它来自 <code>remohop 276941009 pair --name dev</code>：配对时输入一次密码，之后不再需要。</p>
+<h2 id="commands">Common jobs and their commands</h2>
+<p>Every remote command has the form <code>remohop &lt;ID&gt; &lt;command&gt;</code>. The examples use the alias <code>dev</code> in place of an ID. It comes from <code>remohop 276941009 pair --name dev</code>: you type the password once when pairing and not again.</p>
 
 <div class="tasks">
 <section class="task" id="agents">
 <div>
-<h3>AI 代理</h3>
-<p><code>remohop mcp</code> 是一个 stdio 方式的 MCP 服务器，提供 29&nbsp;个工具（执行命令、读写文件、转发端口、截图、点击和输入）。它只使用你事先保存的配对或授权，不接受密码参数。在被控机上签发的授权（grant）把代理限定在指定的功能、命令和目录内，到期失效，可以要求你批准每条命令或第一条命令，还可以录制会话。仓库里另有六个 Agent Skills。详见<a href="/en/docs/agents/">把机器交给 AI 代理</a>（英文）。</p>
+<h3>AI agents</h3>
+<p><code>remohop mcp</code> is an MCP server over stdio with 29 tools: run commands, read and write files, forward ports, take screenshots, click and type. It uses only the pairings or grants you saved beforehand and takes no password argument. A grant, issued on the host, limits the agent to certain features, commands and folders, expires, can ask you to approve each command or the first one, and can record the session. The repository also has six Agent Skills. See <a href="/docs/agents/">Handing a machine to an AI agent</a>.</p>
 </div>
 <div>
-<pre tabindex="0"><code><span class="c"># 在被控机上</span>
+<pre tabindex="0"><code><span class="c"># on the host</span>
 remohop host grant claude-session --for 2h \
     --allow files:read:~/project,screenshot --cmd "go test" --approve first
-<span class="c"># 在代理所在的机器上</span>
+<span class="c"># on the agent's machine</span>
 remohop peers redeem 276941009 remohopg1-...
 claude mcp add remohop -- remohop mcp --target 276941009</code></pre>
 </div>
@@ -140,8 +140,8 @@ claude mcp add remohop -- remohop mcp --target 276941009</code></pre>
 
 <section class="task">
 <div>
-<h3>终端和后台任务</h3>
-<p>交互式 shell 是持久的：断开后会话还在被控机上运行，默认保留 30&nbsp;分钟，重连时回放你错过的输出。被控机是 Windows 时，shell 是 PowerShell。</p>
+<h3>Terminal and background jobs</h3>
+<p>The interactive shell is persistent. It keeps running on the host after you disconnect, for 30&nbsp;minutes by default, and replays the output you missed when you come back. On a Windows host the shell is PowerShell.</p>
 </div>
 <div>
 <pre tabindex="0"><code>remohop dev shell
@@ -153,8 +153,8 @@ remohop dev logs -f build</code></pre>
 
 <section class="task">
 <div>
-<h3>文件</h3>
-<p>远程路径以 <code>:</code> 开头。8&nbsp;MiB 及以上的文件中断后，重新执行同一条命令会接着传。挂载在 Linux 上用 FUSE，在 macOS&nbsp;和&nbsp;Windows 上用系统自带的 WebDAV 客户端。</p>
+<h3>Files</h3>
+<p>Remote paths start with <code>:</code>. An interrupted transfer of a file of 8&nbsp;MiB or more resumes when you run the same command again. Mounts use FUSE on Linux and the operating system's own WebDAV client on macOS and Windows.</p>
 </div>
 <div>
 <pre tabindex="0"><code>remohop dev cp ./build.tar.gz :/tmp/
@@ -166,8 +166,8 @@ remohop dev mount :~/src/app ~/mnt/app</code></pre>
 
 <section class="task">
 <div>
-<h3>端口转发和 VPN</h3>
-<p>转发相当于 <code>ssh -L</code> 和 <code>ssh -R</code>，也能转发 UDP。VPN 在会话里建立一条 IPv4 链路（本机 <code>10.77.0.2</code>，被控机 <code>10.77.0.1</code>）。两端都是 Linux 是测试过的组合；macOS 客户端和 Windows 的 Wintun 网卡都只在托管 CI 机器上验证过，还没在真实网络里长期用过。</p>
+<h3>Port forwards and VPN</h3>
+<p>Forwards work like <code>ssh -L</code> and <code>ssh -R</code>, and UDP is supported. The VPN is an IPv4 link inside the session (<code>10.77.0.2</code> on your side, <code>10.77.0.1</code> on the host). Linux on both ends is the tested combination. The macOS client and the Windows Wintun adapter are verified on hosted CI machines only, not yet in long-term use on real networks.</p>
 </div>
 <div>
 <pre tabindex="0"><code>remohop dev forward -b 18080:8080
@@ -179,8 +179,8 @@ sudo remohop dev vpn up --route 192.168.1.0/24 -b</code></pre>
 
 <section class="task">
 <div>
-<h3>屏幕和远程桌面</h3>
-<p><code>desktop</code> 在本机浏览器里打开查看器，用 H.264&nbsp;或&nbsp;AV1 传输，可以录制成 MP4。被控机需要装有带编码器的 ffmpeg；在 Windows&nbsp;和&nbsp;macOS 上没有时，RemoHop 可以一键安装一个经过校验的版本。在一台只有 CPU 的 4&nbsp;核虚拟机上实测，H.264 的端到端延迟约 20&nbsp;ms（720p）和 31&nbsp;ms（1080p）。查看器可以选画质（原始分辨率或最高 2160p 到 480p）、帧率（30 到 144&nbsp;fps，“自动”按显示器刷新率，最高 120）和显示器，“统计”按钮显示码率、延迟和近 10&nbsp;秒的丢帧数。</p>
+<h3>Screen and remote desktop</h3>
+<p><code>desktop</code> opens a viewer in your local browser, streams H.264 or AV1, and can record to MP4. The host needs an ffmpeg with an encoder; on Windows and macOS RemoHop installs a verified build with one click when there is none. Measured on a CPU-only 4-core VM, end-to-end latency with H.264 was about 20&nbsp;ms at 720p and 31&nbsp;ms at 1080p. The viewer picks the quality (native size, or at most 2160p down to 480p), the frame rate (30 to 144&nbsp;fps; Auto follows the display's refresh rate, up to 120) and the monitor, and Stats shows bitrate, latency and the frames dropped in the last 10&nbsp;seconds.</p>
 </div>
 <div>
 <pre tabindex="0"><code>remohop dev desktop --max-height 1080 --fps 30
@@ -192,8 +192,8 @@ remohop dev click 412 230</code></pre>
 
 <section class="task">
 <div>
-<h3>剪贴板</h3>
-<p>双向同步文本和图片。经过的内容会记进本机的历史，可以按编号取回或重新发送。</p>
+<h3>Clipboard</h3>
+<p>Two-way sync of text and images. Everything that passes through is kept in a local history, and you can fetch or resend an entry by number.</p>
 </div>
 <div>
 <pre tabindex="0"><code>remohop dev clip sync
@@ -205,8 +205,8 @@ remohop dev clip history send 2</code></pre>
 
 <section class="task">
 <div>
-<h3>串口和 USB</h3>
-<p>把远程机器的串口变成本机的虚拟串口，任何终端程序都能打开（本机需要是 Linux&nbsp;或&nbsp;macOS）。USB/IP 要求两端都是 Linux 且有 root 权限，目前只在模拟环境里测试过。</p>
+<h3>Serial ports and USB</h3>
+<p>A serial port on the remote machine becomes a local virtual one that any terminal program can open (your machine must run Linux or macOS). USB/IP needs Linux and root on both ends and has only been tested against simulated systems.</p>
 </div>
 <div>
 <pre tabindex="0"><code>remohop dev serial -b ttyUSB0 115200 --local /tmp/board
@@ -217,8 +217,8 @@ sudo remohop dev usb attach -b 1-2</code></pre>
 
 <section class="task">
 <div>
-<h3>被控端说了算</h3>
-<p>被控机的主人可以逐项关掉功能、要求每次登录都在本机确认、改用一次性密码，并查看审计日志。改动立即生效，对已经连上的会话也一样。</p>
+<h3>The host decides</h3>
+<p>The host's owner can switch features off one by one, require approval at the host for every login, use one-time passwords and read an audit log. Changes apply at once, also to sessions that are already connected.</p>
 </div>
 <div>
 <pre tabindex="0"><code>remohop config feature input off
@@ -229,163 +229,164 @@ remohop log</code></pre>
 </section>
 </div>
 
-<h2 id="web">在浏览器里用：<code>remohop web</code></h2>
-<p><code>remohop web</code> 在本机启动一个浏览器客户端，里面有远程桌面、终端、文件、剪贴板和系统信息。默认只监听 <code>127.0.0.1</code>，地址里带一个猜不到的令牌。界面有简体中文和英文。Android&nbsp;和&nbsp;iOS 应用就是把这个网关放进了应用进程里，见<a href="/apps/">移动应用</a>。</p>
+<h2 id="web">In a browser: <code>remohop web</code></h2>
+<p><code>remohop web</code> serves a browser client from your machine, with remote desktop, terminal, files, clipboard and system information. By default it listens only on <code>127.0.0.1</code> and its URL carries an unguessable token. Its interface is in English and Simplified Chinese. The Android and iOS apps run this same gateway inside the app process; see <a href="/apps/">Apps</a>.</p>
 <figure class="shot">
 <picture>
 <source type="image/avif" srcset="/assets/img/web-desktop-v2-640.avif 640w, /assets/img/web-desktop-v2-1280.avif 1280w, /assets/img/web-desktop-v2-1920.avif 1920w, /assets/img/web-desktop-v2-2640.avif 2640w" sizes="(min-width: 70rem) 62rem, calc(100vw - 32px)">
 <source type="image/webp" srcset="/assets/img/web-desktop-v2-640.webp 640w, /assets/img/web-desktop-v2-1280.webp 1280w, /assets/img/web-desktop-v2-1920.webp 1920w, /assets/img/web-desktop-v2-2640.webp 2640w" sizes="(min-width: 70rem) 62rem, calc(100vw - 32px)">
-<img src="/assets/img/web-desktop-v2-1280.png" width="1008" height="792" loading="lazy" decoding="async" alt="remohop web 的“Desktop”标签页：页面中间显示远程 Linux 机器的屏幕，上面有两个终端窗口，一个列出项目文件，一个定时显示负载和磁盘用量；页面上方显示被控机名称 studio 和连接路径 direct。">
+<img src="/assets/img/web-desktop-v2-1280.png" width="1008" height="792" loading="lazy" decoding="async" alt="The Desktop tab of remohop web. The middle of the page shows the screen of a remote Linux machine with two terminal windows, one listing project files and one showing load and disk use every two seconds. Above the tabs the page shows the host, studio, and the connection path, direct.">
 </picture>
 </figure>
 <figure class="shot">
 <picture>
 <source type="image/avif" srcset="/assets/img/web-terminal-640.avif 640w, /assets/img/web-terminal-1120.avif 1120w, /assets/img/web-terminal-2240.avif 2240w" sizes="(min-width: 70rem) 62rem, calc(100vw - 32px)">
 <source type="image/webp" srcset="/assets/img/web-terminal-640.webp 640w, /assets/img/web-terminal-1120.webp 1120w, /assets/img/web-terminal-2240.webp 2240w" sizes="(min-width: 70rem) 62rem, calc(100vw - 32px)">
-<img src="/assets/img/web-terminal-1120.png" width="1120" height="700" loading="lazy" decoding="async" alt="remohop web 的“Terminal”标签页：一个名为 main 的持久终端会话，里面执行了 ls -l、uname 和 df 命令。">
+<img src="/assets/img/web-terminal-1120.png" width="1120" height="700" loading="lazy" decoding="async" alt="The Terminal tab of remohop web: a persistent terminal session named main in which ls -l, uname and df have been run.">
 </picture>
 </figure>
 <details class="fold">
-<summary>网关能看到什么</summary>
-<p>浏览器没法自己打洞，也不会说 RemoHop 的 QUIC 会话，所以 <code>remohop web</code> 这个进程才是真正的客户端：屏幕、按键、文件和你在页面里输入的主机密码，它都看得到。只使用你自己控制的网关。</p>
+<summary>What the gateway can see</summary>
+<p>A browser cannot hole-punch or speak RemoHop's QUIC session, so the <code>remohop web</code> process is the real client. It sees the screen, every keystroke, files, and any host password you type into the page. Use only a gateway you control.</p>
 </details>
 
-<h2 id="how">连接是怎么建立的</h2>
-<div class="diagram" tabindex="0" role="group" aria-label="连接示意图，可横向滚动">
+<h2 id="how">How a connection is made</h2>
+<div class="diagram" tabindex="0" role="group" aria-label="Connection diagram, scrolls sideways">
 <svg viewBox="0 0 760 320" role="img" aria-labelledby="dg-t dg-d">
-<title id="dg-t">RemoHop 连接示意图</title>
-<desc id="dg-d">控制端和被控机之间通过 UDP 打洞建立直连的 QUIC 会话，端到端加密。两者各自与汇合服务器交换信令。汇合服务器上的中继默认关闭，只有打洞失败时才使用，并且只转发密文。</desc>
+<title id="dg-t">How RemoHop connects two machines</title>
+<desc id="dg-d">The controller and the host set up a direct QUIC session by UDP hole punching. It is end-to-end encrypted. Each of them exchanges signalling with the rendezvous server. The relay on the rendezvous server is off by default, is used only when hole punching fails, and forwards ciphertext only.</desc>
 <rect class="box" x="20" y="36" width="220" height="118" rx="6"/>
-<text class="h" x="36" y="62">控制端（你的机器）</text>
+<text class="h" x="36" y="62">Controller (your machine)</text>
 <text class="m" x="36" y="86">remohop &lt;ID&gt; shell / desktop</text>
 <text class="m" x="36" y="106">remohop web · remohop mcp</text>
-<text class="l" x="36" y="130">或 Android、iOS 应用</text>
+<text class="l" x="36" y="130">or the Android or iOS app</text>
 <rect class="box" x="520" y="36" width="220" height="118" rx="6"/>
-<text class="h" x="536" y="62">被控机</text>
+<text class="h" x="536" y="62">Host</text>
 <text class="m" x="536" y="86">remohop host</text>
-<text class="l" x="536" y="110">shell、文件、转发、桌面、</text>
-<text class="l" x="536" y="128">剪贴板、VPN、串口、USB</text>
+<text class="l" x="536" y="110">shell, files, forwards, desktop,</text>
+<text class="l" x="536" y="128">clipboard, VPN, serial, USB</text>
 <path class="direct" d="M252 95H508"/>
 <path class="head" d="M242 95l12-7v14zM518 95l-12-7v14z"/>
-<text class="a" x="380" y="80" text-anchor="middle">UDP 打洞 + QUIC（TLS 1.3）</text>
-<text class="l" x="380" y="116" text-anchor="middle">端到端加密 · 默认直连</text>
+<text class="a" x="380" y="80" text-anchor="middle">UDP hole punching + QUIC (TLS 1.3)</text>
+<text class="l" x="380" y="116" text-anchor="middle">end-to-end encrypted · direct by default</text>
 <rect class="box srv" x="270" y="222" width="220" height="78" rx="6"/>
-<text class="h" x="286" y="248">汇合服务器</text>
+<text class="h" x="286" y="248">Rendezvous server</text>
 <text class="m" x="286" y="270">remohop signal</text>
-<text class="l" x="286" y="289">只知道谁在哪里，读不到会话</text>
+<text class="l" x="286" y="289">who is where; never the content</text>
 <path class="sig" d="M60 154V262H270M700 154V262H490"/>
-<text class="l" x="74" y="282">信令：查询 ID</text>
-<text class="l" x="686" y="282" text-anchor="end">信令：注册 ID 和地址</text>
+<text class="l" x="74" y="282">signalling: look up an ID</text>
+<text class="l" x="686" y="282" text-anchor="end">signalling: register ID, address</text>
 <path class="relay" d="M240 138C300 138 340 172 340 222M520 138C460 138 420 172 420 222"/>
-<text class="l" x="508" y="190">中继（默认关闭）：打洞</text>
-<text class="l" x="508" y="207">失败时才用，只转发密文</text>
+<text class="l" x="508" y="182">Relay (off by default):</text>
+<text class="l" x="508" y="198">used only when punching</text>
+<text class="l" x="508" y="214">fails; ciphertext only</text>
 </svg>
 </div>
 <ol>
-<li>被控机向汇合服务器注册，得到自己的 9&nbsp;位 ID。</li>
-<li>客户端向汇合服务器查询这个 ID，服务器把双方的候选地址互相告知。</li>
-<li>双方向对方的候选地址发探测包，在各自的 NAT 上打洞，客户端在第一条有应答的路径上建立 QUIC 连接。</li>
-<li>两端在这条连接上用密码做认证密钥交换（CPace）。中间人，包括汇合服务器，没法完成这一步。</li>
+<li>The host registers with the rendezvous server and gets its 9-digit ID.</li>
+<li>The client asks the rendezvous server for that ID. The server tells each side the other's candidate addresses.</li>
+<li>Both sides send probes to those addresses, which opens a hole in each NAT. The client sets up a QUIC connection over the first path that answers.</li>
+<li>On that connection the two ends run a password-authenticated key exchange (CPace). A man in the middle, the rendezvous server included, cannot complete it.</li>
 </ol>
-<p>对称型 NAT 给每个目的地分配新端口，原本最难打通。现在被控端会请路由器转发它的 UDP 端口（PCP、NAT-PMP&nbsp;或&nbsp;UPnP），路由器同意时，对方在哪种 NAT 后面都能直连；按顺序分配端口的对称型 NAT，另一边会探测预测出的端口。都不行时，如果服务器的运营者开启了中继（<code>remohop signal --relay</code>，默认关闭），会话改走中继；中继转发的仍是同一条加密会话，只是更慢，并且有带宽上限（每个会话默认 8&nbsp;Mbit/s）。走中继期间客户端会在后台继续打洞，打通后会话经 QUIC 连接迁移换到直连，不中断，也不用重新登录。<code>remohop dev ping</code> 会告诉你当前走的是 <code>lan</code>、<code>direct</code>、<code>punched</code> 还是 <code>relayed</code>。没有中继可用时，连接会在大约一秒内失败并给出诊断信息。</p>
-<p>各条路径的尝试顺序、端口、六步连接流程和打洞前后的对比见<a href="/how-it-works/">工作原理</a>。</p>
-<p>只放行 HTTPS 的网络（CI 运行器、企业网络）可以走服务器的 websocket 桥。经过桥没法打洞，所以这类会话一定走中继，内容照样是密文。能直接访问被控机时可以完全不用服务器：<code>remohop host --no-signal --listen :21118</code>，然后用地址代替 ID。</p>
+<p>Symmetric NATs, which give every destination a new port, used to be the hard case. The host now asks its router to forward its UDP port (PCP, NAT-PMP or UPnP); where the router agrees, a client behind any NAT connects directly. A symmetric NAT that hands out its ports in sequence has its next ports predicted and probed. If nothing works and the server's operator has turned the relay on (<code>remohop signal --relay</code>, off by default), the session goes through it instead. The relay carries the same encrypted session, only slower and under a bandwidth cap (8&nbsp;Mbit/s per session by default). Meanwhile the client keeps punching in the background, and once a path works the session moves onto it by QUIC connection migration, without a break or a new login. <code>remohop dev ping</code> tells you whether the path is <code>lan</code>, <code>direct</code>, <code>punched</code> or <code>relayed</code>. With no relay available, the connection fails in about a second with a diagnosis.</p>
+<p>The order in which the paths are tried, the ports, the six connection steps and hole punching step by step are on <a href="/how-it-works/">How it works</a>.</p>
+<p>Networks that let only HTTPS out, such as CI runners and corporate networks, can use the server's websocket bridge. Hole punching is impossible through the bridge, so those sessions are always relayed, and still ciphertext. If you can reach the host directly you need no server at all: <code>remohop host --no-signal --listen :21118</code>, then use the address in place of an ID.</p>
 
-<h2 id="security">安全，用大白话说</h2>
+<h2 id="security">Security in plain words</h2>
 <ul>
-<li><strong>内容只有两端能读。</strong>会话跑在 QUIC 里，内层是 TLS&nbsp;1.3。汇合服务器和中继看到的都是密文。</li>
-<li><strong>密码不上线。</strong>登录用的是 CPace 密钥交换，并且和这一条连接绑定。密码本身从不发送，截获了一次失败的登录也没法离线猜密码。</li>
-<li><strong>在线猜密码有限速。</strong>同一个来源连错三次起锁定 10&nbsp;秒，之后每次翻倍，最长 10&nbsp;分钟。临时密码是 8&nbsp;个随机字符，约 40&nbsp;比特。</li>
-<li><strong>主机密钥首次登录时固定。</strong>之后主机换了密钥，客户端会在发送任何登录信息之前拒绝连接。</li>
-<li><strong>配对代替密码。</strong>配对后客户端保存一个绑定到本机身份的 256&nbsp;位随机令牌，被控机随时可以用 <code>remohop host revoke</code> 撤销。</li>
+<li><strong>Only the two ends can read the content.</strong> A session runs in QUIC with TLS&nbsp;1.3 inside. The rendezvous server and the relay see ciphertext.</li>
+<li><strong>The password never goes over the wire.</strong> Login is a CPace key exchange bound to that one connection. Recording a failed login gives an attacker nothing to test guesses against offline.</li>
+<li><strong>Online guessing is rate limited.</strong> From the third consecutive failure a source is locked out for 10&nbsp;seconds, doubling each time up to 10&nbsp;minutes. A temporary password is 8 random characters, about 40&nbsp;bits.</li>
+<li><strong>Host keys are pinned on first login.</strong> If the host later presents a different key, the client refuses before it sends any login message.</li>
+<li><strong>Pairing replaces the password.</strong> The client stores a random 256-bit token bound to its own identity, and the host can revoke it at any time with <code>remohop host revoke</code>.</li>
 </ul>
-<p>也要说清楚它不保护什么：登录成功的客户端，在被控端允许的功能范围内，能做运行 <code>remohop host</code> 的那个用户能做的一切。功能开关以下，唯一更细的权限是授权（grant）：它把一个客户端（比如 AI 代理）限定在指定的命令、目录和功能内。汇合服务器看得到元数据：哪些 ID 在线、它们的公网地址、什么时候互相连接。<a href="/security/">安全模型</a>一页有完整说明。</p>
+<p>What it does not protect matters as much. A client that has logged in can do whatever the user running <code>remohop host</code> can do, within the features the host allows. Below the feature switches, the only finer permissions are grants, which limit a client (an AI agent, say) to certain commands, folders and features. The rendezvous server sees metadata: which IDs are online, their public addresses, and when they connect to each other. The <a href="/security/">security model</a> page has the full account.</p>
 
-<h2 id="platforms">平台支持</h2>
-<p id="pf-cap">Linux 是参考平台；macOS&nbsp;和&nbsp;Windows 由托管运行器上的自动化测试覆盖，没有人在实体机上逐项验证过。</p>
+<h2 id="platforms">Platform support</h2>
+<p id="pf-cap">Linux is the reference platform. macOS and Windows are covered by automated tests on hosted runners; nobody has checked them item by item on a physical machine.</p>
 <div class="table-wrap wide" tabindex="0" role="region" aria-labelledby="pf-cap">
 <table>
 <thead>
 <tr><th scope="col"></th><th scope="col">Linux</th><th scope="col">macOS</th><th scope="col">Windows</th></tr>
 </thead>
 <tbody>
-<tr><th scope="row">shell</th><td>PTY</td><td>PTY</td><td>ConPTY，命令在 PowerShell 中运行</td></tr>
-<tr><th scope="row">文件、转发、剪贴板、截图</th><td>支持</td><td>支持</td><td>支持；Windows 客户端下载不支持续传</td></tr>
-<tr><th scope="row">挂载</th><td>FUSE</td><td>系统自带的 WebDAV</td><td>WebDAV 盘符；在托管的 Windows&nbsp;11 运行器上验证</td></tr>
-<tr><th scope="row">远程桌面（被控端）</th><td>X11；不支持原生 Wayland</td><td>需要“屏幕录制”和“辅助功能”权限；VideoToolbox 编码；只在托管虚拟机上验证</td><td>ddagrab 采集，SendInput 输入；在托管运行器上验证</td></tr>
-<tr><th scope="row">VPN</th><td>支持（TUN）</td><td>客户端（utun），只在托管虚拟机上验证</td><td>客户端（需自备 Wintun 驱动），网卡在托管运行器上验证</td></tr>
-<tr><th scope="row">USB/IP</th><td>支持；在托管运行器的真实内核上验证</td><td>不支持</td><td>不支持</td></tr>
-<tr><th scope="row">系统服务</th><td>systemd</td><td>launchd</td><td>Windows 服务；加 <code>--unattended</code> 才能看到控制台、登录界面和锁屏</td></tr>
+<tr><th scope="row">Shell</th><td>PTY</td><td>PTY</td><td>ConPTY; commands run in PowerShell</td></tr>
+<tr><th scope="row">Files, forwards, clipboard, screenshot</th><td>Yes</td><td>Yes</td><td>Yes; downloads do not resume on a Windows client</td></tr>
+<tr><th scope="row">Mount</th><td>FUSE</td><td>Built-in WebDAV</td><td>WebDAV on a drive letter; verified on a hosted Windows&nbsp;11 runner</td></tr>
+<tr><th scope="row">Remote desktop (host)</th><td>X11; no native Wayland</td><td>Needs Screen Recording and Accessibility permissions; VideoToolbox; verified on a hosted VM only</td><td>ddagrab capture, SendInput; verified on hosted runners</td></tr>
+<tr><th scope="row">VPN</th><td>Yes (TUN)</td><td>Client (utun), verified on a hosted VM only</td><td>Client (bring your own Wintun driver); adapter verified on a hosted runner</td></tr>
+<tr><th scope="row">USB/IP</th><td>Yes; verified with the real kernel on a hosted runner</td><td>No</td><td>No</td></tr>
+<tr><th scope="row">System service</th><td>systemd</td><td>launchd</td><td>Windows service; sees the console, sign-in and lock screens only with <code>--unattended</code></td></tr>
 </tbody>
 </table>
 </div>
-<p>Android&nbsp;和&nbsp;iOS 上有手机应用，iOS 版已在 App Store 上架，Android 版即将上架 Google Play。手机也能作为被控端：Android 可以被观看，经你允许还能被控制；<span class="nobr">iPhone&nbsp;和&nbsp;iPad</span> 可以共享屏幕，只能观看。见<a href="/apps/">移动应用</a>。</p>
+<p>There are phone apps for Android and iOS, on the App Store (Android: coming to Google Play). A phone can be a host too: an Android phone can be viewed and, if you allow it, controlled; an iPhone or iPad can share its screen, view only. See <a href="/apps/">Apps</a>.</p>
 
-<h2 id="install">安装</h2>
-<p>全部下载都在<a href="/download/">下载页</a>上：安装脚本，Linux、macOS&nbsp;和&nbsp;Windows 的压缩包，<code>.deb</code>/<code>.rpm</code>/<code>.apk</code> 软件包，以及快速协助程序，都列在带签名的 <code>SHA256SUMS</code> 里。在 Linux&nbsp;和&nbsp;macOS 上：</p>
+<h2 id="install">Install</h2>
+<p>Every download is on the <a href="/download/">download page</a>: install scripts, archives for Linux, macOS and Windows, <code>.deb</code>/<code>.rpm</code>/<code>.apk</code> packages and the quick-support apps, all listed in a signed <code>SHA256SUMS</code>. On Linux and macOS:</p>
 <pre tabindex="0"><code>curl -fsSLO https://github.com/readori/RemoHop/releases/latest/download/install.sh
 sh install.sh</code></pre>
-<p>得到的是一个静态链接的程序，已经在 <code>PATH</code> 里。也可以从源码编译，见<a href="/docs/building/">从源码编译</a>。</p>
-<p>接下来怎么配置服务器、启动被控机和配对，见<a href="/docs/">快速开始</a>。</p>
+<p>The result is one statically linked binary on your <code>PATH</code>. You can also build from source; see <a href="/docs/building/">Building from source</a>.</p>
+<p>For setting up the server, starting a host and pairing, continue with the <a href="/docs/">quick start</a>.</p>
 
-<h2 id="license">开源与商业授权</h2>
-<p>RemoHop 采用双许可。所有人都可以按 GNU AGPL-3.0 使用、修改和再分发，包括商用。要注意 AGPL 的网络条款：如果你把<strong>修改过的</strong> <code>remohop signal</code> 或 <code>remohop web</code> 提供给别人使用，就必须向这些用户提供修改后的源代码；运行未修改的 RemoHop 没有额外义务。AGPL 不适合的场景，可以向 RemoHop 项目购买商业授权：<a href="mailto:info@remohop.com">info@remohop.com</a>。详见<a href="/licensing/">许可证</a>。</p>
+<h2 id="license">Open source and commercial license</h2>
+<p>RemoHop is dual-licensed. Everyone may use, modify and redistribute it under the GNU AGPL-3.0, commercially too. Mind the AGPL's network clause: if you let other people use a <strong>modified</strong> <code>remohop signal</code> or <code>remohop web</code>, you must offer those users the source of your modified version. Running an unmodified RemoHop adds no obligation. Where the AGPL does not fit, a commercial license is available from the RemoHop project: <a href="mailto:info@remohop.com">info@remohop.com</a>. See <a href="/licensing/">Licensing</a>.</p>
 
-<h2 id="status">状态与限制</h2>
+<h2 id="status">Status and limits</h2>
 <ul>
-<li>Windows 程序没有代码签名。命令行程序没有内置默认服务器（桌面应用和快速协助首次启动时可以选官方服务器）。</li>
-<li>没有经过独立的安全审计。</li>
-<li>NAT 穿透测试用的是 Linux 网络命名空间。真实的家用路由器和 IPv6 路径没有测试过。两个对称型 NAT，或随机分配端口的对称型 NAT 对上端口受限型 NAT，打不通，除非路由器映射了端口或有中继可用。</li>
-<li>实体 Mac 上的一切、除一台 macOS 虚拟机里的 VideoToolbox 以外的 GPU 编码器、4K 60&nbsp;fps，都没有测试过。</li>
-<li>串口用伪终端和 picocom 验证过，没有用过真实的 UART。USB/IP 在托管运行器的真实内核上验证过，没有用过实体 USB 设备。</li>
-<li>被控端重启后，shell 会话不会保留。</li>
-<li>手机作为被控端：真机上的屏幕采集和控制尚未测试；<span class="nobr">iPhone&nbsp;和&nbsp;iPad</span> 只能被观看。</li>
+<li>No code signing for Windows. The command-line program has no built-in default server (the desktop app and quick support offer the official one on first start).</li>
+<li>No independent security audit.</li>
+<li>NAT traversal is tested in Linux network namespaces. Real home routers and IPv6 paths are untested. Two symmetric NATs, or a symmetric NAT with random ports facing a port-restricted one, cannot be punched unless the router maps a port or a relay is available.</li>
+<li>Untested: everything on a physical Mac, GPU encoders other than VideoToolbox in one macOS VM, and 4K at 60&nbsp;fps.</li>
+<li>Serial ports were verified with pseudo-terminals and picocom, not a real UART. USB/IP was verified with the real kernel on a hosted runner, not on physical USB hardware.</li>
+<li>Shell sessions do not survive a restart of the host.</li>
+<li>Phones as hosts: screen capture and control on a real phone are not tested yet, and an iPhone or iPad can only be viewed.</li>
 </ul>
-<p class="links"><a href="/docs/platforms/">平台支持与限制</a> <a href="/support/">支持</a></p>
+<p class="links"><a href="/docs/platforms/">Platform support and limitations</a> <a href="/support/">Support</a></p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>

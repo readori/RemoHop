@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>shell 与后台任务 | RemoHop</title>
-<meta name="description" content="远程命令的格式都是 remohop &lt;ID&gt; &lt;command&gt;。本页的例子用 dev 作为别名，它来自 remohop &lt;ID&gt; pair --name dev（见快速开始）。每个命令的完整语法用 remohop help &lt;command&gt; 查看。">
-<link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
+<title>Shell and background jobs | RemoHop</title>
+<meta name="description" content="Every remote command has the form remohop &lt;ID&gt; &lt;command&gt;. dev is the example alias from remohop &lt;ID&gt; pair --name dev (see Quick start). Run remohop help…">
+<link rel="stylesheet" href="/assets/site.css?v=2a6203011a">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/docs/shell-and-jobs/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/docs/shell-and-jobs/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/docs/shell-and-jobs/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/shell-and-jobs/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/docs/shell-and-jobs/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/shell-and-jobs/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="shell 与后台任务 | RemoHop">
-<meta property="og:description" content="远程命令的格式都是 remohop &lt;ID&gt; &lt;command&gt;。本页的例子用 dev 作为别名，它来自 remohop &lt;ID&gt; pair --name dev（见快速开始）。每个命令的完整语法用 remohop help &lt;command&gt; 查看。">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Shell and background jobs | RemoHop">
+<meta property="og:description" content="Every remote command has the form remohop &lt;ID&gt; &lt;command&gt;. dev is the example alias from remohop &lt;ID&gt; pair --name dev (see Quick start). Run remohop help…">
 <meta property="og:url" content="https://remohop.com/docs/shell-and-jobs/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,85 +29,85 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/" aria-current="true">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/" aria-current="true">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/docs/shell-and-jobs/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/docs/shell-and-jobs/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose doc">
-<p class="crumbs"><a href="/docs/#more">文档</a></p>
-<h1 id="shell-与后台任务">shell 与后台任务</h1>
-<p>远程命令的格式都是 <code>remohop &lt;ID&gt; &lt;command&gt;</code>。本页的例子用 <code>dev</code> 作为别名，它来自 <code>remohop &lt;ID&gt; pair --name dev</code>（见<a href="/docs/quick-start/">快速开始</a>）。每个命令的完整语法用 <code>remohop help &lt;command&gt;</code> 查看。</p>
-<p>交互式 shell 是持久的：你断开后会话仍在被控机上运行，重新连接时会回放你错过的输出。</p>
+<p class="crumbs"><a href="/docs/#more">Docs</a></p>
+<h1 id="shell-and-background-jobs">Shell and background jobs</h1>
+<p>Every remote command has the form <code>remohop &lt;ID&gt; &lt;command&gt;</code>. <code>dev</code> is the example alias from <code>remohop &lt;ID&gt; pair --name dev</code> (see <a href="/docs/quick-start/">Quick start</a>). Run <code>remohop help &lt;command&gt;</code> for the full syntax.</p>
+<p>An interactive shell is persistent: it keeps running on the host after you disconnect and reattaches with the output you missed.</p>
 <pre tabindex="0"><code class="language-bash">remohop dev shell</code></pre>
-<p>先按回车，再输入 <code>~.</code> 即可分离。分离后的会话默认在被控机上保留 30&nbsp;分钟（由被控端的 <code>term-keep</code> 设置决定）。用 <code>remohop dev shell</code> 重新连接；用 <code>remohop dev shell -s build --new</code> 另开一个会话。</p>
-<p>执行单条命令，或者启动一个在你断开后仍继续运行的后台任务：</p>
+<p>Press Enter, then <code>~.</code> to detach. The session stays on the host for 30&nbsp;minutes by default (the host's <code>term-keep</code> setting). Reattach with <code>remohop dev shell</code>, or start another session with <code>remohop dev shell -s build --new</code>.</p>
+<p>Run a single command, or a background job that keeps running after you disconnect:</p>
 <pre tabindex="0"><code class="language-bash">remohop dev shell -c 'make test' --cwd src/app --env CI=1 --timeout 10m
 remohop dev spawn --name build --cwd src/app make -j8
 remohop dev logs -f build
 remohop dev jobs
 remohop dev kill build</code></pre>
-<p>被控机是 Windows 时，shell 是 PowerShell，命令要按 PowerShell 的语法写。</p>
-<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/zh/shell-and-jobs.md">源文件（GitHub）</a></p>
+<p>On a Windows host the shell is PowerShell, so commands are PowerShell syntax there.</p>
+<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/en/shell-and-jobs.md">Source file (GitHub)</a></p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>

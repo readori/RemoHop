@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>RemoHop 团队版：团队的策略、审批与审计 | RemoHop</title>
-<meta name="description" content="RemoHop 团队版是自托管的商业版：人员与设备分组，按策略授权，OIDC 或 SAML 登录、SCIM 同步，管理员审批，集中审计和录像，团队成员与策略记在由管理员密钥签名的日志里，团队服务器无法伪造。">
-<link rel="stylesheet" href="/assets/site.css?v=eea7dad0d9">
+<title>RemoHop Teams: policies, approvals and audit for a team | RemoHop</title>
+<meta name="description" content="RemoHop Teams is the self-hosted commercial edition: people and devices in groups, policies that become grants on each host, OIDC or SAML sign-in, SCIM provisioning, admin approvals, central audit and recordings, and a membership log signed by admin keys that the team server cannot forge.">
+<link rel="stylesheet" href="/assets/site.css?v=2a6203011a">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -14,14 +14,14 @@
 <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://remohop.com/teams/">
-<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/teams/">
-<link rel="alternate" hreflang="en" href="https://remohop.com/en/teams/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/teams/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/teams/">
 <link rel="alternate" hreflang="x-default" href="https://remohop.com/teams/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RemoHop">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="RemoHop 团队版：团队的策略、审批与审计 | RemoHop">
-<meta property="og:description" content="RemoHop 团队版是自托管的商业版：人员与设备分组，按策略授权，OIDC 或 SAML 登录、SCIM 同步，管理员审批，集中审计和录像，团队成员与策略记在由管理员密钥签名的日志里，团队服务器无法伪造。">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="RemoHop Teams: policies, approvals and audit for a team | RemoHop">
+<meta property="og:description" content="RemoHop Teams is the self-hosted commercial edition: people and devices in groups, policies that become grants on each host, OIDC or SAML sign-in, SCIM provisioning, admin approvals, central audit and recordings, and a membership log signed by admin keys that the team server cannot forge.">
 <meta property="og:url" content="https://remohop.com/teams/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -29,167 +29,162 @@
 <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
+<a class="skip" href="#main">Skip to content</a>
 <header class="site-head">
 <div class="wrap">
-<a class="brand" href="/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
-<nav class="site-nav" aria-label="主导航">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/teams/" aria-current="page">团队版</a></li>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/support/">支持</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/" aria-current="page">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
 </ul>
 </nav>
-<p class="lang mt0"><a href="/en/teams/" lang="en" hreflang="en">English</a></p>
+<p class="lang mt0"><a href="/zh/teams/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
 </div>
 </header>
 <main id="main" tabindex="-1">
 <div class="wrap prose">
-<p class="kicker">商业版 · 自托管</p>
-<h1>RemoHop 团队版：AI 代理能连哪台机器、能做什么，由你的团队说了算</h1>
-<p class="lede">团队里的代理越来越多，它们会在构建机、测试机甚至生产服务器上执行命令。团队版给每个代理和每个人同一套规则：只能连到指定的机器，只能用指定的功能，删除、推送、部署这类操作要管理员批准，每一步都留下签名的审计记录和录像。它运行在你自己的服务器上，规则是一份由管理员密钥签名的日志，服务器能保存，但无法伪造。</p>
+<p class="kicker">Commercial edition · self-hosted</p>
+<h1>RemoHop Teams: your team decides which machines AI agents may reach, and what they may do there</h1>
+<p class="lede">Teams run more and more agents, and those agents run commands on build machines, test machines and even production servers. Teams gives every agent and every person the same rules: only the machines named, only the features named, deletes, pushes and deploys wait for an admin's approval, and every step leaves a signed audit record and a recording. It runs on your own servers, and the rules are a log signed by your admins' keys, which the server can store but cannot forge.</p>
 <div class="actions">
-<a class="btn primary" href="mailto:info@remohop.com?subject=RemoHop%20Teams%20%E8%AF%95%E7%94%A8">申请试用</a>
-<a class="btn" href="/pricing/">查看价格</a>
+<a class="btn primary" href="mailto:info@remohop.com?subject=RemoHop%20Teams%20trial">Request a trial</a>
+<a class="btn" href="/pricing/">See pricing</a>
 </div>
 
-<h2 id="policy">谁能连到哪里，在一处设定</h2>
-<p>人和他们的设备都编入分组。策略规定哪一组人可以连到哪一组设备、能用哪些功能、哪些操作需要批准。在每台被控机上，规则变成一份授权（grant），由那台机器像其他<a href="/#agents">授权</a>一样自己执行。</p>
+<h2 id="policy">Who may reach what, in one place</h2>
+<p>People and their devices go into groups. A policy says which group of people may reach which group of devices, with which features, and which actions need approval. On each host the rule becomes a grant, which that host enforces like any other <a href="/#agents">grant</a>.</p>
 <figure class="policy">
-<figcaption class="kicker">一个策略示例</figcaption>
-<div class="pol-head" aria-hidden="true"><span>人员分组</span><span>可以连到</span><span>可以使用</span></div>
+<figcaption class="kicker">An example policy</figcaption>
+<div class="pol-head" aria-hidden="true"><span>People group</span><span>may reach</span><span>with</span></div>
 <ul class="pol" role="list">
-<li class="pol-row"><span><b class="who">AI 代理</b></span><span><span class="arrow">可以连到</span> <b class="what">构建服务器</b></span><span><span class="arrow">可以使用</span> <span class="pill">终端</span><span class="pill">文件</span><span class="pill warn">部署要管理员批准</span></span></li>
-<li class="pol-row"><span><b class="who">客服</b></span><span><span class="arrow">可以连到</span> <b class="what">办公室电脑</b></span><span><span class="arrow">可以使用</span> <span class="pill">桌面</span><span class="pill">文件</span></span></li>
-<li class="pol-row"><span><b class="who">开发</b></span><span><span class="arrow">可以连到</span> <b class="what">构建服务器</b></span><span><span class="arrow">可以使用</span> <span class="pill">终端</span><span class="pill">文件</span><span class="pill">端口转发</span></span></li>
-<li class="pol-row"><span><b class="who">外包</b></span><span><span class="arrow">可以连到</span> <b class="what">预发布环境</b></span><span><span class="arrow">可以使用</span> <span class="pill">终端</span><span class="pill warn">每条命令都要批准</span></span></li>
+<li class="pol-row"><span><b class="who">AI agents</b></span><span><span class="arrow">may reach</span> <b class="what">Build servers</b></span><span><span class="arrow">with</span> <span class="pill">shell</span><span class="pill">files</span><span class="pill warn">deploys need an admin</span></span></li>
+<li class="pol-row"><span><b class="who">Support</b></span><span><span class="arrow">may reach</span> <b class="what">Office PCs</b></span><span><span class="arrow">with</span> <span class="pill">desktop</span><span class="pill">files</span></span></li>
+<li class="pol-row"><span><b class="who">Developers</b></span><span><span class="arrow">may reach</span> <b class="what">Build servers</b></span><span><span class="arrow">with</span> <span class="pill">shell</span><span class="pill">files</span><span class="pill">port forwarding</span></span></li>
+<li class="pol-row"><span><b class="who">Contractors</b></span><span><span class="arrow">may reach</span> <b class="what">Staging</b></span><span><span class="arrow">with</span> <span class="pill">shell</span><span class="pill warn">each command needs approval</span></span></li>
 </ul>
-<p class="down">设备分组里的每台被控机都会收到对应的规则，变成授权，由它自己执行。</p>
+<p class="down">Every host in a device group gets its rule as a grant and enforces it itself.</p>
 </figure>
 
-<h2 id="features">团队版多了什么</h2>
+<h2 id="features">What Teams adds</h2>
 <div class="feat-grid">
 <article class="feat">
-<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 7V4M9 12h.01M15 12h.01M9.5 16h5"/></svg><h3>代理遵守同样的规则</h3></div>
-<p>AI 代理和人一样，受同样的策略、审批和审计约束。代理算设备，不算用户。</p>
+<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 7V4M9 12h.01M15 12h.01M9.5 16h5"/></svg><h3>Agents under the same rules</h3></div>
+<p>AI agents are covered by the same policies, approvals and audit as people. They count as devices, not users.</p>
 </article>
 <article class="feat">
-<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 18.5"/></svg><h3>人员、设备和分组</h3></div>
-<p>团队里的人和他们的设备、人员分组和设备分组，以及把它们连起来的策略。改动以新授权的形式送到被控机。</p>
+<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 18.5"/></svg><h3>People, devices and groups</h3></div>
+<p>A team of people and their devices, groups of people and groups of devices, and a policy that connects them. Changes reach the hosts as new grants.</p>
 </article>
 <article class="feat">
-<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M7 9h4M7 12h7"/></svg><h3>管理控制台和命令行</h3></div>
-<p>控制台运行在管理员自己的电脑上，与团队服务器通信。另有管理命令行，方便脚本和终端使用。</p>
+<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M7 9h4M7 12h7"/></svg><h3>Admin console and CLI</h3></div>
+<p>The console runs on the admin's own machine and talks to the team server. There is an admin command line too, for scripts and terminals.</p>
 </article>
 <article class="feat">
-<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="3.5"/><path d="M11.5 12H21M17 12v3M20 12v2"/></svg><h3>单点登录和用户同步</h3></div>
-<p>登记设备时用 OIDC&nbsp;或&nbsp;SAML 2.0 登录；通过 SCIM 2.0 从你的身份提供商同步人员。</p>
+<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="3.5"/><path d="M11.5 12H21M17 12v3M20 12v2"/></svg><h3>Single sign-on and provisioning</h3></div>
+<p>People sign in with OIDC or SAML 2.0 to enrol a device. SCIM 2.0 provisioning brings the people in from your identity provider.</p>
 </article>
 <article class="feat">
-<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><h3>管理员审批</h3></div>
-<p>规则要求批准的操作，除了被控机的主人，团队管理员也可以在控制台或命令行里批准。每个决定都用管理员的密钥签名，由被控机核验。</p>
+<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg><h3>Approvals by admins</h3></div>
+<p>When a rule says an action needs approval, a team admin can answer it in the console or the CLI, as well as the host's owner. Each decision is signed with the admin's key, and the host checks the signature.</p>
 </article>
 <article class="feat">
-<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l3 3v15H6z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg><h3>集中审计和录像</h3></div>
-<p>被控机把审计记录签名后串成哈希链，连同会话录像一起送到团队服务器。保留多久在服务器上设定。</p>
+<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l3 3v15H6z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg><h3>Central audit and recordings</h3></div>
+<p>Hosts sign their audit records into a hash chain and ship them, with session recordings, to the team server. How long they are kept is set on the server.</p>
 </article>
 <article class="feat">
-<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="8.5" y="14" width="7" height="7" rx="1.5"/><path d="M10 7.5h4M6.5 11v3.5h2M17.5 11v3.5h-2"/></svg><h3>服务器伪造不了的日志</h3></div>
-<p>成员和策略是一份只追加的日志，每条都由管理员密钥签名，被控机自己核验。检查点和加入码让新的被控机从一份签名快照开始。</p>
+<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="8.5" y="14" width="7" height="7" rx="1.5"/><path d="M10 7.5h4M6.5 11v3.5h2M17.5 11v3.5h-2"/></svg><h3>A log the server cannot forge</h3></div>
+<p>Membership and policy are an append-only log of entries signed by admin keys. Hosts verify it themselves; checkpoints and join codes let a new host start from a signed snapshot.</p>
 </article>
 <article class="feat">
-<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6.5h.01M8 17.5h.01"/></svg><h3>就在你的汇合服务器里</h3></div>
-<p>团队服务器运行在你自己的 <code>remohop signal</code> 里，不用另外部署。它可以按团队统计中继流量。</p>
+<div class="feat-h"><svg class="tile" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6.5h.01M8 17.5h.01"/></svg><h3>Inside your rendezvous server</h3></div>
+<p>The team server runs inside your own <code>remohop signal</code>, so there is nothing else to host. It can meter relay traffic per team.</p>
 </article>
 </div>
 
-<h2 id="trust">信任的根基是这份日志</h2>
-<p>团队服务器有用，但不被信任。谁能做什么的每一项改动，都是团队日志里的一条记录，由日志允许做这项改动的管理员密钥签名。服务器保存并转发日志；被控机在照做之前逐条核验。</p>
+<h2 id="trust">The log is the root of trust</h2>
+<p>The team server is useful but not trusted. Every change to who may do what is an entry in the team log, signed by an admin key the log allows to make it. The server keeps the log and passes it on; hosts check every entry before they act on it.</p>
 <ol class="chain">
-<li><span class="kicker">管理员</span><b>为每项改动签名</b><span>加一个人、一台设备或一条规则，都是一条用管理员密钥签名的记录。</span></li>
-<li><span class="kicker">团队日志</span><b>只追加</b><span>记录只会增加。检查点是日志的签名快照。</span></li>
-<li class="relay-only"><span class="kicker">团队服务器</span><b>保存和转发</b><span>运行在 <code>remohop signal</code> 里，伪造不了记录，也伪造不了审批决定。</span></li>
-<li><span class="kicker">被控机</span><b>先核验，再执行</b><span>每台被控机自己核验日志，把其中的规则变成授权。</span></li>
+<li><span class="kicker">Admins</span><b>Sign each change</b><span>Adding a person, a device or a rule is an entry signed with an admin's key.</span></li>
+<li><span class="kicker">Team log</span><b>Append-only</b><span>Entries are only ever added. Checkpoints are signed snapshots of the log.</span></li>
+<li class="relay-only"><span class="kicker">Team server</span><b>Stores and relays</b><span>It runs inside <code>remohop signal</code>. It cannot forge an entry or a decision.</span></li>
+<li><span class="kicker">Hosts</span><b>Verify, then enforce</b><span>Each host checks the log itself and turns its rules into grants.</span></li>
 </ol>
 
-<h2 id="facts">实话实说</h2>
+<h2 id="facts">Plain facts</h2>
 <div class="facts">
 <div>
-<h3>你得到的</h3>
+<h3>What you get</h3>
 <ul class="checks">
-<li><span>在你自己的服务器上运行的软件。</span></li>
-<li><span>离线许可证文件，带到期日。你的服务器从不联系我们来验证它。</span></li>
-<li><span>团队版许可证附带邮件支持。</span></li>
-<li><span>底层就是开源的 RemoHop：同样的加密、授权和被控端检查。</span></li>
+<li><span>Software you run yourself, on your own servers.</span></li>
+<li><span>An offline license file with an end date. Your server never calls us to check it.</span></li>
+<li><span>Email support with a Teams license.</span></li>
+<li><span>The open-source RemoHop underneath: the same encryption, grants and host-side checks.</span></li>
 </ul>
 </div>
 <div>
-<h3>它不是什么</h3>
+<h3>What it is not</h3>
 <ul>
-<li>没有托管版。团队版只在你的服务器上运行。</li>
-<li>支持通过邮件，不是全天候。</li>
-<li>RemoHop 没有经过独立的安全审计。企业版客户可以得到配合安全评审的帮助。</li>
-<li>团队版的代码不公开，所以这一页只做说明，不放链接。</li>
+<li>There is no hosted version. Teams runs only on your servers.</li>
+<li>Support is by email, not around the clock.</li>
+<li>RemoHop has had no independent security audit. Enterprise customers get help with their own security review.</li>
+<li>The Teams code is not public, so this page describes it instead of linking to it.</li>
 </ul>
 </div>
 </div>
 
-<h2 id="price">价格</h2>
-<div class="tiers mini">
-<article class="tier"><h3>团队版（免费）</h3><p class="price"><b>免费</b></p><p>5&nbsp;个用户以内，全部团队功能。不需要许可证文件。</p></article>
-<article class="tier featured"><h3>团队版</h3><p class="price"><b>$3</b> <span>每用户每月，按年付费</span></p><p>每个用户含 20 台设备，邮件支持，离线许可证文件。</p></article>
-<article class="tier"><h3>企业版</h3><p class="price"><b>联系我们</b></p><p>超过 500&nbsp;个用户、发票和采购单、定制条款、配合安全评审。</p></article>
-</div>
-<p class="links"><a href="/pricing/">比较各个版本</a> <a href="/pricing/#faq">关于许可证的问题</a></p>
+<h2 id="price">Pricing</h2>
+<p>RemoHop Teams is free for up to 5 users, with every team feature and no license file. Beyond that it is $3 per user per month, billed yearly, with 20 devices per user, email support and an offline license file; for more than 500 users, contact us. The plans side by side, and the questions about licenses, are on <a href="/pricing/">Pricing</a>.</p>
 </div>
 </main>
 <footer class="site-foot">
 <div class="wrap">
-<nav class="cols" aria-label="页脚">
+<nav class="cols" aria-label="Footer">
 <div>
-<h2>产品</h2>
+<h2>Product</h2>
 <ul>
-<li><a href="/features/">功能</a></li>
-<li><a href="/how-it-works/">工作原理</a></li>
-<li><a href="/security/">安全</a></li>
-<li><a href="/download/">下载</a></li>
-<li><a href="/apps/">移动应用</a></li>
-<li><a href="/self-hosting/">自建服务器</a></li>
-<li><a href="/compare/">与同类产品对比</a></li>
-<li><a href="/docs/">文档</a></li>
-<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
 </ul>
 </div>
 <div>
-<h2>版本</h2>
+<h2>Editions</h2>
 <ul>
-<li><a href="/pricing/">价格</a></li>
-<li><a href="/teams/">RemoHop 团队版</a></li>
-<li><a href="/licensing/">许可证</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
 </ul>
 </div>
 <div>
-<h2>条款</h2>
+<h2>Legal</h2>
 <ul>
-<li><a href="/privacy/">隐私政策</a></li>
-<li><a href="/terms/">使用条款</a></li>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
 </ul>
 </div>
 <div>
-<h2>联系</h2>
+<h2>Contact</h2>
 <ul>
-<li><a href="/support/">支持</a></li>
+<li><a href="/support/">Support</a></li>
 <li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
 <li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
 </ul>
 </div>
 </nav>
-<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
 </div>
 </footer>
 </body>
