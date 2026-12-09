@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">RemoHop</string>
+    <!-- The labels of a build under another application ID (a test build
+         installed next to the store app); see build.gradle.kts. -->
+    <string name="app_name_test">RemoHop (test)</string>
     <string name="settings">Settings</string>
     <string name="gateway_failed">RemoHop could not start: %1$s</string>
     <string name="choose_files">Choose files to upload</string>
