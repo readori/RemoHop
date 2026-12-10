@@ -84,7 +84,8 @@ type Client struct {
 
 	// OnRelay, set by a host before ServeOffers, is called when the server
 	// has opened a relay for an earlier offer (identified by its nonce)
-	// at the given address. Returning an error declines the relay.
+	// at the given address: on the server, or on one of the relay nodes
+	// it listed (nodes.go). Returning an error declines the relay.
 	OnRelay func(nonce []byte, relay netip.AddrPort) error
 
 	// OfferHardNAT, set by a client before Connect, offers to take part
@@ -94,6 +95,12 @@ type Client struct {
 	// Behind a symmetric NAT with a prediction it offers to punch a host
 	// behind another such NAT by both predictions instead (joint.go).
 	OfferHardNAT bool
+
+	// nodes are the server's relay nodes and the round trips to them
+	// (nodertt.go). oldPeer, set by tests, plays a peer that predates
+	// relay nodes.
+	nodes   nodeRTTs
+	oldPeer bool
 
 	natCh     chan nat.Type
 	natOnce   sync.Once
@@ -241,6 +248,9 @@ func (c *Client) NATType() nat.Type {
 // bridge, so that only the relay can reach the other peer.
 func (c *Client) Bridged() bool { return c.bridged }
 
+// Server is the server's address.
+func (c *Client) Server() netip.AddrPort { return c.server }
+
 // ServerKey is the public key the server presented.
 func (c *Client) ServerKey() ed25519.PublicKey { return c.key }
 
@@ -332,7 +342,11 @@ func (c *Client) Register(ctx context.Context, id *auth.Identity) (*Registration
 	reg := &Registration{ID: resp.ID, Alt: c.alt(resp.AltPort)}
 	reg.Reflexive, _ = parseAddr(resp.You)
 	c.noteBridge(resp.WS)
-	c.watching.Do(func() { go c.watch() })
+	c.noteNodes(resp.Nodes)
+	c.watching.Do(func() {
+		go c.watch()
+		go c.refreshNodes()
+	})
 	return reg, nil
 }
 
@@ -538,8 +552,15 @@ func (c *Client) Relay(ctx context.Context, nonce []byte) (netip.AddrPort, error
 // id, which the server needs to apply a better tier for devices of an
 // account on it. A nil id asks anonymously; the server then never learns
 // this machine's identity key.
+//
+// The relay is on the server, or on one of its relay nodes (nodes.go); the
+// request reports this side's round trips to the nodes, so that the server
+// can choose the nearest.
 func (c *Client) RelayAs(ctx context.Context, nonce []byte, id *auth.Identity) (netip.AddrPort, error) {
-	req := request{T: "relay", V: protoVersion, Nonce: nonce}
+	req := request{T: "relay", V: protoVersion, Nonce: nonce, RelayAny: c.relayAny()}
+	if req.RelayAny {
+		req.RTT = c.nodeRTTReport(ctx, true)
+	}
 	if id != nil {
 		cs := c.q.ConnectionState().TLS
 		exp, err := cs.ExportKeyingMaterial(relayExporterLabel, nil, 32)
@@ -561,10 +582,11 @@ func (c *Client) RelayAs(ctx context.Context, nonce []byte, id *auth.Identity) (
 	if err != nil {
 		return netip.AddrPort{}, err
 	}
-	if resp.RelayPort <= 0 || resp.RelayPort > 65535 {
+	relay, ok := c.relayAt(resp.RelayAddr, resp.RelayPort)
+	if !ok {
 		return netip.AddrPort{}, errors.New("signal: malformed relay answer")
 	}
-	return netip.AddrPortFrom(c.server.Addr(), uint16(resp.RelayPort)), nil
+	return relay, nil
 }
 
 // Presence asks the server which of ids are online. The result maps each ID
@@ -610,7 +632,8 @@ func (c *Client) Presence(ctx context.Context, ids []string) (map[string]string,
 func (c *Client) Connect(ctx context.Context, id string, local []netip.AddrPort, natType nat.Type) (*Introduction, error) {
 	var resp response
 	err := c.roundTrip(ctx, func(st *quic.Stream) error {
-		req := request{T: "connect", V: protoVersion, ID: id, Candidates: advertise(local, natType, c.sock, c.OfferHardNAT, nat.RoleClient), NAT: string(natType)}
+		req := request{T: "connect", V: protoVersion, ID: id, Candidates: advertise(local, natType, c.sock, c.OfferHardNAT, nat.RoleClient), NAT: string(natType),
+			RelayAny: c.relayAny()}
 		if err := writeMsg(st, req); err != nil {
 			return err
 		}
@@ -632,6 +655,8 @@ func (c *Client) Connect(ctx context.Context, id string, local []netip.AddrPort,
 	in := &Introduction{Nonce: resp.Nonce, Peer: peer, Alt: c.alt(resp.AltPort), RelayOffered: resp.Relay}
 	in.Reflexive, _ = parseAddr(resp.You)
 	c.noteBridge(resp.WS)
+	// Measured while the punch runs, for a relay request that may follow.
+	c.noteNodes(resp.Nodes)
 	return in, nil
 }
 
@@ -675,8 +700,8 @@ func (c *Client) ServeOffers(ctx context.Context, handle func(Offer) Answer) err
 				return
 			}
 			if req.T == "relay" {
-				relay := netip.AddrPortFrom(c.server.Addr(), uint16(req.RelayPort))
-				if c.OnRelay == nil || len(req.Nonce) != nat.NonceSize || req.RelayPort <= 0 || req.RelayPort > 65535 {
+				relay, ok := c.relayAt(req.RelayAddr, req.RelayPort)
+				if c.OnRelay == nil || len(req.Nonce) != nat.NonceSize || !ok {
 					writeMsg(st, response{Code: CodeNoRelay})
 				} else if err := c.OnRelay(req.Nonce, relay); err != nil {
 					writeMsg(st, response{Code: CodeNoRelay})
@@ -693,12 +718,18 @@ func (c *Client) ServeOffers(ctx context.Context, handle func(Offer) Answer) err
 				writeMsg(st, response{Code: CodeBadRequest, Error: "malformed offer"})
 				return
 			}
+			c.noteNodes(req.Nodes)
 			ans := handle(Offer{Nonce: req.Nonce, Peer: peer})
 			if ans.Decline != "" {
 				writeMsg(st, response{Code: CodeDeclined, Error: ans.Decline})
 				return
 			}
-			writeMsg(st, response{OK: true, Candidates: advertise(ans.Local, ans.NAT, c.sock, ans.HardNAT && peer.HardNAT, nat.RoleHost), NAT: string(ans.NAT)})
+			resp := response{OK: true, Candidates: advertise(ans.Local, ans.NAT, c.sock, ans.HardNAT && peer.HardNAT, nat.RoleHost), NAT: string(ans.NAT),
+				RelayAny: c.relayAny()}
+			if resp.RelayAny {
+				resp.RTT = c.nodeRTTReport(ctx, false)
+			}
+			writeMsg(st, resp)
 		}()
 	}
 }

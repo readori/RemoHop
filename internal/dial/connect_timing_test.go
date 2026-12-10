@@ -21,7 +21,8 @@ import (
 )
 
 // Distances for the timing report: one way, between the client's network,
-// the host's and the rendezvous server (which also relays).
+// the host's and the rendezvous server (which also relays). A relay node,
+// where a pair has one, is nodeNear from each peer.
 const (
 	timingClientServer = 20 * time.Millisecond
 	timingHostServer   = 30 * time.Millisecond
@@ -40,6 +41,9 @@ type timingPair struct {
 	// older peer would not). isolated: the LAN keeps its machines apart
 	// (client isolation) and the router does not hairpin.
 	mapped, sameLAN, blocked, noSpares, isolated bool
+	// node: the server has a relay node near both peers (nodeNear one
+	// way to each; see relaynode_test.go).
+	node bool
 	// clientBurn ports are taken from the client's NAT right before the
 	// punch, hostBurn from the host's after it measured it: other traffic
 	// behind them.
@@ -67,6 +71,9 @@ func timingPairs() []timingPair {
 		{name: "same LAN", client: vnet.PortRestrictedCone, sameLAN: true},
 		{name: "same LAN, machines kept apart", client: vnet.PortRestrictedCone, sameLAN: true, isolated: true},
 		{name: "port-restricted pair, UDP between them blocked", client: vnet.PortRestrictedCone, host: vnet.PortRestrictedCone, blocked: true},
+		{name: "random symmetric / random symmetric", client: vnet.Symmetric, host: vnet.Symmetric, clientNAT: random, hostNAT: random},
+		{name: "random symmetric / random symmetric, near relay node", client: vnet.Symmetric, host: vnet.Symmetric, clientNAT: random, hostNAT: random, node: true},
+		{name: "port-restricted pair, UDP between them blocked, near relay node", client: vnet.PortRestrictedCone, host: vnet.PortRestrictedCone, blocked: true, node: true},
 	}
 }
 
@@ -205,7 +212,12 @@ func (a *answerLog) last() time.Duration {
 func timeOneDial(t *testing.T, p timingPair) timingRun {
 	t.Helper()
 	const server, clientIP, hostIP = "198.51.100.1", "203.0.113.10", "203.0.113.20"
-	w := relayWorld(t, &signal.RelayConfig{})
+	var w *vnetWorld
+	if p.node {
+		w = newNodeWorld(t, signal.RelayConfig{}, true).vnetWorld
+	} else {
+		w = relayWorld(t, &signal.RelayConfig{})
+	}
 	w.net.SetPathLatency(clientIP, server, timingClientServer)
 	w.net.SetPathLatency(hostIP, server, timingHostServer)
 	w.net.SetPathLatency(clientIP, hostIP, timingClientHost)
@@ -247,6 +259,9 @@ func timeOneDial(t *testing.T, p timingPair) timingRun {
 	opts.PacketConn, opts.PunchTime = nil, 0
 	opts.Listen = func() (net.PacketConn, error) {
 		pc, err := ch.Listen(0)
+		if p.blocked && p.node {
+			return onlyTo{pc, []netip.Addr{netip.MustParseAddr(server), netip.MustParseAddr(nodeIP)}}, err
+		}
 		if p.blocked {
 			return serverOnly{pc}, err
 		}

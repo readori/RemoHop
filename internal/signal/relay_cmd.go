@@ -42,6 +42,9 @@ func relayPolicyLine(rc *RelayConfig, srv *Server) string {
 	if rc.DenyFile != "" {
 		fmt.Fprintf(&b, ", deny list %s", rc.DenyFile)
 	}
+	if rc.NodesFile != "" {
+		fmt.Fprintf(&b, ", relay nodes listed in %s", rc.NodesFile)
+	}
 	if u := srv.relayUsage; u != nil {
 		fmt.Fprintf(&b, ", %s GB relayed this month", gb(u.current()))
 		if u.budget > 0 {

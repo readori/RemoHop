@@ -988,7 +988,7 @@ func (h *Host) onRelay(sock *nat.Socket, nonce []byte, relay netip.AddrPort) err
 		return err
 	}
 	h.noteRelay(relay, in.client)
-	h.log.Info("no direct path to a client; accepting it through the rendezvous server's relay", "relay", relay, "client", in.client)
+	h.log.Info("no direct path to a client; accepting it through a relay of the rendezvous server", "relay", relay, "client", in.client)
 	return nil
 }
 

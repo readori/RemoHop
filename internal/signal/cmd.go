@@ -24,6 +24,7 @@ const signalUsage = `Usage: remohop signal [--listen ADDR] [--data DIR] [--relay
        remohop signal --print-firewall [same flags]
        remohop signal --show-key [--data DIR]
        remohop signal --status [--data DIR]
+       remohop signal --relay-node --upstream SERVER --upstream-pin KEY [--relay-ports LO-HI]
 
 Run a rendezvous server. Hosts register with it to get their 9-digit ID and
 clients ask it where a host is; the two then connect directly to each other.
@@ -73,6 +74,8 @@ On the machines that use it:
 
 More:
   remohop help signal relay      the relay's limits, monthly budget and deny list
+  remohop help signal nodes      relay nodes: the relay on other machines, nearer
+                                 to the peers
   remohop help signal ws         the websocket bridge for networks that let only
                                  HTTPS out, and Cloudflare Tunnel
   remohop help signal accounts   email accounts (` + "`remohop login`" + `) and SMTP
@@ -128,6 +131,58 @@ const signalRelayHelp = `Relay flags of remohop signal:
                         are. Logged at 50, 80 and 100%.
   --status        print this month's relay usage from --data and exit
                   (with --relay-monthly-gb N, also against that budget)
+  --relay-nodes FILE    also relay through these relay nodes (see
+                        ` + "`remohop help signal nodes`" + `): their keys, one per line,
+                        each optionally followed by a name for the logs; "#"
+                        comments. Re-read when the file changes (checked every
+                        10 s) and on SIGHUP; a node taken off it is
+                        disconnected.
+  --relay-nodes-only    relay only through the nodes: this server opens no
+                        relay ports of its own. Peers older than relay nodes,
+                        and peers on the websocket bridge, then get no relay.
+`
+
+const signalNodesHelp = `Relay nodes of remohop signal:
+
+A relay node runs only the relay, on another machine, for one rendezvous
+server: two peers far from the server but near each other (two cities on
+another continent, say) are then relayed nearby instead of through the
+server. The server still decides every relayed session (its budget, its
+per-address limits, its deny list and tiers all apply as for its own
+relay); it hands each session to its own relay or to the node nearest to
+both peers, which peers measure and report. A node sees what the server's
+relay sees: the peers' addresses, timing and sizes of end-to-end
+encrypted packets. It never sees what they carry, and needs no accounts
+or other data.
+
+On the node machine (a public address; its --listen port and relay ports
+open to the internet):
+  remohop signal --relay-node --upstream rendezvous.example.net \
+      --upstream-pin SERVER-KEY --relay-ports 40000-40099
+  It prints its own key (also: --show-key) and keeps a connection to the
+  server, from its --listen port, which also answers peers' round-trip
+  probes. Flags:
+  --upstream HOST[:PORT]  the rendezvous server
+  --upstream-pin KEY      the server's key (` + "`remohop signal --show-key`" + ` there); required
+  --listen ADDR           UDP address (default ":21116")
+  --data DIR              where the node's key lives (default: "relay-node" in
+                          the remohop config directory)
+  --relay-ports LO-HI, --relay-kbps N, --relay-total-kbps N, --relay-max N
+                          as for the server's own relay; --relay-kbps caps
+                          what the server may ask per session
+  --show-key, --print-firewall  as for the server
+  As a service:
+    sudo remohop service install --role signal --name remohop-relay \
+        --relay-ports 40000-40099 -- --relay-node --upstream rendezvous.example.net \
+        --upstream-pin SERVER-KEY
+
+On the rendezvous server, list the node's key in a file and pass it:
+  echo "NODE-KEY  tokyo" >> /etc/remohop/relay-nodes
+  remohop signal --relay --relay-nodes /etc/remohop/relay-nodes ...
+  (--relay-nodes-only: relay through the nodes only)
+
+At most 8 nodes are offered to peers. Peers that predate relay nodes, and
+peers on the websocket bridge, always use the server's own relay.
 `
 
 const signalWSHelp = `Websocket bridge flags of remohop signal:
@@ -301,6 +356,7 @@ func init() {
 			"accounts": signalAccountsHelp,
 			"deploy":   signalDeployHelp,
 			"panel":    signalPanelHelp,
+			"nodes":    signalNodesHelp,
 		},
 		Run: runSignal,
 	})
@@ -347,11 +403,32 @@ func runSignal(ctx context.Context, env *cli.Env, args []string) int {
 	devCodes := fs.Bool("accounts-dev-codes", false, "")
 	devCodesPublic := fs.Bool("dev-codes-on-public-address", false, "")
 	panelListen := fs.String("panel", "", "")
+	relayNodes := fs.String("relay-nodes", "", "")
+	relayNodesOnly := fs.Bool("relay-nodes-only", false, "")
+	asNode := fs.Bool("relay-node", false, "")
+	upstream := fs.String("upstream", "", "")
+	upstreamPin := fs.String("upstream-pin", "", "")
 	if err := fs.Parse(args); err != nil {
 		return cli.ExitUsage
 	}
 	if fs.NArg() != 0 {
 		env.Errorf("signal: unexpected argument %q", fs.Arg(0))
+		return cli.ExitUsage
+	}
+	if *asNode {
+		var ports PortRange
+		if *relayPorts != "" {
+			var err error
+			if ports, err = ParsePortRange(*relayPorts); err != nil {
+				env.Errorf("signal: --relay-ports: %v", err)
+				return cli.ExitUsage
+			}
+		}
+		return runRelayNode(ctx, env, fs, relayNodeOptions{upstream: *upstream, pin: *upstreamPin, listen: *listen, data: *data,
+			ports: ports, kbps: *relayKbps, totalKbps: *relayTotal, max: *relayMax, showKey: *showKeyOnly, printFW: *printFW})
+	}
+	if *upstream != "" || *upstreamPin != "" {
+		env.Errorf("signal: --upstream and --upstream-pin are for a relay node (--relay-node)")
 		return cli.ExitUsage
 	}
 	if *maxIDs < 0 {
@@ -441,7 +518,11 @@ func runSignal(ctx context.Context, env *cli.Env, args []string) int {
 	if env.Globals.Verbose {
 		level = slog.LevelDebug
 	}
-	if !*relay && (*relayDeny != "" || *relayMonthlyGB != 0 || *relayFor != "all" || *relayAccountKbps != 0) {
+	if *relayNodesOnly && *relayNodes == "" {
+		env.Errorf("signal: --relay-nodes-only needs --relay-nodes FILE")
+		return cli.ExitUsage
+	}
+	if !*relay && (*relayDeny != "" || *relayMonthlyGB != 0 || *relayFor != "all" || *relayAccountKbps != 0 || *relayNodes != "") {
 		env.Errorf("signal: the --relay-* options need --relay")
 		return cli.ExitUsage
 	}
@@ -457,7 +538,7 @@ func runSignal(ctx context.Context, env *cli.Env, args []string) int {
 		}
 		relayCfg = &RelayConfig{Rate: *relayKbps * 125, TotalRate: *relayTotal * 125, MaxSessions: *relayMax,
 			PerSource: *relayPerSource, AccountRate: *relayAccountKbps * 125, ForAccounts: *relayFor == "accounts",
-			DenyFile: *relayDeny, MonthlyBytes: *relayMonthlyGB * 1e9}
+			DenyFile: *relayDeny, MonthlyBytes: *relayMonthlyGB * 1e9, NodesFile: *relayNodes, NodesOnly: *relayNodesOnly}
 		if ports.Lo != 0 {
 			host, _, _ := net.SplitHostPort(*listen)
 			relayCfg.Listen = PortRangeListener(host, ports)
@@ -552,11 +633,16 @@ func runSignal(ctx context.Context, env *cli.Env, args []string) int {
 		}
 	}
 	if relayCfg != nil {
-		fmt.Fprintf(env.Stdout, "relay: on (up to %d sessions, %d kbit/s each, %d kbit/s in total", relayCfg.MaxSessions, *relayKbps, *relayTotal)
-		fmt.Fprint(env.Stdout, relayPolicyLine(relayCfg, srv))
-		if ports.Lo != 0 {
+		switch {
+		case relayCfg.NodesOnly:
+			fmt.Fprintf(env.Stdout, "relay: on, through relay nodes only (%d kbit/s each%s)\n", *relayKbps, relayPolicyLine(relayCfg, srv))
+		case ports.Lo != 0:
+			fmt.Fprintf(env.Stdout, "relay: on (up to %d sessions, %d kbit/s each, %d kbit/s in total", relayCfg.MaxSessions, *relayKbps, *relayTotal)
+			fmt.Fprint(env.Stdout, relayPolicyLine(relayCfg, srv))
 			fmt.Fprintf(env.Stdout, ", ports %s)\n", ports)
-		} else {
+		default:
+			fmt.Fprintf(env.Stdout, "relay: on (up to %d sessions, %d kbit/s each, %d kbit/s in total", relayCfg.MaxSessions, *relayKbps, *relayTotal)
+			fmt.Fprint(env.Stdout, relayPolicyLine(relayCfg, srv))
 			fmt.Fprintln(env.Stdout, ")")
 			logger.Warn("relay on without --relay-ports: each relayed session gets a random high UDP port, so the firewall must allow all of 1024-65535/udp; use --relay-ports LO-HI to confine them")
 		}
@@ -600,10 +686,13 @@ func runSignal(ctx context.Context, env *cli.Env, args []string) int {
 		defer stopPanel()
 	}
 
-	if relayCfg != nil && relayCfg.DenyFile != "" {
+	if relayCfg != nil && (relayCfg.DenyFile != "" || relayCfg.NodesFile != "") {
 		stopHUP := onHangup(func() {
 			if err := srv.ReloadRelayDeny(); err != nil {
 				logger.Error("relay deny list not reloaded; the previous one stays in force", "err", err)
+			}
+			if err := srv.ReloadRelayNodes(true); err != nil {
+				logger.Error("relay node list not reloaded; the previous one stays in force", "err", err)
 			}
 		})
 		defer stopHUP()

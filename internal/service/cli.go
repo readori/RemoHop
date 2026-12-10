@@ -331,6 +331,16 @@ func runInstall(ctx context.Context, env *cli.Env, sub string, args []string) in
 }
 
 func printSignalInstalled(w io.Writer, i *Installed, o Options) {
+	if o.relayNode() {
+		fmt.Fprintf(w, "Installed and started the relay node %q (systemd system service).\n", i.Name)
+		fmt.Fprintf(w, "  definition: %s\n  state:      %s (the node's key)\n", i.Path, stateDir(o))
+		fmt.Fprintln(w, "Next:")
+		args := strings.Join(o.SignalArgs, " ")
+		fmt.Fprintf(w, "  remohop signal --print-firewall %s   open its ports (machine firewall and cloud security list)\n", args)
+		fmt.Fprintf(w, "  sudo remohop signal --relay-node --show-key --data %s   its key, for the server's --relay-nodes file\n", stateDir(o))
+		fmt.Fprintf(w, "  remohop service status --role signal --name %s    remohop service logs --role signal --name %s -f\n", i.Name, i.Name)
+		return
+	}
 	fmt.Fprintf(w, "Installed and started the rendezvous server %q (systemd system service).\n", i.Name)
 	fmt.Fprintf(w, "  definition: %s\n  state:      %s (server key and ID table)\n", i.Path, stateDir(o))
 	fmt.Fprintln(w, "Next:")

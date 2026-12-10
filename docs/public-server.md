@@ -48,6 +48,43 @@ Xk3...base64-identity-key...=
 
 The server re-reads the file within 10 seconds of a change, and at once on SIGHUP (`sudo systemctl kill -s HUP remohop-signal`). If the file has a syntax error, the previous list stays in force and the error is logged. Under the installed service, keep the file outside `/home` and `/tmp`; the sandbox hides those.
 
+## Relay nodes
+
+Every packet of a relayed session makes the detour through the relay. Two peers that are near each other but far from the server (both in Tokyo, say, with the server in Frankfurt) pay the round trip to the server on every packet. A relay node runs just the relay, on another machine, for one rendezvous server. Peers near it are relayed there instead. The server keeps every decision; the node only forwards the sessions the server hands it.
+
+On the node, any machine with a public address:
+
+```bash
+sudo remohop service install --role signal --name remohop-relay --relay-ports 40000-40099 -- \
+    --relay-node --upstream rendezvous.example.net --upstream-pin SERVER-KEY
+sudo remohop signal --relay-node --show-key --data /var/lib/remohop-relay
+```
+
+`SERVER-KEY` is what `remohop signal --show-key` prints on the server; the node refuses any other server. Open UDP 21116 (the node's `--listen` port: its connection to the server, and the port peers measure their round trip against) and the relay range. `remohop signal --relay-node --print-firewall --relay-ports 40000-40099` prints the commands. The node takes `--listen`, `--data`, `--relay-ports`, `--relay-kbps`, `--relay-total-kbps` and `--relay-max` as the server's relay does. Its `--relay-kbps` is the most it gives any one session, whatever the server asks.
+
+On the server, list the node's key in a file, one node per line, with a short name for the logs:
+
+```
+# relay nodes
+Xk3...base64-node-key...=  tokyo
+Qm9...base64-node-key...=  sao-paulo
+```
+
+and add `--relay-nodes /etc/remohop/relay-nodes` to a server that runs `--relay`. The file is re-read like the deny list (within 10 seconds, and on SIGHUP). A node taken off the list is disconnected at once, and its sessions end. A node with a key that is not listed is refused, and the refusal is logged with its key, so you can copy it from the log as well. `--relay-nodes-only` makes the server relay through its nodes only and open no relay ports itself; peers too old to know about nodes, and peers on the websocket bridge, then get no relay at all.
+
+How a session goes to a node:
+
+- The server sends the addresses of its connected nodes (at most 8) to hosts when they register and to clients when they ask for a host. Each peer measures its round trip to each node with the same small UDP probe it uses for NAT detection, from a separate socket so that its NAT mappings for punching are not disturbed. A host measures when it registers and every 10 minutes; a client measures while its request is in flight. Peers report what they measured with their relay requests.
+- The server decides whether to relay exactly as for its own relay: the per-address limit, the deny list, the tiers and the monthly budget all apply, and are counted in the same places. Then it picks the relay with the smallest sum of the two peers' round trips. Its own relay counts with the round trips it measures on the peers' connections to it, and wins unless a node is more than 5 ms nearer. Missing measurements make a node less likely, never more: a node that only one peer measured, or neither, comes after the server's own relay, and a node a peer could not reach comes last.
+- The server gives the node the session's key and its rate, and the node opens a port for it. A node that does not answer within 2 seconds, or is full, is skipped and the next one tried (the server's own relay included).
+- The node reports the bytes of each session every 5 seconds and when it ends. The server adds them to the monthly budget, the hourly summary and the panel, and frees the per-address slots when the session ends. What a node may report is capped by the session's rate, so a faulty node cannot run the budget out faster than its sessions could.
+- Peers bind to the node's port with the same authenticated packets as to the server's relay. A peer binds only to the server's address or to a node the server listed to it, so neither a peer nor anyone else can make another peer relay somewhere else.
+- Peers that predate relay nodes, and the websocket bridge, use the server's own relay as before. A peer of this version with an older server does too.
+
+Costs: setting up a session through a node takes one more round trip between the server and the node, and a client may wait up to 300 ms for its measurements. A node's sessions end when its connection to the server ends (a restart of either); the peers then repair the session as for any path that dies. The address a node is offered under is the one the server sees it connect from, so it has to be a public address that is not shared, and the same for the node's relay ports.
+
+The panel and the hourly `relay summary` count nodes connected and sessions on nodes. The log has `relay node up` and `relay node down` with the node's name and address, and each relay session line names the node it went to.
+
 ## Watching it
 
 - `sudo remohop signal --status --data /var/lib/remohop-signal --relay-monthly-gb 8000` prints this month's relayed bytes and the budget state. The running server writes the count about once a minute.
@@ -65,6 +102,7 @@ The server never sees session content. Sessions are end-to-end encrypted and aut
 - **Relay:** both peers' addresses, start time, duration and byte count of each relayed session. A client's identity key appears only if it is an account member asking for its tier.
 - **Websocket bridge:** the client's address (from Cloudflare's header), when it connected and how many bytes it carried.
 - **Accounts:** the hash of each email address, the devices' identity keys and names, and the signed membership log. Login codes are mailed and never stored.
+- **Relay nodes:** the server learns each peer's round trip to each node (a few numbers per relay request, not logged). A node's operator, if that is someone else, sees what the server's relay would see for the sessions it carries: both peers' addresses, timing, sizes and byte count of ciphertext. A node is not told IDs, identity keys or accounts, keeps nothing on disk but its own key, and every peer may send it the same round-trip probe the server answers. Name the nodes and who runs them in your notice.
 
 Memory: what the server keeps per introduction (for a relay request that may follow) is a few dozen bytes and is dropped after a minute, so a 1 GB VM is ample. Keep UDP 21117 open next to 21116: peers measure their NAT against it.
 
@@ -86,6 +124,7 @@ Adapt this to your setup and your jurisdiction. Keep it factual.
 > - For devices that register as hosts: the device's public identity key, its 9-digit ID, its IP address while it is online, and when it was last seen.
 > - For connection requests: which IP address asked for which ID.
 > - For relayed connections: the IP addresses of both devices, start time, duration and amount of data.
+> - If the server uses relay nodes: a relayed connection may pass through one of them instead (`<LOCATIONS, OPERATORS>`), which sees the same for that connection. Your device measures its round trip to them and tells the server.
 > - For connections through the websocket endpoint: your IP address as reported by Cloudflare, connection times and amount of data.
 > - If you create an account: a hash of your email address, your devices' public keys and names, and the account's signed device list. Your email address is used to send login codes through `<MAIL PROVIDER>`.
 >

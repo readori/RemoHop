@@ -110,6 +110,7 @@ remohop config set signal-ws wss://relay.example.com/remohop/v1/udp</code></pre>
 </div>
 <p>开启账号（<code>--accounts</code>，需要 SMTP）之后，可以用 <code>--relay-account-kbps</code> 给已验证的账号成员更高的带宽，或用 <code>--relay-for accounts</code> 只为他们中继。成员身份由签名证明，不采信客户端的自称。</p>
 <p>查看用量：<code>sudo remohop signal --status --data /var/lib/remohop-signal --relay-monthly-gb 8000</code>。日志里每小时有一行 <code>relay summary</code>，汇总会话数、字节数和各类拒绝次数，不含地址。</p>
+<p><strong>中继节点。</strong>走中继的会话有多快，取决于经过中继要绕多远。要让离服务器远、彼此却很近的双方就近中继，可以在别处运行中继节点：在另一台机器上运行 <code>remohop signal --relay-node --upstream SERVER --upstream-pin KEY --relay-ports 40000-40099</code>，把它的密钥写进一个文件，用 <code>--relay-nodes FILE</code> 交给服务器。双方测量自己到各节点的往返时间，服务器选出离双方都最近的中继。每个会话仍由服务器决定，上面所有限制照常适用；节点只转发密文，只知道双方的地址以及数据包的大小和时间。详见公共服务器参考文档中的<a href="/docs/public-server/#relay-nodes">中继节点</a>（英文）。</p>
 
 <h2 id="visible">运营者能看到和看不到什么</h2>
 <p>服务器永远看不到会话内容，学不到密码，也加入不了会话。它看得到元数据：</p>

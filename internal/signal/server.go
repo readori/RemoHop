@@ -114,6 +114,15 @@ type RelayConfig struct {
 	MonthlyBytes int64
 	// Now is the clock for the budget; default time.Now.
 	Now func() time.Time
+
+	// Relay nodes (nodes.go). NodesFile names the list of the relay
+	// nodes allowed to connect (their keys, and names for the logs),
+	// re-read when it changes; empty for none. NodesOnly relays only
+	// through nodes: the server opens no relay sockets of its own, and
+	// peers that cannot use a node (older ones, those on the websocket
+	// bridge) get no relay.
+	NodesFile string
+	NodesOnly bool
 }
 
 func (r *RelayConfig) defaults() {
@@ -152,6 +161,10 @@ type intro struct {
 	host    string // the host's ID; its connection is looked up when needed
 	at      time.Time
 	relayed bool
+	// hostAny: the host can use a relay node (nodes.go); hostRTT is what
+	// it reported of its round trips to the nodes.
+	hostAny bool
+	hostRTT map[netip.AddrPort]int
 }
 
 const (
@@ -226,6 +239,9 @@ type Server struct {
 	relaySources  map[netip.Addr]int // relayed sessions per client source; guarded by mu
 	relayHosts    map[netip.Addr]int // and per host source
 
+	nodeFile *nodesFile              // nil without relay nodes
+	nodes    map[[32]byte]*relayNode // connected relay nodes by key; guarded by mu
+
 	stats   serverStats // running totals for the web panel (stats.go)
 	started time.Time
 
@@ -256,6 +272,8 @@ type serverConn struct {
 	moved atomic.Bool // asked to register again (closeMoved)
 	// outcomes counts the outcome reports made on this connection.
 	outcomes atomic.Int64
+	// node is set once the connection is a relay node's (nodes.go).
+	node atomic.Pointer[relayNode]
 }
 
 // current is the address the peer's packets come from now.
@@ -326,6 +344,7 @@ func NewServer(cfg Config) (*Server, error) {
 	var relayBudget *nat.ByteBudget
 	var deny *denyFile
 	var usage *relayUsage
+	var nodes *nodesFile
 	if cfg.Relay != nil {
 		rc := *cfg.Relay
 		rc.defaults()
@@ -337,6 +356,16 @@ func NewServer(cfg Config) (*Server, error) {
 				store.close()
 				return nil, err
 			}
+		}
+		if rc.NodesFile != "" {
+			nodes = &nodesFile{path: rc.NodesFile, log: cfg.Logger}
+			if _, err := nodes.reload(true); err != nil {
+				store.close()
+				return nil, err
+			}
+		} else if rc.NodesOnly {
+			store.close()
+			return nil, errors.New("relaying only through relay nodes needs a list of them")
 		}
 		if usage, err = openUsage(cfg.DataDir, rc.MonthlyBytes, rc.Now, cfg.Logger); err != nil {
 			store.close()
@@ -353,6 +382,8 @@ func NewServer(cfg Config) (*Server, error) {
 		outcomes:    outcomes,
 		relayDeny:   deny,
 		relayUsage:  usage,
+		nodeFile:    nodes,
+		nodes:       map[[32]byte]*relayNode{},
 		accounts:    accts,
 		relayBudget: relayBudget,
 		relayCtx:    context.Background(),
@@ -459,6 +490,9 @@ func (s *Server) Serve(ctx context.Context, main, alt net.PacketConn) error {
 	}
 	if s.cfg.Relay != nil {
 		go s.relayHousekeeping(ctx)
+	}
+	if s.nodeFile != nil {
+		go s.nodeHousekeeping(ctx)
 	}
 	ln, err := tr.Listen(tlsConf, &quic.Config{
 		HandshakeIdleTimeout: 5 * time.Second,
@@ -746,7 +780,7 @@ func (s *Server) handleConn(ctx context.Context, q *quic.Conn) {
 	// Dialling peers are done within seconds. Only registered hosts may
 	// hold a connection open.
 	idle := time.AfterFunc(s.cfg.Limits.ClientLifetime, func() {
-		if c.id.Load() == nil {
+		if c.id.Load() == nil && c.node.Load() == nil {
 			q.CloseWithError(closeIdle, "idle")
 		}
 	})
@@ -763,6 +797,9 @@ func (s *Server) handleConn(ctx context.Context, q *quic.Conn) {
 			s.log.Info("host offline", "id", *id, "addr", c.addr)
 		}
 		s.mu.Unlock()
+		if n := c.node.Load(); n != nil {
+			s.nodeGone(n)
+		}
 		if offline != "" && s.accounts != nil {
 			if key, ok := s.store.keyOf(offline); ok {
 				s.accounts.deviceSeen(key)
@@ -804,6 +841,16 @@ func (s *Server) handleStream(c *serverConn, st *quic.Stream) {
 		fail(CodeBadRequest, "unsupported protocol version", 0)
 		return
 	}
+	if c.node.Load() != nil {
+		// A relay node's connection is for node requests only: a node
+		// cannot be a host or a client, or ask for a relay (nodes.go).
+		if req.T == "node-usage" {
+			s.handleNodeUsage(c, st, fail)
+		} else {
+			fail(CodeBadRequest, "a relay node's connection carries node requests only", 0)
+		}
+		return
+	}
 	switch req.T {
 	case "register":
 		s.handleRegister(c, st, &req, fail)
@@ -817,6 +864,8 @@ func (s *Server) handleStream(c *serverConn, st *quic.Stream) {
 		s.handleAccount(c, st, &req, fail)
 	case "outcome":
 		s.handleOutcome(c, st, &req, fail)
+	case "node":
+		s.handleNode(c, st, &req, fail)
 	default:
 		if strings.HasPrefix(req.T, ExtPrefix) {
 			s.handleExt(c, st, &req, fail) // extend.go
@@ -929,7 +978,11 @@ func (s *Server) handleRegister(c *serverConn, st *quic.Stream, req *request, fa
 	if s.accounts != nil {
 		s.accounts.deviceSeen(key)
 	}
-	writeMsg(st, response{OK: true, ID: id, You: c.peerAddr().String(), AltPort: int(s.altPort.Load()), WS: s.bridgeURL()})
+	reply := response{OK: true, ID: id, You: c.peerAddr().String(), AltPort: int(s.altPort.Load()), WS: s.bridgeURL()}
+	if !c.bridged {
+		reply.Nodes = s.nodeAddrs()
+	}
+	writeMsg(st, reply)
 }
 
 // handlePresence tells a client which of the IDs it names are online. It
@@ -1029,7 +1082,7 @@ func (s *Server) handleConnect(c *serverConn, st *quic.Stream, req *request, fai
 		}
 		return
 	}
-	if (c.bridged || host.bridged) && s.cfg.Relay == nil {
+	if (c.bridged || host.bridged) && (s.cfg.Relay == nil || s.cfg.Relay.NodesOnly) {
 		fail(CodeNoRelay, "one side reaches this server only through its websocket bridge, which needs the relay, and this server does not relay", 0)
 		return
 	}
@@ -1045,12 +1098,16 @@ func (s *Server) handleConnect(c *serverConn, st *quic.Stream, req *request, fai
 		return
 	}
 	st.SetDeadline(time.Now().Add(requestTimeout + offerTimeout))
-	answer, err := s.offer(host, request{
+	offer := request{
 		T:     "offer",
 		V:     protoVersion,
 		Nonce: nonce,
 		Peer:  &peerInfo{Reflexive: c.peerAddr().String(), Local: formatCandidates(local), NAT: cleanNAT(req.NAT), Via: c.via()},
-	})
+	}
+	if !host.bridged {
+		offer.Nodes = s.nodeAddrs()
+	}
+	answer, err := s.offer(host, offer)
 	if err != nil {
 		s.log.Debug("offer failed", "id", req.ID, "err", err)
 		fail(CodeNoAnswer, "", 0)
@@ -1069,26 +1126,37 @@ func (s *Server) handleConnect(c *serverConn, st *quic.Stream, req *request, fai
 	if host.bridged {
 		hostLocal = nil
 	}
+	// Relay nodes need both peers to know of them (nodes.go).
+	anyRelay := req.RelayAny && answer.RelayAny && !c.bridged && !host.bridged
+	var hostRTT map[netip.AddrPort]int
+	if anyRelay {
+		hostRTT = parseRTTs(answer.RTT)
+	}
 	s.mu.Lock()
 	if len(s.intros) < maxIntros {
-		s.intros[string(nonce)] = &intro{client: c.seq, host: req.ID, at: time.Now()}
+		s.intros[string(nonce)] = &intro{client: c.seq, host: req.ID, at: time.Now(), hostAny: anyRelay, hostRTT: hostRTT}
 	}
 	s.mu.Unlock()
 	s.stats.add(stIntroductions)
 	s.log.Debug("introduced", "id", req.ID, "client", c.current(), "host", host.current())
-	writeMsg(st, response{
+	reply := response{
 		OK:      true,
 		Nonce:   nonce,
 		Peer:    &peerInfo{Reflexive: host.peerAddr().String(), Local: formatCandidates(hostLocal), NAT: cleanNAT(answer.NAT), Via: host.via()},
 		You:     c.peerAddr().String(),
 		AltPort: int(s.altPort.Load()),
 		WS:      s.bridgeURL(),
-		Relay:   s.cfg.Relay != nil,
-	})
+		Relay:   s.cfg.Relay != nil && (!s.cfg.Relay.NodesOnly || anyRelay && s.NodesUp() > 0),
+	}
+	if req.RelayAny && !c.bridged {
+		reply.Nodes = s.nodeAddrs()
+	}
+	writeMsg(st, reply)
 }
 
 // handleRelay sets up a relayed session for an introduction this server
-// made a moment ago, at the request of that introduction's client.
+// made a moment ago, at the request of that introduction's client: on the
+// server's own relay or on one of its relay nodes (nodes.go).
 func (s *Server) handleRelay(c *serverConn, st *quic.Stream, req *request, fail failFunc) {
 	rc := s.cfg.Relay
 	if rc == nil {
@@ -1104,9 +1172,12 @@ func (s *Server) handleRelay(c *serverConn, st *quic.Stream, req *request, fail 
 	in := s.intros[string(req.Nonce)]
 	valid := in != nil && in.client == c.seq && !in.relayed && time.Since(in.at) < introTTL
 	var host *serverConn
+	var hostAny bool
+	var hostRTT map[netip.AddrPort]int
 	if valid {
 		in.relayed = true // one relay per introduction
 		host = s.online[in.host]
+		hostAny, hostRTT = in.hostAny, in.hostRTT
 	}
 	s.mu.Unlock()
 	if !valid {
@@ -1143,59 +1214,69 @@ func (s *Server) handleRelay(c *serverConn, st *quic.Stream, req *request, fail 
 		fail(CodeNoRelay, msg, 0)
 		return
 	}
-	s.mu.Lock()
-	if s.relays >= rc.MaxSessions {
-		s.mu.Unlock()
+
+	// Where: the server's own relay, or a node near both peers. Only a
+	// pair that both said they can use a node may get one.
+	capable := req.RelayAny && hostAny && !c.bridged && !host.bridged
+	var clientRTT map[netip.AddrPort]int
+	if capable {
+		clientRTT = parseRTTs(req.RTT)
+	}
+	order := s.relayOrder(c, host, capable, clientRTT, hostRTT)
+	if len(order) == 0 && !capable {
 		dec.release()
-		s.refuseRelay(refusedFull)
-		fail(CodeNoRelay, "all relay slots are in use; try again later", 0)
+		s.refuseRelay(refusedMode)
+		fail(CodeNoRelay, "this server relays only through relay nodes, which this connection cannot use (one side runs an older "+
+			"RemoHop, or reaches the server only through its websocket bridge)", 0)
 		return
 	}
-	s.relays++
-	relayCtx := s.relayCtx
-	s.mu.Unlock()
-	release := func() {
+	var (
+		relay    netip.AddrPort // a node's; invalid for the server's own relay
+		port     int
+		node     *relayNode
+		failCode = CodeNoRelay
+		failMsg  = "no relay is available for this connection right now; try again later"
+		full     = true
+	)
+	for i, n := range order {
+		if i == maxRelayTries {
+			break
+		}
+		if n == nil {
+			p, f := s.startOwnRelay(c, host, dec, req.Nonce, clientKey, hostKey)
+			if f.code == "" {
+				port = p
+				break
+			}
+			failCode, failMsg, full = f.code, f.msg, f.full
+			continue
+		}
+		sess := &nodeSession{rate: dec.rate, client: c.addr, host: host.addr, clientKey: clientKey, hostKey: hostKey, release: dec.release}
+		a, err := s.delegate(n, sess, req.Nonce)
+		if err != nil {
+			s.log.Info("relay node did not take a session; trying the next relay", "node", n.name, "err", err)
+			failCode, failMsg, full = CodeNoRelay, "the relay is unavailable; try again later", false
+			continue
+		}
+		relay, port, node = a, int(a.Port()), n
+		break
+	}
+	if port == 0 {
 		dec.release()
-		s.mu.Lock()
-		s.relays--
-		s.mu.Unlock()
-	}
-	pc, err := rc.Listen()
-	if errors.Is(err, ErrRelayPortsFull) {
-		release()
-		s.refuseRelay(refusedFull)
-		s.log.Warn("relay: refused a session, every port of --relay-ports is in use", "client", c.addr)
-		fail(CodeFull, "all relay ports are in use; try again later", 0)
+		if full {
+			s.refuseRelay(refusedFull)
+		}
+		fail(failCode, failMsg, 0)
 		return
 	}
-	if err != nil {
-		release()
-		s.log.Error("relay: cannot open a socket", "err", err)
-		fail(CodeNoRelay, "the relay is unavailable", 0)
-		return
-	}
-	port := 0
-	if ua, ok := pc.LocalAddr().(*net.UDPAddr); ok {
-		port = ua.Port
-	}
-	// The session exists from here on; it ends by itself when nobody
-	// binds or the traffic stops. While it lasts, bridged peers may
-	// address its port.
-	if port > 0 && port <= 65535 {
-		s.ws.relayPorts.Store(uint16(port), struct{}{})
-	}
-	go func() {
-		defer release()
-		defer s.ws.relayPorts.Delete(uint16(port))
-		start := time.Now()
-		stats := nat.ServeRelay(relayCtx, pc, req.Nonce, nat.RelayLimits{Rate: dec.rate, Global: s.relayBudget, Idle: rc.Idle, Meter: s.meterRelay})
-		s.log.Info("relay session ended", "client", c.addr, "host", host.addr, "duration", time.Since(start).Round(time.Second),
-			"bytes", stats.Bytes, "delayed_packets", stats.Delayed, "dropped_packets", stats.Dropped)
-		relayEnded(s, clientKey, hostKey, stats.Bytes, time.Since(start)) // extend.go
-	}()
 	st.SetDeadline(time.Now().Add(requestTimeout + offerTimeout))
-	answer, err := s.offer(host, request{T: "relay", V: protoVersion, Nonce: req.Nonce, RelayPort: port})
+	offer := request{T: "relay", V: protoVersion, Nonce: req.Nonce, RelayPort: port}
+	if node != nil {
+		offer.RelayAddr = relay.String()
+	}
+	answer, err := s.offer(host, offer)
 	if err != nil || !answer.OK {
+		// The session ends by itself when nobody binds to it.
 		reason := "the host did not accept the relay"
 		if err == nil && answer.Code == CodeNoRelay {
 			reason = "the host does not accept relayed connections"
@@ -1209,14 +1290,92 @@ func (s *Server) handleRelay(c *serverConn, st *quic.Stream, req *request, fail 
 	if dec.account {
 		tier = "account"
 	}
-	s.log.Info("relay session started", "client", c.addr, "host", host.addr, "port", port, "tier", tier, "kbps", dec.rate/125)
-	writeMsg(st, response{OK: true, RelayPort: port})
+	where := []any{"port", port}
+	if node != nil {
+		where = []any{"node", node.name, "relay", relay}
+	}
+	s.log.Info("relay session started", append([]any{"client", c.addr, "host", host.addr, "tier", tier, "kbps", dec.rate / 125}, where...)...)
+	writeMsg(st, response{OK: true, RelayPort: port, RelayAddr: offer.RelayAddr})
+}
+
+// relayFailure is why a relay could not take a session: a code and message
+// for the client, and whether it was for want of room.
+type relayFailure struct {
+	code, msg string
+	full      bool
+}
+
+// startOwnRelay opens a relay session on this server for the peers c and
+// host, admitted as dec, and returns its port, or why it cannot. A session
+// that starts releases dec when it ends; one that does not leaves dec to
+// the caller.
+func (s *Server) startOwnRelay(c, host *serverConn, dec relayDecision, nonce, clientKey, hostKey []byte) (int, relayFailure) {
+	rc := s.cfg.Relay
+	s.mu.Lock()
+	if s.relays >= rc.MaxSessions {
+		s.mu.Unlock()
+		return 0, relayFailure{CodeNoRelay, "all relay slots are in use; try again later", true}
+	}
+	s.relays++
+	relayCtx := s.relayCtx
+	s.mu.Unlock()
+	unslot := func() {
+		s.mu.Lock()
+		s.relays--
+		s.mu.Unlock()
+	}
+	pc, err := rc.Listen()
+	if errors.Is(err, ErrRelayPortsFull) {
+		unslot()
+		s.log.Warn("relay: refused a session, every port of --relay-ports is in use", "client", c.addr)
+		return 0, relayFailure{CodeFull, "all relay ports are in use; try again later", true}
+	}
+	if err != nil {
+		unslot()
+		s.log.Error("relay: cannot open a socket", "err", err)
+		return 0, relayFailure{CodeNoRelay, "the relay is unavailable", false}
+	}
+	port := 0
+	if ua, ok := pc.LocalAddr().(*net.UDPAddr); ok {
+		port = ua.Port
+	}
+	if port <= 0 || port > 65535 {
+		pc.Close()
+		unslot()
+		return 0, relayFailure{CodeNoRelay, "the relay is unavailable", false}
+	}
+	// The session exists from here on; it ends by itself when nobody
+	// binds or the traffic stops. While it lasts, bridged peers may
+	// address its port.
+	s.ws.relayPorts.Store(uint16(port), struct{}{})
+	go func() {
+		defer dec.release()
+		defer unslot()
+		defer s.ws.relayPorts.Delete(uint16(port))
+		start := time.Now()
+		stats := nat.ServeRelay(relayCtx, pc, nonce, nat.RelayLimits{Rate: dec.rate, Global: s.relayBudget, Idle: rc.Idle, Meter: s.meterRelay})
+		s.log.Info("relay session ended", "client", c.addr, "host", host.addr, "duration", time.Since(start).Round(time.Second),
+			"bytes", stats.Bytes, "delayed_packets", stats.Delayed, "dropped_packets", stats.Dropped)
+		relayEnded(s, clientKey, hostKey, stats.Bytes, time.Since(start)) // extend.go
+	}()
+	return port, relayFailure{}
 }
 
 // meterRelay counts relayed bytes: this month's, and the running total.
-func (s *Server) meterRelay(n int) {
+func (s *Server) meterRelay(n int) { s.meterRelayN(int64(n)) }
+
+func (s *Server) meterRelayN(n int64) {
 	s.relayUsage.add(n)
-	s.stats.addN(stRelayBytes, int64(n))
+	s.stats.addN(stRelayBytes, n)
+}
+
+// RelayedBytes is what the relay (the server's own and its nodes) passed
+// this month.
+func (s *Server) RelayedBytes() int64 {
+	if s.relayUsage == nil {
+		return 0
+	}
+	return s.relayUsage.current()
 }
 
 // offer delivers an introduction to a host and waits for its answer.

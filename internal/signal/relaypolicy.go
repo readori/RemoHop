@@ -228,7 +228,7 @@ func openUsage(dir string, budget int64, now func() time.Time, log *slog.Logger)
 }
 
 // add counts n relayed bytes.
-func (u *relayUsage) add(n int) { u.bytes.Add(int64(n)) }
+func (u *relayUsage) add(n int64) { u.bytes.Add(n) }
 
 // level is the highest of 50, 80, 100 and 110 percent of the budget that
 // used has reached, or 0.
@@ -451,6 +451,9 @@ func (s *Server) logRelaySummary() {
 	}
 	s.mu.Lock()
 	attrs = append(attrs, "active", s.relays)
+	if s.nodeFile != nil {
+		attrs = append(attrs, "nodes_up", len(s.nodes), "node_sessions", s.nodeSessionCountLocked())
+	}
 	s.mu.Unlock()
 	for _, r := range []string{refusedPerSource, refusedMode, refusedDeny, refusedBudget, refusedFull} {
 		attrs = append(attrs, "refused_"+r, refused[r])
