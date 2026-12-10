@@ -25,6 +25,7 @@ RemoHop has not had an independent security audit. The mechanisms below are desc
 |---|---|---|
 | Network observer between the machines | see that UDP traffic flows, its size and timing | read commands, files or screen contents; learn the password |
 | Rendezvous server (`remohop signal`) operator, or a compromise of it | see which IDs are online, their public addresses and when they connect to each other; refuse to introduce peers, or go down; when it relays a session, see that session's ciphertext, size and timing, and throttle or drop it | decrypt or join a session; impersonate a host to a client that has pinned its key; test passwords offline |
+| Operator of a relay node the rendezvous server uses, or a compromise of it | for the sessions the server hands it: see their ciphertext, size and timing and both peers' addresses, and throttle or drop them | decrypt or join a session; learn IDs or identity keys; make the server introduce or relay anything, or count more bytes than its sessions' rates allow |
 | Active attacker on the path, including a malicious rendezvous server | block or disrupt traffic; cause connections to fail | complete the login without a credential; read session data |
 | Someone with a host's ID but not its password | attempt password guesses, subject to the limits below | log in; obtain a token |
 | Rendezvous server with accounts on | see which devices belong to an account and when they are online; refuse service; withhold the newest membership entries from a device | add a device to an account; log in to a host; forge the signed member list; read a session |
@@ -160,6 +161,18 @@ An operator who offers the relay to the public (see [public-server.md](public-se
 - **Summaries without addresses**: the hourly `relay summary` log line has counts only. Per-session log lines do contain both peers' addresses (see public-server.md for what to tell users and how long to keep logs).
 
 None of this changes what the relay can see: ciphertext, both addresses, timing and volume.
+
+## Relay nodes
+
+A rendezvous server may relay some sessions through relay nodes, machines elsewhere that run only the relay (`remohop signal --relay-node`; see [public-server.md](public-server.md#relay-nodes)). The point is speed: two peers far from the server but near a node are relayed there.
+
+- **A node sees what the server's relay sees, for the sessions it carries:** ciphertext, both peers' addresses, timing and volume. It can slow a session down or cut it. It cannot read or join a session, for the same reasons as the server's relay. It is not told IDs, identity keys, accounts or anything else about the peers.
+- **Only listed nodes.** A node connects to the server over the same TLS 1.3 QUIC protocol as peers, pins the server's key, and proves its own Ed25519 identity key with a signature over a challenge and the TLS exporter of that connection. The server admits it only if the key is in its `--relay-nodes` file, and drops it when the key is taken off.
+- **A node cannot make the server do anything for it.** Its connection carries node messages only: it cannot register a host, ask for an introduction or a relay, or start a session. It can only answer the server's requests and report usage for sessions the server gave it; the bytes it reports are capped by those sessions' rates and only add to the server's counts. It gets each session's relay key (derived from the introduction's nonce) and never the nonce itself.
+- **Every policy stays on the server.** The deny list, per-address caps, tiers and the monthly budget are checked before a session is handed to a node, and a session on a node holds its per-address slots until the node reports its end, the peers release it, or the node goes away.
+- **Peers bind only where the server says, and only to listed nodes.** The server tells both peers the node's address in their relay answers, over their authenticated connections to it. A peer accepts a relay address only if it is the server's own or one of the nodes the server listed to it, so an address coming from elsewhere is refused.
+- **Round trips are a few numbers.** Each peer measures its round trip to the listed nodes from a socket of its own (not the one it punches from) and reports up to 8 values with its relay request; entries for nodes the server did not list, and duplicates, are ignored, and values are clamped. The server picks among its own nodes only, so a peer cannot steer a session to a node of its choosing. A false report can at most make that peer's own session slower.
+- **Probes.** Peers send each listed node the same small UDP probe they send the server for NAT detection, and every peer, listed or not, gets an answer, which only repeats the address the probe came from.
 
 ## Session establishment and authentication
 

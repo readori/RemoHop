@@ -103,6 +103,7 @@ sudo remohop signal --status --data /var/lib/remohop-signal --relay-monthly-gb 8
 - `--relay-kbps` caps anonymous sessions. With `--accounts`, `--relay-account-kbps N` gives a higher cap to sessions where either peer is a verified member of an account on this server, and `--relay-for accounts` relays only those. Membership is proven by signatures, never taken on the client's word.
 - `--relay-deny FILE`: addresses, networks and identity keys that get no relay (listed keys also cannot register as hosts). The file is re-read when it changes and on SIGHUP.
 - `--relay-monthly-gb N`: monthly budget, persisted across restarts. From 80 % anonymous sessions get half their rate; at 100 % anonymous sessions are refused; at 110 % all are. `remohop signal --status` shows the month's usage, and an hourly log line summarises sessions, bytes and refusals without addresses.
+- `--relay-nodes FILE`: relay through relay nodes too, machines elsewhere that run only the relay (`remohop signal --relay-node --upstream SERVER --upstream-pin KEY`), so that peers far from the server but near a node are relayed there. The file lists the nodes' keys. Every limit above still applies. See [public-server.md](../public-server.md#relay-nodes) and `remohop help signal nodes`.
 
 [public-server.md](../public-server.md) is the full reference for these options; it also covers what such an operator can and cannot see, and has a privacy notice template.
 
