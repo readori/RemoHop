@@ -164,6 +164,12 @@ open to the internet):
   probes. Flags:
   --upstream HOST[:PORT]  the rendezvous server
   --upstream-pin KEY      the server's key (` + "`remohop signal --show-key`" + ` there); required
+  --public-addr IP[:PORT] where peers reach the node, if not where it connects
+                          to the server from (a 1:1 NAT, several addresses):
+                          its --listen port there (PORT: another one), and the
+                          relay ports under their own numbers. The server
+                          takes it only if it reaches the node there, and an
+                          address in its --relay-nodes file wins.
   --listen ADDR           UDP address (default ":21116")
   --data DIR              where the node's key lives (default: "relay-node" in
                           the remohop config directory)
@@ -178,11 +184,17 @@ open to the internet):
 
 On the rendezvous server, list the node's key in a file and pass it:
   echo "NODE-KEY  tokyo" >> /etc/remohop/relay-nodes
+  (or "NODE-KEY  tokyo  203.0.113.7" to pin the address peers are told)
   remohop signal --relay --relay-nodes /etc/remohop/relay-nodes ...
   (--relay-nodes-only: relay through the nodes only)
 
-At most 8 nodes are offered to peers. Peers that predate relay nodes, and
-peers on the websocket bridge, always use the server's own relay.
+Each peer is told of at most 8 nodes: with more up, of those it measured
+nearest before and those the server estimates are near it, from its own
+round trips to the peer and to each node, with two more in turn (see
+docs/public-server.md). Peers that predate relay nodes, and
+peers on the websocket bridge, always use the server's own relay. A node
+keeps relaying its sessions for 60 seconds when it loses its connection
+to the server, and the server takes them back when it reconnects.
 `
 
 const signalWSHelp = `Websocket bridge flags of remohop signal:
@@ -408,6 +420,7 @@ func runSignal(ctx context.Context, env *cli.Env, args []string) int {
 	asNode := fs.Bool("relay-node", false, "")
 	upstream := fs.String("upstream", "", "")
 	upstreamPin := fs.String("upstream-pin", "", "")
+	publicAddr := fs.String("public-addr", "", "")
 	if err := fs.Parse(args); err != nil {
 		return cli.ExitUsage
 	}
@@ -425,10 +438,11 @@ func runSignal(ctx context.Context, env *cli.Env, args []string) int {
 			}
 		}
 		return runRelayNode(ctx, env, fs, relayNodeOptions{upstream: *upstream, pin: *upstreamPin, listen: *listen, data: *data,
-			ports: ports, kbps: *relayKbps, totalKbps: *relayTotal, max: *relayMax, showKey: *showKeyOnly, printFW: *printFW})
+			ports: ports, kbps: *relayKbps, totalKbps: *relayTotal, max: *relayMax, showKey: *showKeyOnly, printFW: *printFW,
+			publicAddr: *publicAddr})
 	}
-	if *upstream != "" || *upstreamPin != "" {
-		env.Errorf("signal: --upstream and --upstream-pin are for a relay node (--relay-node)")
+	if *upstream != "" || *upstreamPin != "" || *publicAddr != "" {
+		env.Errorf("signal: --upstream, --upstream-pin and --public-addr are for a relay node (--relay-node)")
 		return cli.ExitUsage
 	}
 	if *maxIDs < 0 {

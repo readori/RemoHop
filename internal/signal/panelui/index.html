@@ -159,6 +159,11 @@
               <div class="help" id="h-policy" hidden><span data-t="policySub">What the relay allows, as the server applies it</span></div>
               <dl class="kvgrid" id="rel-policy"></dl>
             </div>
+            <div class="card table mt16" id="rel-nodes-card" hidden>
+              <div class="card-h pad"><span class="tile"><svg class="i"><use href="#i-server"/></svg></span><div class="grow"><h3 class="ct"><span data-t="pNodes">Relay nodes</span> <button type="button" class="info" data-help="h-nodes" aria-expanded="false" data-ta="more" aria-label="More about this"><svg class="i"><use href="#i-info"/></svg></button></h3></div></div>
+              <div class="help" id="h-nodes" hidden><span data-t="nodesSub">Your relay nodes, by the name in the --relay-nodes file and the address peers are told. Bytes and choices are counted in memory since the server started.</span></div>
+              <div class="tbl nodes" id="rel-nodes"></div>
+            </div>
           </div>
         </section>
 

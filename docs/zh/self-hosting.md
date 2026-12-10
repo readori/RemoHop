@@ -103,7 +103,7 @@ sudo remohop signal --status --data /var/lib/remohop-signal --relay-monthly-gb 8
 - `--relay-kbps` 限制匿名会话的带宽。开启 `--accounts` 时，`--relay-account-kbps N` 为任一方是本服务器上某个账号的已验证成员的会话提供更高上限，`--relay-for accounts` 则只为这类会话中继。成员身份由签名证明，绝不采信客户端的自称。
 - `--relay-deny FILE`：列出的地址、网段和身份密钥不能使用中继（列出的密钥也不能注册为被控机）。文件变化时以及收到 SIGHUP 时会重新读取。
 - `--relay-monthly-gb N`：每月流量预算，重启后继续累计。达到 80% 时匿名会话的带宽减半；达到 100% 时拒绝匿名会话；达到 110% 时拒绝所有会话。`remohop signal --status` 显示当月用量，每小时一行日志汇总会话数、字节数和拒绝次数，不含地址。
-- `--relay-nodes FILE`：也通过中继节点中继。中继节点是在别处只运行中继的机器（`remohop signal --relay-node --upstream SERVER --upstream-pin KEY`），离服务器远、离某个节点近的双方就在那个节点中继。文件列出各节点的密钥。上面所有限制照常适用。见 [public-server.md](../public-server.md#relay-nodes) 和 `remohop help signal nodes`。
+- `--relay-nodes FILE`：也通过中继节点中继。中继节点是在别处只运行中继的机器（`remohop signal --relay-node --upstream SERVER --upstream-pin KEY`），离服务器远、离某个节点近的双方就在那个节点中继。文件列出各节点的密钥，每个密钥后面可以跟一个名字和对端连接它时应使用的地址（位于 1:1 NAT 后面的节点也可以用 `--public-addr` 自己报出这个地址）。上面所有限制照常适用。见 [public-server.md](../public-server.md#relay-nodes) 和 `remohop help signal nodes`。
 
 这些选项的完整说明以 [public-server.md](../public-server.md)（英文）为准，那里还说明了这样的运营者能看到和看不到什么，并附有隐私声明模板。
 
@@ -111,7 +111,7 @@ sudo remohop signal --status --data /var/lib/remohop-signal --relay-monthly-gb 8
 
 `--panel ADDR` 为服务器的运营者增加一个只读网页：在线主机和已存 ID 数、打开的连接和 websocket 桥、中继（当前和今天的会话、本月流量与预算对比、每日用量、按原因统计的拒绝次数）、最近 24 小时和 7 天的趋势、当前生效的限额以及服务器离各项限额有多近、内存和 goroutine 数，以及日志中最近的警告和错误。默认关闭。
 
-面板只显示计数和汇总，从不列出 IP 地址、主机 ID、账号邮箱或密钥；日志记录在送到面板之前已去除这些内容。它的历史数据（每分钟一个样本保留 24 小时，每 15 分钟一个点保留 7 天）写在 `--data` 目录的 `panel-history.json` 里，重启后仍在。
+面板只显示计数和汇总，从不列出对端的 IP 地址、主机 ID、账号邮箱或密钥；日志记录在送到面板之前已去除这些内容。它唯一列出名字的是你自己的[中继节点](../public-server.md#relay-nodes)（如果有）：每个节点的名字和告诉对端的地址，以及它的会话、本月流量和被选为最近节点的次数（后两项从服务器启动起在内存中统计）。它的历史数据（每分钟一个样本保留 24 小时，每 15 分钟一个点保留 7 天）写在 `--data` 目录的 `panel-history.json` 里，重启后仍在。
 
 ```bash
 remohop signal --relay --relay-ports 40000-40099 --panel 127.0.0.1:8810

@@ -278,6 +278,10 @@ type request struct {
 	Rate        int    `json:"rate,omitempty"`
 	IdleMS      int64  `json:"idle_ms,omitempty"`
 	MaxSessions int    `json:"max_sessions,omitempty"`
+	// PublicAddr is where a node says peers reach it (--public-addr);
+	// Resume, that it keeps its sessions over a lost connection.
+	PublicAddr string `json:"public_addr,omitempty"`
+	Resume     bool   `json:"resume,omitempty"`
 }
 
 // NodeRTT is a peer's round trip to one relay node, as it reports it: the
@@ -340,6 +344,12 @@ type response struct {
 	RelayAddr string    `json:"relay_addr,omitempty"`
 	RelayAny  bool      `json:"relay_any,omitempty"`
 	RTT       []NodeRTT `json:"rtt,omitempty"`
+	// Between a rendezvous server and its relay nodes only: Resume, in
+	// the answer to a node's hello, says the server holds a node's
+	// sessions over a lost connection; Kept answers a node-resume
+	// report.
+	Resume bool     `json:"resume,omitempty"`
+	Kept   [][]byte `json:"kept,omitempty"`
 }
 
 type peerInfo struct {

@@ -241,6 +241,12 @@ type Server struct {
 
 	nodeFile *nodesFile              // nil without relay nodes
 	nodes    map[[32]byte]*relayNode // connected relay nodes by key; guarded by mu
+	// nodeStats is what the panel shows of each listed node; guarded by
+	// mu.
+	nodeStats map[[32]byte]*nodeStat
+	// orphans are lost connections of relay nodes whose sessions the
+	// server holds for them to take back (nodes.go); guarded by mu.
+	orphans map[[32]byte][]*relayNode
 
 	stats   serverStats // running totals for the web panel (stats.go)
 	started time.Time
@@ -274,6 +280,9 @@ type serverConn struct {
 	outcomes atomic.Int64
 	// node is set once the connection is a relay node's (nodes.go).
 	node atomic.Pointer[relayNode]
+	// nodeView is what the peer was told of relay nodes (nodes.go);
+	// guarded by Server.mu.
+	nodeView nodeView
 }
 
 // current is the address the peer's packets come from now.
@@ -384,6 +393,8 @@ func NewServer(cfg Config) (*Server, error) {
 		relayUsage:  usage,
 		nodeFile:    nodes,
 		nodes:       map[[32]byte]*relayNode{},
+		orphans:     map[[32]byte][]*relayNode{},
+		nodeStats:   map[[32]byte]*nodeStat{},
 		accounts:    accts,
 		relayBudget: relayBudget,
 		relayCtx:    context.Background(),
@@ -844,9 +855,12 @@ func (s *Server) handleStream(c *serverConn, st *quic.Stream) {
 	if c.node.Load() != nil {
 		// A relay node's connection is for node requests only: a node
 		// cannot be a host or a client, or ask for a relay (nodes.go).
-		if req.T == "node-usage" {
+		switch req.T {
+		case "node-usage":
 			s.handleNodeUsage(c, st, fail)
-		} else {
+		case "node-resume":
+			s.handleNodeResume(c, st, fail)
+		default:
 			fail(CodeBadRequest, "a relay node's connection carries node requests only", 0)
 		}
 		return
@@ -980,7 +994,7 @@ func (s *Server) handleRegister(c *serverConn, st *quic.Stream, req *request, fa
 	}
 	reply := response{OK: true, ID: id, You: c.peerAddr().String(), AltPort: int(s.altPort.Load()), WS: s.bridgeURL()}
 	if !c.bridged {
-		reply.Nodes = s.nodeAddrs()
+		reply.Nodes = s.nodeListFor(c, nil)
 	}
 	writeMsg(st, reply)
 }
@@ -1104,8 +1118,9 @@ func (s *Server) handleConnect(c *serverConn, st *quic.Stream, req *request, fai
 		Nonce: nonce,
 		Peer:  &peerInfo{Reflexive: c.peerAddr().String(), Local: formatCandidates(local), NAT: cleanNAT(req.NAT), Via: c.via()},
 	}
+	offered := time.Now()
 	if !host.bridged {
-		offer.Nodes = s.nodeAddrs()
+		offer.Nodes = s.nodeListFor(host, nil)
 	}
 	answer, err := s.offer(host, offer)
 	if err != nil {
@@ -1130,7 +1145,7 @@ func (s *Server) handleConnect(c *serverConn, st *quic.Stream, req *request, fai
 	anyRelay := req.RelayAny && answer.RelayAny && !c.bridged && !host.bridged
 	var hostRTT map[netip.AddrPort]int
 	if anyRelay {
-		hostRTT = parseRTTs(answer.RTT)
+		hostRTT = s.rttView(host, answer.RTT, offered)
 	}
 	s.mu.Lock()
 	if len(s.intros) < maxIntros {
@@ -1149,7 +1164,9 @@ func (s *Server) handleConnect(c *serverConn, st *quic.Stream, req *request, fai
 		Relay:   s.cfg.Relay != nil && (!s.cfg.Relay.NodesOnly || anyRelay && s.NodesUp() > 0),
 	}
 	if req.RelayAny && !c.bridged {
-		reply.Nodes = s.nodeAddrs()
+		// The client is also told of the nodes the host measured nearest,
+		// so that they can meet there (preselectNodes).
+		reply.Nodes = s.nodeListFor(c, s.nearestNodes(host))
 	}
 	writeMsg(st, reply)
 }
@@ -1220,9 +1237,9 @@ func (s *Server) handleRelay(c *serverConn, st *quic.Stream, req *request, fail 
 	capable := req.RelayAny && hostAny && !c.bridged && !host.bridged
 	var clientRTT map[netip.AddrPort]int
 	if capable {
-		clientRTT = parseRTTs(req.RTT)
+		clientRTT = s.rttView(c, req.RTT, time.Now().Add(-time.Duration(nodeRTTGrace.Load())))
 	}
-	order := s.relayOrder(c, host, capable, clientRTT, hostRTT)
+	order, measured := s.relayOrder(c, host, capable, clientRTT, hostRTT)
 	if len(order) == 0 && !capable {
 		dec.release()
 		s.refuseRelay(refusedMode)
@@ -1259,6 +1276,9 @@ func (s *Server) handleRelay(c *serverConn, st *quic.Stream, req *request, fail 
 			continue
 		}
 		relay, port, node = a, int(a.Port()), n
+		if measured[i] {
+			s.noteChosen(n)
+		}
 		break
 	}
 	if port == 0 {

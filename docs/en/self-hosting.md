@@ -103,7 +103,7 @@ sudo remohop signal --status --data /var/lib/remohop-signal --relay-monthly-gb 8
 - `--relay-kbps` caps anonymous sessions. With `--accounts`, `--relay-account-kbps N` gives a higher cap to sessions where either peer is a verified member of an account on this server, and `--relay-for accounts` relays only those. Membership is proven by signatures, never taken on the client's word.
 - `--relay-deny FILE`: addresses, networks and identity keys that get no relay (listed keys also cannot register as hosts). The file is re-read when it changes and on SIGHUP.
 - `--relay-monthly-gb N`: monthly budget, persisted across restarts. From 80 % anonymous sessions get half their rate; at 100 % anonymous sessions are refused; at 110 % all are. `remohop signal --status` shows the month's usage, and an hourly log line summarises sessions, bytes and refusals without addresses.
-- `--relay-nodes FILE`: relay through relay nodes too, machines elsewhere that run only the relay (`remohop signal --relay-node --upstream SERVER --upstream-pin KEY`), so that peers far from the server but near a node are relayed there. The file lists the nodes' keys. Every limit above still applies. See [public-server.md](../public-server.md#relay-nodes) and `remohop help signal nodes`.
+- `--relay-nodes FILE`: relay through relay nodes too, machines elsewhere that run only the relay (`remohop signal --relay-node --upstream SERVER --upstream-pin KEY`), so that peers far from the server but near a node are relayed there. The file lists the nodes' keys, each optionally with a name and the address peers are to reach it at (a node behind a 1:1 NAT can also name that address itself with `--public-addr`). Every limit above still applies. See [public-server.md](../public-server.md#relay-nodes) and `remohop help signal nodes`.
 
 [public-server.md](../public-server.md) is the full reference for these options; it also covers what such an operator can and cannot see, and has a privacy notice template.
 
@@ -111,7 +111,7 @@ sudo remohop signal --status --data /var/lib/remohop-signal --relay-monthly-gb 8
 
 `--panel ADDR` adds a read-only web page for whoever runs the server: hosts online and IDs stored, open connections and websocket bridges, the relay (sessions now and today, this month's bytes against the budget, usage per day, refusals by reason), trends over 24 hours and 7 days, the limits in force and how close the server is to each, memory and goroutines, and recent warnings and errors from the log. It is off by default.
 
-The panel shows counts and aggregates only. It never lists an IP address, a host ID, an account's email or a key, and log records reach it with those removed. Its history (one sample a minute, kept for 24 hours, and 15-minute points for 7 days) is written to `panel-history.json` in `--data`, so a restart keeps it.
+The panel shows counts and aggregates only. It never lists a peer's IP address, a host ID, an account's email or a key, and log records reach it with those removed. The one thing it names is your own [relay nodes](../public-server.md#relay-nodes), if you run any: each by its name and the address peers are told, with its sessions, this month's bytes and how often it was chosen as the nearest (those two counted in memory since the server started). Its history (one sample a minute, kept for 24 hours, and 15-minute points for 7 days) is written to `panel-history.json` in `--data`, so a restart keeps it.
 
 ```bash
 remohop signal --relay --relay-ports 40000-40099 --panel 127.0.0.1:8810

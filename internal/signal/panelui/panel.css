@@ -309,6 +309,8 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
 .tbl .t { font-weight: 600; }
 .tbl .s { font-size: 12px; line-height: 16px; color: var(--text-2); }
 .tbl .n { font-variant-numeric: tabular-nums; }
+.tbl.nodes .tr { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, .9fr) minmax(0, .9fr) minmax(0, .9fr); }
+.tbl .mono { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reason-table { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
 .reason-group { padding: 12px; border-radius: var(--r-3); background: var(--card-2); border: 1px solid var(--line); min-width: 0; }
 .reason-group h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; }
@@ -383,6 +385,8 @@ main { min-height: calc(100vh - 16px); background: var(--card-2); border: 1px so
   .reason-table { grid-template-columns: minmax(0, 1fr); }
   .tbl .tr { grid-template-columns: minmax(0, 1.6fr) minmax(0, .9fr) minmax(0, .8fr); padding: 10px 16px; }
   .tbl .tr > :nth-child(2) { display: none; }
+  .tbl.nodes .tr { grid-template-columns: minmax(0, 1.6fr) minmax(0, .9fr) minmax(0, .8fr); }
+  .tbl.nodes .tr > :nth-child(5) { display: none; }
   .card-h.pad { padding: 14px 16px 0; flex-wrap: wrap; }
   .card.table > .help { margin: 0 16px; }
   /* The title keeps room; controls beside it go to the next line instead. */
