@@ -85,6 +85,16 @@ import (
 //     which that transport does not know, with a reset that the client
 //     takes as the end of the session.
 //
+// Between two symmetric NATs that both hand out their ports in sequence
+// (internal/nat, joint.go) the same hint asks for punching them by both
+// predictions. Its path runs from one of the client's spares to the
+// host's main socket, where the host's end of the connection already is:
+// the first case above, whichever side's NAT is which. The client's
+// prediction may be older here than on a dial (its socket measures its
+// NAT again with each upgrade's connection to the server, but the NAT may
+// answer from the mappings of that first measurement), which only lowers
+// the odds.
+//
 // Each try costs the client up to 256 sockets for a few seconds and the
 // host a spray of up to 2,048 probes, and the attempts go on every few
 // minutes for as long as the session is relayed. So the client offers it
@@ -338,11 +348,15 @@ func (u *upgrader) attempt(ctx context.Context) (done bool, err error) {
 	}
 	_, ownPred := u.sock.Prediction()
 	predicted := nat.UsesPrediction(natType, intro.Peer.NAT, ownPred, intro.Peer.Prediction.Valid())
-	punchTime := nat.PunchTime(natType, intro.Peer.NAT, predicted)
+	peerHard := hard && intro.Peer.HardNAT
+	// Between two predictable symmetric NATs the hint asks for the joint
+	// way instead (internal/nat, joint.go), whose path also runs on one of
+	// our spares.
+	joint := nat.UsesJointPrediction(natType, intro.Peer.NAT, ownPred, intro.Peer.Prediction.Valid(), peerHard)
+	punchTime := nat.PunchTime(natType, intro.Peer.NAT, predicted || joint)
 	if d.opts.PunchTime != 0 {
 		punchTime = d.opts.PunchTime
 	}
-	peerHard := hard && intro.Peer.HardNAT
 	sess, err := u.sock.PunchWith(nat.PunchConfig{Nonce: intro.Nonce, Role: nat.RoleClient, Remote: intro.Peer.Candidates(),
 		Lifetime: punchTime + u.timing.probe, Predicted: intro.Peer.Prediction,
 		PeerNAT: intro.Peer.NAT, PeerHard: peerHard, Observed: intro.Peer.Reflexive})
@@ -411,6 +425,8 @@ func (u *upgrader) attempt(ctx context.Context) (done bool, err error) {
 			switch {
 			case lastErr != nil:
 				return false, lastErr
+			case hardTry && joint:
+				return false, fmt.Errorf("%w: %s", nat.ErrNoPath, nat.ExplainJoint(natType, intro.Peer.NAT))
 			case hardTry:
 				return false, fmt.Errorf("%w: %s", nat.ErrNoPath, nat.ExplainHard(natType, intro.Peer.NAT))
 			}

@@ -1740,13 +1740,16 @@ func TestPunchRetryAfterLostRace(t *testing.T) {
 	}
 }
 
-// A symmetric pair fails the same way every time; it is never retried.
+// A symmetric pair that cannot be punched (one of them picks its ports at
+// random) fails the same way every time; it is never retried.
 func TestNoPunchRetryForSymmetric(t *testing.T) {
 	var attempts []int
 	beforePunch = func(n int) { attempts = append(attempts, n) }
 	defer func() { beforePunch = nil }()
 	w := newVnetWorld(t)
-	h := w.net.NAT("203.0.113.20", vnet.Symmetric).Host("10.0.0.20")
+	hb := w.net.NAT("203.0.113.20", vnet.Symmetric)
+	hb.SetRandomPorts(true)
+	h := hb.Host("10.0.0.20")
 	host := startHost(t, hostd.Config{Signal: vnetSignal, PacketConn: h.MustListen(0),
 		Locals: func() []netip.Addr { return []netip.Addr{h.Addr()} }})
 	ch := w.net.NAT("203.0.113.10", vnet.Symmetric).Host("192.168.1.10")

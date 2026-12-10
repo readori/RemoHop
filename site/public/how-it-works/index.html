@@ -84,7 +84,7 @@
 
 <div class="note hiw-overview">
 <svg class="ic" aria-hidden="true"><use href="#i-info"/></svg>
-<p><b>In short:</b> the host and the controller first talk to the RemoHop rendezvous server (<code>remohop signal</code>) for ID registration, presence, NAT type detection and the exchange of candidate addresses. Then both send UDP probes to each other at the same time to punch through their NATs, and set up a <b>direct QUIC connection</b> on the first path that answers, end-to-end encrypted with <b>TLS&nbsp;1.3 + CPace password authentication (bound to the Ed25519 identity keys)</b>. Remote desktop, terminal, files and every other feature are multiplexed over that one session. The host also asks its router to map its port, and the ports of symmetric NATs that allocate in sequence are predicted, so most networks connect directly. If nothing gets through, the connection switches to the (optional) relay, sooner where a punch is unlikely to work (at once between two symmetric NATs) and later where it usually does, typically within half a second to a second and a half; the relay only forwards ciphertext, and the session moves back to a direct path, without a break, once one works.</p>
+<p><b>In short:</b> the host and the controller first talk to the RemoHop rendezvous server (<code>remohop signal</code>) for ID registration, presence, NAT type detection and the exchange of candidate addresses. Then both send UDP probes to each other at the same time to punch through their NATs, and set up a <b>direct QUIC connection</b> on the first path that answers, end-to-end encrypted with <b>TLS&nbsp;1.3 + CPace password authentication (bound to the Ed25519 identity keys)</b>. Remote desktop, terminal, files and every other feature are multiplexed over that one session. The host also asks its router to map its port, and the ports of symmetric NATs that allocate in sequence are predicted, so most networks connect directly. If nothing gets through, the connection switches to the (optional) relay, sooner where a punch is unlikely to work (at once between two symmetric NATs, unless both allocate in sequence) and later where it usually does, typically within half a second to a second and a half; the relay only forwards ciphertext, and the session moves back to a direct path, without a break, once one works.</p>
 </div>
 
 <section aria-labelledby="map-h">
@@ -185,12 +185,12 @@
 
 <section aria-labelledby="paths-h">
 <h2 id="paths-h"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg>Connection paths: direct first, the relay last</h2>
-<p class="paths-lede">All of the host's candidates (LAN, public, mapped port, predicted ports, IPv6, Tailscale) are probed at once, and the first path that answers wins, LAN first; if none has answered by the time a working punch would have, a relay is set up in parallel (after 0.3 to 2.5&nbsp;s, depending on the two NATs and the round trip; at once between two symmetric NATs). <code>remohop &lt;ID&gt; ping</code> shows which path a session uses.</p>
+<p class="paths-lede">All of the host's candidates (LAN, public, mapped port, predicted ports, IPv6, Tailscale) are probed at once, and the first path that answers wins, LAN first; if none has answered by the time a working punch would have, a relay is set up in parallel (after 0.3 to 2.5&nbsp;s, depending on the two NATs and the round trip; at once between two symmetric NATs, unless both allocate in sequence). <code>remohop &lt;ID&gt; ping</code> shows which path a session uses.</p>
 <ol class="paths six">
 <li><h3>① LAN <code>lan</code></h3><p>Same network, direct connection; the data never leaves the LAN</p><p class="chip">set up in a few ms</p></li>
 <li><h3>② Direct and punched <code>direct</code> <code>punched</code></h3><p>Straight to a host with a public address; behind NATs both sides send at once to punch through, which almost always works with cone NATs</p><p class="chip">set up in about 30–60&nbsp;ms</p></li>
 <li><h3>③ Router port mapping</h3><p>The host asks its router to forward its UDP port (PCP, NAT-PMP or UPnP), so a client behind any NAT, even two symmetric NATs, connects directly. <code>remohop config portmap off</code> turns it off</p><p class="chip">mapped within about 3&nbsp;s</p></li>
-<li><h3>④ Port prediction</h3><p>A symmetric NAT that hands out its ports in sequence (common on home routers and carrier NATs) has its next ports predicted, and a cone NAT on the other side probes them</p><p class="chip">up to 48 predicted ports</p></li>
+<li><h3>④ Port prediction</h3><p>A symmetric NAT that hands out its ports in sequence (common on home routers and carrier NATs) has its next ports predicted, and a cone NAT on the other side probes them. When both sides are behind such NATs, each lays out its next ports to meet the other's</p><p class="chip">up to 48 predicted ports</p></li>
 <li class="opt"><h3>⑤ Relay <code>relayed</code> (optional)</h3><p>Only when nothing else gets through; forwards ciphertext only. The session keeps punching in the background and moves to a direct path by QUIC connection migration, without a break or a new login</p><p class="chip wait">takes over within 0.3 to 2.5&nbsp;s</p></li>
 <li class="opt"><h3>⑥ Websocket bridge (optional)</h3><p>Networks that only reach the web (HTTPS on 443); there is no punching through the bridge, so it is always relayed</p><p class="chip wait">tens of ms once remembered</p></li>
 </ol>
@@ -297,7 +297,7 @@
 <li>Once punched, data flows directly between the two devices, end-to-end encrypted.</li>
 <li>No account needed, and you can skip the server entirely by connecting to an address.</li>
 <li>One program: controller, host, server, web console and AI interface, all self-hostable.</li>
-<li>The experience depends mostly on NAT type and network quality; if no direct path works, the relay takes over within a second or two (at once between two symmetric NATs) and hands the session back to a direct path once one opens.</li>
+<li>The experience depends mostly on NAT type and network quality; if no direct path works, the relay takes over within a second or two (at once between two symmetric NATs, unless both allocate in sequence) and hands the session back to a direct path once one opens.</li>
 </ul>
 </section>
 </div>

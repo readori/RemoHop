@@ -287,7 +287,7 @@ remohop log</code></pre>
 <li>双方向对方的候选地址发探测包，在各自的 NAT 上打洞，客户端在第一条有应答的路径上建立 QUIC 连接。</li>
 <li>两端在这条连接上用密码做认证密钥交换（CPace）。中间人，包括汇合服务器，没法完成这一步。</li>
 </ol>
-<p>对称型 NAT 给每个目的地分配新端口，原本最难打通。现在被控端会请路由器转发它的 UDP 端口（PCP、NAT-PMP&nbsp;或&nbsp;UPnP），路由器同意时，对方在哪种 NAT 后面都能直连；按顺序分配端口的对称型 NAT，另一边会探测预测出的端口。都不行时，如果服务器的运营者开启了中继（<code>remohop signal --relay</code>，默认关闭），会话改走中继；中继转发的仍是同一条加密会话，只是更慢，并且有带宽上限（每个会话默认 8&nbsp;Mbit/s）。走中继期间客户端会在后台继续打洞，打通后会话经 QUIC 连接迁移换到直连，不中断，也不用重新登录。<code>remohop dev ping</code> 会告诉你当前走的是 <code>lan</code>、<code>direct</code>、<code>punched</code> 还是 <code>relayed</code>。没有中继可用时，连接会在大约一秒内失败并给出诊断信息。</p>
+<p>对称型 NAT 给每个目的地分配新端口，原本最难打通。现在被控端会请路由器转发它的 UDP 端口（PCP、NAT-PMP&nbsp;或&nbsp;UPnP），路由器同意时，对方在哪种 NAT 后面都能直连；按顺序分配端口的对称型 NAT，另一边会探测预测出的端口，另一边也是这样的 NAT 时同样可以。都不行时，如果服务器的运营者开启了中继（<code>remohop signal --relay</code>，默认关闭），会话改走中继；中继转发的仍是同一条加密会话，只是更慢，并且有带宽上限（每个会话默认 8&nbsp;Mbit/s）。走中继期间客户端会在后台继续打洞，打通后会话经 QUIC 连接迁移换到直连，不中断，也不用重新登录。<code>remohop dev ping</code> 会告诉你当前走的是 <code>lan</code>、<code>direct</code>、<code>punched</code> 还是 <code>relayed</code>。没有中继可用时，连接会在大约一秒内失败并给出诊断信息。</p>
 <p>各条路径的尝试顺序、端口、六步连接流程和打洞前后的对比见<a href="/zh/how-it-works/">工作原理</a>。</p>
 <p>只放行 HTTPS 的网络（CI 运行器、企业网络）可以走服务器的 websocket 桥。经过桥没法打洞，所以这类会话一定走中继，内容照样是密文。能直接访问被控机时可以完全不用服务器：<code>remohop host --no-signal --listen :21118</code>，然后用地址代替 ID。</p>
 
@@ -335,7 +335,7 @@ sh install.sh</code></pre>
 <ul>
 <li>Windows 程序没有代码签名。命令行程序没有内置默认服务器（桌面应用和快速协助首次启动时可以选官方服务器）。</li>
 <li>没有经过独立的安全审计。</li>
-<li>NAT 穿透测试用的是 Linux 网络命名空间。真实的家用路由器和 IPv6 路径没有测试过。两个对称型 NAT，或随机分配端口的对称型 NAT 对上端口受限型 NAT，打不通，除非路由器映射了端口或有中继可用。</li>
+<li>NAT 穿透测试用的是 Linux 网络命名空间。真实的家用路由器和 IPv6 路径没有测试过。两个对称型 NAT 中有一个随机分配端口时打不通，除非路由器映射了端口或有中继可用。</li>
 <li>实体 Mac 上的一切、除一台 macOS 虚拟机里的 VideoToolbox 以外的 GPU 编码器、4K 60&nbsp;fps，都没有测试过。</li>
 <li>串口用伪终端和 picocom 验证过，没有用过真实的 UART。USB/IP 在托管运行器的真实内核上验证过，没有用过实体 USB 设备。</li>
 <li>被控端重启后，shell 会话不会保留。</li>

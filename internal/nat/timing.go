@@ -36,3 +36,8 @@ func SprayTime() time.Duration { return maxSpray / sprayBatch * sprayTick }
 // met any of a full set of spares yet to drop below about 2 %: 1,000
 // probes (see "Hard-NAT punching" in hard.go).
 func SprayHitTime() time.Duration { return 1000 / sprayBatch * sprayTick }
+
+// JointPassTime is how long a client takes to open its spares for a punch
+// between two predictable symmetric NATs, one every predictPace (see
+// joint.go): by then the one that meets the host's window has probed it.
+func JointPassTime() time.Duration { return jointSpares * predictPace }

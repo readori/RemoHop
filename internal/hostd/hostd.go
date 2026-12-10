@@ -1052,9 +1052,12 @@ func (h *Host) onOffer(o signal.Offer, bridged bool) signal.Answer {
 	punch := !bridged && !o.Peer.Bridged
 	hard := false // we take part in hard-NAT punching for this one
 	if punch {
-		if _, ok := h.sock.Prediction(); ok && (o.Peer.NAT == nat.TypeCone || o.Peer.NAT == nat.TypeNone) {
+		jointPeer := o.Peer.NAT == nat.TypeSymmetric && o.Peer.Prediction.Valid() && o.Peer.HardNAT
+		if _, ok := h.sock.Prediction(); ok && (o.Peer.NAT == nat.TypeCone || o.Peer.NAT == nat.TypeNone || jointPeer) {
 			// The client will probe the ports our symmetric NAT is
-			// predicted to use next. The measurement may be hours old;
+			// predicted to use next (or, behind a symmetric NAT of its
+			// own that is predictable too, one of them: see
+			// internal/nat, joint.go). The measurement may be hours old;
 			// bring it up to date first (a round trip to the server at
 			// most), before the punch itself takes the next port.
 			ctx, cancel := context.WithTimeout(context.Background(), predictRefreshTime)

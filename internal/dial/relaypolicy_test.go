@@ -20,7 +20,11 @@ import (
 // session frees its slot at once (the client releases it).
 func TestPublicRelayLimits(t *testing.T) {
 	w := relayWorld(t, &signal.RelayConfig{Rate: 100_000, PerSource: 2})
-	hh := w.net.NAT("203.0.113.20", vnet.Symmetric).Host("10.0.0.20")
+	// Two symmetric NATs, one of them with random ports: only the relay
+	// connects them.
+	hb := w.net.NAT("203.0.113.20", vnet.Symmetric)
+	hb.SetRandomPorts(true)
+	hh := hb.Host("10.0.0.20")
 	host := startHost(t, hostd.Config{Signal: vnetSignal, PacketConn: hh.MustListen(0),
 		Locals: func() []netip.Addr { return []netip.Addr{hh.Addr()} }})
 	ch := w.net.NAT("203.0.113.10", vnet.Symmetric).Host("192.168.1.10")

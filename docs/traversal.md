@@ -40,7 +40,7 @@ Five dials per class; median time. "Relay" means the server was started with `--
 
 A host opens its own NAT for the client with probes that are not meant to reach the client's NAT (low TTLs, see `internal/nat`). A NAT four or more hops from the host is out of reach of the first of them; the TTL is raised every 200 ms until the host hears from the client, which is where the 360 ms come from. A home router is opened at once.
 
-The lab's symmetric NAT hands out ports at random. One that hands them out in sequence is punched by port prediction (see [how-it-works.md](en/how-it-works.md)); the kernel has no such NAT, so that case is covered by the tests on the simulated network (`internal/nat`, `TestPunchMatrix`) instead.
+The lab's symmetric NAT hands out ports at random. One that hands them out in sequence is punched by port prediction (see [how-it-works.md](en/how-it-works.md)), facing a cone NAT or another symmetric NAT that hands out its ports in sequence; the kernel has no such NAT (Linux keeps the source port where it can and picks a random one where it cannot), so those cases are covered by the tests on the simulated network instead (`internal/nat`: `TestPunchMatrix`, `TestPunchJoint`; `internal/dial`: `TestEndToEndJoint`).
 
 ### No UDP, proxies, inspection
 

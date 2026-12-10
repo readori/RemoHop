@@ -32,29 +32,34 @@ import (
 //     so it gets the first rungs of the ladder and not the last;
 //   - a hard-NAT punch: the spray's lead and enough of it to meet a spare
 //     almost surely; all of it when the host is the symmetric side, as a
-//     session that starts on the relay then stays there (upgrade.go).
+//     session that starts on the relay then stays there (upgrade.go);
+//   - two symmetric NATs that both hand out their ports in sequence, both
+//     sides taking part (internal/nat, joint.go): the host's mappings are
+//     there before we are introduced, and ours meets them while we open
+//     our spares, so only that much longer than a quick pair.
 //
 // The round trip is the introduction's: from the connect request to the
 // host's answer, through the server. It is longer than the direct one
 // between the peers, so it errs on the side of waiting. The result is
 // kept between relayWaitMin and relayWaitMax.
 //
-// Some pairs do not wait at all: two symmetric NATs (whether their ports
-// are in sequence or random; prediction and hard-NAT punching both need a
-// cone on the other side), unless the host offers a path that needs no
-// punch, and a host that needed the relay minutes ago from the same
-// networks (the relay hint). Two machines behind one NAT reach each other
-// on the LAN, or through the router, within moments or not at all. A host
-// that offers a tailnet address gets tailnetPunchTime, as Tailscale may
-// carry the first probes through its own relays.
+// Some pairs do not wait at all: two symmetric NATs, unless both hand out
+// their ports in sequence and both sides take part (prediction and
+// hard-NAT punching need a cone on the other side), or the host offers a
+// path that needs no punch; and a host that needed the relay minutes ago
+// from the same networks (the relay hint). Two machines behind one NAT
+// reach each other on the LAN, or through the router, within moments or
+// not at all. A host that offers a tailnet address gets tailnetPunchTime,
+// as Tailscale may carry the first probes through its own relays.
 
 // punchOutlook is what the client knows about a punch once it has been
 // introduced: relayWait's input.
 type punchOutlook struct {
 	local, remote nat.Type
 	// predicted: port prediction (nat.UsesPrediction); hard: hard-NAT
-	// punching (nat.UsesHardNAT).
-	predicted, hard bool
+	// punching (nat.UsesHardNAT); joint: two symmetric NATs punched by
+	// both predictions (nat.UsesJointPrediction).
+	predicted, hard, joint bool
 	// direct: the host offers a path that needs no punching (a port its
 	// router forwards, or an address without NAT), or both sides have
 	// IPv6, which no NAT translates.
@@ -103,6 +108,8 @@ func relayWait(o punchOutlook) (time.Duration, string) {
 		return clamp(sameNATWait), "both machines are behind the same NAT"
 	case o.direct:
 		return clamp(quick), "the host offers a path that needs no punching"
+	case o.joint:
+		return clamp(quick + nat.JointPassTime()), "both NATs are symmetric and hand out their ports in sequence"
 	case sym(o.local) && sym(o.remote):
 		return 0, "both NATs are symmetric"
 	case o.hard:

@@ -139,11 +139,12 @@ import (
 //     which may be hours, and should not shrink every later punch's odds
 //     meanwhile. Counting it until it closes would mean wrapping the
 //     socket, and losing the batched receive path quic-go takes on it.
-//   - A host takes part, spraying or with spares, in at most maxHostHard
-//     introductions at a time on one Socket. Others are punched the
-//     ordinary way, and so usually reach the relay; the host's answer to
-//     them has no HardHint, so the client neither sprays nor opens spares
-//     for them.
+//   - A host takes part, spraying or with spares (or probing the window of
+//     a punch between two predictable symmetric NATs, joint.go), in at
+//     most maxHostHard introductions at a time on one Socket. Others are
+//     punched the ordinary way, and so usually reach the relay; the host's
+//     answer to them has no HardHint, so the client neither sprays nor
+//     opens spares for them.
 //
 // Fewer spares only lower the odds: with 64 (a quarter of macOS's 256),
 // maxSpray probes miss them all about once in eight punches. A host knows
@@ -187,7 +188,7 @@ const (
 	maxLiveSpares = 2 * maxSpares
 
 	// maxHostHard bounds the introductions a host takes part in hard-NAT
-	// punching for at once, on one Socket.
+	// punching (or joint prediction, joint.go) for at once, on one Socket.
 	maxHostHard = 2
 )
 
@@ -273,13 +274,14 @@ func (p *Session) endHard() {
 	})
 }
 
-// Hard reports whether the session takes part in hard-NAT punching: it
-// sprays, or it has opened spares. A host answers an introduction with a
+// Hard reports whether the session takes part in hard-NAT punching (it
+// sprays, or it has opened spares) or in punching two predictable
+// symmetric NATs (joint.go). A host answers an introduction with a
 // HardHint only if so.
 func (p *Session) Hard() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return len(p.sprayed) > 0 || p.spares != nil
+	return len(p.sprayed) > 0 || p.spares != nil || p.joint
 }
 
 // spareRounds are the rounds of probes each spare sends the peer's
@@ -292,22 +294,29 @@ func (p *Session) Hard() bool {
 // matter where the low TTLs do not reach our NAT. A spare that cannot set
 // a TTL per packet sends one normal probe in the first round instead and
 // skips the other low one.
-var spareRounds = [...]struct {
-	after time.Duration
-	ttls  []int
-}{
+var spareRounds = []spareRound{
 	{0, []int{2, 3}},
 	{150 * time.Millisecond, []int{4, 6}},
 	{1600 * time.Millisecond, nil},
 	{2800 * time.Millisecond, nil},
 }
 
+// spareRound is one round of a spare's probes: when, from the moment the
+// spare was opened, and with which TTLs (none: the normal one).
+type spareRound struct {
+	after time.Duration
+	ttls  []int
+}
+
 // HardHint returns the candidate that tells the peer this side takes part
 // in hard-NAT punching, if it can for natType, the NAT type it reports: a
 // cone sprays; a symmetric NAT without a prediction opens spares, which
-// takes ListenSpare and, for a host, ServeSpare. The candidate is the
-// address the rendezvous server observes the socket at, as ProbeNAT saw it;
-// signal puts it right before a prediction's hint (see ReadHardHint).
+// takes ListenSpare and, for a host, ServeSpare. A symmetric NAT with a
+// prediction takes part in punching another one (joint.go): a client
+// opens spares for it, a host only probes from its main socket. The
+// candidate is the address the rendezvous server observes the socket at,
+// as ProbeNAT saw it; signal puts it right before a prediction's hint (see
+// ReadHardHint).
 //
 // A symmetric client also needs room for spares in the process's budget
 // when it asks (see Bounds); a host decides with the punch, which it
@@ -323,6 +332,8 @@ func (s *Socket) HardHint(natType Type, role Role) (netip.AddrPort, bool) {
 	case natType == TypeCone:
 	case natType == TypeSymmetric && !pred.Valid() && s.ListenSpare != nil && role == RoleClient && sparesLeft() > 0:
 	case natType == TypeSymmetric && !pred.Valid() && s.ListenSpare != nil && role == RoleHost && s.ServeSpare != nil:
+	case natType == TypeSymmetric && pred.Valid() && s.ListenSpare != nil && role == RoleClient && sparesLeft() > 0:
+	case natType == TypeSymmetric && pred.Valid() && role == RoleHost:
 	default:
 		return netip.AddrPort{}, false
 	}
@@ -444,10 +455,12 @@ func (p *Session) sprayWait(d time.Duration) bool {
 }
 
 // spares are the spare sockets of one punch, each with a mapping of its own
-// towards target, the peer's observed address.
+// towards target: the peer's observed address, or for joint prediction
+// (joint.go) a predicted port on it. rounds are the probes each sends.
 type spares struct {
 	sess   *Session
 	target netip.AddrPort
+	rounds []spareRound
 	opened time.Time
 	taken  atomic.Int32 // how many have been taken over
 
@@ -463,13 +476,18 @@ type spare struct {
 	ttl func(p []byte, to netip.AddrPort, ttl int) error
 }
 
-// openSpares opens up to maxSpares spares, as many as the process's budget
-// has room for, and sends their first round; the later ones follow in the
-// background. It returns nil if it could open none.
-func openSpares(sess *Session, target netip.AddrPort) *spares {
-	n := reserveSpares(maxSpares)
-	ss := &spares{sess: sess, target: target, opened: time.Now(), done: make(chan struct{})}
+// openSpares opens up to n spares, as many as the process's budget has
+// room for, one every pace, and sends each one's first round of rounds as
+// it opens; the later rounds follow in the background. It returns nil if
+// it could open none.
+func openSpares(sess *Session, target netip.AddrPort, n int, rounds []spareRound, pace time.Duration) *spares {
+	n = reserveSpares(n)
+	ss := &spares{sess: sess, target: target, rounds: rounds, opened: time.Now(), done: make(chan struct{})}
 	for i := range n {
+		if i > 0 && pace > 0 && !sess.wait(pace) {
+			releaseSpares(n - i) // the session is over
+			break
+		}
 		pc, err := sess.sock.ListenSpare()
 		if err != nil {
 			releaseSpares(n - i) // out of sockets: do with the ones there are
@@ -492,8 +510,8 @@ func openSpares(sess *Session, target netip.AddrPort) *spares {
 // run sends the later rounds and closes the spares when their time is up.
 func (ss *spares) run() {
 	defer ss.close()
-	for i := 1; i < len(spareRounds); i++ {
-		t := time.NewTimer(time.Until(ss.opened.Add(spareRounds[i].after)))
+	for i := 1; i < len(ss.rounds); i++ {
+		t := time.NewTimer(time.Until(ss.opened.Add(ss.rounds[i].after)))
 		select {
 		case <-t.C:
 		case <-ss.done:
@@ -521,7 +539,7 @@ func (ss *spares) run() {
 
 // probe sends round i of sp's probes.
 func (ss *spares) probe(sp *spare, i int) {
-	r := spareRounds[i]
+	r := ss.rounds[i]
 	pkt := ss.sess.packet(pktProbe, nil)
 	switch {
 	case r.ttls == nil || (sp.ttl == nil && i == 0):

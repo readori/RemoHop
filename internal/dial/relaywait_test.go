@@ -36,11 +36,20 @@ func TestRelayWait(t *testing.T) {
 		o    punchOutlook
 		want time.Duration
 	}{
-		// At once.
+		// At once. Two symmetric NATs whose ports cannot both be predicted,
+		// or whose peer does not take part (an older one), are not joint
+		// and get nothing.
 		{"hint", punchOutlook{local: cone, remote: cone, hinted: true, rtt: rtt}, 0},
 		{"two symmetric NATs", punchOutlook{local: sym, remote: sym, rtt: rtt}, 0},
 		{"two symmetric NATs, one predictable", punchOutlook{local: sym, remote: sym, rtt: rtt}, 0},
 		{"hint beats a tailnet", punchOutlook{local: cone, remote: cone, hinted: true, tailnet: true, rtt: rtt}, 0},
+		{"hint beats joint prediction", punchOutlook{local: sym, remote: sym, joint: true, hinted: true, rtt: rtt}, 0},
+
+		// Two symmetric NATs punched by both predictions: the host's part
+		// is done before we are introduced, ours takes a pass over the
+		// spares.
+		{"two predictable symmetric NATs", punchOutlook{local: sym, remote: sym, joint: true, rtt: rtt}, quick + nat.JointPassTime()},
+		{"two predictable symmetric NATs, host forwards a port", punchOutlook{local: sym, remote: sym, joint: true, direct: true, rtt: rtt}, quick},
 
 		// A path that needs no punch: quick, even between two symmetric
 		// NATs (no relay for a pair that connects anyway).
@@ -85,8 +94,9 @@ func TestRelayWait(t *testing.T) {
 		cones, _ := relayWait(punchOutlook{local: cone, remote: cone, rtt: r})
 		unlikely, _ := relayWait(punchOutlook{local: sym, remote: cone, rtt: r})
 		symHost, _ := relayWait(punchOutlook{local: cone, remote: sym, rtt: r})
-		if unlikely >= cones || symHost >= cones || symHost < 2*r {
-			t.Errorf("at %s: cones %s, unlikely %s, symmetric host %s", r, cones, unlikely, symHost)
+		joint, _ := relayWait(punchOutlook{local: sym, remote: sym, joint: true, rtt: r})
+		if unlikely >= cones || symHost >= cones || symHost < 2*r || joint >= cones || joint < 2*r+nat.JointPassTime() {
+			t.Errorf("at %s: cones %s, unlikely %s, symmetric host %s, joint %s", r, cones, unlikely, symHost, joint)
 		}
 	}
 }

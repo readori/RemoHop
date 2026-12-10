@@ -82,7 +82,10 @@
 // predict.go). When it hands them out at random, the symmetric side opens
 // many spare mappings towards the other side and the other side probes a
 // bounded number of random ports until one meets (see hard.go). Two
-// symmetric NATs cannot be punched.
+// symmetric NATs can be punched only when both hand out their ports in
+// sequence: each side then knows which ports the other's next mappings
+// get, and both lay theirs out so that two of them meet (see joint.go).
+// Two symmetric NATs of which either picks its ports at random cannot.
 package nat
 
 import (
@@ -142,12 +145,14 @@ var ErrNoPath = errors.New("no direct path to the peer")
 
 // Explain turns the two sides' NAT types into the most likely reason a
 // punch failed, for the error shown to the user. predicted says the punch
-// used port prediction (see UsesPrediction).
+// used port prediction (see UsesPrediction); a punch that took the joint
+// way (UsesJointPrediction) is ExplainJoint's.
 func Explain(local, remote Type, predicted bool) string {
 	types := fmt.Sprintf("NAT here: %s, NAT at the peer: %s", local, remote)
 	switch {
 	case local == TypeSymmetric && remote == TypeSymmetric:
-		return "both sides are behind symmetric NATs, which cannot be hole-punched (each picks a new port per destination, so neither side knows where to send); " +
+		return "both sides are behind symmetric NATs, which cannot be hole-punched unless both hand out their ports in sequence " +
+			"and both sides' RemoHop is recent enough to use that (each picks a new port per destination, so neither side knows where to send); " +
 			"one side needs a different network, a forwarded UDP port, or IPv6 (" + types + ")"
 	case (local == TypeSymmetric || remote == TypeSymmetric) && predicted:
 		side, other := "this side is", "the peer"
@@ -188,17 +193,18 @@ func ExplainHard(local, remote Type) string {
 }
 
 // PunchTime is how long it is worth probing given what both sides measured.
-// Two symmetric NATs cannot be punched, so only a moment is spent on the
-// chance that a LAN or IPv6 candidate answers; with one symmetric NAT it
-// either works within the first few probes (the other NAT does not filter
-// by port) or never. With port prediction (predicted, see UsesPrediction)
-// the window of predicted ports is probed in several passes over the first
-// few seconds, the first of them possibly only after predictLead. A
-// hard-NAT punch (UsesHardNAT) sprays for two seconds, after sprayLead on
-// a host, which the four seconds cover.
+// Two symmetric NATs cannot be punched without their predictions, so only
+// a moment is spent on the chance that a LAN or IPv6 candidate answers;
+// with one symmetric NAT it either works within the first few probes (the
+// other NAT does not filter by port) or never. With port prediction
+// (predicted, see UsesPrediction and UsesJointPrediction) the window of
+// predicted ports is probed in several passes over the first few seconds,
+// the first of them possibly only after predictLead. A hard-NAT punch
+// (UsesHardNAT) sprays for two seconds, after sprayLead on a host, which
+// the four seconds cover.
 func PunchTime(local, remote Type, predicted bool) time.Duration {
 	switch {
-	case local == TypeSymmetric && remote == TypeSymmetric:
+	case local == TypeSymmetric && remote == TypeSymmetric && !predicted:
 		return 1200 * time.Millisecond
 	case (local == TypeSymmetric || remote == TypeSymmetric) && predicted:
 		return 5 * time.Second

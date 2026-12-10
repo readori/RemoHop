@@ -109,9 +109,10 @@ controlling it.
    token minted by `remohop <ID> pair`, so paired clients (and AI agents)
    reconnect without prompts.
 
-If no direct path can be punched (for example two symmetric NATs), the
-client uses the rendezvous server's relay when its operator enabled one
-(`remohop signal --relay`); the relay carries the same QUIC session and sees only
+If no direct path can be punched (for example two symmetric NATs of which
+one picks its ports at random), the client uses the rendezvous server's
+relay when its operator enabled one (`remohop signal --relay`); the relay
+carries the same QUIC session and sees only
 ciphertext. Without a relay the connection fails with a diagnostic. A peer
 whose network blocks UDP can reach the server through its websocket bridge
 (`internal/wsdgram`); such sessions always use the relay. A shared Tailscale
