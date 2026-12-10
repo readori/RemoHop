@@ -59,6 +59,16 @@ const (
 
 func relayKey(nonce []byte) []byte { return derive(nonce, "remohop relay key") }
 
+// RelayKeySize is the length of a relay session's key (RelayKey).
+const RelayKeySize = 32
+
+// RelayKey derives the key that authenticates the binds of the relay
+// session of nonce. It is all a relay needs to serve the session
+// (ServeRelayKey): a relay that runs on another machine than the
+// rendezvous server is given the key rather than the nonce, which also
+// keys the peers' punch.
+func RelayKey(nonce []byte) []byte { return relayKey(nonce) }
+
 func relayMAC(key []byte, label byte, body []byte) []byte {
 	m := hmac.New(sha256New, key)
 	m.Write([]byte{label})
@@ -273,6 +283,11 @@ func (q *pacer) close() {
 // ServeRelay relays between the two peers that bind to pc with nonce until
 // ctx ends or the session has been idle for limits.Idle, then closes pc.
 func ServeRelay(ctx context.Context, pc net.PacketConn, nonce []byte, limits RelayLimits) RelayStats {
+	return ServeRelayKey(ctx, pc, relayKey(nonce), limits)
+}
+
+// ServeRelayKey is ServeRelay for the session whose key (RelayKey) is key.
+func ServeRelayKey(ctx context.Context, pc net.PacketConn, key []byte, limits RelayLimits) RelayStats {
 	defer pc.Close()
 	stop := context.AfterFunc(ctx, func() { pc.SetReadDeadline(time.Now()) })
 	defer stop()
@@ -283,7 +298,6 @@ func ServeRelay(ctx context.Context, pc net.PacketConn, nonce []byte, limits Rel
 		limits.MaxDelay = 100 * time.Millisecond
 	}
 	maxDelay := max(limits.MaxDelay, 0)
-	key := relayKey(nonce)
 	ack := relayAck(key)
 	rate := max(limits.Rate, 1500)
 	// A short burst allowance: the queue, not a deep bucket, absorbs
