@@ -161,3 +161,23 @@ func TestSignalRolePanel(t *testing.T) {
 		t.Errorf("sshForward = %q", got)
 	}
 }
+
+// A relay node runs as `remohop signal --relay-node`, under the same
+// sandbox; its unit says what it is.
+func TestRelayNodeUnit(t *testing.T) {
+	b := &systemd{euid: 0}
+	code, out, errOut := runCLI(t, b, "print", "--role", "signal", "--name", "remohop-relay", "--exe", "/usr/bin/remohop",
+		"--relay-ports", "40000-40099", "--", "--relay-node", "--upstream", "rv.example.net", "--upstream-pin", "KEY")
+	if code != cli.ExitOK {
+		t.Fatalf("print: %d\n%s%s", code, out, errOut)
+	}
+	for _, want := range []string{
+		"Description=RemoHop relay node\n",
+		"ExecStart=/usr/bin/remohop signal --data /var/lib/remohop-relay --relay-ports 40000-40099 --relay-node --upstream rv.example.net --upstream-pin KEY\n",
+		"DynamicUser=yes\n", "CapabilityBoundingSet=\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("unit lacks %q:\n%s", want, out)
+		}
+	}
+}

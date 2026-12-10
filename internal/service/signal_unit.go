@@ -44,6 +44,17 @@ func (o Options) lowPorts() bool {
 	return false
 }
 
+// relayNode reports whether the signal arguments run a relay node
+// (`remohop signal --relay-node`) rather than a rendezvous server.
+func (o Options) relayNode() bool {
+	for _, a := range o.SignalArgs {
+		if a == "--relay-node" || a == "--relay-node=true" {
+			return true
+		}
+	}
+	return false
+}
+
 // panelListen is the --panel address among the signal arguments, or "".
 func (o Options) panelListen() string {
 	for i, a := range o.SignalArgs {
@@ -108,7 +119,11 @@ func signalText(o Options, exe string) string {
 	}
 	var u strings.Builder
 	u.WriteString("# Written by `remohop service install --role signal`. Customise with `systemctl edit " + o.name() + ".service`.\n")
-	u.WriteString("[Unit]\nDescription=RemoHop rendezvous server\nDocumentation=https://github.com/readori/RemoHop\n")
+	what := "rendezvous server"
+	if o.relayNode() {
+		what = "relay node"
+	}
+	u.WriteString("[Unit]\nDescription=RemoHop " + what + "\nDocumentation=https://github.com/readori/RemoHop\n")
 	u.WriteString("After=network-online.target\nWants=network-online.target\n")
 	u.WriteString("\n[Service]\nType=simple\n")
 	u.WriteString("ExecStart=" + strings.Join(words, " ") + "\n")

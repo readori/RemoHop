@@ -1201,10 +1201,10 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		q, rt, err = d.punchOrRelay(ctx, sock, sc, intro, tlsConf, cfg, wait)
 		if err == nil && rt.path == PathRelayed {
 			if hinted {
-				d.notify("connected to " + t.display + " through the rendezvous server's relay: hole punching to it failed minutes ago " +
+				d.notify("connected to " + t.display + " through " + relayName(sc, rt.remote) + ": hole punching to it failed minutes ago " +
 					"from the same networks and did not answer now either (still end-to-end encrypted, but slower)")
 			} else {
-				d.notify("no direct path to " + t.display + ": connected through the rendezvous server's relay (still end-to-end encrypted, but slower)")
+				d.notify("no direct path to " + t.display + ": connected through " + relayName(sc, rt.remote) + " (still end-to-end encrypted, but slower)")
 			}
 			d.remember(func() { setRelayHint(d.dir, t.canonical, intro.Reflexive, intro.Peer.Reflexive, true) })
 			return q, rt, nil
@@ -1241,7 +1241,7 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 			}
 			return nil, route{}, fmt.Errorf("%w; the relay could not be used either: %v", noPath, rerr)
 		}
-		d.notify("no direct path to " + t.display + ": connected through the rendezvous server's relay (still end-to-end encrypted, but slower)")
+		d.notify("no direct path to " + t.display + ": connected through " + relayName(sc, relay) + " (still end-to-end encrypted, but slower)")
 		d.remember(func() { setRelayHint(d.dir, t.canonical, intro.Reflexive, intro.Peer.Reflexive, true) })
 		return q, relayed(relay, intro.Nonce), nil
 	}
@@ -1438,13 +1438,22 @@ func (d *dialer) punchOrRelay(ctx context.Context, sock *nat.Socket, sc *signal.
 	}
 }
 
+// relayName says, for a notice, whose relay is at relay: the rendezvous
+// server's own, or one of its relay nodes elsewhere (signal, nodes.go).
+func relayName(sc *signal.Client, relay netip.AddrPort) string {
+	if relay.Addr() == sc.Server().Addr() {
+		return "the rendezvous server's relay"
+	}
+	return "a relay node of the rendezvous server (" + relay.Addr().String() + ")"
+}
+
 // relayed is the route of a relay session that won.
 func relayed(relay netip.AddrPort, nonce []byte) route {
 	return route{remote: relay, path: PathRelayed, nonce: nonce, outcome: signal.PathRelayed}
 }
 
-// viaRelay connects to the host through a relay session on the rendezvous
-// server. The connection is the same QUIC and the login that follows the
+// viaRelay connects to the host through a relay session of the rendezvous
+// server, on the server or on one of its relay nodes. The connection is the same QUIC and the login that follows the
 // same as on a direct path; the relay is only where the packets go.
 func (d *dialer) viaRelay(ctx context.Context, sock *nat.Socket, sc *signal.Client, nonce []byte, tlsConf *tls.Config) (*quic.Conn, netip.AddrPort, error) {
 	rctx, cancel := context.WithTimeout(ctx, 12*time.Second)

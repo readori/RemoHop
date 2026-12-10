@@ -1,0 +1,746 @@
+package signal
+
+import (
+	"bufio"
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/quic-go/quic-go"
+
+	"github.com/readori/RemoHop/internal/auth"
+	"github.com/readori/RemoHop/internal/nat"
+)
+
+// # Relay nodes
+//
+// A rendezvous server can relay through machines elsewhere, so that two
+// peers far from the server but near each other do not send every packet
+// of a relayed session round the world. A relay node (`remohop signal
+// --relay-node`) runs only the relay: it holds an authenticated QUIC
+// connection to its rendezvous server, from the same UDP socket on which
+// it answers reflect requests, and serves the relay sessions the server
+// hands it with the same code (nat.ServeRelayKey) the server's own relay
+// uses. Everything that decides whether a session is relayed (the budget,
+// the per-address caps, the deny list, the tiers) stays on the server;
+// a node has no accounts and no per-user data, and learns nothing about a
+// session but its relay key and its rate.
+//
+// On the node's connection:
+//
+//	node (node → server, once, first)
+//	  → {t:"node", v:1, key, max_sessions}
+//	  ← {ok, challenge}
+//	  → {sig}       Ed25519 over nodeProofLabel ‖ challenge ‖ TLS exporter
+//	  ← {ok, you}   you: the node's address, which peers are told
+//
+//	node-relay (server → node, on a stream the server opens)
+//	  → {t:"node-relay", v:1, sid, relay_key, rate, idle_ms}
+//	  ← {ok, relay_port}
+//
+//	node-usage (node → server, every nodeReportEvery and when a session ends)
+//	  → {t:"node-usage", v:1}
+//	  → {usage:[{sid, bytes, end?}, ...]}   at most maxNodeUsage entries
+//	  ← {ok}
+//
+// The node is admitted only if its key is in the operator's list
+// (--relay-nodes FILE), and it pins the server's key. Its connection
+// carries node requests only: a node cannot register a host, ask for an
+// introduction or a relay, or start a session; the server accepts usage
+// only for sessions it handed that node, and no more bytes than the
+// session's rate allows.
+//
+// The server lists up to maxNodes nodes (their address, where they answer
+// reflect requests) to peers, which measure their round trips to them and
+// report them (proto.go). For a relayed session it tries, in order, the
+// relays orderRelays puts first: the node with the smallest sum of the two
+// peers' round trips if it is nearer than the server, otherwise the
+// server's own relay, then the others. A node that is full, gone or does
+// not acknowledge within nodeAckTimeout is skipped.
+
+const (
+	// maxNodes bounds the nodes listed to peers, and so the round trips
+	// they measure and report.
+	maxNodes = 8
+	// maxNodeSessions bounds the sessions a node may say it takes.
+	maxNodeSessions = 1024
+	// maxNodeUsage bounds the entries of one usage report, maxNodeMsg its
+	// size.
+	maxNodeUsage = 128
+	maxNodeMsg   = 16 << 10
+	nodeSIDSize  = 8
+	// maxRelayTries bounds the relays one relay request tries.
+	maxRelayTries = 3
+	// nodeMargin is how much nearer (summed milliseconds) a node must be
+	// than the server for the server to hand it a session: a node costs a
+	// round trip to set up, and a few milliseconds are no gain.
+	nodeMargin = 5
+	// maxRTTms bounds a round trip a peer may report.
+	maxRTTms = 10_000
+
+	nodeProofLabel    = "remohop-signal-node/1"
+	nodeExporterLabel = "EXPORTER-remohop-signal-node"
+)
+
+// Timings of relay nodes; atomic so that tests can shorten them while
+// other tests' servers and nodes run.
+var (
+	nodeAckTimeout  atomic.Int64 // a node's answer to a session
+	nodeReportEvery atomic.Int64 // a node's usage reports
+)
+
+func init() {
+	nodeAckTimeout.Store(int64(2 * time.Second))
+	nodeReportEvery.Store(int64(5 * time.Second))
+}
+
+// nodeQuiet is how long a node session may go without a usage report
+// before the server takes it for ended.
+func nodeQuiet() time.Duration { return 6*time.Duration(nodeReportEvery.Load()) + time.Minute }
+
+func nodeMessage(challenge, exporter []byte) []byte {
+	msg := make([]byte, 0, len(nodeProofLabel)+len(challenge)+len(exporter))
+	msg = append(msg, nodeProofLabel...)
+	msg = append(msg, challenge...)
+	return append(msg, exporter...)
+}
+
+// ---- the list of allowed nodes ------------------------------------------
+
+// nodeList is the parsed --relay-nodes file: node keys and their names.
+type nodeList struct {
+	names map[[32]byte]string
+}
+
+// parseNodeList reads one node per line: its key as `remohop signal
+// --relay-node --show-key` prints it, optionally followed by a name for the
+// logs; "#" starts a comment.
+func parseNodeList(b []byte) (*nodeList, error) {
+	l := &nodeList{names: map[[32]byte]string{}}
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	for n := 1; sc.Scan(); n++ {
+		line, _, _ := strings.Cut(sc.Text(), "#")
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if len(fields) > 2 {
+			return nil, fmt.Errorf("line %d: a node key and at most one name", n)
+		}
+		k, err := auth.DecodeKey(fields[0])
+		if err != nil {
+			return nil, fmt.Errorf("line %d: %q is not a relay node key", n, fields[0])
+		}
+		name := ""
+		if len(fields) == 2 {
+			name = fields[1]
+			if !validNodeName(name) {
+				return nil, fmt.Errorf("line %d: node name %q: use up to 32 letters, digits, '.', '_' or '-'", n, name)
+			}
+		} else {
+			name = auth.EncodeKey(k)[:8]
+		}
+		l.names[[32]byte(k)] = name
+	}
+	return l, sc.Err()
+}
+
+func validNodeName(s string) bool {
+	if s == "" || len(s) > 32 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func (l *nodeList) name(k []byte) (string, bool) {
+	if l == nil || len(k) != ed25519.PublicKeySize {
+		return "", false
+	}
+	n, ok := l.names[[32]byte(k)]
+	return n, ok
+}
+
+// nodesFile keeps a node list current with its file, as denyFile does.
+type nodesFile struct {
+	path string
+	log  *slog.Logger
+	cur  atomic.Pointer[nodeList]
+
+	mu    sync.Mutex
+	mtime time.Time
+	size  int64
+}
+
+// reload re-reads the file if it changed (or if force); it reports whether
+// it did. A file that cannot be read or parsed leaves the previous list in
+// force.
+func (f *nodesFile) reload(force bool) (bool, error) {
+	if f == nil {
+		return false, nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fi, err := os.Stat(f.path)
+	if err != nil {
+		return false, fmt.Errorf("--relay-nodes: %w", err)
+	}
+	if !force && fi.ModTime().Equal(f.mtime) && fi.Size() == f.size {
+		return false, nil
+	}
+	b, err := os.ReadFile(f.path)
+	if err != nil {
+		return false, fmt.Errorf("--relay-nodes: %w", err)
+	}
+	l, err := parseNodeList(b)
+	if err != nil {
+		return false, fmt.Errorf("--relay-nodes %s: %w", f.path, err)
+	}
+	f.mtime, f.size = fi.ModTime(), fi.Size()
+	f.cur.Store(l)
+	if f.log != nil {
+		f.log.Info("relay node list loaded", "nodes", len(l.names))
+	}
+	return true, nil
+}
+
+func (f *nodesFile) list() *nodeList {
+	if f == nil {
+		return nil
+	}
+	return f.cur.Load()
+}
+
+// ---- nodes and their sessions -------------------------------------------
+
+// relayNode is a connected relay node.
+type relayNode struct {
+	c    *serverConn
+	key  [32]byte
+	name string
+	max  int // sessions it takes at once
+	// Guarded by Server.mu.
+	sessions map[[nodeSIDSize]byte]*nodeSession
+	gone     bool
+}
+
+// addr is where peers reach the node: where its connection comes from,
+// which is also where it answers reflect requests.
+func (n *relayNode) addr() netip.AddrPort { return n.c.current() }
+
+// nodeSession is a relay session the server handed a node.
+type nodeSession struct {
+	sid                [nodeSIDSize]byte
+	node               *relayNode
+	rate               int
+	start              time.Time
+	client, host       netip.AddrPort // for the log
+	clientKey, hostKey []byte
+	release            func()
+	// Guarded by Server.mu.
+	bytes int64
+	heard time.Time
+}
+
+// handleNode admits a relay node, on the request that makes its connection
+// a node's.
+func (s *Server) handleNode(c *serverConn, st *quic.Stream, req *request, fail failFunc) {
+	if s.nodeFile == nil {
+		fail(CodeBadRequest, "this rendezvous server takes no relay nodes", 0)
+		return
+	}
+	if c.bridged {
+		fail(CodeBadRequest, "a relay node must reach the server over UDP", 0)
+		return
+	}
+	if ok, wait := s.registers.allow(c.source); !ok {
+		fail(CodeRateLimited, "too many registrations", wait)
+		return
+	}
+	if len(req.Key) != ed25519.PublicKeySize {
+		fail(CodeBadRequest, "malformed key", 0)
+		return
+	}
+	challenge := make([]byte, challengeSize)
+	if _, err := rand.Read(challenge); err != nil {
+		fail(CodeBadRequest, "internal error", 0)
+		return
+	}
+	if err := writeMsg(st, response{OK: true, Challenge: challenge}); err != nil {
+		return
+	}
+	var p proof
+	if err := readMsg(st, &p); err != nil {
+		return
+	}
+	cs := c.q.ConnectionState().TLS
+	exporter, err := cs.ExportKeyingMaterial(nodeExporterLabel, nil, 32)
+	if err != nil || !ed25519.Verify(ed25519.PublicKey(req.Key), nodeMessage(challenge, exporter), p.Sig) {
+		fail(CodeBadRequest, "proof of key possession failed", 0)
+		return
+	}
+	name, ok := s.nodeFile.list().name(req.Key)
+	if !ok {
+		s.log.Warn("refused a relay node whose key is not in the --relay-nodes list", "addr", c.addr, "key", auth.EncodeKey(req.Key))
+		fail(CodeNotAllowed, "this relay node's key is not in the rendezvous server's --relay-nodes list", 0)
+		return
+	}
+	c.regMu.Lock()
+	defer c.regMu.Unlock()
+	if c.id.Load() != nil || c.node.Load() != nil {
+		fail(CodeBadRequest, "this connection is registered already", 0)
+		return
+	}
+	n := &relayNode{c: c, key: [32]byte(req.Key), name: name, max: min(max(req.MaxSessions, 1), maxNodeSessions),
+		sessions: map[[nodeSIDSize]byte]*nodeSession{}}
+	s.mu.Lock()
+	old := s.nodes[n.key]
+	s.nodes[n.key] = n
+	s.mu.Unlock()
+	c.node.Store(n)
+	if old != nil {
+		old.c.q.CloseWithError(closeReplaced, "the relay node connected again")
+	}
+	s.log.Info("relay node up", "node", name, "addr", c.current(), "max_sessions", n.max)
+	writeMsg(st, response{OK: true, You: c.current().String()})
+}
+
+// nodeGone forgets a node whose connection ended, and the sessions it
+// served (which ended with it: a node ends its sessions when it loses its
+// server).
+func (s *Server) nodeGone(n *relayNode) {
+	s.mu.Lock()
+	if s.nodes[n.key] == n {
+		delete(s.nodes, n.key)
+	}
+	n.gone = true
+	var ended []*nodeSession
+	for _, sess := range n.sessions {
+		ended = append(ended, sess)
+	}
+	s.mu.Unlock()
+	for _, sess := range ended {
+		s.endNodeSession(sess, "the relay node disconnected")
+	}
+	s.log.Info("relay node down", "node", n.name, "sessions_ended", len(ended))
+}
+
+// offeredNodesLocked returns the nodes listed to peers: at most maxNodes,
+// in the order of their names. s.mu must be held.
+func (s *Server) offeredNodesLocked() []*relayNode {
+	out := make([]*relayNode, 0, len(s.nodes))
+	for _, n := range s.nodes {
+		if !n.gone {
+			out = append(out, n)
+		}
+	}
+	slices.SortFunc(out, func(a, b *relayNode) int {
+		return cmp.Or(cmp.Compare(a.name, b.name), bytes.Compare(a.key[:], b.key[:]))
+	})
+	return out[:min(len(out), maxNodes)]
+}
+
+// nodeAddrs lists the nodes' addresses for a peer, or nil.
+func (s *Server) nodeAddrs() []string {
+	if s.nodeFile == nil {
+		return nil
+	}
+	s.mu.Lock()
+	nodes := s.offeredNodesLocked()
+	s.mu.Unlock()
+	if len(nodes) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, n.addr().String())
+	}
+	return out
+}
+
+// NodesUp is how many relay nodes are connected.
+func (s *Server) NodesUp() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.nodes)
+}
+
+// delegate asks node n to serve the relay session of nonce. It returns the
+// address the peers bind to.
+func (s *Server) delegate(n *relayNode, sess *nodeSession, nonce []byte) (netip.AddrPort, error) {
+	if _, err := rand.Read(sess.sid[:]); err != nil {
+		return netip.AddrPort{}, err
+	}
+	sess.node = n
+	sess.start, sess.heard = time.Now(), time.Now()
+	s.mu.Lock()
+	switch {
+	case n.gone:
+		s.mu.Unlock()
+		return netip.AddrPort{}, errors.New("the node is gone")
+	case len(n.sessions) >= n.max:
+		s.mu.Unlock()
+		return netip.AddrPort{}, errors.New("the node is full")
+	}
+	n.sessions[sess.sid] = sess
+	s.mu.Unlock()
+	forget := func() {
+		s.mu.Lock()
+		if n.sessions[sess.sid] == sess {
+			delete(n.sessions, sess.sid)
+		}
+		s.mu.Unlock()
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(nodeAckTimeout.Load()))
+	defer cancel()
+	addr, err := func() (netip.AddrPort, error) {
+		st, err := n.c.q.OpenStreamSync(ctx)
+		if err != nil {
+			return netip.AddrPort{}, err
+		}
+		defer st.Close()
+		defer st.CancelRead(0)
+		st.SetDeadline(time.Now().Add(time.Duration(nodeAckTimeout.Load())))
+		idle := s.cfg.Relay.Idle
+		if err := writeMsg(st, request{T: "node-relay", V: protoVersion, SID: sess.sid[:], RelayKey: nat.RelayKey(nonce),
+			Rate: sess.rate, IdleMS: idle.Milliseconds()}); err != nil {
+			return netip.AddrPort{}, err
+		}
+		var resp response
+		if err := readMsg(st, &resp); err != nil {
+			return netip.AddrPort{}, err
+		}
+		if err := resp.err(); err != nil {
+			return netip.AddrPort{}, err
+		}
+		if resp.RelayPort <= 0 || resp.RelayPort > 65535 {
+			return netip.AddrPort{}, errors.New("malformed answer")
+		}
+		return netip.AddrPortFrom(n.addr().Addr(), uint16(resp.RelayPort)), nil
+	}()
+	if err != nil {
+		forget()
+		return netip.AddrPort{}, err
+	}
+	return addr, nil
+}
+
+// endNodeSession ends the accounting of a node session, once.
+func (s *Server) endNodeSession(sess *nodeSession, why string) {
+	s.mu.Lock()
+	if sess.node.sessions[sess.sid] != sess {
+		s.mu.Unlock()
+		return
+	}
+	delete(sess.node.sessions, sess.sid)
+	bytes := sess.bytes
+	s.mu.Unlock()
+	sess.release()
+	d := time.Since(sess.start)
+	s.log.Info("relay session ended", "node", sess.node.name, "client", sess.client, "host", sess.host,
+		"duration", d.Round(time.Second), "bytes", bytes, "why", why)
+	relayEnded(s, sess.clientKey, sess.hostKey, bytes, d) // extend.go
+}
+
+// nodeUsage is one session's entry in a node's usage report: the bytes it
+// relayed so far, and whether it has ended.
+type nodeUsage struct {
+	SID   []byte `json:"sid"`
+	Bytes int64  `json:"bytes"`
+	End   bool   `json:"end,omitempty"`
+}
+
+type nodeUsageReport struct {
+	Usage []nodeUsage `json:"usage"`
+}
+
+// handleNodeUsage counts what a node reports its sessions relayed. Bytes
+// count towards the monthly budget and the running totals as the server's
+// own relay's do; a node is held to what its sessions' rates allow.
+func (s *Server) handleNodeUsage(c *serverConn, st *quic.Stream, fail failFunc) {
+	n := c.node.Load()
+	var rep nodeUsageReport
+	if err := readMsgN(st, &rep, maxNodeMsg); err != nil {
+		return
+	}
+	if len(rep.Usage) > maxNodeUsage {
+		fail(CodeBadRequest, "too many entries", 0)
+		return
+	}
+	now := time.Now()
+	var ended []*nodeSession
+	var metered int64
+	s.mu.Lock()
+	for _, u := range rep.Usage {
+		if len(u.SID) != nodeSIDSize {
+			continue
+		}
+		sess := n.sessions[[nodeSIDSize]byte(u.SID)]
+		if sess == nil {
+			continue // not a session of this node (any more)
+		}
+		// At most what the session's rate allows since the last report,
+		// twice over, and a megabyte: a node that miscounts cannot run
+		// the budget out.
+		allowed := int64(sess.rate)*2*(now.Sub(sess.heard).Milliseconds()+1000)/1000 + 1<<20
+		delta := min(max(u.Bytes-sess.bytes, 0), allowed)
+		sess.bytes += delta
+		sess.heard = now
+		metered += delta
+		if u.End {
+			ended = append(ended, sess)
+		}
+	}
+	s.mu.Unlock()
+	if metered > 0 {
+		s.meterRelayN(metered)
+	}
+	for _, sess := range ended {
+		s.endNodeSession(sess, "ended")
+	}
+	writeMsg(st, response{OK: true})
+}
+
+// nodeHousekeeping keeps the node list current, sends away nodes no longer
+// in it, and ends sessions whose node stopped reporting them.
+func (s *Server) nodeHousekeeping(ctx context.Context) {
+	t := time.NewTicker(denyPollEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if err := s.ReloadRelayNodes(false); err != nil {
+			s.log.Error("relay node list not reloaded; the previous one stays in force", "err", err)
+		}
+		s.expireNodeSessions(time.Now())
+	}
+}
+
+// ReloadRelayNodes re-reads the --relay-nodes file (if it changed, or
+// always with force) and disconnects nodes it no longer lists.
+func (s *Server) ReloadRelayNodes(force bool) error {
+	changed, err := s.nodeFile.reload(force)
+	if err != nil || !changed {
+		return err
+	}
+	l := s.nodeFile.list()
+	s.mu.Lock()
+	var drop []*relayNode
+	for k, n := range s.nodes {
+		if _, ok := l.name(k[:]); !ok {
+			drop = append(drop, n)
+		}
+	}
+	s.mu.Unlock()
+	for _, n := range drop {
+		s.log.Info("relay node removed from the --relay-nodes list; disconnecting it", "node", n.name)
+		n.c.q.CloseWithError(closeNormal, "this relay node is no longer allowed")
+	}
+	return nil
+}
+
+func (s *Server) expireNodeSessions(now time.Time) {
+	quiet := nodeQuiet()
+	s.mu.Lock()
+	var stale []*nodeSession
+	for _, n := range s.nodes {
+		for _, sess := range n.sessions {
+			if now.Sub(sess.heard) > quiet {
+				stale = append(stale, sess)
+			}
+		}
+	}
+	s.mu.Unlock()
+	for _, sess := range stale {
+		s.endNodeSession(sess, "the relay node stopped reporting it")
+	}
+}
+
+// nodeSessionCountLocked is how many sessions the nodes relay now. s.mu
+// must be held.
+func (s *Server) nodeSessionCountLocked() int {
+	total := 0
+	for _, n := range s.nodes {
+		total += len(n.sessions)
+	}
+	return total
+}
+
+// ---- choosing a relay ---------------------------------------------------
+
+// rttOf is the round trip of a QUIC connection in milliseconds, or -1.
+func rttOf(q *quic.Conn) int {
+	if q == nil {
+		return -1
+	}
+	d := q.ConnectionStats().MinRTT
+	if d <= 0 {
+		return -1
+	}
+	return int(max(d.Milliseconds(), 1))
+}
+
+// parseRTTs reads what a peer reports of its round trips to the nodes:
+// at most maxNodes entries, each a well-formed address once, with a round
+// trip clamped to maxRTTms. Which of them name a node is decided later.
+func parseRTTs(in []NodeRTT) map[netip.AddrPort]int {
+	if len(in) == 0 {
+		return nil
+	}
+	out := map[netip.AddrPort]int{}
+	for _, r := range in {
+		if len(out) == maxNodes {
+			break
+		}
+		if len(r.Node) > maxCandidateLn {
+			continue
+		}
+		ap, err := netip.ParseAddrPort(r.Node)
+		if err != nil {
+			continue
+		}
+		ap = netip.AddrPortFrom(ap.Addr().Unmap().WithZone(""), ap.Port())
+		if _, dup := out[ap]; dup {
+			continue
+		}
+		out[ap] = min(max(r.MS, 0), maxRTTms)
+	}
+	return out
+}
+
+// Values of relayCand.c and .h besides a round trip.
+const (
+	rttNotMeasured = -1 // the peer measured no node at all
+	rttUnreachable = -2 // the peer measured others, but this one did not answer it
+)
+
+// relayCand is a node as a candidate for one session: the client's and the
+// host's round trips to it in milliseconds (or rttNotMeasured or
+// rttUnreachable), and how many sessions it serves.
+type relayCand struct {
+	c, h, load int
+}
+
+// orderRelays decides in which order to try the relays for a session: -1
+// for the server's own relay (if own), otherwise an index into nodes.
+// selfSum is the two peers' summed round trips to the server, or -1.
+//
+//   - Nodes both peers measured, by the sum of their round trips, come
+//     before the server where they are nearer by more than nodeMargin;
+//   - then the server, then the other nodes both measured;
+//   - then nodes one peer measured while the other measured none (an old
+//     or a bridged peer, or one without a socket to measure from), by that
+//     round trip; then nodes neither measured, the least busy first;
+//   - and last nodes a peer measured others but not these, which it may
+//     not be able to reach.
+func orderRelays(own bool, selfSum int, nodes []relayCand) []int {
+	var both, one, none, unreachable []int
+	for i, n := range nodes {
+		switch {
+		case n.c == rttUnreachable || n.h == rttUnreachable:
+			unreachable = append(unreachable, i)
+		case n.c >= 0 && n.h >= 0:
+			both = append(both, i)
+		case n.c >= 0 || n.h >= 0:
+			one = append(one, i)
+		default:
+			none = append(none, i)
+		}
+	}
+	sum := func(i int) int { return nodes[i].c + nodes[i].h }
+	known := func(i int) int { return max(nodes[i].c, nodes[i].h) }
+	by := func(key func(int) int) func(a, b int) int {
+		return func(a, b int) int {
+			return cmp.Or(cmp.Compare(key(a), key(b)), cmp.Compare(nodes[a].load, nodes[b].load), cmp.Compare(a, b))
+		}
+	}
+	slices.SortFunc(both, by(sum))
+	slices.SortFunc(one, by(known))
+	slices.SortFunc(none, by(func(int) int { return 0 }))
+	slices.SortFunc(unreachable, by(func(int) int { return 0 }))
+	var out []int
+	rest := both
+	if own {
+		nearer := 0
+		if selfSum >= 0 {
+			for nearer < len(both) && sum(both[nearer])+nodeMargin < selfSum {
+				nearer++
+			}
+		}
+		out = append(out, both[:nearer]...)
+		out = append(out, -1)
+		rest = both[nearer:]
+	}
+	out = append(out, rest...)
+	out = append(out, one...)
+	out = append(out, none...)
+	return append(out, unreachable...)
+}
+
+// relayOrder lists the relays to try for a session between c and host, in
+// order: nil is the server's own relay. capable says both peers can use a
+// relay that is not on the server; clientRTT and hostRTT are what they
+// reported (parseRTTs), keyed by node address.
+func (s *Server) relayOrder(c, host *serverConn, capable bool, clientRTT, hostRTT map[netip.AddrPort]int) []*relayNode {
+	own := !s.cfg.Relay.NodesOnly
+	if !capable || s.nodeFile == nil {
+		if own {
+			return []*relayNode{nil}
+		}
+		return nil
+	}
+	s.mu.Lock()
+	var nodes []*relayNode
+	var cands []relayCand
+	for _, n := range s.offeredNodesLocked() {
+		if len(n.sessions) >= n.max {
+			continue
+		}
+		nodes = append(nodes, n)
+		cands = append(cands, relayCand{c: lookupRTT(clientRTT, n.addr()), h: lookupRTT(hostRTT, n.addr()), load: len(n.sessions)})
+	}
+	s.mu.Unlock()
+	selfSum := -1
+	if a, b := rttOf(c.q), rttOf(host.q); a >= 0 && b >= 0 {
+		selfSum = a + b
+	}
+	var out []*relayNode
+	for _, i := range orderRelays(own, selfSum, cands) {
+		if i < 0 {
+			out = append(out, nil)
+		} else {
+			out = append(out, nodes[i])
+		}
+	}
+	return out
+}
+
+func lookupRTT(m map[netip.AddrPort]int, a netip.AddrPort) int {
+	if len(m) == 0 {
+		return rttNotMeasured
+	}
+	if v, ok := m[a]; ok {
+		return v
+	}
+	return rttUnreachable
+}

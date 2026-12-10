@@ -54,6 +54,7 @@
       pMode: 'Relays for', modeAll: 'everyone', modeAccounts: 'account devices only', pRate: 'Per session', pAccRate: 'Account devices', pTotal: 'All sessions together',
       pMax: 'Concurrent sessions', pPerSource: 'Per client address', pHostCap: 'Per host address', pIdle: 'Idle timeout', pPorts: 'Port range',
       pDeny: 'Deny list', denyEntries: '{n} entries', denyNone: 'none', pBudget: 'Monthly budget', unlimited: 'no limit',
+      pNodes: 'Relay nodes', nodesUp: '{up} of {listed} up, {sessions} sessions', nodesOnly: 'only through nodes',
       closeness: 'How close the server is to each limit', closenessSub: 'Right now. For per-address limits, the busiest address (which one is not shown).',
       g_conns: 'Open connections', g_conns_source: 'Connections of the busiest address', g_conns_net: 'Connections of the busiest network (/48)',
       g_ids: 'IDs stored', g_ext_active: 'Extension requests in progress', g_relays: 'Relayed sessions', g_relay_source: 'Relayed sessions of the busiest client address',
@@ -124,6 +125,7 @@
       pMode: '中继对象', modeAll: '所有人', modeAccounts: '仅账号设备', pRate: '每会话', pAccRate: '账号设备', pTotal: '全部会话合计',
       pMax: '并发会话', pPerSource: '每客户端地址', pHostCap: '每主机地址', pIdle: '空闲超时', pPorts: '端口范围',
       pDeny: '拒绝名单', denyEntries: '{n} 条', denyNone: '无', pBudget: '月度预算', unlimited: '不限',
+      pNodes: '中继节点', nodesUp: '{listed} 个中 {up} 个在线，{sessions} 个会话', nodesOnly: '只经节点中继',
       closeness: '服务器离各项限额有多近', closenessSub: '此刻的数值。按地址计的限额取最忙的地址（不显示是哪个）。',
       g_conns: '打开的连接', g_conns_source: '最忙地址的连接', g_conns_net: '最忙网段（/48）的连接',
       g_ids: '已存 ID', g_ext_active: '处理中的扩展请求', g_relays: '中继会话', g_relay_source: '最忙客户端地址的中继会话',
@@ -946,6 +948,10 @@
     kv('pPorts', pol.ports || t('relayRandom'));
     kv('pDeny', pol.deny_list ? t('denyEntries', { n: fmtNum(pol.deny_entries || 0) }) : t('denyNone'));
     kv('pBudget', pol.monthly_budget_bytes ? fmtBytes(pol.monthly_budget_bytes) : t('unlimited'));
+    if (r.nodes) {
+      kv('pNodes', t('nodesUp', { up: fmtNum(r.nodes.up), listed: fmtNum(r.nodes.listed), sessions: fmtNum(r.nodes.sessions) }),
+        r.nodes.only ? t('nodesOnly') : '');
+    }
   }
 
   function dayBars(host, days) {

@@ -28,27 +28,38 @@
 //	  → {t:"register", v:1, key}
 //	  ← {ok, challenge}
 //	  → {sig}                   Ed25519 over label ‖ challenge ‖ TLS exporter
-//	  ← {ok, id, you, alt_port, ws?}
+//	  ← {ok, id, you, alt_port, ws?, nodes?}
 //
 //	connect (client → server)
-//	  → {t:"connect", v:1, id, candidates, nat}
-//	  ← {ok, nonce, peer:{reflexive, local, nat, via}, you, alt_port, ws?}
+//	  → {t:"connect", v:1, id, candidates, nat, relay_any?}
+//	  ← {ok, nonce, peer:{reflexive, local, nat, via}, you, alt_port, ws?, nodes?}
 //
 //	offer (server → host, on a stream the server opens)
-//	  → {t:"offer", nonce, peer:{reflexive, local, nat, via}}
-//	  ← {ok, candidates, nat}
+//	  → {t:"offer", nonce, peer:{reflexive, local, nat, via}, nodes?}
+//	  ← {ok, candidates, nat, relay_any?, rtt?}
 //
 //	relay (client → server, after a punch has failed, or at once when
 //	either peer is bridged; only if the server was started with relaying
 //	on)
-//	  → {t:"relay", v:1, nonce [, key, proof]}   the nonce of the introduction;
+//	  → {t:"relay", v:1, nonce [, key, proof] [, relay_any, rtt]}
+//	                                     the nonce of the introduction;
 //	                                     key and proof (Ed25519 over label ‖
 //	                                     nonce ‖ TLS exporter) only from a
 //	                                     device that wants its account tier
-//	  ← {ok, relay_port}
+//	  ← {ok, relay_port [, relay_addr]}
 //	and, in between, server → host on a stream the server opens:
-//	  → {t:"relay", nonce, relay_port}
+//	  → {t:"relay", nonce, relay_port [, relay_addr]}
 //	  ← {ok}
+//
+//	The relay is on the server's address, at relay_port, unless
+//	relay_addr names one of the server's relay nodes (nodes.go). A
+//	server only names a node to peers that said relay_any: a client in
+//	its connect and relay requests, a host in its answer to the offer.
+//	Those may also report their round trips to the nodes (rtt: at most
+//	maxNodes of {node, ms}), which the server lists as nodes:[...] in
+//	answers to register and connect and in offers; the server relays
+//	through the node closest to both. Old peers send neither and get the
+//	server's own relay, as before.
 //
 //	presence (client → server)
 //	  → {t:"presence", v:1, ids:[...]}     at most 64 IDs
@@ -250,6 +261,30 @@ type request struct {
 	Device   []byte        `json:"device,omitempty"`
 	// outcome only (outcome.go)
 	Outcome *Outcome `json:"outcome,omitempty"`
+
+	// Relay nodes (nodes.go). Nodes lists the server's relay nodes in an
+	// offer; RelayAny says, in connect and relay requests, that the peer
+	// can use a relay at another address than the server's; RTT reports
+	// its round trips to the nodes in a relay request; RelayAddr is where
+	// the relay of a server → host relay request is, when not on the
+	// server.
+	Nodes     []string  `json:"nodes,omitempty"`
+	RelayAny  bool      `json:"relay_any,omitempty"`
+	RTT       []NodeRTT `json:"rtt,omitempty"`
+	RelayAddr string    `json:"relay_addr,omitempty"`
+	// Between a rendezvous server and its relay nodes only.
+	SID         []byte `json:"sid,omitempty"`
+	RelayKey    []byte `json:"relay_key,omitempty"`
+	Rate        int    `json:"rate,omitempty"`
+	IdleMS      int64  `json:"idle_ms,omitempty"`
+	MaxSessions int    `json:"max_sessions,omitempty"`
+}
+
+// NodeRTT is a peer's round trip to one relay node, as it reports it: the
+// node's address as the server listed it, and milliseconds.
+type NodeRTT struct {
+	Node string `json:"node"`
+	MS   int    `json:"ms"`
 }
 
 // MaxPresenceIDs bounds the IDs of one presence request.
@@ -295,6 +330,16 @@ type response struct {
 	NAT        string   `json:"nat,omitempty"`
 	// Account answers an account request.
 	Account *accountReply `json:"account,omitempty"`
+
+	// Relay nodes (nodes.go): the server's relay nodes, in answers to
+	// register and connect; where a relay at another address than the
+	// server's is, in the answer to a relay request; and, in a host's
+	// answer to an offer, that it can use such a relay and its round
+	// trips to the nodes.
+	Nodes     []string  `json:"nodes,omitempty"`
+	RelayAddr string    `json:"relay_addr,omitempty"`
+	RelayAny  bool      `json:"relay_any,omitempty"`
+	RTT       []NodeRTT `json:"rtt,omitempty"`
 }
 
 type peerInfo struct {

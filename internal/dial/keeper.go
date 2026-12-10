@@ -465,7 +465,7 @@ punch:
 	k.lp.onRelay(relay, intro.Nonce, sock)
 	k.moved(PathRelayed, relay)
 	setRelayHint(d.dir, t.canonical, intro.Reflexive, intro.Peer.Reflexive, true)
-	d.notify("the direct path to " + t.display + " was lost: the session continues through the rendezvous server's relay (still end-to-end encrypted, but slower)")
+	d.notify("the direct path to " + t.display + " was lost: the session continues through " + relayName(sc, relay) + " (still end-to-end encrypted, but slower)")
 	if k.upgrade != nil {
 		k.upgrade()
 	}

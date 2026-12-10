@@ -430,20 +430,23 @@ func loopbackHost(hostport string) bool {
 // liveCounts is the server's state at one moment, read under its locks.
 type liveCounts struct {
 	Hosts, Conns, Relays, WS int
-	IDs                      int
-	MaxConnsSource           int // the most connections one source has
-	MaxConnsNet              int
-	MaxRelaySource           int
-	MaxRelayHost             int
-	MaxWSSource              int
-	ExtActive                int64
-	Accounts, Devices        int // -1 without accounts
+	// NodesUp relay nodes are connected, serving NodeSessions sessions.
+	NodesUp, NodeSessions int
+	IDs                   int
+	MaxConnsSource        int // the most connections one source has
+	MaxConnsNet           int
+	MaxRelaySource        int
+	MaxRelayHost          int
+	MaxWSSource           int
+	ExtActive             int64
+	Accounts, Devices     int // -1 without accounts
 }
 
 func (s *Server) liveCounts() liveCounts {
 	var l liveCounts
 	s.mu.Lock()
 	l.Hosts, l.Conns, l.Relays = len(s.online), s.conns, s.relays
+	l.NodesUp, l.NodeSessions = len(s.nodes), s.nodeSessionCountLocked()
 	for _, n := range s.perSource {
 		l.MaxConnsSource = max(l.MaxConnsSource, n)
 	}
@@ -673,6 +676,10 @@ func (p *panel) apiRelay(r *http.Request) any {
 	}
 	out["policy"] = pol
 	out["active"] = live.Relays
+	if l := s.nodeFile.list(); l != nil {
+		// Counts only: the panel names no node and no address.
+		out["nodes"] = map[string]any{"listed": len(l.names), "up": live.NodesUp, "sessions": live.NodeSessions, "only": rc.NodesOnly}
+	}
 	if u := s.relayUsage; u != nil {
 		used := u.current()
 		usage := map[string]any{"month": monthOf(now), "bytes": used, "budget": u.budget, "state": budgetState(u, used)}
