@@ -37,6 +37,12 @@ type NodeConfig struct {
 	// Listen opens the UDP socket of one relayed session, on the same
 	// address as Conn. Default: an ephemeral port on all interfaces.
 	Listen func() (net.PacketConn, error)
+	// PublicAddr, if set, is where peers are to reach the node, for a
+	// node behind a 1:1 NAT or with several addresses: the address its
+	// reflect requests and relay ports are reachable at (a port of 0: the
+	// port of Conn). The server uses it only if its list pins no other
+	// address and it can reach the node there.
+	PublicAddr netip.AddrPort
 	// MaxSessions bounds concurrent sessions (default 64); Rate caps each
 	// session in bytes per second (default 1,000,000) whatever the server
 	// asks; TotalRate is the budget of all together (default 5,000,000).
@@ -162,9 +168,14 @@ func runNodeOnce(ctx context.Context, tr *quic.Transport, cfg *NodeConfig, budge
 	if err != nil {
 		return false, err
 	}
-	// Peers are told the address the server sees the node at; it must
-	// be reachable from them, and the relay ports on the same address.
+	// Peers are told public: the address the server sees the node at, or
+	// the one its list or --public-addr names. It must be reachable from
+	// them, and the relay ports on the same address.
 	cfg.Logger.Info("relay node: connected to the rendezvous server", "server", cfg.Server, "public_addr", public)
+	if want := cfg.publicAddr(); want.IsValid() && public != want {
+		cfg.Logger.Warn("relay node: the rendezvous server tells peers another address than --public-addr (its --relay-nodes list pins "+
+			"one, it could not reach the node there, or it is older than --public-addr)", "public_addr", want, "told", public)
+	}
 	if cfg.OnState != nil {
 		cfg.OnState(nil)
 	}
@@ -191,8 +202,20 @@ func runNodeOnce(ctx context.Context, tr *quic.Transport, cfg *NodeConfig, budge
 	}
 }
 
+// publicAddr is PublicAddr with its port, or the zero address.
+func (c *NodeConfig) publicAddr() netip.AddrPort {
+	a := c.PublicAddr
+	if !a.IsValid() || a.Port() != 0 || c.Conn == nil {
+		return a
+	}
+	if ua, ok := c.Conn.LocalAddr().(*net.UDPAddr); ok && ua.Port > 0 && ua.Port <= 65535 {
+		return netip.AddrPortFrom(a.Addr(), uint16(ua.Port))
+	}
+	return netip.AddrPort{}
+}
+
 // nodeHello proves the node's key to the server. It returns the node's
-// address as the server sees it.
+// address as the server tells it to peers.
 func nodeHello(ctx context.Context, q *quic.Conn, cfg *NodeConfig) (netip.AddrPort, error) {
 	var none netip.AddrPort
 	st, err := q.OpenStreamSync(ctx)
@@ -202,7 +225,11 @@ func nodeHello(ctx context.Context, q *quic.Conn, cfg *NodeConfig) (netip.AddrPo
 	defer st.Close()
 	defer st.CancelRead(0)
 	st.SetDeadline(time.Now().Add(requestTimeout))
-	if err := writeMsg(st, request{T: "node", V: protoVersion, Key: cfg.Identity.Public(), MaxSessions: cfg.MaxSessions}); err != nil {
+	hello := request{T: "node", V: protoVersion, Key: cfg.Identity.Public(), MaxSessions: cfg.MaxSessions}
+	if a := cfg.publicAddr(); a.IsValid() {
+		hello.PublicAddr = a.String()
+	}
+	if err := writeMsg(st, hello); err != nil {
 		return none, err
 	}
 	var ch response

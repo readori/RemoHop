@@ -278,6 +278,8 @@ type request struct {
 	Rate        int    `json:"rate,omitempty"`
 	IdleMS      int64  `json:"idle_ms,omitempty"`
 	MaxSessions int    `json:"max_sessions,omitempty"`
+	// PublicAddr is where a node says peers reach it (--public-addr).
+	PublicAddr string `json:"public_addr,omitempty"`
 }
 
 // NodeRTT is a peer's round trip to one relay node, as it reports it: the

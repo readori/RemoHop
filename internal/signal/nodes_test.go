@@ -74,19 +74,24 @@ func (nn *nodeNet) writeNodes(ids ...*auth.Identity) {
 func (nn *nodeNet) startNode(ip string, id *auth.Identity) (<-chan error, func()) {
 	nn.t.Helper()
 	h := nn.net.Host(ip)
+	return nn.runNode(NodeConfig{Identity: id, Conn: h.MustListen(21116), Listen: func() (net.PacketConn, error) { return h.Listen(0) }})
+}
+
+// runNode runs a relay node of the server with cfg, as startNode does.
+func (nn *nodeNet) runNode(cfg NodeConfig) (<-chan error, func()) {
 	states := make(chan error, 16)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	cfg.Server, cfg.Pin = serverAddr, nn.srv.PublicKey()
+	cfg.OnState = func(err error) {
+		select {
+		case states <- err:
+		default:
+		}
+	}
 	go func() {
 		defer close(done)
-		RunNode(ctx, NodeConfig{Server: serverAddr, Pin: nn.srv.PublicKey(), Identity: id, Conn: h.MustListen(21116),
-			Listen: func() (net.PacketConn, error) { return h.Listen(0) },
-			OnState: func(err error) {
-				select {
-				case states <- err:
-				default:
-				}
-			}})
+		RunNode(ctx, cfg)
 	}()
 	var once bool
 	stop := func() {
@@ -599,7 +604,19 @@ func TestParseNodeList(t *testing.T) {
 	if _, ok := l.name(b.Public()); !ok {
 		t.Fatal("a node without a name is not listed")
 	}
-	for _, bad := range []string{"not-a-key", auth.EncodeKey(a.Public()) + " a b", auth.EncodeKey(a.Public()) + " bad/name"} {
+	l, err = parseNodeList([]byte(auth.EncodeKey(a.Public()) + " tokyo 203.0.113.7\n" + auth.EncodeKey(b.Public()) + " osaka [2001:db8::7]:40000\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := l.pinned([32]byte(a.Public())); !ok || a != netip.MustParseAddrPort("203.0.113.7:0") {
+		t.Fatalf("pinned %s, %v", a, ok)
+	}
+	if a, ok := l.pinned([32]byte(b.Public())); !ok || a != netip.MustParseAddrPort("[2001:db8::7]:40000") {
+		t.Fatalf("pinned %s, %v", a, ok)
+	}
+	key := auth.EncodeKey(a.Public())
+	for _, bad := range []string{"not-a-key", key + " a/b", key + " bad/name", key + " a b c", key + " a 0.0.0.0", key + " a 224.0.0.1",
+		key + " a 203.0.113.7:0", key + " a host.example", key + " a fe80::1%eth0"} {
 		if _, err := parseNodeList([]byte(bad)); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
@@ -708,4 +725,98 @@ func TestRelayNodeCommand(t *testing.T) {
 			t.Errorf("exit %d", code)
 		}
 	}
+}
+
+// A node behind a 1:1 NAT names its public address (--public-addr): the
+// server tells peers that address once it has reached the node there, and
+// peers relay through it. An address where the node does not answer is
+// not used, and one the --relay-nodes list pins wins over the node's.
+func TestNodePublicAddr(t *testing.T) {
+	const hostIP, clientIP, natIP = "192.0.2.20", "192.0.2.10", "198.51.100.60"
+	behindNAT := func(nn *nodeNet, id *auth.Identity, named string) (<-chan error, func()) {
+		b := nn.net.NAT(natIP, vnet.PortRestrictedCone)
+		h := b.Host("10.9.0.2")
+		conn := h.MustListen(21116)
+		b.Forward(21116, netip.MustParseAddrPort("10.9.0.2:21116"))
+		cfg := NodeConfig{Identity: id, Conn: conn, Listen: func() (net.PacketConn, error) {
+			c, err := h.Listen(0)
+			if err == nil {
+				// The NAT forwards the relay ports as they are.
+				port := c.LocalAddr().(*net.UDPAddr).Port
+				b.Forward(uint16(port), netip.AddrPortFrom(h.Addr(), uint16(port)))
+			}
+			return c, err
+		}}
+		if named != "" {
+			cfg.PublicAddr, _ = parseNodeAddr(named)
+		}
+		return nn.runNode(cfg)
+	}
+	listed := func(nn *nodeNet) []string {
+		waitUntil(t, "a node", func() bool { return nn.srv.NodesUp() == 1 })
+		return nn.srv.nodeAddrs()
+	}
+
+	t.Run("named", func(t *testing.T) {
+		id := newIdentity(t)
+		nn := newNodeNet(t, RelayConfig{NodesOnly: true}, id)
+		states, _ := behindNAT(nn, id, natIP)
+		if err := waitState(t, states); err != nil {
+			t.Fatal(err)
+		}
+		if got := listed(nn); !slices.Equal(got, []string{natIP + ":21116"}) {
+			t.Fatalf("nodes listed to peers: %v", got)
+		}
+		p := newRelayPair(t, nn.testNet, hostIP, clientIP, pairOpts{})
+		relay, err := p.relay(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if relay.Addr() != netip.MustParseAddr(natIP) {
+			t.Fatalf("relayed through %s, want the node's public address", relay)
+		}
+	})
+
+	t.Run("not reachable there", func(t *testing.T) {
+		id := newIdentity(t)
+		nn := newNodeNet(t, RelayConfig{}, id)
+		h := nn.net.Host("198.51.100.30")
+		states, _ := nn.runNode(NodeConfig{Identity: id, Conn: h.MustListen(21116), PublicAddr: netip.MustParseAddrPort("203.0.113.99:21116"),
+			Listen: func() (net.PacketConn, error) { return h.Listen(0) }})
+		if err := waitState(t, states); err != nil {
+			t.Fatal(err)
+		}
+		if got := listed(nn); !slices.Equal(got, []string{"198.51.100.30:21116"}) {
+			t.Fatalf("nodes listed to peers: %v, want where the node connects from", got)
+		}
+	})
+
+	t.Run("pinned", func(t *testing.T) {
+		id := newIdentity(t)
+		nn := newNodeNet(t, RelayConfig{}, id)
+		pin := func(addr string) {
+			line := auth.EncodeKey(id.Public()) + "  pinned  " + addr + "\n"
+			if err := os.WriteFile(nn.nodesFile, []byte(line), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := nn.srv.ReloadRelayNodes(true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pin("198.51.100.77")
+		states, _ := behindNAT(nn, id, natIP+":21116")
+		if err := waitState(t, states); err != nil {
+			t.Fatal(err)
+		}
+		// The list wins, without a probe: the operator said so.
+		if got := listed(nn); !slices.Equal(got, []string{"198.51.100.77:21116"}) {
+			t.Fatalf("nodes listed to peers: %v, want the pinned address", got)
+		}
+		// Another address in the list: the node connects again under it.
+		pin(natIP + ":21116")
+		waitUntil(t, "the node under its new address", func() bool {
+			got := nn.srv.nodeAddrs()
+			return len(got) == 1 && got[0] == natIP+":21116"
+		})
+	})
 }

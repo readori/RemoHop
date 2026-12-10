@@ -62,15 +62,25 @@ sudo remohop signal --relay-node --show-key --data /var/lib/remohop-relay
 
 `SERVER-KEY` is what `remohop signal --show-key` prints on the server; the node refuses any other server. Open UDP 21116 (the node's `--listen` port: its connection to the server, and the port peers measure their round trip against) and the relay range. `remohop signal --relay-node --print-firewall --relay-ports 40000-40099` prints the commands. The node takes `--listen`, `--data`, `--relay-ports`, `--relay-kbps`, `--relay-total-kbps` and `--relay-max` as the server's relay does. Its `--relay-kbps` is the most it gives any one session, whatever the server asks.
 
-On the server, list the node's key in a file, one node per line, with a short name for the logs:
+Peers are told the address the node connects to the server from. A node behind a 1:1 NAT (a cloud machine with a floating or elastic address, say) or with several addresses may connect from one that peers cannot or should not use. Give it `--public-addr 203.0.113.7`, or `203.0.113.7:21116` if its `--listen` port is reachable there under another number. Its relay ports keep their numbers on that address, so a NAT in front of it must forward them unchanged.
+
+On the server, list the node's key in a file, one node per line, with a short name for the logs and, optionally, the address peers are to reach it at:
 
 ```
-# relay nodes
+# relay nodes: KEY [NAME [ADDRESS]]
 Xk3...base64-node-key...=  tokyo
-Qm9...base64-node-key...=  sao-paulo
+Qm9...base64-node-key...=  sao-paulo  198.51.100.20
 ```
 
-and add `--relay-nodes /etc/remohop/relay-nodes` to a server that runs `--relay`. The file is re-read like the deny list (within 10 seconds, and on SIGHUP). A node taken off the list is disconnected at once, and its sessions end. A node with a key that is not listed is refused, and the refusal is logged with its key, so you can copy it from the log as well. `--relay-nodes-only` makes the server relay through its nodes only and open no relay ports itself; peers too old to know about nodes, and peers on the websocket bridge, then get no relay at all.
+and add `--relay-nodes /etc/remohop/relay-nodes` to a server that runs `--relay`. The file is re-read like the deny list (within 10 seconds, and on SIGHUP). A node taken off the list is disconnected at once, and its sessions end.
+
+Where peers reach a node, in this order:
+
+1. The address on its line in the file (an IP address, or IP:PORT for its `--listen` port; without a port, the port the node names or connects from). The server takes it as it is. Changing it disconnects the node, which connects again under the new one.
+2. The address the node names with `--public-addr`. The server considers it only from a node whose key is listed, and uses it only if a probe it sends there from one of its relay ports is answered by a RemoHop reflect responder within 1.5 seconds. Otherwise it logs a warning and uses 3. The node logs a warning when the server tells peers another address than its `--public-addr`.
+3. The address the node's connection to the server comes from.
+
+The trade-off: an address in the file is the operator's word, needs nothing from the node, and cannot be changed by whoever runs the node or holds its key. `--public-addr` is set where the node runs, which is convenient when someone else runs it or its address changes, but the server then trusts the node's word, checked only by the probe. The probe keeps a listed node from pointing peers' probes and relayed packets at a machine that is not a RemoHop server or node; it does not prove that the machine answering is that node, so a node could still send its peers to another RemoHop relay. Relayed traffic is then capped by the session's rate as always. Pin the address in the file for a node run by someone you trust less than yourself. A node with a key that is not listed is refused, and the refusal is logged with its key, so you can copy it from the log as well. `--relay-nodes-only` makes the server relay through its nodes only and open no relay ports itself; peers too old to know about nodes, and peers on the websocket bridge, then get no relay at all.
 
 How a session goes to a node:
 
@@ -81,7 +91,7 @@ How a session goes to a node:
 - Peers bind to the node's port with the same authenticated packets as to the server's relay. A peer binds only to the server's address or to a node the server listed to it, so neither a peer nor anyone else can make another peer relay somewhere else.
 - Peers that predate relay nodes, and the websocket bridge, use the server's own relay as before. A peer of this version with an older server does too.
 
-Costs: setting up a session through a node takes one more round trip between the server and the node, and a client may wait up to 300 ms for its measurements. A node's sessions end when its connection to the server ends (a restart of either); the peers then repair the session as for any path that dies. The address a node is offered under is the one the server sees it connect from, so it has to be a public address that is not shared, and the same for the node's relay ports.
+Costs: setting up a session through a node takes one more round trip between the server and the node, and a client may wait up to 300 ms for its measurements. A node's sessions end when its connection to the server ends (a restart of either); the peers then repair the session as for any path that dies. The address a node is offered under (see above) has to be reachable from the peers and not shared with other machines, and the same goes for the node's relay ports.
 
 The panel and the hourly `relay summary` count nodes connected and sessions on nodes. The log has `relay node up` and `relay node down` with the node's name and address, and each relay session line names the node it went to.
 

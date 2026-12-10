@@ -41,7 +41,7 @@ import (
 // On the node's connection:
 //
 //	node (node → server, once, first)
-//	  → {t:"node", v:1, key, max_sessions}
+//	  → {t:"node", v:1, key, max_sessions, public_addr?}
 //	  ← {ok, challenge}
 //	  → {sig}       Ed25519 over nodeProofLabel ‖ challenge ‖ TLS exporter
 //	  ← {ok, you}   you: the node's address, which peers are told
@@ -61,6 +61,13 @@ import (
 // introduction or a relay, or start a session; the server accepts usage
 // only for sessions it handed that node, and no more bytes than the
 // session's rate allows.
+//
+// The address peers are told for a node is, in this order: the one the
+// operator's list pins for its key; the one the node names itself
+// (public_addr, from --public-addr: a node behind a 1:1 NAT, or with
+// several addresses), if the server's reflect probe is answered there;
+// where its connection comes from (nodeAddress). Its relay ports are on
+// the same IP address, under their own numbers.
 //
 // The server lists up to maxNodes nodes (their address, where they answer
 // reflect requests) to peers, which measure their round trips to them and
@@ -89,6 +96,10 @@ const (
 	nodeMargin = 5
 	// maxRTTms bounds a round trip a peer may report.
 	maxRTTms = 10_000
+
+	// nodeProbeTimeout bounds the server's check of an address a node
+	// names itself.
+	nodeProbeTimeout = 1500 * time.Millisecond
 
 	nodeProofLabel    = "remohop-signal-node/1"
 	nodeExporterLabel = "EXPORTER-remohop-signal-node"
@@ -119,16 +130,19 @@ func nodeMessage(challenge, exporter []byte) []byte {
 
 // ---- the list of allowed nodes ------------------------------------------
 
-// nodeList is the parsed --relay-nodes file: node keys and their names.
+// nodeList is the parsed --relay-nodes file: node keys, their names, and
+// the addresses the operator pinned for some of them.
 type nodeList struct {
 	names map[[32]byte]string
+	addrs map[[32]byte]netip.AddrPort // port 0: the IP address only
 }
 
 // parseNodeList reads one node per line: its key as `remohop signal
 // --relay-node --show-key` prints it, optionally followed by a name for the
-// logs; "#" starts a comment.
+// logs and then by the address peers are to reach it at (IP or IP:PORT,
+// which overrides what the node says); "#" starts a comment.
 func parseNodeList(b []byte) (*nodeList, error) {
-	l := &nodeList{names: map[[32]byte]string{}}
+	l := &nodeList{names: map[[32]byte]string{}, addrs: map[[32]byte]netip.AddrPort{}}
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for n := 1; sc.Scan(); n++ {
 		line, _, _ := strings.Cut(sc.Text(), "#")
@@ -136,15 +150,15 @@ func parseNodeList(b []byte) (*nodeList, error) {
 		if len(fields) == 0 {
 			continue
 		}
-		if len(fields) > 2 {
-			return nil, fmt.Errorf("line %d: a node key and at most one name", n)
+		if len(fields) > 3 {
+			return nil, fmt.Errorf("line %d: a node key, then optionally a name and an address", n)
 		}
 		k, err := auth.DecodeKey(fields[0])
 		if err != nil {
 			return nil, fmt.Errorf("line %d: %q is not a relay node key", n, fields[0])
 		}
 		name := ""
-		if len(fields) == 2 {
+		if len(fields) >= 2 {
 			name = fields[1]
 			if !validNodeName(name) {
 				return nil, fmt.Errorf("line %d: node name %q: use up to 32 letters, digits, '.', '_' or '-'", n, name)
@@ -152,9 +166,41 @@ func parseNodeList(b []byte) (*nodeList, error) {
 		} else {
 			name = auth.EncodeKey(k)[:8]
 		}
+		if len(fields) == 3 {
+			a, ok := parseNodeAddr(fields[2])
+			if !ok {
+				return nil, fmt.Errorf("line %d: %q is not an address peers can reach (IP or IP:PORT)", n, fields[2])
+			}
+			l.addrs[[32]byte(k)] = a
+		}
 		l.names[[32]byte(k)] = name
 	}
 	return l, sc.Err()
+}
+
+// parseNodeAddr reads an address a node is to be reached at: an IP
+// address, or IP:PORT (port 0 in the result: none given). It must be one
+// a peer can send to: not unspecified, multicast or broadcast, and with
+// no zone.
+func parseNodeAddr(s string) (netip.AddrPort, bool) {
+	if s == "" || len(s) > maxCandidateLn {
+		return netip.AddrPort{}, false
+	}
+	ap, err := netip.ParseAddrPort(s)
+	if err != nil {
+		a, err := netip.ParseAddr(s)
+		if err != nil {
+			return netip.AddrPort{}, false
+		}
+		ap = netip.AddrPortFrom(a, 0)
+	} else if ap.Port() == 0 {
+		return netip.AddrPort{}, false
+	}
+	a := ap.Addr().Unmap()
+	if a.Zone() != "" || a.IsUnspecified() || a.IsMulticast() || a == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+		return netip.AddrPort{}, false
+	}
+	return netip.AddrPortFrom(a, ap.Port()), true
 }
 
 func validNodeName(s string) bool {
@@ -175,6 +221,16 @@ func (l *nodeList) name(k []byte) (string, bool) {
 	}
 	n, ok := l.names[[32]byte(k)]
 	return n, ok
+}
+
+// pinned is the address the list pins for a node, if any (port 0: the IP
+// address only).
+func (l *nodeList) pinned(k [32]byte) (netip.AddrPort, bool) {
+	if l == nil {
+		return netip.AddrPort{}, false
+	}
+	a, ok := l.addrs[k]
+	return a, ok
 }
 
 // nodesFile keeps a node list current with its file, as denyFile does.
@@ -235,14 +291,23 @@ type relayNode struct {
 	key  [32]byte
 	name string
 	max  int // sessions it takes at once
+	// public is the address peers are told, if the list pinned it or the
+	// node named it (nodeAddress); pin is what the list pinned then.
+	public netip.AddrPort
+	pin    netip.AddrPort
 	// Guarded by Server.mu.
 	sessions map[[nodeSIDSize]byte]*nodeSession
 	gone     bool
 }
 
-// addr is where peers reach the node: where its connection comes from,
-// which is also where it answers reflect requests.
-func (n *relayNode) addr() netip.AddrPort { return n.c.current() }
+// addr is where peers reach the node, and where it answers reflect
+// requests: its public address, or where its connection comes from.
+func (n *relayNode) addr() netip.AddrPort {
+	if n.public.IsValid() {
+		return n.public
+	}
+	return n.c.current()
+}
 
 // nodeSession is a relay session the server handed a node.
 type nodeSession struct {
@@ -295,12 +360,17 @@ func (s *Server) handleNode(c *serverConn, st *quic.Stream, req *request, fail f
 		fail(CodeBadRequest, "proof of key possession failed", 0)
 		return
 	}
-	name, ok := s.nodeFile.list().name(req.Key)
+	list := s.nodeFile.list()
+	name, ok := list.name(req.Key)
 	if !ok {
 		s.log.Warn("refused a relay node whose key is not in the --relay-nodes list", "addr", c.addr, "key", auth.EncodeKey(req.Key))
 		fail(CodeNotAllowed, "this relay node's key is not in the rendezvous server's --relay-nodes list", 0)
 		return
 	}
+	// Only now, from a node the operator listed, is the address it names
+	// itself considered.
+	pin, _ := list.pinned([32]byte(req.Key))
+	public := s.nodeAddress(c, name, pin, req.PublicAddr)
 	c.regMu.Lock()
 	defer c.regMu.Unlock()
 	if c.id.Load() != nil || c.node.Load() != nil {
@@ -308,7 +378,7 @@ func (s *Server) handleNode(c *serverConn, st *quic.Stream, req *request, fail f
 		return
 	}
 	n := &relayNode{c: c, key: [32]byte(req.Key), name: name, max: min(max(req.MaxSessions, 1), maxNodeSessions),
-		sessions: map[[nodeSIDSize]byte]*nodeSession{}}
+		public: public, pin: pin, sessions: map[[nodeSIDSize]byte]*nodeSession{}}
 	s.mu.Lock()
 	old := s.nodes[n.key]
 	s.nodes[n.key] = n
@@ -317,8 +387,71 @@ func (s *Server) handleNode(c *serverConn, st *quic.Stream, req *request, fail f
 	if old != nil {
 		old.c.q.CloseWithError(closeReplaced, "the relay node connected again")
 	}
-	s.log.Info("relay node up", "node", name, "addr", c.current(), "max_sessions", n.max)
-	writeMsg(st, response{OK: true, You: c.current().String()})
+	s.log.Info("relay node up", "node", name, "addr", n.addr(), "max_sessions", n.max)
+	writeMsg(st, response{OK: true, You: n.addr().String()})
+}
+
+// nodeAddress decides where peers are to reach a listed node: at the
+// address its line in the list pins (pin; without a port there, at the
+// port the node names, or else the one its connection comes from);
+// otherwise at the address the node names itself (claim, from
+// --public-addr), but only if the node answers a reflect request there, so
+// that a node cannot point peers' probes and relayed traffic at a machine
+// that is not a RemoHop relay; otherwise where its connection comes from,
+// which follows the connection (the zero address).
+func (s *Server) nodeAddress(c *serverConn, name string, pin netip.AddrPort, claim string) netip.AddrPort {
+	seen := c.current()
+	named, ok := parseNodeAddr(claim)
+	if !ok && claim != "" {
+		s.log.Warn("relay node named a malformed public address; peers are told the address it connects from", "node", name)
+	}
+	if pin.IsValid() {
+		port := pin.Port()
+		if port == 0 && ok {
+			port = named.Port()
+		}
+		if port == 0 {
+			port = seen.Port()
+		}
+		return netip.AddrPortFrom(pin.Addr(), port)
+	}
+	if !ok {
+		return netip.AddrPort{}
+	}
+	if named.Port() == 0 {
+		named = netip.AddrPortFrom(named.Addr(), seen.Port())
+	}
+	if named == seen {
+		return netip.AddrPort{}
+	}
+	if !s.probeNode(named) {
+		s.log.Warn("relay node named a public address where it does not answer the server's probe; peers are told the address it connects from",
+			"node", name, "public_addr", named, "addr", seen)
+		return netip.AddrPort{}
+	}
+	return named
+}
+
+// probeNode says whether a reflect request to a is answered within
+// nodeProbeTimeout. It goes out from a socket of the server's relay.
+func (s *Server) probeNode(a netip.AddrPort) bool {
+	rc := s.cfg.Relay
+	if rc == nil || rc.Listen == nil {
+		return false
+	}
+	pc, err := rc.Listen()
+	if err != nil {
+		return false
+	}
+	defer pc.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), nodeProbeTimeout)
+	defer cancel()
+	var answered atomic.Bool
+	nat.MeasureRTT(ctx, pc, []netip.AddrPort{a}, func(netip.AddrPort, time.Duration) {
+		answered.Store(true)
+		cancel()
+	})
+	return answered.Load()
 }
 
 // nodeGone forgets a node whose connection ended, and the sessions it
@@ -537,7 +670,9 @@ func (s *Server) nodeHousekeeping(ctx context.Context) {
 }
 
 // ReloadRelayNodes re-reads the --relay-nodes file (if it changed, or
-// always with force) and disconnects nodes it no longer lists.
+// always with force) and disconnects the nodes it no longer lists, and
+// those whose pinned address changed, which then connect again under the
+// new one.
 func (s *Server) ReloadRelayNodes(force bool) error {
 	changed, err := s.nodeFile.reload(force)
 	if err != nil || !changed {
@@ -545,16 +680,22 @@ func (s *Server) ReloadRelayNodes(force bool) error {
 	}
 	l := s.nodeFile.list()
 	s.mu.Lock()
-	var drop []*relayNode
+	var drop, moved []*relayNode
 	for k, n := range s.nodes {
 		if _, ok := l.name(k[:]); !ok {
 			drop = append(drop, n)
+		} else if pin, _ := l.pinned(k); pin != n.pin {
+			moved = append(moved, n)
 		}
 	}
 	s.mu.Unlock()
 	for _, n := range drop {
 		s.log.Info("relay node removed from the --relay-nodes list; disconnecting it", "node", n.name)
 		n.c.q.CloseWithError(closeNormal, "this relay node is no longer allowed")
+	}
+	for _, n := range moved {
+		s.log.Info("relay node's address in the --relay-nodes list changed; disconnecting it to connect again under the new one", "node", n.name)
+		n.c.q.CloseWithError(closeNormal, "this relay node's address changed")
 	}
 	return nil
 }

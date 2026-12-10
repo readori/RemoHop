@@ -120,7 +120,7 @@ sudo remohop signal --status --data /var/lib/remohop-signal --relay-monthly-gb 8
 <li><code>--relay-kbps</code> 限制匿名会话的带宽。开启 <code>--accounts</code> 时，<code>--relay-account-kbps N</code> 为任一方是本服务器上某个账号的已验证成员的会话提供更高上限，<code>--relay-for accounts</code> 则只为这类会话中继。成员身份由签名证明，绝不采信客户端的自称。</li>
 <li><code>--relay-deny FILE</code>：列出的地址、网段和身份密钥不能使用中继（列出的密钥也不能注册为被控机）。文件变化时以及收到 SIGHUP 时会重新读取。</li>
 <li><code>--relay-monthly-gb N</code>：每月流量预算，重启后继续累计。达到 80% 时匿名会话的带宽减半；达到 100% 时拒绝匿名会话；达到 110% 时拒绝所有会话。<code>remohop signal --status</code> 显示当月用量，每小时一行日志汇总会话数、字节数和拒绝次数，不含地址。</li>
-<li><code>--relay-nodes FILE</code>：也通过中继节点中继。中继节点是在别处只运行中继的机器（<code>remohop signal --relay-node --upstream SERVER --upstream-pin KEY</code>），离服务器远、离某个节点近的双方就在那个节点中继。文件列出各节点的密钥。上面所有限制照常适用。见 <a href="/docs/public-server/#relay-nodes">public-server.md</a> 和 <code>remohop help signal nodes</code>。</li>
+<li><code>--relay-nodes FILE</code>：也通过中继节点中继。中继节点是在别处只运行中继的机器（<code>remohop signal --relay-node --upstream SERVER --upstream-pin KEY</code>），离服务器远、离某个节点近的双方就在那个节点中继。文件列出各节点的密钥，每个密钥后面可以跟一个名字和对端连接它时应使用的地址（位于 1:1 NAT 后面的节点也可以用 <code>--public-addr</code> 自己报出这个地址）。上面所有限制照常适用。见 <a href="/docs/public-server/#relay-nodes">public-server.md</a> 和 <code>remohop help signal nodes</code>。</li>
 </ul>
 <p>这些选项的完整说明以 <a href="/docs/public-server/">public-server.md</a>（英文）为准，那里还说明了这样的运营者能看到和看不到什么，并附有隐私声明模板。</p>
 <h2 id="运营者网页面板">运营者网页面板</h2>

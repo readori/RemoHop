@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,11 +23,12 @@ const nodeKeyFile = "relay-node.key"
 
 // nodeFlags are the `remohop signal` flags a relay node takes; every
 // other flag is the rendezvous server's.
-var nodeFlags = []string{"relay-node", "upstream", "upstream-pin", "listen", "data", "relay-ports", "relay-kbps",
+var nodeFlags = []string{"relay-node", "upstream", "upstream-pin", "public-addr", "listen", "data", "relay-ports", "relay-kbps",
 	"relay-total-kbps", "relay-max", "show-key", "print-firewall"}
 
 type relayNodeOptions struct {
 	upstream, pin, listen, data string
+	publicAddr                  string
 	ports                       PortRange
 	kbps, totalKbps, max        int
 	showKey, printFW            bool
@@ -41,7 +43,7 @@ func runRelayNode(ctx context.Context, env *cli.Env, fs *flag.FlagSet, o relayNo
 		}
 	})
 	if len(other) > 0 {
-		env.Errorf("signal: %s: not for a relay node (it takes %s)", strings.Join(other, ", "), "--upstream, --upstream-pin, --listen, --data, --relay-ports, --relay-kbps, --relay-total-kbps and --relay-max")
+		env.Errorf("signal: %s: not for a relay node (it takes %s)", strings.Join(other, ", "), "--upstream, --upstream-pin, --public-addr, --listen, --data, --relay-ports, --relay-kbps, --relay-total-kbps and --relay-max")
 		return cli.ExitUsage
 	}
 	if o.printFW {
@@ -83,6 +85,14 @@ func runRelayNode(ctx context.Context, env *cli.Env, fs *flag.FlagSet, o relayNo
 		env.Errorf("signal: --upstream-pin: %v", err)
 		return cli.ExitUsage
 	}
+	var public netip.AddrPort
+	if o.publicAddr != "" {
+		var ok bool
+		if public, ok = parseNodeAddr(o.publicAddr); !ok {
+			env.Errorf("signal: --public-addr %q: want an IP address peers can reach, or IP:PORT", o.publicAddr)
+			return cli.ExitUsage
+		}
+	}
 	if o.kbps <= 0 || o.totalKbps <= 0 || o.max <= 0 {
 		env.Errorf("signal: the relay limits must be positive")
 		return cli.ExitUsage
@@ -117,7 +127,7 @@ func runRelayNode(ctx context.Context, env *cli.Env, fs *flag.FlagSet, o relayNo
 		logger.Warn("relay node without --relay-ports: each relayed session gets a random high UDP port, so the firewall must allow all of 1024-65535/udp; use --relay-ports LO-HI to confine them")
 	}
 	printNodeKey(env.Stdout, auth.EncodeKey(id.Public()))
-	err = RunNode(ctx, NodeConfig{Server: o.upstream, Pin: pin, Identity: id, Conn: conn, Listen: listen,
+	err = RunNode(ctx, NodeConfig{Server: o.upstream, Pin: pin, Identity: id, Conn: conn, Listen: listen, PublicAddr: public,
 		MaxSessions: maxSessions, Rate: o.kbps * 125, TotalRate: o.totalKbps * 125, Logger: logger})
 	if err != nil {
 		env.Errorf("signal: %v", err)
