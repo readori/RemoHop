@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
@@ -391,6 +392,49 @@ func TestNodeChoice(t *testing.T) {
 			}
 		})
 	}
+
+	// The panel lists the nodes by name and address, with what they carry,
+	// and nothing about the peers.
+	t.Run("panel", func(t *testing.T) {
+		p, err := newPanel(nn.srv, PanelConfig{Listen: "127.0.0.1:8810"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := p.do(panelReq{path: "/api/relay"})
+		if w.Code != 200 {
+			t.Fatalf("status %d", w.Code)
+		}
+		body := w.Body.String()
+		for _, ip := range []string{hostIP, clientIP} {
+			if strings.Contains(body, ip) {
+				t.Errorf("the panel shows a peer's address %s", ip)
+			}
+		}
+		var out struct {
+			Nodes struct {
+				List []nodeRow `json:"list"`
+			} `json:"nodes"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		rows := out.Nodes.List
+		if len(rows) != 2 || rows[0].Name != "node-a" || rows[1].Name != "node-b" {
+			t.Fatalf("rows %+v", rows)
+		}
+		a, b := rows[0], rows[1]
+		if !a.Up || !strings.HasPrefix(a.Addr, nearIP+":") || a.Since == 0 || a.Max == 0 {
+			t.Errorf("near node row %+v", a)
+		}
+		if !strings.HasPrefix(b.Addr, farIP+":") {
+			t.Errorf("far node row %+v", b)
+		}
+		// Both sessions through the near node were chosen on measured round
+		// trips; the far node was never chosen.
+		if a.Chosen != 2 || a.Last == 0 || b.Chosen != 0 || b.Last != 0 {
+			t.Errorf("choices: near %d (last %d), far %d (last %d)", a.Chosen, a.Last, b.Chosen, b.Last)
+		}
+	})
 }
 
 // The server's own relay wins when it is as near as any node.

@@ -20,9 +20,11 @@ package signal
 //     HTTP Basic authentication with it (any user name). Listening beyond
 //     loopback is refused without it.
 //
-// The panel shows counts and aggregates only. It never lists an address, a
-// host ID, an account's email or a key, as the server's own summaries do
-// not; log records are scrubbed of them (panel_log.go). It is read-only:
+// The panel shows counts and aggregates only. It never lists a peer's
+// address, a host ID, an account's email or a key, as the server's own
+// summaries do not; log records are scrubbed of them (panel_log.go). The
+// one exception is the operator's own machines: the relay nodes, by the
+// name the --relay-nodes file gives them and the address peers are told. It is read-only:
 // only GET and HEAD are served, and the API refuses requests a browser
 // marks as cross-site.
 
@@ -44,6 +46,7 @@ import (
 	"os"
 	"runtime/debug"
 	"runtime/metrics"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -677,8 +680,8 @@ func (p *panel) apiRelay(r *http.Request) any {
 	out["policy"] = pol
 	out["active"] = live.Relays
 	if l := s.nodeFile.list(); l != nil {
-		// Counts only: the panel names no node and no address.
-		out["nodes"] = map[string]any{"listed": len(l.names), "up": live.NodesUp, "sessions": live.NodeSessions, "only": rc.NodesOnly}
+		out["nodes"] = map[string]any{"listed": len(l.names), "up": live.NodesUp, "sessions": live.NodeSessions, "only": rc.NodesOnly,
+			"list": s.nodeTable(l, p.now())}
 	}
 	if u := s.relayUsage; u != nil {
 		used := u.current()
@@ -704,6 +707,66 @@ func (p *panel) apiRelay(r *http.Request) any {
 	}
 	out["days"] = month
 	return out
+}
+
+// nodeRow is one relay node on the panel: the operator's own machine, by
+// its name and the address peers are told, and what it carries. Nothing
+// in it is about the peers.
+type nodeRow struct {
+	Name string `json:"name"`
+	Up   bool   `json:"up"`
+	// Addr is where peers reach it: while it is up, the address they are
+	// told; while it is down, the one the list pins, if any.
+	Addr  string `json:"addr,omitempty"`
+	Since int64  `json:"since,omitempty"` // up since, Unix seconds
+	// Sessions it serves now (of at most Max), and Held: sessions the
+	// server holds while it reconnects.
+	Sessions int `json:"sessions"`
+	Max      int `json:"max,omitempty"`
+	Held     int `json:"held,omitempty"`
+	// Bytes it relayed this month (UTC), since the server started.
+	Bytes int64 `json:"bytes_month"`
+	// Chosen: sessions it got on both peers' measured round trips, since
+	// the server started; Last: when it last got one (Unix seconds).
+	Chosen int64 `json:"chosen"`
+	Last   int64 `json:"last_chosen,omitempty"`
+}
+
+// maxNodeRows bounds the nodes the panel lists.
+const maxNodeRows = 256
+
+// nodeTable lists the nodes of l, by name.
+func (s *Server) nodeTable(l *nodeList, now time.Time) []nodeRow {
+	rows := make([]nodeRow, 0, min(len(l.names), maxNodeRows))
+	s.mu.Lock()
+	for k, name := range l.names {
+		r := nodeRow{Name: name}
+		if n := s.nodes[k]; n != nil {
+			r.Up, r.Addr, r.Since = true, n.addr().String(), n.since.Unix()
+			r.Sessions, r.Max = len(n.sessions), n.max
+		} else if a, ok := l.pinned(k); ok {
+			r.Addr = a.String()
+			if a.Port() == 0 {
+				r.Addr = a.Addr().String()
+			}
+		}
+		for _, o := range s.orphans[k] {
+			r.Held += len(o.sessions)
+		}
+		if st := s.nodeStats[k]; st != nil {
+			if st.month == monthOf(now) {
+				r.Bytes = st.bytes
+			}
+			r.Chosen = st.chosen
+			if !st.last.IsZero() {
+				r.Last = st.last.Unix()
+			}
+		}
+		rows = append(rows, r)
+	}
+	s.mu.Unlock()
+	slices.SortFunc(rows, func(a, b nodeRow) int { return strings.Compare(a.Name, b.Name) })
+	return rows[:min(len(rows), maxNodeRows)]
 }
 
 func (p *panel) apiLimits(r *http.Request) any {

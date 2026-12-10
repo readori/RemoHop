@@ -55,6 +55,9 @@
       pMax: 'Concurrent sessions', pPerSource: 'Per client address', pHostCap: 'Per host address', pIdle: 'Idle timeout', pPorts: 'Port range',
       pDeny: 'Deny list', denyEntries: '{n} entries', denyNone: 'none', pBudget: 'Monthly budget', unlimited: 'no limit',
       pNodes: 'Relay nodes', nodesUp: '{up} of {listed} up, {sessions} sessions', nodesOnly: 'only through nodes',
+      nodesSub: 'Your relay nodes, by the name in the --relay-nodes file and the address peers are told. Bytes and choices are counted in memory since the server started.',
+      colNode: 'Node', colState: 'State', colNodeSess: 'Sessions', colMonth: 'This month', colChosen: 'Chosen by round trip',
+      nodeUp: 'up', nodeDown: 'down', nodeSince: 'for {d}', nodeHeld: '{n} held', nodeNoAddr: 'address not known', nodeNever: 'never',
       closeness: 'How close the server is to each limit', closenessSub: 'Right now. For per-address limits, the busiest address (which one is not shown).',
       g_conns: 'Open connections', g_conns_source: 'Connections of the busiest address', g_conns_net: 'Connections of the busiest network (/48)',
       g_ids: 'IDs stored', g_ext_active: 'Extension requests in progress', g_relays: 'Relayed sessions', g_relay_source: 'Relayed sessions of the busiest client address',
@@ -126,6 +129,9 @@
       pMax: '并发会话', pPerSource: '每客户端地址', pHostCap: '每主机地址', pIdle: '空闲超时', pPorts: '端口范围',
       pDeny: '拒绝名单', denyEntries: '{n} 条', denyNone: '无', pBudget: '月度预算', unlimited: '不限',
       pNodes: '中继节点', nodesUp: '{listed} 个中 {up} 个在线，{sessions} 个会话', nodesOnly: '只经节点中继',
+      nodesSub: '你的中继节点：--relay-nodes 文件里的名字，以及告诉对端的地址。流量和选中次数从服务器启动起在内存中统计。',
+      colNode: '节点', colState: '状态', colNodeSess: '会话', colMonth: '本月', colChosen: '按往返时间选中',
+      nodeUp: '在线', nodeDown: '离线', nodeSince: '已 {d}', nodeHeld: '保留 {n} 个', nodeNoAddr: '地址未知', nodeNever: '从未',
       closeness: '服务器离各项限额有多近', closenessSub: '此刻的数值。按地址计的限额取最忙的地址（不显示是哪个）。',
       g_conns: '打开的连接', g_conns_source: '最忙地址的连接', g_conns_net: '最忙网段（/48）的连接',
       g_ids: '已存 ID', g_ext_active: '处理中的扩展请求', g_relays: '中继会话', g_relay_source: '最忙客户端地址的中继会话',
@@ -952,6 +958,36 @@
       kv('pNodes', t('nodesUp', { up: fmtNum(r.nodes.up), listed: fmtNum(r.nodes.listed), sessions: fmtNum(r.nodes.sessions) }),
         r.nodes.only ? t('nodesOnly') : '');
     }
+    renderNodes(r.nodes && r.nodes.list);
+  }
+
+  // The operator's relay nodes: name, the address peers are told, and what
+  // each carries. Nothing about peers is on it.
+  function renderNodes(list) {
+    const card = $('rel-nodes-card');
+    card.hidden = !(list && list.length);
+    if (card.hidden) return;
+    const tb = clear($('rel-nodes'));
+    const th = h('div', 'tr th');
+    append(th, h('span', '', t('colNode')), h('span', '', t('colState')), h('span', '', t('colNodeSess')), h('span', '', t('colMonth')), h('span', '', t('colChosen')));
+    tb.appendChild(th);
+    const now = Date.now() / 1000;
+    list.forEach(n => {
+      const row = h('div', 'tr');
+      const nm = h('div');
+      append(nm, h('div', 't', n.name), h('div', 's mono', n.addr || t('nodeNoAddr')));
+      const st = h('div');
+      st.appendChild(chip(t(n.up ? 'nodeUp' : 'nodeDown'), n.up ? 'ok' : 'warn', true));
+      if (n.up && n.since) st.appendChild(h('div', 's', t('nodeSince', { d: fmtDur(now - n.since) })));
+      const ss = h('div');
+      ss.appendChild(h('span', 'n', fmtNum(n.sessions) + (n.max ? ' / ' + fmtNum(n.max) : '')));
+      if (n.held) ss.appendChild(h('div', 's', t('nodeHeld', { n: fmtNum(n.held) })));
+      const ch = h('div');
+      ch.appendChild(h('span', 'n', fmtNum(n.chosen)));
+      ch.appendChild(h('div', 's', n.last_chosen ? t('ago', { n: fmtDur(now - n.last_chosen) }) : t('nodeNever')));
+      append(row, nm, st, ss, h('span', 'n', fmtBytes(n.bytes_month)), ch);
+      tb.appendChild(row);
+    });
   }
 
   function dayBars(host, days) {

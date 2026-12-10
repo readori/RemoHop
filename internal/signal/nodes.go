@@ -321,6 +321,7 @@ type relayNode struct {
 	// resume: the node keeps its sessions when it loses its connection
 	// (nodeGrace).
 	resume bool
+	since  time.Time // when it connected
 	// Guarded by Server.mu. gone: the connection ended (or was replaced);
 	// dropped: the node is no longer listed, and its sessions end with it.
 	sessions      map[[nodeSIDSize]byte]*nodeSession
@@ -334,6 +335,40 @@ func (n *relayNode) addr() netip.AddrPort {
 		return n.public
 	}
 	return n.c.current()
+}
+
+// nodeStat is what the server counts of a node for its operator's panel,
+// by key, in memory: it starts afresh when the server does.
+type nodeStat struct {
+	month string // the month of bytes (UTC, monthOf)
+	bytes int64  // relayed this month, as the node reported it
+	// chosen counts the sessions the node got with both peers' round trips
+	// to it measured, as the choice intends; last is when it last got one.
+	chosen int64
+	last   time.Time
+}
+
+// nodeStatLocked is node key's stat, as of now. s.mu must be held.
+func (s *Server) nodeStatLocked(key [32]byte, now time.Time) *nodeStat {
+	st := s.nodeStats[key]
+	if st == nil {
+		st = &nodeStat{}
+		s.nodeStats[key] = st
+	}
+	if m := monthOf(now); st.month != m {
+		st.month, st.bytes = m, 0
+	}
+	return st
+}
+
+// noteChosen counts a session that went to node n on its round trips.
+func (s *Server) noteChosen(n *relayNode) {
+	now := time.Now()
+	s.mu.Lock()
+	st := s.nodeStatLocked(n.key, now)
+	st.chosen++
+	st.last = now
+	s.mu.Unlock()
 }
 
 // nodeSession is a relay session the server handed a node.
@@ -405,7 +440,7 @@ func (s *Server) handleNode(c *serverConn, st *quic.Stream, req *request, fail f
 		return
 	}
 	n := &relayNode{c: c, key: [32]byte(req.Key), name: name, max: min(max(req.MaxSessions, 1), maxNodeSessions),
-		public: public, pin: pin, resume: req.Resume, sessions: map[[nodeSIDSize]byte]*nodeSession{}}
+		public: public, pin: pin, resume: req.Resume, since: time.Now(), sessions: map[[nodeSIDSize]byte]*nodeSession{}}
 	s.mu.Lock()
 	old := s.nodes[n.key]
 	var ended []*nodeSession
@@ -618,7 +653,9 @@ func (s *Server) handleNodeResume(c *serverConn, st *quic.Stream, fail failFunc)
 		if sess == nil {
 			continue // not one this server knows (any more): the node ends it
 		}
-		metered += sess.countLocked(u.Bytes, now)
+		d := sess.countLocked(u.Bytes, now)
+		s.nodeStatLocked(n.key, now).bytes += d
+		metered += d
 		kept = append(kept, sid[:])
 		if u.End {
 			ended = append(ended, sess)
@@ -820,7 +857,9 @@ func (s *Server) handleNodeUsage(c *serverConn, st *quic.Stream, fail failFunc) 
 		if sess == nil {
 			continue // not a session of this node (any more)
 		}
-		metered += sess.countLocked(u.Bytes, now)
+		d := sess.countLocked(u.Bytes, now)
+		s.nodeStatLocked(n.key, now).bytes += d
+		metered += d
 		if u.End {
 			ended = append(ended, sess)
 		}
@@ -871,6 +910,11 @@ func (s *Server) ReloadRelayNodes(force bool) error {
 			drop = append(drop, n)
 		} else if pin, _ := l.pinned(k); pin != n.pin {
 			moved = append(moved, n)
+		}
+	}
+	for k := range s.nodeStats {
+		if _, ok := l.name(k[:]); !ok {
+			delete(s.nodeStats, k)
 		}
 	}
 	// What is held for a node no longer listed ends now.
@@ -1046,14 +1090,15 @@ func orderRelays(own bool, selfSum int, nodes []relayCand) []int {
 // relayOrder lists the relays to try for a session between c and host, in
 // order: nil is the server's own relay. capable says both peers can use a
 // relay that is not on the server; clientRTT and hostRTT are what they
-// reported (parseRTTs), keyed by node address.
-func (s *Server) relayOrder(c, host *serverConn, capable bool, clientRTT, hostRTT map[netip.AddrPort]int) []*relayNode {
+// reported (parseRTTs), keyed by node address. measured says, for each,
+// whether both peers measured their round trips to it.
+func (s *Server) relayOrder(c, host *serverConn, capable bool, clientRTT, hostRTT map[netip.AddrPort]int) (order []*relayNode, measured []bool) {
 	own := !s.cfg.Relay.NodesOnly
 	if !capable || s.nodeFile == nil {
 		if own {
-			return []*relayNode{nil}
+			return []*relayNode{nil}, []bool{false}
 		}
-		return nil
+		return nil, nil
 	}
 	s.mu.Lock()
 	var nodes []*relayNode
@@ -1070,15 +1115,14 @@ func (s *Server) relayOrder(c, host *serverConn, capable bool, clientRTT, hostRT
 	if a, b := rttOf(c.q), rttOf(host.q); a >= 0 && b >= 0 {
 		selfSum = a + b
 	}
-	var out []*relayNode
 	for _, i := range orderRelays(own, selfSum, cands) {
 		if i < 0 {
-			out = append(out, nil)
+			order, measured = append(order, nil), append(measured, false)
 		} else {
-			out = append(out, nodes[i])
+			order, measured = append(order, nodes[i]), append(measured, cands[i].c >= 0 && cands[i].h >= 0)
 		}
 	}
-	return out
+	return order, measured
 }
 
 func lookupRTT(m map[netip.AddrPort]int, a netip.AddrPort) int {

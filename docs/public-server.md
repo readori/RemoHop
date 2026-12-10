@@ -94,7 +94,7 @@ How a session goes to a node:
 
 Costs: setting up a session through a node takes one more round trip between the server and the node, and a client may wait up to 300 ms for its measurements. The address a node is offered under (see above) has to be reachable from the peers and not shared with other machines, and the same goes for the node's relay ports.
 
-The panel and the hourly `relay summary` count nodes connected and sessions on nodes. The log has `relay node up` and `relay node down` with the node's name and address, and each relay session line names the node it went to.
+The hourly `relay summary` counts nodes connected and sessions on nodes. The panel's Relay page has a table of the nodes: for each, its name from the list, the address peers are told (or the pinned one while it is down), how long it has been up, its sessions now out of its maximum and those held while it reconnects, the bytes it relayed this month, and how many sessions it got because both peers measured it as the nearest, with when it last got one. The bytes and choices are kept in memory: they start at zero when the server starts. The table shows your nodes' addresses but never a peer's. The log has `relay node up` and `relay node down` with the node's name and address, and each relay session line names the node it went to.
 
 ## Watching it
 
@@ -102,7 +102,7 @@ The panel and the hourly `relay summary` count nodes connected and sessions on n
 - The startup line shows the limits in force and this month's usage so far.
 - Once an hour the log has a `relay summary` line: sessions started, bytes relayed, active sessions, and refusals by reason (`per_source`, `mode`, `deny`, `budget`, `full`). It contains no addresses.
 - Lines at 50 %, 80 %, 100 % and 110 % of the budget are logged once per month.
-- `--panel 127.0.0.1:8810` (or `remohop service install --role signal ... --panel 127.0.0.1:8810`) serves a read-only web panel with the same counts and their trends over 24 hours and 7 days, the limits and how close the server is to each, and recent warnings. Like the summary it shows no addresses, IDs, emails or keys. Reach it over an SSH tunnel or a Cloudflare Tunnel with Access: see [The operator's web panel](en/self-hosting.md#the-operators-web-panel).
+- `--panel 127.0.0.1:8810` (or `remohop service install --role signal ... --panel 127.0.0.1:8810`) serves a read-only web panel with the same counts and their trends over 24 hours and 7 days, the limits and how close the server is to each, and recent warnings. Like the summary it shows no addresses, IDs, emails or keys, except the names and addresses of your own relay nodes. Reach it over an SSH tunnel or a Cloudflare Tunnel with Access: see [The operator's web panel](en/self-hosting.md#the-operators-web-panel).
 - `journalctl -u remohop-signal` shows everything else.
 
 ## What a public operator can and cannot see

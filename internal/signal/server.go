@@ -241,6 +241,9 @@ type Server struct {
 
 	nodeFile *nodesFile              // nil without relay nodes
 	nodes    map[[32]byte]*relayNode // connected relay nodes by key; guarded by mu
+	// nodeStats is what the panel shows of each listed node; guarded by
+	// mu.
+	nodeStats map[[32]byte]*nodeStat
 	// orphans are lost connections of relay nodes whose sessions the
 	// server holds for them to take back (nodes.go); guarded by mu.
 	orphans map[[32]byte][]*relayNode
@@ -388,6 +391,7 @@ func NewServer(cfg Config) (*Server, error) {
 		nodeFile:    nodes,
 		nodes:       map[[32]byte]*relayNode{},
 		orphans:     map[[32]byte][]*relayNode{},
+		nodeStats:   map[[32]byte]*nodeStat{},
 		accounts:    accts,
 		relayBudget: relayBudget,
 		relayCtx:    context.Background(),
@@ -1229,7 +1233,7 @@ func (s *Server) handleRelay(c *serverConn, st *quic.Stream, req *request, fail 
 	if capable {
 		clientRTT = parseRTTs(req.RTT)
 	}
-	order := s.relayOrder(c, host, capable, clientRTT, hostRTT)
+	order, measured := s.relayOrder(c, host, capable, clientRTT, hostRTT)
 	if len(order) == 0 && !capable {
 		dec.release()
 		s.refuseRelay(refusedMode)
@@ -1266,6 +1270,9 @@ func (s *Server) handleRelay(c *serverConn, st *quic.Stream, req *request, fail 
 			continue
 		}
 		relay, port, node = a, int(a.Port()), n
+		if measured[i] {
+			s.noteChosen(n)
+		}
 		break
 	}
 	if port == 0 {

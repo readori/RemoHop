@@ -111,7 +111,7 @@ sudo remohop signal --status --data /var/lib/remohop-signal --relay-monthly-gb 8
 
 `--panel ADDR` adds a read-only web page for whoever runs the server: hosts online and IDs stored, open connections and websocket bridges, the relay (sessions now and today, this month's bytes against the budget, usage per day, refusals by reason), trends over 24 hours and 7 days, the limits in force and how close the server is to each, memory and goroutines, and recent warnings and errors from the log. It is off by default.
 
-The panel shows counts and aggregates only. It never lists an IP address, a host ID, an account's email or a key, and log records reach it with those removed. Its history (one sample a minute, kept for 24 hours, and 15-minute points for 7 days) is written to `panel-history.json` in `--data`, so a restart keeps it.
+The panel shows counts and aggregates only. It never lists a peer's IP address, a host ID, an account's email or a key, and log records reach it with those removed. The one thing it names is your own [relay nodes](../public-server.md#relay-nodes), if you run any: each by its name and the address peers are told, with its sessions, this month's bytes and how often it was chosen as the nearest (those two counted in memory since the server started). Its history (one sample a minute, kept for 24 hours, and 15-minute points for 7 days) is written to `panel-history.json` in `--data`, so a restart keeps it.
 
 ```bash
 remohop signal --relay --relay-ports 40000-40099 --panel 127.0.0.1:8810
