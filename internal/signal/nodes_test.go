@@ -1,6 +1,7 @@
 package signal
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,7 +27,10 @@ import (
 // through relay nodes.
 type nodeNet struct {
 	*testNet
-	nodesFile string
+	nodesFile  string
+	host       *vnet.Host // the server's
+	rc         RelayConfig
+	stopServer func()
 }
 
 // newNodeNet starts a server with rc (its Listen and NodesFile are set
@@ -35,20 +40,37 @@ func newNodeNet(t *testing.T, rc RelayConfig, allowed ...*auth.Identity) *nodeNe
 	shortNodeTimings(t)
 	tn := &testNet{t: t, net: vnet.New(), dir: t.TempDir()}
 	host := tn.net.Host("198.51.100.1")
-	nn := &nodeNet{testNet: tn, nodesFile: filepath.Join(t.TempDir(), "relay-nodes")}
+	nn := &nodeNet{testNet: tn, nodesFile: filepath.Join(t.TempDir(), "relay-nodes"), host: host}
 	nn.writeNodes(allowed...)
 	rc.Listen = func() (net.PacketConn, error) { return host.Listen(0) }
 	rc.NodesFile = nn.nodesFile
-	srv, err := NewServer(Config{DataDir: tn.dir, Relay: &rc})
+	nn.rc = rc
+	nn.startServer()
+	t.Cleanup(func() { nn.stopServer() })
+	return nn
+}
+
+// startServer starts the rendezvous server, again after stopServer: the
+// same key and data, a fresh memory.
+func (nn *nodeNet) startServer() {
+	rc := nn.rc
+	srv, err := NewServer(Config{DataDir: nn.dir, Relay: &rc})
 	if err != nil {
-		t.Fatal(err)
+		nn.t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- srv.Serve(ctx, host.MustListen(21116), host.MustListen(21117)) }()
-	tn.srv = srv
-	t.Cleanup(func() { cancel(); <-done; srv.Close() })
-	return nn
+	main, alt := nn.host.MustListen(21116), nn.host.MustListen(21117)
+	go func() { done <- srv.Serve(ctx, main, alt) }()
+	nn.srv = srv
+	var once sync.Once
+	nn.stopServer = func() {
+		once.Do(func() {
+			cancel()
+			<-done
+			srv.Close()
+		})
+	}
 }
 
 func shortNodeTimings(t *testing.T) {
@@ -165,7 +187,7 @@ func TestNodeRegistration(t *testing.T) {
 	defer tr.Close()
 	cfg := NodeConfig{Server: serverAddr, Pin: other.Public(), Identity: good, Conn: h.MustListen(0)}
 	cfg.defaults()
-	if _, err := runNodeOnce(ctx, tr, &cfg, nil); err == nil || !errors.Is(err, ErrPinMismatch) && !strings.Contains(err.Error(), "pinned") {
+	if _, err := runNodeOnce(ctx, tr, &cfg, newNodeState(ctx, &cfg)); err == nil || !errors.Is(err, ErrPinMismatch) && !strings.Contains(err.Error(), "pinned") {
 		t.Fatalf("node with the wrong pin: %v", err)
 	}
 
@@ -190,7 +212,7 @@ func rawNode(t *testing.T, tn *testNet, ip string, id *auth.Identity) *quic.Conn
 	}
 	t.Cleanup(func() { q.CloseWithError(0, "") })
 	cfg := &NodeConfig{Identity: id, MaxSessions: 4}
-	if _, err := nodeHello(testCtx(t), q, cfg); err != nil {
+	if _, _, err := nodeHello(testCtx(t), q, cfg); err != nil {
 		t.Fatalf("hello: %v", err)
 	}
 	return q
@@ -819,4 +841,260 @@ func TestNodePublicAddr(t *testing.T) {
 			return len(got) == 1 && got[0] == natIP+":21116"
 		})
 	})
+}
+
+// shortGrace makes the sessions of a node that lost its connection last d.
+func shortGrace(t *testing.T, d time.Duration) {
+	old := nodeGrace.Load()
+	nodeGrace.Store(int64(d))
+	t.Cleanup(func() { nodeGrace.Store(old) })
+}
+
+// fakeNode is a relay node played by the test on a bare connection: it
+// takes every session it is given and reports what the test says.
+type fakeNode struct {
+	t    *testing.T
+	q    *quic.Conn
+	sids chan []byte
+}
+
+// newFakeNode connects id as a node from ip; resume says whether it keeps
+// its sessions over a lost connection, as nodes since node-resume do.
+func newFakeNode(t *testing.T, tn *testNet, ip string, id *auth.Identity, resume bool) *fakeNode {
+	t.Helper()
+	var q *quic.Conn
+	if resume {
+		q = rawNode(t, tn, ip, id)
+	} else {
+		// A node from before node-resume: a hello without it.
+		var st *quic.Stream
+		q, st = rawStream(t, tn, tn.net.Host(ip))
+		writeMsg(st, request{T: "node", V: protoVersion, Key: id.Public(), MaxSessions: 4})
+		var ch response
+		if err := readMsg(st, &ch); err != nil || !ch.OK {
+			t.Fatalf("hello: %+v, %v", ch, err)
+		}
+		cs := q.ConnectionState().TLS
+		exp, err := cs.ExportKeyingMaterial(nodeExporterLabel, nil, 32)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeMsg(st, proof{Sig: id.Sign(nodeMessage(ch.Challenge, exp))})
+		var resp response
+		if err := readMsg(st, &resp); err != nil || !resp.OK {
+			t.Fatalf("hello: %+v, %v", resp, err)
+		}
+		st.Close()
+	}
+	f := &fakeNode{t: t, q: q, sids: make(chan []byte, 8)}
+	go func() {
+		for {
+			st, err := q.AcceptStream(context.Background())
+			if err != nil {
+				return
+			}
+			var req request
+			readMsg(st, &req)
+			f.sids <- req.SID
+			writeMsg(st, response{OK: true, RelayPort: 40000 + len(f.sids)})
+			st.Close()
+		}
+	}()
+	return f
+}
+
+// send sends the server a report of type typ and returns its answer.
+func (f *fakeNode) send(typ string, last bool, u ...nodeUsage) response {
+	f.t.Helper()
+	st, err := f.q.OpenStreamSync(testCtx(f.t))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer st.Close()
+	writeMsg(st, request{T: typ, V: protoVersion})
+	writeMsgN(st, nodeUsageReport{Usage: u, Last: last}, maxNodeMsg)
+	var resp response
+	if err := readMsg(st, &resp); err != nil || !resp.OK {
+		f.t.Fatalf("%s: %+v, %v", typ, resp, err)
+	}
+	return resp
+}
+
+// The server holds the sessions of a node that lost its connection for
+// nodeGrace: the node takes back those it still serves when it connects
+// again, their bytes counted once, and the per-address slots stay taken
+// meanwhile. Sessions the node does not report end, and so do all of them
+// after nodeGrace or with a node that does not keep them.
+func TestNodeResume(t *testing.T) {
+	const hostIP, clientA, clientB = "192.0.2.20", "192.0.2.10", "192.0.2.11"
+	shortGrace(t, time.Second)
+	id := newIdentity(t)
+	nn := newNodeNet(t, RelayConfig{NodesOnly: true, PerSource: 1, Rate: 10_000}, id)
+	hc := nn.dial(nn.spareSocket(nn.net.Host(hostIP)), Options{})
+	reg, err := hc.Register(testCtx(t), newIdentity(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc.OnRelay = func([]byte, netip.AddrPort) error { return nil }
+	go hc.ServeOffers(testCtx(t), func(Offer) Answer { return Answer{} })
+	ask := func(ip string) error {
+		cc := nn.dial(nn.spareSocket(nn.net.Host(ip)), Options{})
+		in, err := cc.Connect(testCtx(t), reg.ID, nil, nat.TypeUnknown)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = cc.Relay(testCtx(t), in.Nonce)
+		return err
+	}
+	slotTaken := func(ip string) bool {
+		err := ask(ip)
+		return err != nil && strings.Contains(err.Error(), "already has 1 relayed")
+	}
+
+	first := newFakeNode(t, nn.testNet, "198.51.100.30", id, true)
+	if err := ask(clientA); err != nil {
+		t.Fatal(err)
+	}
+	sidA := <-first.sids
+	if err := ask(clientB); err != nil {
+		t.Fatal(err)
+	}
+	sidB := <-first.sids
+	first.send("node-usage", false, nodeUsage{SID: sidA, Bytes: 5000})
+	if got := nn.srv.RelayedBytes(); got != 5000 {
+		t.Fatalf("relayed bytes %d, want 5000", got)
+	}
+
+	// The connection is lost: the sessions are held.
+	first.q.CloseWithError(0, "")
+	waitUntil(t, "the node to be down", func() bool { return nn.srv.NodesUp() == 0 })
+	if !slotTaken(clientA) || !slotTaken(clientB) {
+		t.Fatal("a session ended with its node's connection")
+	}
+
+	// Back, from another address: A is still relayed, B is not, and a
+	// session the server never gave it is no business of the server's.
+	again := newFakeNode(t, nn.testNet, "198.51.100.31", id, true)
+	resp := again.send("node-resume", true, nodeUsage{SID: sidA, Bytes: 9000}, nodeUsage{SID: []byte("unknown!"), Bytes: 1 << 20})
+	if len(resp.Kept) != 1 || !bytes.Equal(resp.Kept[0], sidA) {
+		t.Fatalf("kept %x, want only A's session", resp.Kept)
+	}
+	again.send("node-usage", false, nodeUsage{SID: sidB, Bytes: 1 << 20})
+	if got := nn.srv.RelayedBytes(); got != 9000 {
+		t.Fatalf("relayed bytes %d after the resume, want 9000 (counted once, and none of B's)", got)
+	}
+	if !slotTaken(clientA) {
+		t.Fatal("A's session ended")
+	}
+	if slotTaken(clientB) {
+		t.Fatal("B's session, which the node no longer serves, still holds its slot")
+	}
+	<-again.sids // the session just given to B
+	// A's session goes on with this connection, up to its end.
+	again.send("node-usage", false, nodeUsage{SID: sidA, Bytes: 9500, End: true})
+	if got := nn.srv.RelayedBytes(); got != 9500 {
+		t.Fatalf("relayed bytes %d, want 9500", got)
+	}
+	if slotTaken(clientA) {
+		t.Fatal("A's slot is still taken after its session ended")
+	}
+	sidA2 := <-again.sids
+
+	// Lost again, and not back within nodeGrace: the sessions end.
+	again.q.CloseWithError(0, "")
+	waitUntil(t, "the node to be down", func() bool { return nn.srv.NodesUp() == 0 })
+	waitUntil(t, "the held sessions to end", func() bool {
+		nn.srv.mu.Lock()
+		defer nn.srv.mu.Unlock()
+		return nn.srv.nodeSessionCountLocked() == 0
+	})
+	late := newFakeNode(t, nn.testNet, "198.51.100.32", id, true)
+	if resp := late.send("node-resume", true, nodeUsage{SID: sidA2, Bytes: 100}); len(resp.Kept) != 0 {
+		t.Fatalf("kept %x after nodeGrace", resp.Kept)
+	}
+	late.q.CloseWithError(0, "")
+	waitUntil(t, "the node to be down", func() bool { return nn.srv.NodesUp() == 0 })
+
+	// A node from before node-resume: its sessions end with its
+	// connection, as they always did.
+	old := newFakeNode(t, nn.testNet, "198.51.100.33", id, false)
+	if err := ask(clientA); err != nil {
+		t.Fatal(err)
+	}
+	<-old.sids
+	old.q.CloseWithError(0, "")
+	waitUntil(t, "the old node's session to end", func() bool {
+		nn.srv.mu.Lock()
+		defer nn.srv.mu.Unlock()
+		return len(nn.srv.nodes) == 0 && nn.srv.nodeSessionCountLocked() == 0
+	})
+}
+
+// A node keeps serving its sessions while it reconnects: the server takes
+// them back. A server that restarted knows none, and the node ends them;
+// so it does when the server is not back within nodeGrace.
+func TestNodeKeepsSessionsOverReconnect(t *testing.T) {
+	const hostIP, clientIP, nodeIP = "192.0.2.20", "192.0.2.10", "198.51.100.30"
+	shortGrace(t, 20*time.Second)
+	id := newIdentity(t)
+	nn := newNodeNet(t, RelayConfig{NodesOnly: true}, id)
+	h := nn.net.Host(nodeIP)
+	states, _ := nn.runNode(NodeConfig{Identity: id, Conn: h.MustListen(21116), Listen: func() (net.PacketConn, error) { return h.Listen(0) }})
+	if err := waitState(t, states); err != nil {
+		t.Fatal(err)
+	}
+	idle := h.OpenSockets()
+	session := func() {
+		t.Helper()
+		p := newRelayPair(t, nn.testNet, hostIP, clientIP, pairOpts{})
+		if relay, err := p.relay(t); err != nil || relay.Addr() != netip.MustParseAddr(nodeIP) {
+			t.Fatalf("relay %s, %v; want the node", relay, err)
+		}
+		if n := h.OpenSockets(); n != idle+1 {
+			t.Fatalf("the node has %d sockets open, want %d", n, idle+1)
+		}
+	}
+	session()
+	held := func() (attached, orphaned int) {
+		nn.srv.mu.Lock()
+		defer nn.srv.mu.Unlock()
+		for _, n := range nn.srv.nodes {
+			attached += len(n.sessions)
+		}
+		return attached, nn.srv.nodeSessionCountLocked() - attached
+	}
+
+	// The server drops the node's connection.
+	nn.srv.mu.Lock()
+	for _, n := range nn.srv.nodes {
+		n.c.q.CloseWithError(0, "test")
+	}
+	nn.srv.mu.Unlock()
+	if err := waitState(t, states); err == nil {
+		t.Fatal("the node did not notice that it lost its connection")
+	}
+	if err := waitState(t, states); err != nil {
+		t.Fatalf("the node did not connect again: %v", err)
+	}
+	waitUntil(t, "the server to take the session back", func() bool { a, o := held(); return a == 1 && o == 0 })
+	if n := h.OpenSockets(); n != idle+1 {
+		t.Fatalf("the node has %d sockets open after it connected again, want %d", n, idle+1)
+	}
+
+	// The server restarts and knows nothing of it: the node ends it, long
+	// before nodeGrace.
+	nn.stopServer()
+	nn.startServer()
+	start := time.Now()
+	waitUntil(t, "the node to end the session", func() bool { return h.OpenSockets() == idle })
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("the session ended after %s, not when the server said it did not know it", d)
+	}
+
+	// Without the server for longer than nodeGrace: the node ends it.
+	waitUntil(t, "the node to be up", func() bool { return nn.srv.NodesUp() == 1 })
+	session()
+	nodeGrace.Store(int64(time.Second))
+	nn.stopServer()
+	waitUntil(t, "the node to end the session", func() bool { return h.OpenSockets() == idle })
 }

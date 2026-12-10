@@ -41,10 +41,10 @@ import (
 // On the node's connection:
 //
 //	node (node → server, once, first)
-//	  → {t:"node", v:1, key, max_sessions, public_addr?}
+//	  → {t:"node", v:1, key, max_sessions, public_addr?, resume?}
 //	  ← {ok, challenge}
 //	  → {sig}       Ed25519 over nodeProofLabel ‖ challenge ‖ TLS exporter
-//	  ← {ok, you}   you: the node's address, which peers are told
+//	  ← {ok, you, resume?}   you: the node's address, which peers are told
 //
 //	node-relay (server → node, on a stream the server opens)
 //	  → {t:"node-relay", v:1, sid, relay_key, rate, idle_ms}
@@ -54,6 +54,24 @@ import (
 //	  → {t:"node-usage", v:1}
 //	  → {usage:[{sid, bytes, end?}, ...]}   at most maxNodeUsage entries
 //	  ← {ok}
+//
+//	node-resume (node → server, first thing after a node that served
+//	sessions when it lost its connection connected again, if both sides
+//	said resume)
+//	  → {t:"node-resume", v:1}
+//	  → {usage:[{sid, bytes, end?}, ...], last?}   as many as it takes
+//	  ← {ok, kept:[sid, ...]}
+//
+// A node's sessions outlive its connection to the server by nodeGrace
+// (resume in the hello and in its answer say that a side does this; with
+// a side that does not, they end with the connection, as before). The
+// node keeps relaying them and, once it is back, reports each with its
+// bytes so far. The server takes back those it holds for a node of the
+// same key, counts their bytes since the last report as a usage report
+// would, and answers with them; the node ends the others. With last, the
+// server ends what it still holds for the node and was not reported.
+// Sessions not taken back within nodeGrace end on both sides; a server
+// that restarted holds none and takes none back.
 //
 // The node is admitted only if its key is in the operator's list
 // (--relay-nodes FILE), and it pins the server's key. Its connection
@@ -96,6 +114,9 @@ const (
 	nodeMargin = 5
 	// maxRTTms bounds a round trip a peer may report.
 	maxRTTms = 10_000
+	// maxOrphans bounds the lost connections of one node whose sessions
+	// the server holds at once.
+	maxOrphans = 4
 
 	// nodeProbeTimeout bounds the server's check of an address a node
 	// names itself.
@@ -110,11 +131,13 @@ const (
 var (
 	nodeAckTimeout  atomic.Int64 // a node's answer to a session
 	nodeReportEvery atomic.Int64 // a node's usage reports
+	nodeGrace       atomic.Int64 // how long sessions outlive a node's connection
 )
 
 func init() {
 	nodeAckTimeout.Store(int64(2 * time.Second))
 	nodeReportEvery.Store(int64(5 * time.Second))
+	nodeGrace.Store(int64(60 * time.Second))
 }
 
 // nodeQuiet is how long a node session may go without a usage report
@@ -295,9 +318,13 @@ type relayNode struct {
 	// node named it (nodeAddress); pin is what the list pinned then.
 	public netip.AddrPort
 	pin    netip.AddrPort
-	// Guarded by Server.mu.
-	sessions map[[nodeSIDSize]byte]*nodeSession
-	gone     bool
+	// resume: the node keeps its sessions when it loses its connection
+	// (nodeGrace).
+	resume bool
+	// Guarded by Server.mu. gone: the connection ended (or was replaced);
+	// dropped: the node is no longer listed, and its sessions end with it.
+	sessions      map[[nodeSIDSize]byte]*nodeSession
+	gone, dropped bool
 }
 
 // addr is where peers reach the node, and where it answers reflect
@@ -378,17 +405,26 @@ func (s *Server) handleNode(c *serverConn, st *quic.Stream, req *request, fail f
 		return
 	}
 	n := &relayNode{c: c, key: [32]byte(req.Key), name: name, max: min(max(req.MaxSessions, 1), maxNodeSessions),
-		public: public, pin: pin, sessions: map[[nodeSIDSize]byte]*nodeSession{}}
+		public: public, pin: pin, resume: req.Resume, sessions: map[[nodeSIDSize]byte]*nodeSession{}}
 	s.mu.Lock()
 	old := s.nodes[n.key]
+	var ended []*nodeSession
+	if old != nil {
+		// At once rather than when the end of its connection is noticed,
+		// so that this connection can take its sessions back.
+		ended = s.detachLocked(old)
+	}
 	s.nodes[n.key] = n
 	s.mu.Unlock()
 	c.node.Store(n)
 	if old != nil {
 		old.c.q.CloseWithError(closeReplaced, "the relay node connected again")
 	}
+	for _, sess := range ended {
+		s.endNodeSession(sess, "the relay node disconnected")
+	}
 	s.log.Info("relay node up", "node", name, "addr", n.addr(), "max_sessions", n.max)
-	writeMsg(st, response{OK: true, You: n.addr().String()})
+	writeMsg(st, response{OK: true, You: n.addr().String(), Resume: true})
 }
 
 // nodeAddress decides where peers are to reach a listed node: at the
@@ -454,24 +490,163 @@ func (s *Server) probeNode(a netip.AddrPort) bool {
 	return answered.Load()
 }
 
-// nodeGone forgets a node whose connection ended, and the sessions it
-// served (which ended with it: a node ends its sessions when it loses its
-// server).
+// nodeGone forgets a node whose connection ended. Its sessions end with it,
+// unless it keeps them (resume): then the server holds them for nodeGrace,
+// for the node to take back when it connects again.
 func (s *Server) nodeGone(n *relayNode) {
 	s.mu.Lock()
-	if s.nodes[n.key] == n {
-		delete(s.nodes, n.key)
+	if n.gone {
+		s.mu.Unlock()
+		return // replaced by a new connection, and dealt with then
 	}
-	n.gone = true
-	var ended []*nodeSession
-	for _, sess := range n.sessions {
-		ended = append(ended, sess)
+	ended := s.detachLocked(n)
+	held := 0
+	if slices.Contains(s.orphans[n.key], n) {
+		held = len(n.sessions)
 	}
 	s.mu.Unlock()
 	for _, sess := range ended {
 		s.endNodeSession(sess, "the relay node disconnected")
 	}
-	s.log.Info("relay node down", "node", n.name, "sessions_ended", len(ended))
+	if held > 0 {
+		s.log.Info("relay node down; its sessions are held for it to come back", "node", n.name, "sessions", held,
+			"for", time.Duration(nodeGrace.Load()))
+	} else {
+		s.log.Info("relay node down", "node", n.name, "sessions_ended", len(ended))
+	}
+}
+
+// detachLocked takes node n off the connected nodes, once. It returns the
+// sessions n served, to be ended, unless n keeps them: then the server
+// holds them (n becomes an orphan) until n takes them back on a new
+// connection or nodeGrace passes. s.mu must be held.
+func (s *Server) detachLocked(n *relayNode) []*nodeSession {
+	if n.gone {
+		return nil
+	}
+	n.gone = true
+	if s.nodes[n.key] == n {
+		delete(s.nodes, n.key)
+	}
+	if len(n.sessions) == 0 {
+		return nil
+	}
+	var ended []*nodeSession
+	if !n.resume || n.dropped {
+		for _, sess := range n.sessions {
+			ended = append(ended, sess)
+		}
+		return ended
+	}
+	held := append(s.orphans[n.key], n)
+	for len(held) > maxOrphans {
+		for _, sess := range held[0].sessions {
+			ended = append(ended, sess)
+		}
+		held = held[1:]
+	}
+	s.orphans[n.key] = held
+	time.AfterFunc(time.Duration(nodeGrace.Load()), func() { s.expireOrphan(n) })
+	return ended
+}
+
+// expireOrphan ends the sessions held for a lost node connection that
+// were not taken back in time.
+func (s *Server) expireOrphan(n *relayNode) {
+	s.mu.Lock()
+	var ended []*nodeSession
+	if i := slices.Index(s.orphans[n.key], n); i >= 0 && s.relayCtx.Err() == nil {
+		s.forgetOrphanLocked(n.key, i)
+		for _, sess := range n.sessions {
+			ended = append(ended, sess)
+		}
+	}
+	s.mu.Unlock()
+	for _, sess := range ended {
+		s.endNodeSession(sess, "the relay node did not come back in time")
+	}
+}
+
+func (s *Server) forgetOrphanLocked(key [32]byte, i int) {
+	held := slices.Delete(s.orphans[key], i, i+1)
+	if len(held) == 0 {
+		delete(s.orphans, key)
+	} else {
+		s.orphans[key] = held
+	}
+}
+
+// handleNodeResume gives a node that connected again the sessions it
+// still serves and the server still holds for it (see the protocol).
+func (s *Server) handleNodeResume(c *serverConn, st *quic.Stream, fail failFunc) {
+	n := c.node.Load()
+	var rep nodeUsageReport
+	if err := readMsgN(st, &rep, maxNodeMsg); err != nil {
+		return
+	}
+	if len(rep.Usage) > maxNodeUsage {
+		fail(CodeBadRequest, "too many entries", 0)
+		return
+	}
+	now := time.Now()
+	var kept [][]byte
+	var ended, dropped []*nodeSession
+	var metered int64
+	s.mu.Lock()
+	if n.gone {
+		s.mu.Unlock()
+		fail(CodeBadRequest, "this connection was replaced", 0)
+		return
+	}
+	for _, u := range rep.Usage {
+		if len(u.SID) != nodeSIDSize {
+			continue
+		}
+		sid := [nodeSIDSize]byte(u.SID)
+		sess := n.sessions[sid]
+		for i := 0; sess == nil && i < len(s.orphans[n.key]); i++ {
+			o := s.orphans[n.key][i]
+			if sess = o.sessions[sid]; sess != nil {
+				delete(o.sessions, sid)
+				sess.node = n
+				n.sessions[sid] = sess
+				if len(o.sessions) == 0 {
+					s.forgetOrphanLocked(n.key, i)
+				}
+			}
+		}
+		if sess == nil {
+			continue // not one this server knows (any more): the node ends it
+		}
+		metered += sess.countLocked(u.Bytes, now)
+		kept = append(kept, sid[:])
+		if u.End {
+			ended = append(ended, sess)
+		}
+	}
+	if rep.Last {
+		// What the node did not report it no longer serves.
+		for _, o := range s.orphans[n.key] {
+			for _, sess := range o.sessions {
+				dropped = append(dropped, sess)
+			}
+		}
+		delete(s.orphans, n.key)
+	}
+	s.mu.Unlock()
+	if metered > 0 {
+		s.meterRelayN(metered)
+	}
+	for _, sess := range ended {
+		s.endNodeSession(sess, "ended")
+	}
+	for _, sess := range dropped {
+		s.endNodeSession(sess, "the relay node no longer serves it")
+	}
+	if len(kept) > 0 || len(dropped) > 0 {
+		s.log.Info("relay node took its sessions back", "node", n.name, "sessions", len(kept), "ended", len(dropped))
+	}
+	writeMsg(st, response{OK: true, Kept: kept})
 }
 
 // offeredNodesLocked returns the nodes listed to peers: at most maxNodes,
@@ -578,18 +753,32 @@ func (s *Server) delegate(n *relayNode, sess *nodeSession, nonce []byte) (netip.
 // endNodeSession ends the accounting of a node session, once.
 func (s *Server) endNodeSession(sess *nodeSession, why string) {
 	s.mu.Lock()
-	if sess.node.sessions[sess.sid] != sess {
+	n := sess.node
+	if n.sessions[sess.sid] != sess {
 		s.mu.Unlock()
 		return
 	}
-	delete(sess.node.sessions, sess.sid)
+	delete(n.sessions, sess.sid)
 	bytes := sess.bytes
 	s.mu.Unlock()
 	sess.release()
 	d := time.Since(sess.start)
-	s.log.Info("relay session ended", "node", sess.node.name, "client", sess.client, "host", sess.host,
+	s.log.Info("relay session ended", "node", n.name, "client", sess.client, "host", sess.host,
 		"duration", d.Round(time.Second), "bytes", bytes, "why", why)
 	relayEnded(s, sess.clientKey, sess.hostKey, bytes, d) // extend.go
+}
+
+// countLocked takes a node's word that sess relayed total bytes so far,
+// and returns how many of them are new. A node is held to what the
+// session's rate allows since its last report, twice over, and a
+// megabyte: a node that miscounts cannot run the budget out. s.mu must be
+// held.
+func (sess *nodeSession) countLocked(total int64, now time.Time) int64 {
+	allowed := int64(sess.rate)*2*(now.Sub(sess.heard).Milliseconds()+1000)/1000 + 1<<20
+	delta := min(max(total-sess.bytes, 0), allowed)
+	sess.bytes += delta
+	sess.heard = now
+	return delta
 }
 
 // nodeUsage is one session's entry in a node's usage report: the bytes it
@@ -602,6 +791,8 @@ type nodeUsage struct {
 
 type nodeUsageReport struct {
 	Usage []nodeUsage `json:"usage"`
+	// Last marks the last part of a node-resume report.
+	Last bool `json:"last,omitempty"`
 }
 
 // handleNodeUsage counts what a node reports its sessions relayed. Bytes
@@ -629,14 +820,7 @@ func (s *Server) handleNodeUsage(c *serverConn, st *quic.Stream, fail failFunc) 
 		if sess == nil {
 			continue // not a session of this node (any more)
 		}
-		// At most what the session's rate allows since the last report,
-		// twice over, and a megabyte: a node that miscounts cannot run
-		// the budget out.
-		allowed := int64(sess.rate)*2*(now.Sub(sess.heard).Milliseconds()+1000)/1000 + 1<<20
-		delta := min(max(u.Bytes-sess.bytes, 0), allowed)
-		sess.bytes += delta
-		sess.heard = now
-		metered += delta
+		metered += sess.countLocked(u.Bytes, now)
 		if u.End {
 			ended = append(ended, sess)
 		}
@@ -683,12 +867,28 @@ func (s *Server) ReloadRelayNodes(force bool) error {
 	var drop, moved []*relayNode
 	for k, n := range s.nodes {
 		if _, ok := l.name(k[:]); !ok {
+			n.dropped = true
 			drop = append(drop, n)
 		} else if pin, _ := l.pinned(k); pin != n.pin {
 			moved = append(moved, n)
 		}
 	}
+	// What is held for a node no longer listed ends now.
+	var ended []*nodeSession
+	for k, held := range s.orphans {
+		if _, ok := l.name(k[:]); !ok {
+			for _, o := range held {
+				for _, sess := range o.sessions {
+					ended = append(ended, sess)
+				}
+			}
+			delete(s.orphans, k)
+		}
+	}
 	s.mu.Unlock()
+	for _, sess := range ended {
+		s.endNodeSession(sess, "the relay node is no longer allowed")
+	}
 	for _, n := range drop {
 		s.log.Info("relay node removed from the --relay-nodes list; disconnecting it", "node", n.name)
 		n.c.q.CloseWithError(closeNormal, "this relay node is no longer allowed")
@@ -717,12 +917,17 @@ func (s *Server) expireNodeSessions(now time.Time) {
 	}
 }
 
-// nodeSessionCountLocked is how many sessions the nodes relay now. s.mu
-// must be held.
+// nodeSessionCountLocked is how many sessions the nodes relay now, those
+// held for nodes that lost their connection included. s.mu must be held.
 func (s *Server) nodeSessionCountLocked() int {
 	total := 0
 	for _, n := range s.nodes {
 		total += len(n.sessions)
+	}
+	for _, held := range s.orphans {
+		for _, o := range held {
+			total += len(o.sessions)
+		}
 	}
 	return total
 }

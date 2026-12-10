@@ -85,7 +85,8 @@ var ErrNodeRefused = errors.New("the rendezvous server does not take this relay 
 
 // RunNode runs a relay node until ctx ends: it keeps a connection to its
 // rendezvous server, reconnecting when it is lost, and serves the relay
-// sessions the server hands it. It closes cfg.Conn before returning.
+// sessions the server hands it. Sessions outlive a lost connection by
+// nodeGrace (nodes.go). It closes cfg.Conn before returning.
 func RunNode(ctx context.Context, cfg NodeConfig) error {
 	cfg.defaults()
 	if len(cfg.Pin) != ed25519.PublicKeySize {
@@ -101,13 +102,16 @@ func RunNode(ctx context.Context, cfg NodeConfig) error {
 	defer cancel()
 	// Peers measure their round trips to the node here.
 	go nat.ServeReflectQUIC(ctx, tr, 0)
-	budget := nat.NewByteBudget(cfg.TotalRate)
+	st := newNodeState(ctx, &cfg)
+	defer st.wg.Wait()
+	defer cancel()
 	backoff := time.Second
 	for {
-		up, err := runNodeOnce(ctx, tr, &cfg, budget)
+		up, err := runNodeOnce(ctx, tr, &cfg, st)
 		if ctx.Err() != nil {
 			return nil
 		}
+		st.lost()
 		if up {
 			backoff = time.Second
 		}
@@ -129,7 +133,7 @@ func RunNode(ctx context.Context, cfg NodeConfig) error {
 }
 
 // runNodeOnce runs one connection to the server, from dial to loss.
-func runNodeOnce(ctx context.Context, tr *quic.Transport, cfg *NodeConfig, budget *nat.ByteBudget) (up bool, err error) {
+func runNodeOnce(ctx context.Context, tr *quic.Transport, cfg *NodeConfig, nst *nodeState) (up bool, err error) {
 	host, port, err := SplitAddr(cfg.Server)
 	if err != nil {
 		return false, err
@@ -164,7 +168,7 @@ func runNodeOnce(ctx context.Context, tr *quic.Transport, cfg *NodeConfig, budge
 		return false, unreachable(cfg.Server, port, err)
 	}
 	defer q.CloseWithError(0, "")
-	public, err := nodeHello(dctx, q, cfg)
+	public, resume, err := nodeHello(dctx, q, cfg)
 	if err != nil {
 		return false, err
 	}
@@ -176,13 +180,16 @@ func runNodeOnce(ctx context.Context, tr *quic.Transport, cfg *NodeConfig, budge
 		cfg.Logger.Warn("relay node: the rendezvous server tells peers another address than --public-addr (its --relay-nodes list pins "+
 			"one, it could not reach the node there, or it is older than --public-addr)", "public_addr", want, "told", public)
 	}
+	// Before anything else: the server takes back what it still holds of
+	// this node's sessions, and the node ends the rest.
+	if err := nst.resume(dctx, q, resume); err != nil {
+		return true, err
+	}
 	if cfg.OnState != nil {
 		cfg.OnState(nil)
 	}
-	n := &nodeRun{cfg: cfg, q: q, budget: budget, sessions: map[[nodeSIDSize]byte]*nodeRunSession{}, kick: make(chan struct{}, 1)}
-	// Sessions end with the connection: without it nothing is counted.
+	n := &nodeRun{nodeState: nst, q: q}
 	sctx, stop := context.WithCancel(ctx)
-	defer stop()
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer stop()
@@ -198,7 +205,7 @@ func runNodeOnce(ctx context.Context, tr *quic.Transport, cfg *NodeConfig, budge
 			}
 			return true, err
 		}
-		wg.Go(func() { n.serve(sctx, &wg, st) })
+		wg.Go(func() { n.serve(st) })
 	}
 }
 
@@ -215,73 +222,203 @@ func (c *NodeConfig) publicAddr() netip.AddrPort {
 }
 
 // nodeHello proves the node's key to the server. It returns the node's
-// address as the server tells it to peers.
-func nodeHello(ctx context.Context, q *quic.Conn, cfg *NodeConfig) (netip.AddrPort, error) {
+// address as the server tells it to peers, and whether the server holds
+// a node's sessions over a lost connection.
+func nodeHello(ctx context.Context, q *quic.Conn, cfg *NodeConfig) (netip.AddrPort, bool, error) {
 	var none netip.AddrPort
 	st, err := q.OpenStreamSync(ctx)
 	if err != nil {
-		return none, err
+		return none, false, err
 	}
 	defer st.Close()
 	defer st.CancelRead(0)
 	st.SetDeadline(time.Now().Add(requestTimeout))
-	hello := request{T: "node", V: protoVersion, Key: cfg.Identity.Public(), MaxSessions: cfg.MaxSessions}
+	hello := request{T: "node", V: protoVersion, Key: cfg.Identity.Public(), MaxSessions: cfg.MaxSessions, Resume: true}
 	if a := cfg.publicAddr(); a.IsValid() {
 		hello.PublicAddr = a.String()
 	}
 	if err := writeMsg(st, hello); err != nil {
-		return none, err
+		return none, false, err
 	}
 	var ch response
 	if err := readMsg(st, &ch); err != nil {
-		return none, err
+		return none, false, err
 	}
 	if err := ch.err(); err != nil {
-		return none, err
+		return none, false, err
 	}
 	if len(ch.Challenge) != challengeSize {
-		return none, errors.New("signal: malformed challenge")
+		return none, false, errors.New("signal: malformed challenge")
 	}
 	cs := q.ConnectionState().TLS
 	exporter, err := cs.ExportKeyingMaterial(nodeExporterLabel, nil, 32)
 	if err != nil {
-		return none, err
+		return none, false, err
 	}
 	if err := writeMsg(st, proof{Sig: cfg.Identity.Sign(nodeMessage(ch.Challenge, exporter))}); err != nil {
-		return none, err
+		return none, false, err
 	}
 	var resp response
 	if err := readMsg(st, &resp); err != nil {
-		return none, err
+		return none, false, err
 	}
 	if err := resp.err(); err != nil {
 		if CodeOf(err) == CodeNotAllowed {
-			return none, fmt.Errorf("%w: its key %s is not in the server's --relay-nodes list", ErrNodeRefused, auth.EncodeKey(cfg.Identity.Public()))
+			return none, false, fmt.Errorf("%w: its key %s is not in the server's --relay-nodes list", ErrNodeRefused, auth.EncodeKey(cfg.Identity.Public()))
 		}
-		return none, err
+		return none, false, err
 	}
 	public, _ := parseAddr(resp.You)
-	return public, nil
+	return public, resp.Resume, nil
 }
 
-// nodeRun is one connection's worth of a node's sessions.
-type nodeRun struct {
+// nodeState is what a relay node keeps from one connection to the server
+// to the next: the sessions it serves, which outlive a lost connection by
+// nodeGrace.
+type nodeState struct {
+	ctx    context.Context // the node's; its sessions end with it
 	cfg    *NodeConfig
-	q      *quic.Conn
 	budget *nat.ByteBudget
+	wg     sync.WaitGroup // the sessions
+	kick   chan struct{}  // a session ended: report now
 
 	mu       sync.Mutex
 	sessions map[[nodeSIDSize]byte]*nodeRunSession
-	kick     chan struct{} // a session ended: report now
+	grace    *time.Timer // running while the sessions wait for the server
 }
 
 type nodeRunSession struct {
 	bytes atomic.Int64
 	ended atomic.Bool
+	stop  context.CancelFunc
+}
+
+func newNodeState(ctx context.Context, cfg *NodeConfig) *nodeState {
+	return &nodeState{ctx: ctx, cfg: cfg, budget: nat.NewByteBudget(cfg.TotalRate),
+		sessions: map[[nodeSIDSize]byte]*nodeRunSession{}, kick: make(chan struct{}, 1)}
+}
+
+// lost is told that the connection to the server is lost: the sessions
+// go on for nodeGrace from the first loss, for the server to take them
+// back once the node is connected again, and end after that.
+func (st *nodeState) lost() {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.grace != nil || len(st.sessions) == 0 {
+		return
+	}
+	grace := time.Duration(nodeGrace.Load())
+	st.cfg.Logger.Info("relay node: its sessions go on while it reconnects", "sessions", len(st.sessions), "for", grace)
+	var t *time.Timer
+	t = time.AfterFunc(grace, func() {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		if st.grace != t {
+			return
+		}
+		st.grace = nil
+		st.cfg.Logger.Warn("relay node: not back with the rendezvous server in time; its sessions end", "sessions", len(st.sessions))
+		for _, sess := range st.sessions {
+			sess.stop()
+		}
+	})
+	st.grace = t
+}
+
+// resume tells a server that holds sessions over a lost connection
+// (server) which ones this node still serves, and ends those the server
+// does not take back; with a server that does not, it ends them all. It
+// is sent on every new connection, so that a server that still holds
+// sessions of a node that restarted lets them go at once.
+func (st *nodeState) resume(ctx context.Context, q *quic.Conn, server bool) error {
+	st.mu.Lock()
+	var report []nodeUsage
+	reported := map[[nodeSIDSize]byte]bool{} // and whether it had ended
+	for sid, sess := range st.sessions {
+		u := nodeUsage{SID: sid[:], Bytes: sess.bytes.Load(), End: sess.ended.Load()}
+		report = append(report, u)
+		reported[sid] = u.End
+	}
+	st.mu.Unlock()
+	kept := map[[nodeSIDSize]byte]bool{}
+	if server {
+		for first := true; first || len(report) > 0; first = false {
+			part := report[:min(len(report), maxNodeUsage)]
+			report = report[len(part):]
+			got, err := st.sendResume(ctx, q, part, len(report) == 0)
+			if err != nil {
+				return err
+			}
+			for _, sid := range got {
+				if len(sid) == nodeSIDSize {
+					kept[[nodeSIDSize]byte(sid)] = true
+				}
+			}
+		}
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var ended int
+	for sid, sess := range st.sessions {
+		end, ok := reported[sid]
+		switch {
+		case !ok:
+			// Not there when the report was made.
+		case kept[sid]:
+			if end {
+				delete(st.sessions, sid) // the server has its last count
+			}
+		default:
+			// The server does not know it (any more): nobody counts it.
+			sess.stop()
+			ended++
+			if end {
+				delete(st.sessions, sid)
+			}
+		}
+	}
+	if st.grace != nil {
+		st.grace.Stop()
+		st.grace = nil
+	}
+	if len(kept) > 0 || ended > 0 {
+		st.cfg.Logger.Info("relay node: the rendezvous server took its sessions back", "sessions", len(kept), "ended", ended)
+	}
+	return nil
+}
+
+func (st *nodeState) sendResume(ctx context.Context, q *quic.Conn, usage []nodeUsage, last bool) ([][]byte, error) {
+	s, err := q.OpenStreamSync(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	defer s.CancelRead(0)
+	s.SetDeadline(time.Now().Add(requestTimeout))
+	if err := writeMsg(s, request{T: "node-resume", V: protoVersion}); err != nil {
+		return nil, err
+	}
+	if err := writeMsgN(s, nodeUsageReport{Usage: usage, Last: last}, maxNodeMsg); err != nil {
+		return nil, err
+	}
+	var resp response
+	if err := readMsg(s, &resp); err != nil {
+		return nil, err
+	}
+	if err := resp.err(); err != nil {
+		return nil, err
+	}
+	return resp.Kept, nil
+}
+
+// nodeRun is one connection of a node to its server.
+type nodeRun struct {
+	*nodeState
+	q *quic.Conn
 }
 
 // serve answers one request of the server: a session to relay.
-func (n *nodeRun) serve(ctx context.Context, wg *sync.WaitGroup, st *quic.Stream) {
+func (n *nodeRun) serve(st *quic.Stream) {
 	defer st.Close()
 	defer st.CancelRead(0)
 	st.SetDeadline(time.Now().Add(requestTimeout))
@@ -299,15 +436,18 @@ func (n *nodeRun) serve(ctx context.Context, wg *sync.WaitGroup, st *quic.Stream
 		return
 	}
 	sid := [nodeSIDSize]byte(req.SID)
-	sess := &nodeRunSession{}
+	ctx, stop := context.WithCancel(n.ctx)
+	sess := &nodeRunSession{stop: stop}
 	n.mu.Lock()
 	switch {
 	case len(n.sessions) >= n.cfg.MaxSessions:
 		n.mu.Unlock()
+		stop()
 		fail(CodeFull, "this relay node is full")
 		return
 	case n.sessions[sid] != nil:
 		n.mu.Unlock()
+		stop()
 		fail(CodeBadRequest, "duplicate session")
 		return
 	}
@@ -338,7 +478,8 @@ func (n *nodeRun) serve(ctx context.Context, wg *sync.WaitGroup, st *quic.Stream
 	limits := nat.RelayLimits{Rate: min(req.Rate, n.cfg.Rate), Global: n.budget, Idle: idle,
 		Meter: func(b int) { sess.bytes.Add(int64(b)) }}
 	key := req.RelayKey
-	wg.Go(func() {
+	n.wg.Go(func() {
+		defer stop()
 		start := time.Now()
 		stats := nat.ServeRelayKey(ctx, pc, key, limits)
 		sess.ended.Store(true)
@@ -355,7 +496,10 @@ func (n *nodeRun) serve(ctx context.Context, wg *sync.WaitGroup, st *quic.Stream
 
 func (n *nodeRun) drop(sid [nodeSIDSize]byte) {
 	n.mu.Lock()
-	delete(n.sessions, sid)
+	if sess := n.sessions[sid]; sess != nil {
+		sess.stop()
+		delete(n.sessions, sid)
+	}
 	n.mu.Unlock()
 }
 

@@ -241,6 +241,9 @@ type Server struct {
 
 	nodeFile *nodesFile              // nil without relay nodes
 	nodes    map[[32]byte]*relayNode // connected relay nodes by key; guarded by mu
+	// orphans are lost connections of relay nodes whose sessions the
+	// server holds for them to take back (nodes.go); guarded by mu.
+	orphans map[[32]byte][]*relayNode
 
 	stats   serverStats // running totals for the web panel (stats.go)
 	started time.Time
@@ -384,6 +387,7 @@ func NewServer(cfg Config) (*Server, error) {
 		relayUsage:  usage,
 		nodeFile:    nodes,
 		nodes:       map[[32]byte]*relayNode{},
+		orphans:     map[[32]byte][]*relayNode{},
 		accounts:    accts,
 		relayBudget: relayBudget,
 		relayCtx:    context.Background(),
@@ -844,9 +848,12 @@ func (s *Server) handleStream(c *serverConn, st *quic.Stream) {
 	if c.node.Load() != nil {
 		// A relay node's connection is for node requests only: a node
 		// cannot be a host or a client, or ask for a relay (nodes.go).
-		if req.T == "node-usage" {
+		switch req.T {
+		case "node-usage":
 			s.handleNodeUsage(c, st, fail)
-		} else {
+		case "node-resume":
+			s.handleNodeResume(c, st, fail)
+		default:
 			fail(CodeBadRequest, "a relay node's connection carries node requests only", 0)
 		}
 		return

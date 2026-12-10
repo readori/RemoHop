@@ -189,7 +189,9 @@ On the rendezvous server, list the node's key in a file and pass it:
   (--relay-nodes-only: relay through the nodes only)
 
 At most 8 nodes are offered to peers. Peers that predate relay nodes, and
-peers on the websocket bridge, always use the server's own relay.
+peers on the websocket bridge, always use the server's own relay. A node
+keeps relaying its sessions for 60 seconds when it loses its connection
+to the server, and the server takes them back when it reconnects.
 `
 
 const signalWSHelp = `Websocket bridge flags of remohop signal:
