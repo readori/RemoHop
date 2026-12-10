@@ -17,7 +17,7 @@
 # as it was, since a process inside a namespace can still reach host-global
 # state through shared files and the system bus (see root_snapshot).
 #
-# Usage: sudo test/natlab/natlab.sh [cone|symmetric|permissive|relay|wsrelay|vpn|mesh|tailnet|samelan|mtu|rebind|routeloss|hard|all]
+# Usage: sudo test/natlab/natlab.sh [cone|symmetric|permissive|relay|relaynode|wsrelay|vpn|mesh|tailnet|samelan|mtu|rebind|routeloss|hard|all]
 #
 #   cone        home-router NATs: MASQUERADE, unsolicited WAN input dropped.
 #               Every feature must work over a punched path.
@@ -34,6 +34,15 @@
 #   relay       symmetric NATs again, with `remohop signal --relay`: the session
 #               must come up over the relay and say so, and a client that
 #               turned relays off must still refuse.
+#   relaynode   symmetric NATs, a rendezvous server with --relay-nodes and a
+#               relay node of it on the internet segment. With tc netem the
+#               server's own packets are delayed by 40 ms, so the node is far
+#               nearer to both peers: a session must be relayed through the
+#               node, carry data, move the server's usage counters, and move
+#               to the server's own relay when the node is killed under it.
+#               Without netem the server relays through two nodes only
+#               (--relay-nodes-only), and a session must move from the node
+#               that is killed to the other one.
 #   wsrelay     the client's network drops all UDP but DNS and lets TCP out
 #               only to the server's websocket bridge (`remohop signal
 #               --ws-listen`), then only to an HTTP CONNECT proxy: remohop must
@@ -76,7 +85,7 @@ MODE=${1:-all}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 LAB=$(mktemp -d /tmp/remohop-natlab.XXXXXX)
 REMOHOP=$LAB/remohop
-NS=(sd-inet sd-ispA sd-ispB sd-natA sd-natB sd-host sd-cli sd-lan sd-ispC sd-natC sd-c3)
+NS=(sd-inet sd-ispA sd-ispB sd-natA sd-natB sd-host sd-cli sd-lan sd-ispC sd-natC sd-c3 sd-nodeA sd-nodeB)
 SIGNAL=100.64.0.1:21116
 WSURL=ws://100.64.0.1:8080/remohop/v1/udp
 PASSWORD=natlab-pass
@@ -237,6 +246,8 @@ start_services() {
 	ip netns exec sd-inet env REMOHOP_CONFIG_DIR="$LAB/cfg-signal" \
 		"$REMOHOP" signal --listen $SIGNAL --data "$LAB/cfg-signal" ${RELAY:+--relay} ${WS:+--ws-listen 100.64.0.1:8080} ${SIGNAL_FLAGS:-} >"$LAB/signal.log" 2>&1 </dev/null &
 	sleep 1
+	# BEFORE_HOST runs once the server is up, before the host registers.
+	[ -z "${BEFORE_HOST:-}" ] || "$BEFORE_HOST" || fail "$BEFORE_HOST"
 	# HOST_SIGNAL names the server to the host otherwise than by address,
 	# HOST_ENV adds to its environment.
 	ip netns exec sd-host env REMOHOP_CONFIG_DIR="$LAB/cfg-host" ${HOST_WS:+REMOHOP_SIGNAL_WS=$WSURL} ${HOST_ENV:-} \
@@ -1014,6 +1025,166 @@ test_routeloss() {
 	fi
 }
 
+# ---- relay nodes ---------------------------------------------------------
+# Relay nodes sit on the internet segment, one hop from both providers'
+# routers, as the rendezvous server does:
+#
+#   sd-nodeA 100.64.0.4 --+-- sd-inet br0 (100.64.0.1)
+#   sd-nodeB 100.64.0.5 --+
+#
+# far_server MS: the rendezvous server's own packets leave MS later (tc
+# netem on its bridge device, which only what the server itself sends
+# passes; what the bridge forwards between the others is not delayed), so
+# the server is far from everyone while peers and nodes are near each
+# other. Fails where the kernel has no netem.
+far_server() {
+	command -v tc >/dev/null || return 1
+	ip netns exec sd-inet tc qdisc add dev br0 root netem delay "${1}ms" 2>/dev/null
+}
+
+node_up() { # NS ADDR: a relay node's namespace on the internet segment
+	local port=n${1#sd-node}
+	link "$1" upl "$2/24" sd-inet "$port"
+	ip -n sd-inet link set "$port" master br0
+	ip -n "$1" route add 100.65.1.0/24 via 100.64.0.2
+	ip -n "$1" route add 100.65.2.0/24 via 100.64.0.3
+}
+
+# no_keys: log lines as CI may print them (its logs are public): without
+# anything that looks like a key.
+no_keys() { sed -E 's/[A-Za-z0-9+/_-]{40,}=*/(key hidden)/g'; }
+
+# start_node NS: runs a relay node of the lab's server in NS, with its key
+# in $LAB/NS (listed in $LAB/relay-nodes under the name NS without "sd-"),
+# and waits until the server has it up.
+start_node() {
+	local pin i name=${1#sd-}
+	pin=$(ip netns exec sd-inet "$REMOHOP" signal --show-key --data "$LAB/cfg-signal" | sed -n 's/^server key: //p')
+	# In a subshell of its own, so that killing it later is not reported.
+	(ip netns exec "$1" env REMOHOP_CONFIG_DIR="$LAB/$1" "$REMOHOP" signal --relay-node --upstream $SIGNAL --upstream-pin "$pin" \
+		--data "$LAB/$1" >"$LAB/$1.log" 2>&1 </dev/null &)
+	for i in $(seq 1 50); do
+		grep -q "relay node up.*node=$name" "$LAB/signal.log" && return 0
+		sleep 0.2
+	done
+	echo "   relay node $name did not come up:"
+	grep 'level=' "$LAB/$1.log" | no_keys | tail -3 | sed 's/^/         /'
+	return 1
+}
+start_nodes() { local n; for n in $NODES; do start_node "$n" || return 1; done; }
+
+# relayed_bytes: what the server counted as relayed since it started (its
+# panel's API, on loopback inside sd-inet).
+relayed_bytes() {
+	ip netns exec sd-inet curl -s --max-time 3 http://127.0.0.1:8810/api/relay |
+		python3 -c 'import json, sys; print(json.load(sys.stdin)["bytes"]["total"])' 2>/dev/null || echo 0
+}
+
+test_relaynode() {
+	say "relay nodes: a node near both peers, the rendezvous server far from them"
+	lab_up symmetric
+	node_up sd-nodeA 100.64.0.4
+	node_up sd-nodeB 100.64.0.5
+	local far="" only=--relay-nodes-only n
+	if far_server 40; then
+		far=1 only=
+		NODES=sd-nodeA
+		ok "the server's packets are delayed by 40 ms (tc netem), the node's are not"
+	else
+		NODES="sd-nodeA sd-nodeB"
+		echo "   note  no tc netem here: the server relays through two nodes only (--relay-nodes-only); the choice"
+		echo "         of the nearest relay and the move to the server's own relay are not checked"
+	fi
+	: >"$LAB/relay-nodes"
+	for n in $NODES; do
+		mkdir -p "$LAB/$n"
+		ip netns exec "$n" env REMOHOP_CONFIG_DIR="$LAB/$n" "$REMOHOP" signal --relay-node --show-key --data "$LAB/$n" |
+			sed -n "s/^relay node key: \(.*\)/\1  ${n#sd-}/p" >>"$LAB/relay-nodes"
+	done
+	if [ "$(wc -l <"$LAB/relay-nodes")" != "$(wc -w <<<"$NODES")" ]; then fail "no relay node keys"; return; fi
+	# The nodes connect before the host registers, so that the host
+	# measures its round trips to them as it registers.
+	RELAY=1 SIGNAL_FLAGS="--relay-nodes $LAB/relay-nodes $only --panel 127.0.0.1:8810" BEFORE_HOST=start_nodes start_services
+	ok "relay nodes up: $(sed -nE 's/.*relay node up.* node=([A-Za-z]+).*/\1/p' "$LAB/signal.log" | tr '\n' ' ')"
+
+	local code=0 via
+	remohop_pass "$ID" ping -c 3 >"$LAB/rn.txt" 2>&1 || code=$?
+	via=$(sed -nE 's/^PING .* over relayed path .* -> (100\.64\.0\.[45]):[0-9]+ .*/\1/p' "$LAB/rn.txt")
+	if [ "$code" = 0 ] && [ -n "$via" ]; then
+		ok "relayed through the node at $via, and the ping says so"
+	else
+		fail "a ping relayed through a node (exit $code)"; sed 's/^/         /' "$LAB/rn.txt" | head -8
+	fi
+	if grep -q 'relay session started.* node=node' "$LAB/signal.log"; then
+		ok "the server logged the session as on the node"
+	else
+		fail "no relay session on a node in the server's log"; grep 'relay session' "$LAB/signal.log" | no_keys | tail -3 | sed 's/^/         /'
+	fi
+	if [ -n "$far" ]; then
+		local worst
+		worst=$(sed -nE 's/^reply from .* time=([0-9]+)\..*/\1/p' "$LAB/rn.txt" | sort -n | tail -1)
+		if [ -n "$worst" ] && [ "$worst" -lt 40 ]; then
+			ok "round trips through the node: at most ${worst} ms (through the server they would take 80 ms or more)"
+		else
+			fail "round trip through the node: ${worst:-no reply} ms"
+		fi
+	fi
+
+	local W=$LAB/work before after i
+	before=$(relayed_bytes)
+	head -c 2000000 /dev/urandom >"$W/rn.bin"
+	check "cp upload through the node" remohop_pass "$ID" cp "$W/rn.bin" ":$W/remote/rn.bin"
+	check "cp download through the node" remohop_pass "$ID" cp ":$W/remote/rn.bin" "$W/rn.back"
+	if cmp -s "$W/rn.bin" "$W/rn.back" && cmp -s "$W/rn.bin" "$W/remote/rn.bin"; then ok "2 MB round trip through the node is byte-identical"; else fail "cp integrity through the node"; fi
+	# A node reports its sessions' bytes every 5 seconds.
+	after=$before
+	for i in $(seq 1 30); do
+		after=$(relayed_bytes)
+		[ "$after" -lt $((before + 4000000)) ] || break
+		sleep 0.5
+	done
+	if [ "$after" -ge $((before + 4000000)) ]; then
+		ok "the server counted what the node relayed ($(((after - before) / 1000)) kB)"
+	else
+		fail "the server counted $((after - before)) bytes of the 4 MB the node relayed"
+	fi
+
+	# The node under a running session is killed: the session moves on.
+	(
+		code=0
+		cli env REMOHOP_PASSWORD=$PASSWORD timeout 90 "$REMOHOP" "$ID" shell -c 'for i in $(seq 200); do echo $i; sleep 0.1; done' \
+			>"$LAB/rnk.out" 2>"$LAB/rnk.err" || code=$?
+		echo "exit=$code" >>"$LAB/rnk.out"
+	) &
+	local sh=$!
+	for i in $(seq 1 50); do
+		[ "$(grep -c '^[0-9]' "$LAB/rnk.out" 2>/dev/null || true)" -lt 20 ] || break
+		sleep 0.2
+	done
+	via=$(grep -oE 'relay node of the rendezvous server \(100\.64\.0\.[45]\)' "$LAB/rnk.err" | grep -oE '100\.64\.0\.[45]' | tail -1 || true)
+	if [ -z "$via" ]; then
+		fail "the session did not start on a node"; no_keys <"$LAB/rnk.err" | tail -5 | sed 's/^/         /'
+		wait $sh || true
+		return
+	fi
+	n=sd-nodeA; [ "$via" = 100.64.0.4 ] || n=sd-nodeB
+	ip netns pids "$n" | xargs -r kill -9 2>/dev/null || true
+	wait $sh || true
+	local lines; lines=$(grep -c '^[0-9]' "$LAB/rnk.out" || true)
+	if [ "$lines" = 200 ] && grep -q '^exit=0' "$LAB/rnk.out"; then
+		ok "the session survived the loss of its node ($via): 200 of 200 lines"
+	else
+		fail "the session did not survive the loss of its node ($lines of 200 lines)"; no_keys <"$LAB/rnk.err" | grep -v '^$' | tail -5 | sed 's/^/         /'
+	fi
+	local want="the rendezvous server's relay"
+	[ -n "$far" ] || want="a relay node of the rendezvous server"
+	if grep -q "session continues through $want" "$LAB/rnk.err" && ! grep -q "session continues through .*($via)" "$LAB/rnk.err"; then
+		ok "and moved to $want"
+	else
+		fail "the session did not move to $want"; grep 'session continues' "$LAB/rnk.err" | tail -2 | sed 's/^/         /'
+	fi
+}
+
 # ---- hard networks -------------------------------------------------------
 # The network classes where a session is hardest to get, as a matrix: what
 # a first dial ends up on (punched, relayed, the websocket bridge, nothing)
@@ -1341,9 +1512,9 @@ run() { # mode: the test, its namespaces gone, then the root namespace compared
 }
 
 case "$MODE" in
-	cone|symmetric|permissive|relay|wsrelay|vpn|mesh|tailnet|samelan|mtu|rebind|routeloss|hard) run "$MODE" ;;
-	all) for m in cone symmetric permissive relay wsrelay tailnet mesh samelan mtu rebind routeloss hard; do run $m; done ;;
-	*) echo "usage: $0 [cone|symmetric|permissive|relay|wsrelay|vpn|mesh|tailnet|samelan|mtu|rebind|routeloss|hard|all]" >&2; exit 2 ;;
+	cone|symmetric|permissive|relay|relaynode|wsrelay|vpn|mesh|tailnet|samelan|mtu|rebind|routeloss|hard) run "$MODE" ;;
+	all) for m in cone symmetric permissive relay relaynode wsrelay tailnet mesh samelan mtu rebind routeloss hard; do run $m; done ;;
+	*) echo "usage: $0 [cone|symmetric|permissive|relay|relaynode|wsrelay|vpn|mesh|tailnet|samelan|mtu|rebind|routeloss|hard|all]" >&2; exit 2 ;;
 esac
 
 echo

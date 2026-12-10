@@ -25,4 +25,4 @@ NAT 实验环境在网络命名空间里让真实的程序穿过 Linux 内核实
 sudo test/natlab/natlab.sh cone
 ```
 
-模式：`cone`、`symmetric`、`permissive`、`relay`、`wsrelay`、`tailnet`（在被控端和客户端之间模拟一个 Tailscale：必须走 tailnet 路径）、`mesh`（同一账号的三台设备分别在三个 NAT 后面：名字、策略、子网路由、出口节点、干净移除）、`vpn` 和 `all`。`vpn` 模式检查隧道结束后（包括任一端被强行杀掉后）路由、防火墙规则和 sysctl 是否恢复原样，覆盖 iptables 和 nft 主机；它不包含在 `all` 中。
+模式：`cone`、`symmetric`、`permissive`、`relay`、`relaynode`（一个离两端都近的中继节点，服务器远在 40 毫秒之外：会话经节点中继、被计入用量，节点停掉后转到服务器自己的中继）、`wsrelay`、`tailnet`（在被控端和客户端之间模拟一个 Tailscale：必须走 tailnet 路径）、`mesh`（同一账号的三台设备分别在三个 NAT 后面：名字、策略、子网路由、出口节点、干净移除）、`vpn` 和 `all`。`vpn` 模式检查隧道结束后（包括任一端被强行杀掉后）路由、防火墙规则和 sysctl 是否恢复原样，覆盖 iptables 和 nft 主机；它不包含在 `all` 中。

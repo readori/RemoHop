@@ -25,4 +25,4 @@ The NAT lab runs the real binary across Linux-kernel NATs in network namespaces,
 sudo test/natlab/natlab.sh cone
 ```
 
-Modes: `cone`, `symmetric`, `permissive`, `relay`, `wsrelay`, `tailnet` (a fake Tailscale between host and client: the tailnet path must win), `mesh` (three devices of one account behind three NATs: names, policy, subnet router, exit node, clean removal), `vpn` and `all`. `vpn` checks that routes, firewall rules and sysctls are identical after a tunnel ends, also after either side is killed, on iptables and nft hosts; it is not part of `all`.
+Modes: `cone`, `symmetric`, `permissive`, `relay`, `relaynode` (a relay node near both peers and a server 40 ms away: the session goes through the node, is counted, and moves to the server when the node dies), `wsrelay`, `tailnet` (a fake Tailscale between host and client: the tailnet path must win), `mesh` (three devices of one account behind three NATs: names, policy, subnet router, exit node, clean removal), `vpn` and `all`. `vpn` checks that routes, firewall rules and sysctls are identical after a tunnel ends, also after either side is killed, on iptables and nft hosts; it is not part of `all`.
