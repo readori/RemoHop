@@ -72,9 +72,11 @@ type Socket struct {
 	natType    Type
 	// pred is the NAT's port allocation as ProbeNAT saw it (see
 	// predict.go), predAlt the server port it measured the second
-	// mapping with.
+	// mapping with, predAt when the NAT last answered from that port
+	// (ProbeNAT or RefreshPrediction).
 	pred    Prediction
 	predAlt netip.AddrPort
+	predAt  time.Time
 	// observed is the public address ProbeNAT saw the socket at towards
 	// the rendezvous server's main port: the address the server observes
 	// the socket at, which the hard-NAT hint repeats (hard.go).
@@ -412,7 +414,7 @@ func (s *Socket) ProbeNAT(ctx context.Context, server netip.AddrPort) Type {
 	typ, pred, alt, observed := s.probeNAT(ctx, server)
 	s.mu.Lock()
 	s.natType = typ
-	s.pred, s.predAlt = pred, alt
+	s.pred, s.predAlt, s.predAt = pred, alt, time.Now()
 	s.observed = observed
 	s.mu.Unlock()
 	return typ

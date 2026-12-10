@@ -385,6 +385,7 @@ type dialer struct {
 	usedTOTPCode bool
 	totpReason   string
 
+	// steps records when each step of the dial ended (timeline.go).
 	steps *timeline
 
 	// hints are the hint files being written (remember).
@@ -1036,7 +1037,10 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 	// A new session may take the hard-NAT way (internal/nat, hard.go);
 	// only here, not for the keeper's or the upgrade's introductions.
 	sc.OfferHardNAT = true
-	intro, err = sc.Connect(sctx, t.id, sock.Candidates(), natType)
+	ours := sock.Candidates()
+	asked := time.Now()
+	intro, err = sc.Connect(sctx, t.id, ours, natType)
+	introRTT := time.Since(asked)
 	if err != nil {
 		intro = nil
 		if ctx.Err() != nil {
@@ -1173,20 +1177,18 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		// work this took a dial from 6.2 s to 2.0 s at 40 ms round trip.
 		// The punch keeps running, and a direct path that answers wins
 		// (directGrace). Only if the relay fails too is the punch
-		// retried.
-		wait := relayAfter
-		if prefer != nil {
-			wait = max(wait, tailnetPunchTime)
-		}
-		// With a hint (punching failed moments ago), or between two
-		// symmetric NATs, which no punch gets through without a router
-		// port mapping, the relay starts at once: 1.74 s down to 0.55 s
-		// for the latter. Not when the host offers a tailnet address or
-		// shares our NAT, where a direct path does not depend on the
-		// NATs.
-		if hinted || (prefer == nil && !sameNAT && natType == nat.TypeSymmetric && intro.Peer.NAT == nat.TypeSymmetric) {
-			wait = 0
-		}
+		// retried. How soon depends on the pair (relaywait.go): at once
+		// with a hint (punching failed moments ago) or between two
+		// symmetric NATs, which no punch gets through.
+		wait, why := relayWait(punchOutlook{
+			local: natType, remote: intro.Peer.NAT,
+			predicted: predicted, hard: hard,
+			direct:  offersDirect(intro.Peer, ours),
+			sameNAT: sameNAT, tailnet: prefer != nil, hinted: hinted,
+			rtt: introRTT,
+		})
+		d.log.Debug("the relay is set up alongside the punch if no path has answered by then", "after", wait.String(), "because", why,
+			"introduction_rtt", introRTT.Round(time.Millisecond).String())
 		var rt route
 		q, rt, err = d.punchOrRelay(ctx, sock, sc, intro, tlsConf, cfg, wait)
 		if err == nil && rt.path == PathRelayed {
@@ -1253,16 +1255,10 @@ const tailnetPunchTime = 3 * time.Second
 // fails (see mayRetryPunch).
 const firstPunchTime = 4 * time.Second
 
-// relayAfter is how long the last punch attempt runs alone before the relay
-// is set up alongside it, if no path has answered by then: a path that is
-// going to work answers within a round trip or two (priming makes sure of
-// that between NATs that remember unsolicited packets). directGrace is how
-// long an established relay waits for a direct handshake that is already
-// under way. Variables for tests.
-var (
-	relayAfter  = 1500 * time.Millisecond
-	directGrace = 3 * time.Second
-)
+// directGrace is how long an established relay waits for a direct
+// handshake that is already under way. (How long the punch runs alone
+// before the relay is set up is relayWait's to say.) A variable for tests.
+var directGrace = 3 * time.Second
 
 // relayRaceError is a punch that found no path while a relay set up
 // alongside it failed as well.
@@ -1451,14 +1447,53 @@ func (d *dialer) viaRelay(ctx context.Context, sock *nat.Socket, sc *signal.Clie
 	}
 	// From here on the relay is returned with an error too, so that the
 	// caller can release the session.
-	if err := sock.BindRelay(rctx, relay, nonce, nat.RoleClient); err != nil {
-		return nil, relay, err
+	//
+	// The QUIC handshake goes out right behind the first bind rather than
+	// after the relay's acknowledgement, which saves a round trip to the
+	// server: the host is bound already (the server answers only once it
+	// is), and the bind arrives first on the same path.
+	bctx, stopBind := context.WithCancel(rctx)
+	defer stopBind()
+	bound := sock.StartBindRelay(bctx, relay, nonce, nat.RoleClient)
+	qctx, stopDial := context.WithCancel(rctx)
+	defer stopDial()
+	type dialResult struct {
+		q   *quic.Conn
+		err error
 	}
-	q, err := sock.Transport().Dial(rctx, net.UDPAddrFromAddrPort(relay), tlsConf, peer.QUICConfig())
-	if err != nil {
-		return nil, relay, fmt.Errorf("no answer from the host through the relay: %w", err)
+	dialled := make(chan dialResult, 1)
+	go func() {
+		q, err := sock.Transport().Dial(qctx, net.UDPAddrFromAddrPort(relay), tlsConf, peer.QUICConfig())
+		dialled <- dialResult{q, err}
+	}()
+	for {
+		select {
+		case err := <-bound:
+			bound = nil
+			if err != nil {
+				// The relay never took us: that is the error to report.
+				stopDial()
+				if r := <-dialled; r.err == nil {
+					r.q.CloseWithError(0, "")
+				}
+				return nil, relay, err
+			}
+		case r := <-dialled:
+			if r.err != nil {
+				select {
+				case err := <-bound: // nil once it has been received
+					if err != nil {
+						return nil, relay, err
+					}
+				default:
+				}
+				return nil, relay, fmt.Errorf("no answer from the host through the relay: %w", r.err)
+			}
+			// The handshake came through the relay, so it has us bound
+			// whether or not its acknowledgement arrived.
+			return r.q, relay, nil
+		}
 	}
-	return q, relay, nil
 }
 
 // accountIdentity is the identity to prove in a relay request: only when

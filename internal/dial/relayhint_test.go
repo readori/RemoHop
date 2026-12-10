@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/readori/RemoHop/internal/hostd"
+	"github.com/readori/RemoHop/internal/nat"
 	"github.com/readori/RemoHop/internal/nat/vnet"
 	"github.com/readori/RemoHop/internal/signal"
 )
@@ -42,7 +43,7 @@ func TestRelayHint(t *testing.T) {
 			Dir:       dir,
 			Listen:    func() (net.PacketConn, error) { pc, err := ch.Listen(0); return serverOnly{pc}, err },
 			Locals:    func() []netip.Addr { return []netip.Addr{ch.Addr()} },
-			PunchTime: 2 * relayAfter,
+			PunchTime: 2 * relayWaitMax,
 			Notify:    func(m string) { notes = append(notes, m) },
 		}, &notes
 	}
@@ -70,9 +71,10 @@ func TestRelayHint(t *testing.T) {
 	first := dialOnce(opts)
 	second := dialOnce(opts)
 	t.Logf("relayed dial without a hint %s, with one %s", first.Round(time.Millisecond), second.Round(time.Millisecond))
-	// Without a hint the punch runs alone for relayAfter, then the relay
-	// joins it (and wins), in the same attempt.
-	if first < relayAfter {
+	// Without a hint the punch runs alone for a while (two cone NATs: at
+	// least as long as the host's priming may take), then the relay joins
+	// it (and wins), in the same attempt.
+	if first < nat.PrimeTime() {
 		t.Errorf("first dial took only %s: did it punch at all?", first)
 	}
 	if second > time.Second || !strings.Contains((*notes)[len(*notes)-1], "minutes ago") {
@@ -80,7 +82,7 @@ func TestRelayHint(t *testing.T) {
 	}
 	// Another network of ours: the hint does not apply.
 	opts2, _ := client("203.0.113.11")
-	if third := dialOnce(opts2); third < relayAfter {
+	if third := dialOnce(opts2); third < nat.PrimeTime() {
 		t.Errorf("dial from another network took %s: it used a hint for a different address", third)
 	}
 	// Relays turned off: the hint is not used.

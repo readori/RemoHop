@@ -3,6 +3,7 @@ package nat
 import (
 	"context"
 	"net/netip"
+	"sync/atomic"
 	"time"
 )
 
@@ -178,12 +179,14 @@ func (s *Socket) Prediction() (Prediction, bool) {
 // from the measurement (an idle UDP mapping lasts from half a minute to a
 // few minutes), the answer is a new mapping, at the allocator's current
 // position. Until then the answer is the old mapping, and nothing changes.
-// It costs one round trip to the server, bounded by ctx.
+// It costs one round trip to the server, bounded by ctx, except within
+// predictFresh of the last answer from that port: the NAT still has the
+// mapping then, so the answer could only be the old one.
 func (s *Socket) RefreshPrediction(ctx context.Context) {
 	s.mu.Lock()
-	p, alt := s.pred, s.predAlt
+	p, alt, at := s.pred, s.predAlt, s.predAt
 	s.mu.Unlock()
-	if !p.Valid() || !alt.IsValid() {
+	if !p.Valid() || !alt.IsValid() || time.Since(at) < time.Duration(predictFresh.Load()) {
 		return
 	}
 	r, err := s.reflect(ctx, alt)
@@ -193,8 +196,25 @@ func (s *Socket) RefreshPrediction(ctx context.Context) {
 	s.mu.Lock()
 	if s.pred == p {
 		s.pred.Last = r.addr.Port()
+		s.predAt = time.Now()
 	}
 	s.mu.Unlock()
+}
+
+// predictFresh is how long after the last answer from the rendezvous
+// server's second port the NAT is sure to keep the mapping towards it:
+// an idle UDP mapping lasts half a minute at the least on the NATs we know
+// of (two minutes by RFC 4787), and a third of that leaves room for one
+// that is shorter still. In nanoseconds, so that tests can change it.
+var predictFresh atomic.Int64
+
+func init() { predictFresh.Store(int64(10 * time.Second)) }
+
+// SetPredictFreshForTest sets predictFresh, for tests that make a NAT
+// forget its mappings at once; restore sets it back.
+func SetPredictFreshForTest(d time.Duration) (restore func()) {
+	old := predictFresh.Swap(int64(d))
+	return func() { predictFresh.Store(old) }
 }
 
 // UsesPrediction reports whether a punch between two sides with these NAT
