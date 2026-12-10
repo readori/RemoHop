@@ -385,6 +385,8 @@ type dialer struct {
 	usedTOTPCode bool
 	totpReason   string
 
+	steps *timeline
+
 	// hints are the hint files being written (remember).
 	hints     sync.WaitGroup
 	reportsMu sync.Mutex
@@ -489,7 +491,7 @@ func newDialer(opts Options) (*dialer, error) {
 		}
 		opts.TOTPCode = code
 	}
-	d := &dialer{opts: opts, log: opts.Logger, dir: opts.Dir, send: sendOutcome}
+	d := &dialer{opts: opts, log: opts.Logger, dir: opts.Dir, send: sendOutcome, steps: newTimeline()}
 	if d.log == nil {
 		d.log = slog.Default()
 	}
@@ -736,6 +738,7 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 	if err != nil {
 		return nil, err
 	}
+	d.steps.mark(stepQUIC)
 	sock = d.onSpare(sock, rt)
 	busy := 0
 	for {
@@ -751,8 +754,10 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 				ap := la.AddrPort()
 				info.Local = netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
 			}
+			d.steps.mark(stepLogin)
 			d.log.Debug("session established", "target", t.canonical, "path", info.Path, "remote", info.Remote, "auth", info.Auth,
 				"login", time.Since(loginStart).Round(time.Millisecond).String())
+			d.steps.log(d.log, t.canonical)
 			// A relay session is released when the session ends, so the
 			// relay frees it at once: synchronously on Close (before the
 			// process may exit), and when the host ends it. Which relay
@@ -1003,6 +1008,7 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		}
 		return nil, route{}, err
 	}
+	d.steps.mark(stepRendezvous)
 	// The server's part ends with the introduction (and the relay, if one
 	// is needed); it is not kept around for the session, only, in the
 	// background, for the report of how the attempt ended (outcome.go).
@@ -1023,6 +1029,7 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		}
 	}
 	natType := d.natType
+	d.steps.mark(stepNAT)
 	if d.connectStart.IsZero() {
 		d.connectStart = time.Now()
 	}
@@ -1051,6 +1058,7 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		}
 		return nil, route{}, fmt.Errorf("rendezvous with %s failed: %w", t.display, err)
 	}
+	d.steps.mark(stepIntroduction)
 	d.log.Debug("introduced", "target", t.canonical, "host_candidates", intro.Peer.Candidates(), "host_nat", intro.Peer.NAT, "host_port_step", intro.Peer.Prediction.Step, "host_hard_nat", intro.Peer.HardNAT, "nat", natType, "public_addr", intro.Reflexive,
 		"bridged", sc.Bridged(), "host_bridged", intro.Peer.Bridged)
 	if sc.Bridged() || intro.Peer.Bridged {
@@ -1066,6 +1074,7 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		case d.opts.NoRelay || !signal.RelayAllowed(d.opts.Dir):
 			return nil, route{}, fmt.Errorf("could not connect to %s: %s, which needs the relay, but relaying is turned off on this machine", t.display, side)
 		}
+		d.steps.mark(stepRelayStart)
 		q, relay, err := d.viaRelay(ctx, sock, sc, intro.Nonce, tlsConf)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -1153,6 +1162,7 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		PeerHard:  intro.Peer.HardNAT,
 		Observed:  intro.Peer.Reflexive,
 		Logger:    d.log,
+		OnPath:    func() { d.steps.mark(stepPath) },
 	}
 	var q *quic.Conn
 	var win nat.Punched
@@ -1213,6 +1223,7 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		case d.opts.NoRelay || !signal.RelayAllowed(d.opts.Dir):
 			return nil, route{}, fmt.Errorf("%w (the rendezvous server offers a relay, but relaying is turned off on this machine)", noPath)
 		}
+		d.steps.mark(stepRelayStart)
 		q, relay, rerr := d.viaRelay(ctx, sock, sc, intro.Nonce, tlsConf)
 		if rerr != nil {
 			if ctx.Err() != nil {
@@ -1284,7 +1295,13 @@ func (d *dialer) punchOrRelay(ctx context.Context, sock *nat.Socket, sc *signal.
 
 	answered := make(chan struct{})
 	var answeredOnce sync.Once
-	cfg.OnPath = func() { answeredOnce.Do(func() { close(answered) }) }
+	onPath := cfg.OnPath
+	cfg.OnPath = func() {
+		if onPath != nil {
+			onPath()
+		}
+		answeredOnce.Do(func() { close(answered) })
+	}
 	punchCh := make(chan punchResult, 1)
 	go func() {
 		q, win, err := sock.Connect(pctx, cfg)
@@ -1293,9 +1310,13 @@ func (d *dialer) punchOrRelay(ctx context.Context, sock *nat.Socket, sc *signal.
 
 	var relayCh chan relayResult
 	startRelay := func() {
+		d.steps.mark(stepRelayStart)
 		relayCh = make(chan relayResult, 1)
 		go func() {
 			q, relay, err := d.viaRelay(rctx, sock, sc, intro.Nonce, tlsConf)
+			if err == nil {
+				d.steps.mark(stepRelay)
+			}
 			relayCh <- relayResult{q, relay, err}
 		}()
 	}
