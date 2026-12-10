@@ -280,6 +280,9 @@ type serverConn struct {
 	outcomes atomic.Int64
 	// node is set once the connection is a relay node's (nodes.go).
 	node atomic.Pointer[relayNode]
+	// nodeView is what the peer was told of relay nodes (nodes.go);
+	// guarded by Server.mu.
+	nodeView nodeView
 }
 
 // current is the address the peer's packets come from now.
@@ -991,7 +994,7 @@ func (s *Server) handleRegister(c *serverConn, st *quic.Stream, req *request, fa
 	}
 	reply := response{OK: true, ID: id, You: c.peerAddr().String(), AltPort: int(s.altPort.Load()), WS: s.bridgeURL()}
 	if !c.bridged {
-		reply.Nodes = s.nodeAddrs()
+		reply.Nodes = s.nodeListFor(c, nil)
 	}
 	writeMsg(st, reply)
 }
@@ -1115,8 +1118,9 @@ func (s *Server) handleConnect(c *serverConn, st *quic.Stream, req *request, fai
 		Nonce: nonce,
 		Peer:  &peerInfo{Reflexive: c.peerAddr().String(), Local: formatCandidates(local), NAT: cleanNAT(req.NAT), Via: c.via()},
 	}
+	offered := time.Now()
 	if !host.bridged {
-		offer.Nodes = s.nodeAddrs()
+		offer.Nodes = s.nodeListFor(host, nil)
 	}
 	answer, err := s.offer(host, offer)
 	if err != nil {
@@ -1141,7 +1145,7 @@ func (s *Server) handleConnect(c *serverConn, st *quic.Stream, req *request, fai
 	anyRelay := req.RelayAny && answer.RelayAny && !c.bridged && !host.bridged
 	var hostRTT map[netip.AddrPort]int
 	if anyRelay {
-		hostRTT = parseRTTs(answer.RTT)
+		hostRTT = s.rttView(host, answer.RTT, offered)
 	}
 	s.mu.Lock()
 	if len(s.intros) < maxIntros {
@@ -1160,7 +1164,9 @@ func (s *Server) handleConnect(c *serverConn, st *quic.Stream, req *request, fai
 		Relay:   s.cfg.Relay != nil && (!s.cfg.Relay.NodesOnly || anyRelay && s.NodesUp() > 0),
 	}
 	if req.RelayAny && !c.bridged {
-		reply.Nodes = s.nodeAddrs()
+		// The client is also told of the nodes the host measured nearest,
+		// so that they can meet there (preselectNodes).
+		reply.Nodes = s.nodeListFor(c, s.nearestNodes(host))
 	}
 	writeMsg(st, reply)
 }
@@ -1231,7 +1237,7 @@ func (s *Server) handleRelay(c *serverConn, st *quic.Stream, req *request, fail 
 	capable := req.RelayAny && hostAny && !c.bridged && !host.bridged
 	var clientRTT map[netip.AddrPort]int
 	if capable {
-		clientRTT = parseRTTs(req.RTT)
+		clientRTT = s.rttView(c, req.RTT, time.Now().Add(-time.Duration(nodeRTTGrace.Load())))
 	}
 	order, measured := s.relayOrder(c, host, capable, clientRTT, hostRTT)
 	if len(order) == 0 && !capable {

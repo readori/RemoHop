@@ -820,7 +820,7 @@ func TestNodePublicAddr(t *testing.T) {
 	}
 	listed := func(nn *nodeNet) []string {
 		waitUntil(t, "a node", func() bool { return nn.srv.NodesUp() == 1 })
-		return nn.srv.nodeAddrs()
+		return nn.srv.nodeListFor(&serverConn{}, nil)
 	}
 
 	t.Run("named", func(t *testing.T) {
@@ -881,7 +881,7 @@ func TestNodePublicAddr(t *testing.T) {
 		// Another address in the list: the node connects again under it.
 		pin(natIP + ":21116")
 		waitUntil(t, "the node under its new address", func() bool {
-			got := nn.srv.nodeAddrs()
+			got := nn.srv.nodeListFor(&serverConn{}, nil)
 			return len(got) == 1 && got[0] == natIP+":21116"
 		})
 	})
@@ -1141,4 +1141,143 @@ func TestNodeKeepsSessionsOverReconnect(t *testing.T) {
 	nodeGrace.Store(int64(time.Second))
 	nn.stopServer()
 	waitUntil(t, "the node to end the session", func() bool { return h.OpenSockets() == idle })
+}
+
+// With more nodes up than a peer is told of, each peer is told of the
+// nodes nearest it by the server's estimate, and the pair is relayed at the
+// one near both.
+func TestNodePreselection(t *testing.T) {
+	const hostIP, clientIP, nearIP = "192.0.2.20", "192.0.2.10", "203.0.113.50"
+	var ids []*auth.Identity
+	for range maxNodes + 2 {
+		ids = append(ids, newIdentity(t))
+	}
+	// The near node is last by name (node-j), so that a list of the
+	// first eight would leave it out.
+	near, others := ids[len(ids)-1], ids[:len(ids)-1]
+	nn := newNodeNet(t, RelayConfig{}, ids...)
+	// The peers are far from the server and near one node; the other
+	// nodes are next to the server.
+	for _, peer := range []string{hostIP, clientIP} {
+		nn.net.SetPathLatency(peer, serverIP.String(), 40*time.Millisecond)
+		nn.net.SetPathLatency(peer, nearIP, 3*time.Millisecond)
+	}
+	nn.net.SetPathLatency(serverIP.String(), nearIP, 40*time.Millisecond)
+	states, _ := nn.startNode(nearIP, near)
+	if err := waitState(t, states); err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range others {
+		ip := netip.AddrFrom4([4]byte{198, 51, 100, byte(50 + i)}).String()
+		nn.net.SetPathLatency(serverIP.String(), ip, time.Millisecond)
+		for _, peer := range []string{hostIP, clientIP} {
+			nn.net.SetPathLatency(peer, ip, 40*time.Millisecond)
+		}
+		states, _ := nn.startNode(ip, id)
+		if err := waitState(t, states); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitUntil(t, "all nodes", func() bool { return nn.srv.NodesUp() == len(ids) })
+	p := newRelayPair(t, nn.testNet, hostIP, clientIP, pairOpts{})
+	for name, c := range map[string]*Client{"host": p.hc, "client": p.cc} {
+		c.nodes.mu.Lock()
+		got := slices.Clone(c.nodes.current)
+		c.nodes.mu.Unlock()
+		if len(got) != maxNodes || !slices.Contains(got, netip.MustParseAddrPort(nearIP+":21116")) {
+			t.Fatalf("the %s was told of %v, want %d nodes with the near one", name, got, maxNodes)
+		}
+	}
+	relay, err := p.relay(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if relay.Addr() != netip.MustParseAddr(nearIP) {
+		t.Fatalf("relayed through %s, want the node near both", relay.Addr())
+	}
+}
+
+func TestPreselectNodes(t *testing.T) {
+	ap := func(i int) netip.AddrPort {
+		return netip.AddrPortFrom(netip.AddrFrom4([4]byte{198, 51, 100, byte(i)}), 21116)
+	}
+	// 12 nodes; the server's round trips to them: 0..11 ms away from 50.
+	var nodes []nodeCand
+	for i := range 12 {
+		nodes = append(nodes, nodeCand{a: ap(i), rtt: 50 + i})
+	}
+	nodes[11].rtt = -1 // not known yet
+	check := func(got []int) {
+		t.Helper()
+		if len(got) != maxNodes || !slices.IsSorted(got) || len(slices.Compact(slices.Clone(got))) != maxNodes {
+			t.Fatalf("picked %v", got)
+		}
+	}
+	// By the bound alone: the six nearest to a peer 50 ms from the
+	// server, and two more in turn.
+	got := preselectNodes(nodes, nil, nil, 50, 0)
+	check(got)
+	if !slices.Equal(got[:6], []int{0, 1, 2, 3, 4, 5}) {
+		t.Fatalf("by the bound: %v", got)
+	}
+	// Over the turns, every node is listed.
+	seen := map[int]bool{}
+	for turn := range uint64(4) {
+		for _, i := range preselectNodes(nodes, nil, nil, 50, turn) {
+			seen[i] = true
+		}
+	}
+	if len(seen) != len(nodes) {
+		t.Fatalf("over four turns only %d of %d nodes were listed", len(seen), len(nodes))
+	}
+	// What the peer measured nearest comes first, then the other peer's,
+	// each bounded; unknown addresses are ignored.
+	best := []netip.AddrPort{ap(10), ap(9), ap(8), ap(7), netip.MustParseAddrPort("203.0.113.1:1")}
+	hint := []netip.AddrPort{ap(10), ap(6), ap(11), ap(5)}
+	got = preselectNodes(nodes, best, hint, 50, 0)
+	check(got)
+	for _, i := range []int{10, 9, 8, 6, 11} {
+		if !slices.Contains(got, i) {
+			t.Fatalf("picked %v, want %d among them", got, i)
+		}
+	}
+	if b := preselectNodes(nodes, best[:maxBestNodes], hint, 50, 0); !slices.Equal(b, got) {
+		t.Fatalf("more than %d best nodes counted: %v, not %v", maxBestNodes, got, b)
+	}
+	// Without the peer's round trip the bound is unknown: still eight.
+	check(preselectNodes(nodes, nil, nil, -1, 3))
+}
+
+func TestRTTView(t *testing.T) {
+	srv := &Server{}
+	c := &serverConn{}
+	a, b, d, e := netip.MustParseAddrPort("198.51.100.1:1"), netip.MustParseAddrPort("198.51.100.2:1"),
+		netip.MustParseAddrPort("198.51.100.3:1"), netip.MustParseAddrPort("198.51.100.4:1")
+	old := time.Now().Add(-time.Minute)
+	c.nodeView.noteList([]netip.AddrPort{a, b, d}, old)
+	// e is listed for the first time now; the others keep their time.
+	c.nodeView.noteList([]netip.AddrPort{a, b, d, e}, time.Now())
+	settled := time.Now().Add(-time.Second)
+	if srv.rttView(c, nil, settled) != nil {
+		t.Fatal("an empty report is not nil")
+	}
+	m := srv.rttView(c, []NodeRTT{{Node: b.String(), MS: 30}, {Node: a.String(), MS: 10}, {Node: "203.0.113.9:1", MS: 1}}, settled)
+	// d was listed long enough ago and is missing: unreachable. e was
+	// listed just now: not measured.
+	if lookupRTT(m, a) != 10 || lookupRTT(m, b) != 30 || lookupRTT(m, d) != rttUnreachable || lookupRTT(m, e) != rttNotMeasured {
+		t.Fatalf("view %v", m)
+	}
+	if got := c.nodeView.best; !slices.Equal(got, []netip.AddrPort{netip.MustParseAddrPort("203.0.113.9:1"), a, b}) {
+		t.Fatalf("best %v", got)
+	}
+	// The peer keeps at most maxKnownNodes, and so does its view.
+	for i := range 2 * maxKnownNodes {
+		c.nodeView.noteList([]netip.AddrPort{netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 0, byte(i), 1}), 1)}, time.Now())
+	}
+	if len(c.nodeView.known) != maxKnownNodes {
+		t.Fatalf("view keeps %d nodes", len(c.nodeView.known))
+	}
+	if _, ok := c.nodeView.knows(a); ok {
+		t.Fatal("an old node is still known")
+	}
 }

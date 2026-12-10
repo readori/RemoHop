@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/netip"
 	"os"
 	"slices"
@@ -89,11 +90,13 @@ import (
 //
 // The server lists up to maxNodes nodes (their address, where they answer
 // reflect requests) to peers, which measure their round trips to them and
-// report them (proto.go). For a relayed session it tries, in order, the
-// relays orderRelays puts first: the node with the smallest sum of the two
-// peers' round trips if it is nearer than the server, otherwise the
-// server's own relay, then the others. A node that is full, gone or does
-// not acknowledge within nodeAckTimeout is skipped.
+// report them (proto.go). With more nodes up than that, each peer gets its
+// own selection (preselectNodes). For a relayed session it tries, in
+// order, the relays orderRelays puts first among the nodes listed to both
+// peers: the node with the smallest sum of the two peers' round trips if
+// it is nearer than the server, otherwise the server's own relay, then the
+// others. A node that is full, gone or does not acknowledge within
+// nodeAckTimeout is skipped.
 
 const (
 	// maxNodes bounds the nodes listed to peers, and so the round trips
@@ -686,9 +689,9 @@ func (s *Server) handleNodeResume(c *serverConn, st *quic.Stream, fail failFunc)
 	writeMsg(st, response{OK: true, Kept: kept})
 }
 
-// offeredNodesLocked returns the nodes listed to peers: at most maxNodes,
-// in the order of their names. s.mu must be held.
-func (s *Server) offeredNodesLocked() []*relayNode {
+// upNodesLocked returns the connected nodes in the order of their names.
+// s.mu must be held.
+func (s *Server) upNodesLocked() []*relayNode {
 	out := make([]*relayNode, 0, len(s.nodes))
 	for _, n := range s.nodes {
 		if !n.gone {
@@ -698,25 +701,239 @@ func (s *Server) offeredNodesLocked() []*relayNode {
 	slices.SortFunc(out, func(a, b *relayNode) int {
 		return cmp.Or(cmp.Compare(a.name, b.name), bytes.Compare(a.key[:], b.key[:]))
 	})
-	return out[:min(len(out), maxNodes)]
+	return out
 }
 
-// nodeAddrs lists the nodes' addresses for a peer, or nil.
-func (s *Server) nodeAddrs() []string {
+// ---- which nodes a peer is told of -----------------------------------------
+
+const (
+	// maxBestNodes bounds the nodes a peer measured nearest that the server
+	// keeps listing to it, and that it lists to a client of that peer.
+	maxBestNodes = 3
+	maxHintNodes = 2
+	// exploreNodes is how many of maxNodes go round the other nodes.
+	exploreNodes = 2
+)
+
+// nodeView is what the server told one peer of its relay nodes, and what
+// it learnt from the peer's reports. It is guarded by Server.mu.
+type nodeView struct {
+	list []netip.AddrPort // the nodes listed last
+	// known is every node listed on the connection, least recently listed
+	// first, at most maxKnownNodes: as the peer keeps them, the nodes
+	// whose relays it accepts (Client.relayAt).
+	known []knownNode
+	best  []netip.AddrPort // nearest first, by the last report
+}
+
+type knownNode struct {
+	a     netip.AddrPort
+	first time.Time // when it was first listed, since it was last forgotten
+}
+
+func (v *nodeView) knows(a netip.AddrPort) (time.Time, bool) {
+	for _, k := range v.known {
+		if k.a == a {
+			return k.first, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// noteList records list as listed to the peer, as the peer does.
+func (v *nodeView) noteList(list []netip.AddrPort, now time.Time) {
+	v.list = list
+	for _, a := range list {
+		first := now
+		v.known = slices.DeleteFunc(v.known, func(k knownNode) bool {
+			if k.a == a {
+				first = k.first
+				return true
+			}
+			return false
+		})
+		v.known = append(v.known, knownNode{a: a, first: first})
+	}
+	if over := len(v.known) - maxKnownNodes; over > 0 {
+		v.known = slices.Delete(v.known, 0, over)
+	}
+}
+
+// nodeListFor lists the nodes' addresses for the peer of c, or nil. hint
+// is the nodes the other peer of a session measured nearest, which a
+// client is told of too so that both measure them.
+func (s *Server) nodeListFor(c *serverConn, hint []netip.AddrPort) []string {
 	if s.nodeFile == nil {
 		return nil
 	}
 	s.mu.Lock()
-	nodes := s.offeredNodesLocked()
+	nodes := s.upNodesLocked()
+	best := slices.Clone(c.nodeView.best)
 	s.mu.Unlock()
-	if len(nodes) == 0 {
+	cands := make([]nodeCand, len(nodes))
+	for i, n := range nodes {
+		cands[i] = nodeCand{a: n.addr(), rtt: -1}
+	}
+	if len(nodes) > maxNodes {
+		for i, n := range nodes {
+			cands[i].rtt = rttOf(n.c.q)
+		}
+		// The selection changes every nodeRTTRefresh (a host measures its
+		// nodes again then), and differs between connections.
+		turn := c.seq + uint64(time.Now().UnixNano()/max(nodeRTTRefresh.Load(), 1))
+		var picked []nodeCand
+		for _, i := range preselectNodes(cands, best, hint, rttOf(c.q), turn) {
+			picked = append(picked, cands[i])
+		}
+		cands = picked
+	}
+	list := make([]netip.AddrPort, len(cands))
+	out := make([]string, len(cands))
+	for i, n := range cands {
+		list[i], out[i] = n.a, n.a.String()
+	}
+	s.mu.Lock()
+	c.nodeView.noteList(list, time.Now())
+	s.mu.Unlock()
+	if len(out) == 0 {
 		return nil
 	}
-	out := make([]string, 0, len(nodes))
-	for _, n := range nodes {
-		out = append(out, n.addr().String())
-	}
 	return out
+}
+
+// nearestNodes is what the peer of c measured nearest, by its last report.
+func (s *Server) nearestNodes(c *serverConn) []netip.AddrPort {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(c.nodeView.best)
+}
+
+// nodeCand is a node as a candidate for a peer's list: its address, and
+// the server's round trip to it in milliseconds, or -1.
+type nodeCand struct {
+	a   netip.AddrPort
+	rtt int
+}
+
+// preselectNodes picks maxNodes of nodes (more than maxNodes, in the order
+// of their names) to list to one peer, and returns their indexes in order.
+// best is what the peer measured nearest before, hint what the other peer
+// of a session did; peerRTT is the server's round trip to the peer, or -1.
+//
+// A peer cannot measure every node of a large deployment each time, and
+// the server does not know where the peer is. It knows two round trips
+// for each node: its own to the node and its own to the peer. By the
+// triangle inequality the peer's round trip to a node is at least the
+// difference of the two, so a node with a large difference is surely far
+// from the peer, while one with a small difference may be near. That
+// bound is cheap and never says a near node is far, so it orders the
+// fill; where it is the same (nodes and peer all near the server) the sum
+// of the two, an upper bound, breaks the tie. Round trips over the
+// internet break the inequality now and then, so it is only an estimate.
+// What a peer measured itself is better, so:
+//
+//   - first the up to maxBestNodes nodes it measured nearest last time;
+//   - then up to maxHintNodes of hint: the client of a host is told of the
+//     nodes the host measured nearest, so that both measure the same ones;
+//   - then nodes by that bound, up to maxNodes - exploreNodes;
+//   - and exploreNodes slots that go round the rest by turn, so that a
+//     peer that stays connected measures every node in time and a node the
+//     bound misjudges still gets its chance.
+func preselectNodes(nodes []nodeCand, best, hint []netip.AddrPort, peerRTT int, turn uint64) []int {
+	picked := make([]bool, len(nodes))
+	var out []int
+	pick := func(i int) {
+		if !picked[i] && len(out) < maxNodes {
+			picked[i] = true
+			out = append(out, i)
+		}
+	}
+	byAddr := func(list []netip.AddrPort, limit int) {
+		got := 0
+		for _, a := range list {
+			if got == limit {
+				return
+			}
+			if i := slices.IndexFunc(nodes, func(n nodeCand) bool { return n.a == a }); i >= 0 && !picked[i] {
+				pick(i)
+				got++
+			}
+		}
+	}
+	byAddr(best, maxBestNodes)
+	byAddr(hint, maxHintNodes)
+	order := make([]int, len(nodes))
+	for i := range order {
+		order[i] = i
+	}
+	bound := func(i int) (lo, hi int) {
+		if r := nodes[i].rtt; r >= 0 && peerRTT >= 0 {
+			return max(r-peerRTT, peerRTT-r), r + peerRTT
+		}
+		return math.MaxInt, math.MaxInt // unknown: after the others
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		la, ha := bound(a)
+		lb, hb := bound(b)
+		return cmp.Or(cmp.Compare(la, lb), cmp.Compare(ha, hb))
+	})
+	for _, i := range order {
+		if len(out) >= maxNodes-exploreNodes {
+			break
+		}
+		pick(i)
+	}
+	var rest []int
+	for i := range nodes {
+		if !picked[i] {
+			rest = append(rest, i)
+		}
+	}
+	for k := range min(exploreNodes, len(rest)) {
+		pick(rest[(turn*exploreNodes+uint64(k))%uint64(len(rest))])
+	}
+	for _, i := range order {
+		pick(i)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// rttView reads what the peer of c reports of its round trips to the
+// nodes (parseRTTs), keyed by node address: a node in its last list that
+// it did not report, although it was first listed before settled and so
+// had time to measure it, is rttUnreachable; any other node is not in
+// it, and so not measured. It also notes the nodes the peer measured
+// nearest. An empty report is nil.
+//
+// A client waits for its measurement up to nodeRTTGrace before it asks
+// for a relay, so for a client settled is that long ago; a host answers
+// an offer without waiting, so for a host it is when the offer was made.
+func (s *Server) rttView(c *serverConn, in []NodeRTT, settled time.Time) map[netip.AddrPort]int {
+	m := parseRTTs(in)
+	if len(m) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v := &c.nodeView
+	for _, a := range v.list {
+		if _, ok := m[a]; ok {
+			continue
+		}
+		if first, ok := v.knows(a); ok && first.Before(settled) {
+			m[a] = rttUnreachable
+		}
+	}
+	var best []netip.AddrPort
+	for a, d := range m {
+		if d >= 0 {
+			best = append(best, a)
+		}
+	}
+	slices.SortFunc(best, func(a, b netip.AddrPort) int { return cmp.Or(cmp.Compare(m[a], m[b]), a.Compare(b)) })
+	v.best = best[:min(len(best), maxBestNodes)]
+	return m
 }
 
 // NodesUp is how many relay nodes are connected.
@@ -1020,7 +1237,7 @@ func parseRTTs(in []NodeRTT) map[netip.AddrPort]int {
 
 // Values of relayCand.c and .h besides a round trip.
 const (
-	rttNotMeasured = -1 // the peer measured no node at all
+	rttNotMeasured = -1 // the peer measured no node, or was not listed this one
 	rttUnreachable = -2 // the peer measured others, but this one did not answer it
 )
 
@@ -1103,12 +1320,21 @@ func (s *Server) relayOrder(c, host *serverConn, capable bool, clientRTT, hostRT
 	s.mu.Lock()
 	var nodes []*relayNode
 	var cands []relayCand
-	for _, n := range s.offeredNodesLocked() {
+	for _, n := range s.upNodesLocked() {
 		if len(n.sessions) >= n.max {
 			continue
 		}
+		// Only a node listed to both: a peer takes a relay only at a
+		// node it heard of (Client.relayAt).
+		a := n.addr()
+		if _, ok := c.nodeView.knows(a); !ok {
+			continue
+		}
+		if _, ok := host.nodeView.knows(a); !ok {
+			continue
+		}
 		nodes = append(nodes, n)
-		cands = append(cands, relayCand{c: lookupRTT(clientRTT, n.addr()), h: lookupRTT(hostRTT, n.addr()), load: len(n.sessions)})
+		cands = append(cands, relayCand{c: lookupRTT(clientRTT, a), h: lookupRTT(hostRTT, a), load: len(n.sessions)})
 	}
 	s.mu.Unlock()
 	selfSum := -1
@@ -1125,12 +1351,10 @@ func (s *Server) relayOrder(c, host *serverConn, capable bool, clientRTT, hostRT
 	return order, measured
 }
 
+// lookupRTT is a peer's round trip to the node at a, from its rttView.
 func lookupRTT(m map[netip.AddrPort]int, a netip.AddrPort) int {
-	if len(m) == 0 {
-		return rttNotMeasured
-	}
 	if v, ok := m[a]; ok {
 		return v
 	}
-	return rttUnreachable
+	return rttNotMeasured
 }

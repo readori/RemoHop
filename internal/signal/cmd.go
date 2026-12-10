@@ -188,7 +188,10 @@ On the rendezvous server, list the node's key in a file and pass it:
   remohop signal --relay --relay-nodes /etc/remohop/relay-nodes ...
   (--relay-nodes-only: relay through the nodes only)
 
-At most 8 nodes are offered to peers. Peers that predate relay nodes, and
+Each peer is told of at most 8 nodes: with more up, of those it measured
+nearest before and those the server estimates are near it, from its own
+round trips to the peer and to each node, with two more in turn (see
+docs/public-server.md). Peers that predate relay nodes, and
 peers on the websocket bridge, always use the server's own relay. A node
 keeps relaying its sessions for 60 seconds when it loses its connection
 to the server, and the server takes them back when it reconnects.
