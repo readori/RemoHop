@@ -778,6 +778,7 @@ func TestEndToEndThroughNATs(t *testing.T) {
 // probes, and the NAT has forgotten the mapping the host measured it with.
 // The host measures again before it answers, and the punch works.
 func TestPredictionRefreshedForOffer(t *testing.T) {
+	t.Cleanup(nat.SetPredictFreshForTest(0)) // the NAT forgets at once here
 	w := newVnetWorld(t)
 	box := w.net.NAT("203.0.113.20", vnet.Symmetric)
 	host := w.host(box.Host("10.0.0.20"))
@@ -1001,11 +1002,10 @@ func TestRelayFallback(t *testing.T) {
 	})
 
 	// No punch gets through two symmetric NATs, so the relay is set up at
-	// once rather than after relayAfter (made long here) or after the
+	// once rather than after the usual wait (made long here) or after the
 	// punch (made long too) has given up.
 	t.Run("at once between symmetric NATs", func(t *testing.T) {
-		defer func(old time.Duration) { relayAfter = old }(relayAfter)
-		relayAfter = 20 * time.Second
+		longRelayWait(t, 20*time.Second)
 		w := relayWorld(t, &signal.RelayConfig{})
 		host, opts := symmetricPair(w, "")
 		opts.PunchTime = 20 * time.Second
@@ -1145,8 +1145,8 @@ func TestRelayRacesAHopelessPunch(t *testing.T) {
 	if InfoOf(conn).Path != PathRelayed {
 		t.Fatalf("path %s", InfoOf(conn).Path)
 	}
-	if took > relayAfter+2*time.Second || fmt.Sprint(attempts) != "[1]" {
-		t.Fatalf("relayed after %s and punch attempts %v; want about %s and one attempt", took, attempts, relayAfter)
+	if took > sameNATWait+2*time.Second || fmt.Sprint(attempts) != "[1]" {
+		t.Fatalf("relayed after %s and punch attempts %v; want about %s and one attempt", took, attempts, sameNATWait)
 	}
 	echo(t, conn)
 }

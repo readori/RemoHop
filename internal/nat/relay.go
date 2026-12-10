@@ -397,6 +397,29 @@ func ServeRelay(ctx context.Context, pc net.PacketConn, nonce []byte, limits Rel
 // It returns once the relay has acknowledged with proof that it holds the
 // session nonce.
 func (s *Socket) BindRelay(ctx context.Context, relay netip.AddrPort, nonce []byte, role Role) error {
+	return s.bindRelay(ctx, relay, nonce, role, nil)
+}
+
+// StartBindRelay is BindRelay in the background: it returns once the first
+// bind has gone out, and done then receives what BindRelay would return.
+// What the caller sends to the relay after it (a QUIC handshake) arrives
+// behind the bind on the same path, and so finds the socket bound, without
+// waiting a round trip for the acknowledgement first. If the bind is lost,
+// so is what follows; the bind is sent again, and QUIC sends its own again
+// too.
+func (s *Socket) StartBindRelay(ctx context.Context, relay netip.AddrPort, nonce []byte, role Role) (done <-chan error) {
+	ch := make(chan error, 1)
+	sent := make(chan struct{})
+	var once sync.Once
+	go func() {
+		ch <- s.bindRelay(ctx, relay, nonce, role, func() { once.Do(func() { close(sent) }) })
+		once.Do(func() { close(sent) })
+	}()
+	<-sent
+	return ch
+}
+
+func (s *Socket) bindRelay(ctx context.Context, relay netip.AddrPort, nonce []byte, role Role, sent func()) error {
 	if len(nonce) != NonceSize {
 		return errors.New("nat: bad session nonce")
 	}
@@ -421,6 +444,9 @@ func (s *Socket) BindRelay(ctx context.Context, relay netip.AddrPort, nonce []by
 	for {
 		if err := s.send(bind, relay); err != nil {
 			return err
+		}
+		if sent != nil {
+			sent()
 		}
 		t := time.NewTimer(interval)
 		select {

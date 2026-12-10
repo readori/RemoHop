@@ -54,6 +54,7 @@ func TestProbeNATPrediction(t *testing.T) {
 // A host's measurement is brought up to date once the NAT has forgotten
 // the mapping it was made with.
 func TestRefreshPrediction(t *testing.T) {
+	t.Cleanup(nat.SetPredictFreshForTest(0)) // the test makes the NAT forget at once
 	w := newWorld(t)
 	box := w.net.NAT("203.0.113.20", vnet.Symmetric)
 	p := w.peer(box.Host("10.0.0.20"))
@@ -74,6 +75,37 @@ func TestRefreshPrediction(t *testing.T) {
 	want.Last += 201 // 200 ports burnt, the next one for the new mapping
 	if now, _ := p.sock.Prediction(); now != want {
 		t.Fatalf("refreshed prediction %+v, want %+v", now, want)
+	}
+}
+
+// A refresh moments after the measurement costs nothing: the NAT still has
+// the mapping, so the server is not asked.
+func TestRefreshPredictionWhileFresh(t *testing.T) {
+	w := newWorld(t)
+	box := w.net.NAT("203.0.113.20", vnet.Symmetric)
+	p := w.peer(box.Host("10.0.0.20"))
+	before, ok := p.sock.Prediction()
+	if !ok {
+		t.Fatal("no prediction")
+	}
+	var mu sync.Mutex
+	asked := 0
+	w.net.SetTap(func(_, dst netip.AddrPort, _ []byte) {
+		if dst == reflectAlt {
+			mu.Lock()
+			asked++
+			mu.Unlock()
+		}
+	})
+	defer w.net.SetTap(nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	p.sock.RefreshPrediction(ctx)
+	mu.Lock()
+	n := asked
+	mu.Unlock()
+	if now, _ := p.sock.Prediction(); n != 0 || now != before {
+		t.Fatalf("%d requests to the server's second port, prediction %+v (was %+v)", n, now, before)
 	}
 }
 

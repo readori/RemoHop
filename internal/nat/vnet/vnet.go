@@ -29,8 +29,9 @@
 // public addresses counts as a configurable number of routers (SetHops)
 // that do the same. A packet whose TTL runs out is dropped silently.
 //
-// It is test support: delivery is immediate (plus optional latency and
-// loss), there is no MTU unless SetMTU sets one (then larger packets are
+// It is test support: delivery is immediate (plus optional latency, the
+// same everywhere or per pair of public addresses, and loss), there is no
+// MTU unless SetMTU sets one (then larger packets are
 // dropped silently, as on a path whose ICMP is filtered), and mappings
 // never expire unless NAT.Rebind drops them.
 package vnet
@@ -82,6 +83,8 @@ type Net struct {
 	hosts   map[netip.Addr]*Host
 	nats    map[netip.Addr]*NAT
 	latency time.Duration
+	paths   map[pathKey]time.Duration // SetPathLatency
+	lines   map[lineKey]*delayLine
 	loss    float64
 	hops    int
 	mtu     int
@@ -106,6 +109,80 @@ func (n *Net) SetLatency(d time.Duration) {
 	n.mu.Lock()
 	n.latency = d
 	n.mu.Unlock()
+}
+
+// SetPathLatency delays the packets between the public addresses a and b
+// by d in each direction, instead of the latency SetLatency sets for all
+// others: a test can give the client, the host and the rendezvous server
+// each their own distance. Zero goes back to SetLatency's.
+func (n *Net) SetPathLatency(a, b string, d time.Duration) {
+	k := pathKeyOf(netip.MustParseAddr(a), netip.MustParseAddr(b))
+	n.mu.Lock()
+	if n.paths == nil {
+		n.paths = map[pathKey]time.Duration{}
+	}
+	if d == 0 {
+		delete(n.paths, k)
+	} else {
+		n.paths[k] = d
+	}
+	n.mu.Unlock()
+}
+
+// pathKey is an unordered pair of public addresses.
+type pathKey struct{ a, b netip.Addr }
+
+func pathKeyOf(a, b netip.Addr) pathKey {
+	if b.Less(a) {
+		a, b = b, a
+	}
+	return pathKey{a, b}
+}
+
+// lineKey is one direction between two public addresses.
+type lineKey struct{ src, dst netip.Addr }
+
+// delayLine delivers the delayed packets of one direction in the order
+// they were sent, each at its time, as a real link does. (A timer per
+// packet would let packets sent a moment apart overtake each other.)
+type delayLine struct {
+	mu      sync.Mutex
+	q       []delayed
+	running bool
+}
+
+type delayed struct {
+	at      time.Time
+	deliver func()
+}
+
+func (l *delayLine) push(at time.Time, deliver func()) {
+	l.mu.Lock()
+	l.q = append(l.q, delayed{at, deliver})
+	start := !l.running
+	l.running = true
+	l.mu.Unlock()
+	if start {
+		go l.run()
+	}
+}
+
+func (l *delayLine) run() {
+	for {
+		l.mu.Lock()
+		if len(l.q) == 0 {
+			l.q, l.running = nil, false
+			l.mu.Unlock()
+			return
+		}
+		p := l.q[0]
+		l.q = l.q[1:]
+		l.mu.Unlock()
+		if d := time.Until(p.at); d > 0 {
+			time.Sleep(d)
+		}
+		p.deliver()
+	}
 }
 
 // SetLoss drops each packet crossing the public internet with probability p.
@@ -165,6 +242,20 @@ func (n *Net) route(src, dst netip.AddrPort, data []byte, ttl int) {
 	n.mu.Lock()
 	host, box := n.hosts[dst.Addr()], n.nats[dst.Addr()]
 	latency, loss, hops, mtu, tap := n.latency, n.loss, n.hops, n.mtu, n.tap
+	if d, ok := n.paths[pathKeyOf(src.Addr(), dst.Addr())]; ok {
+		latency = d
+	}
+	var line *delayLine
+	if latency > 0 {
+		k := lineKey{src.Addr(), dst.Addr()}
+		if line = n.lines[k]; line == nil {
+			if n.lines == nil {
+				n.lines = map[lineKey]*delayLine{}
+			}
+			line = &delayLine{}
+			n.lines[k] = line
+		}
+	}
 	n.mu.Unlock()
 	if tap != nil {
 		tap(src, dst, data)
@@ -187,8 +278,8 @@ func (n *Net) route(src, dst netip.AddrPort, data []byte, ttl int) {
 			box.inbound(src, dst.Port(), data)
 		}
 	}
-	if latency > 0 {
-		time.AfterFunc(latency, deliver)
+	if line != nil {
+		line.push(time.Now().Add(latency), deliver)
 		return
 	}
 	deliver()

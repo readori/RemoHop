@@ -1046,6 +1046,7 @@ const predictRefreshTime = 300 * time.Millisecond
 // websocket bridge; then, as when the client is, nothing can be punched
 // and the client comes through the relay.
 func (h *Host) onOffer(o signal.Offer, bridged bool) signal.Answer {
+	start := time.Now()
 	// The session expires on its own; the client's QUIC connection, if
 	// the punch works, simply shows up at the listener.
 	punch := !bridged && !o.Peer.Bridged
@@ -1081,7 +1082,7 @@ func (h *Host) onOffer(o signal.Offer, bridged bool) signal.Answer {
 	h.offers[string(o.Nonce)] = introduction{at: time.Now(), client: o.Peer.Reflexive.Addr()}
 	h.mu.Unlock()
 	h.log.Debug("connection request", "from", o.Peer.Reflexive, "client_nat", o.Peer.NAT, "client_hard_nat", o.Peer.HardNAT, "hard_nat", hard,
-		"client_bridged", o.Peer.Bridged, "bridged", bridged)
+		"client_bridged", o.Peer.Bridged, "bridged", bridged, "answer_after", time.Since(start).Round(time.Millisecond).String())
 	if !punch {
 		return signal.Answer{NAT: natType}
 	}
