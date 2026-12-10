@@ -91,7 +91,11 @@
 //	read back with nat.ReadHardHint). A client does so for a new session,
 //	and for moving a relayed one to a direct path when it is the symmetric
 //	side; a host only when the client did. To the server, and to a peer
-//	that predates it, it is a duplicate candidate.
+//	that predates it, it is a duplicate candidate. From a symmetric NAT
+//	with a prediction, the same hint offers to punch another such NAT by
+//	both predictions (internal/nat, joint.go); a peer that predates that
+//	reads it as an offer of hard-NAT punching, which needs a cone, and so
+//	does nothing new.
 //
 // ws is the URL of the server's websocket bridge, if its operator announces
 // one (`remohop signal --ws-url`): a peer that has none configured

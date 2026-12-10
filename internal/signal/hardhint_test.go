@@ -94,3 +94,63 @@ func TestHardNATHint(t *testing.T) {
 		t.Error("a symmetric NAT without spares offers hard-NAT punching")
 	}
 }
+
+// Between two symmetric NATs that hand out their ports in sequence, the
+// same hint offers punching them by both predictions (internal/nat,
+// joint.go): it travels together with both predictions' hints through an
+// unchanged server, each side reads all of it back, and none of it is
+// left among the candidates.
+func TestJointHint(t *testing.T) {
+	tn := newTestNet(t, Limits{})
+	ctx := testCtx(t)
+	hh := tn.net.NAT("203.0.113.20", vnet.Symmetric).Host("10.0.0.20")
+	hostSock := tn.socket(hh)
+	hc := tn.dial(hostSock, Options{})
+	reg, err := hc.Register(ctx, newIdentity(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	offers := make(chan Offer, 4)
+	go hc.ServeOffers(ctx, func(o Offer) Answer {
+		offers <- o
+		return Answer{Local: hostSock.Candidates(), NAT: nat.TypeSymmetric, HardNAT: true}
+	})
+
+	ch := tn.net.NAT("203.0.113.10", vnet.Symmetric).Host("192.168.1.10")
+	clientSock := tn.socket(ch)
+	clientSock.ListenSpare = func() (net.PacketConn, error) { return ch.Listen(0) }
+	cc := tn.dial(clientSock, Options{})
+	// NATType waits for each side's measurement, which also makes the
+	// prediction.
+	for i, c := range []*Client{hc, cc} {
+		if c.NATType() != nat.TypeSymmetric {
+			t.Fatalf("%s NAT %s", []string{"host", "client"}[i], c.NATType())
+		}
+	}
+	for i, s := range []*nat.Socket{hostSock, clientSock} {
+		if p, ok := s.Prediction(); !ok {
+			t.Fatalf("no prediction for the %s's sequential symmetric NAT: %+v", []string{"host", "client"}[i], p)
+		}
+	}
+	for _, offer := range []bool{true, false} {
+		cc.OfferHardNAT = offer
+		in, err := cc.Connect(ctx, reg.ID, clientSock.Candidates(), cc.NATType())
+		if err != nil {
+			t.Fatalf("Connect: %v", err)
+		}
+		o := <-offers
+		if o.Peer.HardNAT != offer || in.Peer.HardNAT != offer {
+			t.Errorf("offered %v: the host read %v, the client %v", offer, o.Peer.HardNAT, in.Peer.HardNAT)
+		}
+		if !o.Peer.Prediction.Valid() || !in.Peer.Prediction.Valid() {
+			t.Errorf("offered %v: predictions %+v and %+v", offer, o.Peer.Prediction, in.Peer.Prediction)
+		}
+		if !slices.Equal(in.Peer.Local, hostSock.Candidates()) || !slices.Equal(o.Peer.Local, clientSock.Candidates()) {
+			t.Errorf("offered %v: candidates %v and %v", offer, in.Peer.Local, o.Peer.Local)
+		}
+		joint := nat.UsesJointPrediction(cc.NATType(), in.Peer.NAT, true, in.Peer.Prediction.Valid(), in.Peer.HardNAT)
+		if joint != offer {
+			t.Errorf("offered %v: joint prediction %v", offer, joint)
+		}
+	}
+}

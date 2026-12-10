@@ -1125,15 +1125,22 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 	// Hard-NAT punching (internal/nat, hard.go): one side's symmetric NAT
 	// picks random ports, the other is a cone, and both take part.
 	hard := nat.UsesHardNAT(natType, intro.Peer.NAT, ownPred, intro.Peer.Prediction.Valid(), intro.Peer.HardNAT)
+	// Two symmetric NATs that both hand out their ports in sequence, and
+	// both sides take part (internal/nat, joint.go): the host answers with
+	// the hint only if we offered it and its punch took part.
+	joint := nat.UsesJointPrediction(natType, intro.Peer.NAT, ownPred, intro.Peer.Prediction.Valid(), intro.Peer.HardNAT)
 	explainNoPath := func() string {
-		if hard {
+		switch {
+		case hard:
 			return nat.ExplainHard(natType, intro.Peer.NAT)
+		case joint:
+			return nat.ExplainJoint(natType, intro.Peer.NAT)
 		}
 		return nat.Explain(natType, intro.Peer.NAT, predicted)
 	}
 	punchTime := d.opts.PunchTime
 	if punchTime == 0 {
-		punchTime = nat.PunchTime(natType, intro.Peer.NAT, predicted)
+		punchTime = nat.PunchTime(natType, intro.Peer.NAT, predicted || joint)
 		if prefer != nil {
 			// The tailnet path does not depend on the NATs; give it
 			// time to answer even where punching is hopeless.
@@ -1179,10 +1186,11 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		// (directGrace). Only if the relay fails too is the punch
 		// retried. How soon depends on the pair (relaywait.go): at once
 		// with a hint (punching failed moments ago) or between two
-		// symmetric NATs, which no punch gets through.
+		// symmetric NATs that cannot both be predicted, which no punch
+		// gets through.
 		wait, why := relayWait(punchOutlook{
 			local: natType, remote: intro.Peer.NAT,
-			predicted: predicted, hard: hard,
+			predicted: predicted, hard: hard, joint: joint,
 			direct:  offersDirect(intro.Peer, ours),
 			sameNAT: sameNAT, tailnet: prefer != nil, hinted: hinted,
 			rtt: introRTT,

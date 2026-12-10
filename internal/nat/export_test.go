@@ -24,3 +24,10 @@ func LiveSpares() int {
 
 // MaxHostHard bounds a host's hard-NAT punches at once.
 const MaxHostHard = maxHostHard
+
+// Bounds of joint prediction, for the external tests.
+const (
+	JointSpares      = jointSpares
+	JointClientSlack = jointClientSlack
+	JointHostSlack   = jointHostSlack
+)

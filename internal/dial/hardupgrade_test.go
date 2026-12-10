@@ -151,6 +151,50 @@ func TestHardNATRelayedSessionMovesToDirectPath(t *testing.T) {
 	}
 }
 
+// Two symmetric NATs that both hand out their ports in sequence, whose
+// session had to start on the relay (the client's firewall let nothing but
+// the rendezvous server through while it dialled): once a direct path is
+// possible, the upgrade finds it by both predictions (internal/nat,
+// joint.go) and moves the session onto the client's spare. The host's
+// earlier punches have moved its NAT's ports on, which it accounts for.
+func TestJointRelayedSessionMovesToDirectPath(t *testing.T) {
+	attempts := fastUpgrades(t)
+	sequential := func(ip string) func(*vnet.Net) *vnet.NAT {
+		return func(n *vnet.Net) *vnet.NAT { return n.NAT(ip, vnet.Symmetric) }
+	}
+	_, host, ch, opts, open, _ := hardPair(t, sequential("203.0.113.10"), sequential("203.0.113.20"))
+	opts.PunchTime = 1500 * time.Millisecond
+	conn, err := Dial(testCtx(t), host.ID(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	before := InfoOf(conn)
+	if before.Path != PathRelayed {
+		t.Fatalf("path %s, want relayed to begin with", before.Path)
+	}
+	e := newEchoer(t, conn)
+	if !e.say("over the relay; ", 5*time.Second) {
+		t.Fatal("no echo over the relay")
+	}
+	open.Store(true)
+	if !waitUntil(15*time.Second, func() bool { return InfoOf(conn).Path != PathRelayed }) {
+		t.Fatalf("still relayed after %d attempts", attempts.Load())
+	}
+	info := InfoOf(conn)
+	if info.Path != PathPunched || info.Remote.Addr() != netip.MustParseAddr("203.0.113.20") || info.Local == before.Local {
+		t.Fatalf("moved to %s at %s from %s, want punched to the host's NAT from a spare", info.Path, info.Remote, info.Local)
+	}
+	if !e.say("and now directly.", 5*time.Second) {
+		t.Fatal("the stream opened over the relay does not go on after the move")
+	}
+	echo(t, conn)
+	conn.Close()
+	if !waitUntil(6*time.Second, func() bool { return ch.OpenSockets() == 0 }) {
+		t.Errorf("%d of the client's sockets still open", ch.OpenSockets())
+	}
+}
+
 // A direct session on a hard-NAT path whose client's NAT forgets every
 // mapping: the keeper moves it onto the relay, and the upgrade brings it
 // back to a direct path the hard-NAT way, on a new spare. The same stream

@@ -155,6 +155,14 @@ type Session struct {
 	parent     *Session
 	hardSlot   bool
 	hardOnce   sync.Once
+	// joint says the session takes part in punching two predictable
+	// symmetric NATs (joint.go): a host's probes its window, a client's
+	// has opened spares for it. Set before the session is registered (a
+	// host's) or under mu (a client's). A host's jointMade is how many
+	// new mappings its punch makes, from jointPred, its prediction then.
+	joint     bool
+	jointPred Prediction
+	jointMade int
 
 	mu      sync.Mutex
 	remotes []netip.AddrPort
@@ -206,6 +214,11 @@ type PunchConfig struct {
 	// predicted and a cone sprays random ports on Observed's IP from the
 	// cone, or opens spare sockets towards Observed from the symmetric
 	// side (see hard.go). Observed must be among Remote.
+	//
+	// When both NATs are symmetric and both sides have a prediction,
+	// PeerHard says the peer takes part in punching them by their
+	// predictions (see joint.go): a host then probes a window of
+	// Predicted's ports, a client opens spares towards one of them.
 	PeerNAT  Type
 	PeerHard bool
 	Observed netip.AddrPort
@@ -286,6 +299,30 @@ func (s *Socket) PunchWith(cfg PunchConfig) (*Session, error) {
 			sess.sprayed[t] = true
 		}
 	}
+	// Two predictable symmetric NATs (joint.go): this side's part, if
+	// any. A host's counts among its hard-NAT punches.
+	window, jointTo := sess.jointPlan(cfg, natType)
+	if len(window) > 0 {
+		if sess.hardSlot = s.takeHardSlot(); !sess.hardSlot {
+			window = nil // punch the ordinary way
+		} else {
+			sess.joint = true
+			// A probe from one of them ends the sweep (see handle).
+			sess.predicted = make(map[netip.AddrPort]bool, len(window))
+			for _, t := range window {
+				sess.predicted[t] = true
+			}
+			// The mappings this punch makes: the window's, and the
+			// round's to the public IPv4 candidates.
+			sess.jointPred, _ = s.Prediction()
+			sess.jointMade = len(window)
+			for _, r := range sess.remotes {
+				if r.Addr().Is4() && Routable(r.Addr()) {
+					sess.jointMade++
+				}
+			}
+		}
+	}
 
 	s.mu.Lock()
 	if len(s.sessions) >= maxSessions {
@@ -311,6 +348,22 @@ func (s *Socket) PunchWith(cfg PunchConfig) (*Session, error) {
 	// that the client's probes are then let in at.
 	holding := role == RoleHost && s.ttl != nil && natType != TypeSymmetric && natType != TypeNone
 	sess.holding.Store(holding)
+	// The mappings of a joint punch come first, before the round makes
+	// any of its own: see "Order of the packets" in joint.go.
+	if len(window) > 0 {
+		sess.jointPrime(window)
+	}
+	if jointTo.IsValid() {
+		if ss := openSpares(sess, jointTo, jointSpares, jointSpareRounds, predictPace); ss != nil {
+			sess.mu.Lock()
+			sess.spares, sess.joint = ss, true
+			ended := sess.ended
+			sess.mu.Unlock()
+			if ended {
+				ss.close()
+			}
+		}
+	}
 	// The first round goes out before Punch returns. A host calls Punch
 	// before it answers the introduction, so its NAT is primed before the
 	// client can know where to send: the client's first probe can never
@@ -341,9 +394,12 @@ func (s *Socket) PunchWith(cfg PunchConfig) (*Session, error) {
 		}
 		go sess.sweep(sweep, passes, lead)
 	}
+	if len(window) > 0 {
+		go sess.jointSweep(window)
+	}
 	if spareTo.IsValid() {
 		// After the first round: the main socket's own probes come first.
-		if ss := openSpares(sess, spareTo); ss == nil {
+		if ss := openSpares(sess, spareTo, maxSpares, spareRounds, 0); ss == nil {
 			sess.endHard() // none to be had: an ordinary punch
 		} else {
 			sess.mu.Lock()
@@ -399,6 +455,19 @@ func (p *Session) sweep(targets []netip.AddrPort, passes int, lead time.Duration
 			}
 		}
 	}
+}
+
+// wait waits for d, and reports false if the session has ended instead.
+func (p *Session) wait(d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-p.closed:
+	case <-p.sock.done:
+	}
+	return false
 }
 
 // pause waits for d, and reports false if the sweep should stop instead.
@@ -671,11 +740,13 @@ type Punched struct {
 	// Remote is the host address the connection runs to.
 	Remote netip.AddrPort
 	// Predicted reports that Remote is one of the host's predicted ports
-	// this side probed (ConnectConfig.Predicted), adopted when it answered.
+	// this side probed (ConnectConfig.Predicted), adopted when it answered,
+	// or that the path was found by punching two predictable symmetric
+	// NATs (joint.go); then the connection runs on a spare socket.
 	Predicted bool
 	// Hard reports that the path was found by hard-NAT punching (hard.go):
 	// Remote is one of the ports this side sprayed, or the connection runs
-	// on a spare socket.
+	// on a spare socket that hard-NAT punching opened.
 	Hard bool
 	// Socket, if not nil, is the spare socket the connection runs on
 	// instead of the one Connect was called on (see "Which socket the
@@ -876,7 +947,11 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 			win := Punched{Remote: r.at.addr}
 			if r.at.sock != s {
 				sess.TakeSpare(r.at.sock)
-				win.Socket, win.Hard = r.at.sock, true
+				win.Socket = r.at.sock
+				sess.mu.Lock()
+				win.Predicted = sess.joint
+				sess.mu.Unlock()
+				win.Hard = !win.Predicted
 			} else {
 				win.Predicted = sess.predicted[r.at.addr]
 				win.Hard = sess.sprayed[r.at.addr]

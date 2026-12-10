@@ -113,3 +113,73 @@ func TestHint(t *testing.T) {
 		t.Errorf("IPv6 hint read: %+v", got)
 	}
 }
+
+func TestPredictionBehind(t *testing.T) {
+	ip := netip.MustParseAddr("203.0.113.7")
+	for _, tc := range []struct {
+		p    Prediction
+		port uint16
+		want bool
+	}{
+		{Prediction{ip, 40030, 1}, 40001, true},
+		{Prediction{ip, 40030, 1}, 40030, false},
+		{Prediction{ip, 40030, 1}, 40031, false},
+		{Prediction{ip, 40030, 1}, 1024, false}, // far behind: the allocator started over
+		{Prediction{ip, 39970, -1}, 40001, true},
+		{Prediction{ip, 39970, -1}, 39960, false},
+		{Prediction{ip, 10, 2}, 65530, true}, // across the wrap
+		{Prediction{ip, 65530, 2}, 10, false},
+	} {
+		if got := tc.p.behind(tc.port); got != tc.want {
+			t.Errorf("%+v behind(%d) = %v, want %v", tc.p, tc.port, got, tc.want)
+		}
+	}
+}
+
+func TestJointLayout(t *testing.T) {
+	ip := netip.MustParseAddr("203.0.113.7")
+	for _, p := range []Prediction{{ip, 40001, 1}, {ip, 40002, 2}, {ip, 39990, -3}} {
+		w := jointWindow(p)
+		if len(w) != jointHostSlack+1 {
+			t.Fatalf("window of %d", len(w))
+		}
+		// Falling: the host's first mapping points at the client's port
+		// furthest on, its last at the one after the client's slack.
+		if w[0].Port() != p.Port(1+jointClientSlack+jointHostSlack) || w[len(w)-1].Port() != p.Port(1+jointClientSlack) {
+			t.Errorf("window of %+v: %v", p, w)
+		}
+		if to, ok := jointTarget(p); !ok || to.Port() != p.Port(1+jointHostSlack) {
+			t.Errorf("target of %+v: %v", p, to)
+		}
+	}
+	// Nothing that would fall on port 0.
+	if w := jointWindow(Prediction{ip, 65536 - (1 + jointClientSlack + 5), 1}); w != nil {
+		t.Errorf("window across port 0: %v", w)
+	}
+	if _, ok := jointTarget(Prediction{ip, 65535 - jointHostSlack, 1}); ok {
+		t.Error("target on port 0")
+	}
+
+	// The layout meets for every amount of other traffic the slack
+	// covers, and only for those: simulate both allocators.
+	for ec := 0; ec <= jointClientSlack+jointHostSlack+1; ec++ {
+		for eh := 0; eh <= jointHostSlack+1; eh++ {
+			// Host mapping m is at host port number 1+eh+m, towards
+			// client port number 1+jointClientSlack+jointHostSlack-m;
+			// spare k at client port number 1+ec+k, towards host port
+			// number 1+jointHostSlack.
+			met := false
+			for m := range jointHostSlack + 1 {
+				if 1+eh+m != 1+jointHostSlack {
+					continue
+				}
+				k := 1 + jointClientSlack + jointHostSlack - m - (1 + ec)
+				met = k >= 0 && k < jointSpares
+			}
+			want := eh <= jointHostSlack && ec <= jointClientSlack+eh
+			if met != want {
+				t.Errorf("%d ports taken behind the client's NAT, %d behind the host's: met %v, want %v", ec, eh, met, want)
+			}
+		}
+	}
+}

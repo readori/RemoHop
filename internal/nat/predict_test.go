@@ -78,6 +78,44 @@ func TestRefreshPrediction(t *testing.T) {
 	}
 }
 
+// A host's joint punch (joint.go) moves its prediction on past the
+// mappings it made, and a refresh that still sees the old mapping leaves
+// it there; one that sees a new mapping takes its port. So a second client
+// right after the first punches too.
+func TestJointPunchesInARow(t *testing.T) {
+	t.Cleanup(nat.SetPredictFreshForTest(0))
+	t.Cleanup(nat.SetSpareLimitForTest(4 * nat.JointSpares))
+	w := newWorld(t)
+	host, _, hb := w.jointPeer("203.0.113.20", "10.0.0.20", 1)
+	serve(t, host)
+	before, _ := host.sock.Prediction()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for i, ip := range []string{"203.0.113.10", "203.0.113.11"} {
+		client, _, _ := w.jointPeer(ip, "192.168.1.10", 1)
+		// What hostd does before it punches.
+		host.sock.RefreshPrediction(ctx)
+		host.predicted, _ = host.sock.Prediction()
+		if _, err := connectPunched(t, client, host, 3*time.Second, 0); err != nil {
+			t.Fatalf("client %d: %v", i+1, err)
+		}
+		waitFor(t, func() bool { p, _ := host.sock.Prediction(); return p != host.predicted },
+			func() string { return "the prediction did not move on" })
+	}
+	// The window and a mapping towards each client's observed address,
+	// per punch.
+	moved, _ := host.sock.Prediction()
+	if want := before.Port(2 * (nat.JointHostSlack + 2)); moved.Last != want {
+		t.Errorf("prediction moved to %d, want %d", moved.Last, want)
+	}
+	// A new mapping is where the allocator really is.
+	hb.Expire(reflectAlt)
+	host.sock.RefreshPrediction(ctx)
+	if now, _ := host.sock.Prediction(); now.Last == moved.Last {
+		t.Errorf("refresh with a new mapping kept %+v", now)
+	}
+}
+
 // A refresh moments after the measurement costs nothing: the NAT still has
 // the mapping, so the server is not asked.
 func TestRefreshPredictionWhileFresh(t *testing.T) {

@@ -72,6 +72,9 @@ type peer struct {
 	// hintAnyway, for a client, says so even if HardHint does not, as when
 	// the room for spares it saw when it asked is gone by the punch.
 	hard, hintAnyway bool
+	// older says the peer predates the hint: it neither sends nor reads
+	// it, and punches as if the other side had sent none.
+	older bool
 }
 
 func (w *world) peer(h *vnet.Host) *peer {
@@ -179,15 +182,15 @@ func connectPunched(t *testing.T, client, host *peer, punchTime, lead time.Durat
 	// The hard-NAT hints, as signal and hostd pass them: the client's with
 	// its request, the host's in its answer only if the client's came and
 	// the host's punch takes part.
-	clientHard := client.hard && (client.hintAnyway || hardHint(client, nat.RoleClient))
+	clientHard := client.hard && !client.older && (client.hintAnyway || hardHint(client, nat.RoleClient))
 	hs, err := host.sock.PunchWith(nat.PunchConfig{Nonce: nonce, Role: nat.RoleHost, Remote: client.candidates,
 		Lifetime: punchTime + time.Second, Predicted: client.predicted,
-		PeerNAT: client.natType, PeerHard: clientHard, Observed: client.reflexive})
+		PeerNAT: client.natType, PeerHard: clientHard && !host.older, Observed: client.reflexive})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer hs.Close()
-	hostHard := clientHard && host.hard && hardHint(host, nat.RoleHost) && hs.Hard()
+	hostHard := clientHard && host.hard && !host.older && hardHint(host, nat.RoleHost) && hs.Hard()
 	time.Sleep(lead)
 
 	id, _ := auth.NewIdentity()

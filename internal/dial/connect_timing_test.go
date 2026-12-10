@@ -40,10 +40,15 @@ type timingPair struct {
 	// older peer would not). isolated: the LAN keeps its machines apart
 	// (client isolation) and the router does not hairpin.
 	mapped, sameLAN, blocked, noSpares, isolated bool
+	// clientBurn ports are taken from the client's NAT right before the
+	// punch, hostBurn from the host's after it measured it: other traffic
+	// behind them.
+	clientBurn, hostBurn int
 }
 
 func timingPairs() []timingPair {
 	seq := func(b *vnet.NAT) {}
+	step2 := func(b *vnet.NAT) { b.SetPortStep(2) }
 	random := func(b *vnet.NAT) { b.SetRandomPorts(true); b.SeedPorts(7) }
 	return []timingPair{
 		{name: "full cone / full cone", client: vnet.FullCone, host: vnet.FullCone},
@@ -53,7 +58,11 @@ func timingPairs() []timingPair {
 		{name: "port-restricted / random symmetric", client: vnet.PortRestrictedCone, host: vnet.Symmetric, hostNAT: random},
 		{name: "random symmetric (no hard-NAT) / port-restricted", client: vnet.Symmetric, host: vnet.PortRestrictedCone, clientNAT: random, noSpares: true},
 		{name: "symmetric / symmetric", client: vnet.Symmetric, host: vnet.Symmetric},
+		{name: "symmetric +2 / symmetric +1", client: vnet.Symmetric, host: vnet.Symmetric, clientNAT: step2},
+		{name: "symmetric / symmetric, other traffic on both", client: vnet.Symmetric, host: vnet.Symmetric, clientBurn: 3, hostBurn: 5},
+		{name: "symmetric (no joint) / symmetric", client: vnet.Symmetric, host: vnet.Symmetric, noSpares: true},
 		{name: "random symmetric / symmetric", client: vnet.Symmetric, host: vnet.Symmetric, clientNAT: random},
+		{name: "symmetric / random symmetric", client: vnet.Symmetric, host: vnet.Symmetric, hostNAT: random},
 		{name: "symmetric / host with port mapping", client: vnet.Symmetric, host: vnet.Symmetric, hostNAT: random, mapped: true},
 		{name: "same LAN", client: vnet.PortRestrictedCone, sameLAN: true},
 		{name: "same LAN, machines kept apart", client: vnet.PortRestrictedCone, sameLAN: true, isolated: true},
@@ -228,6 +237,9 @@ func timeOneDial(t *testing.T, p timingPair) timingRun {
 	}
 	host := startHost(t, cfg)
 	waitFor(t, func() bool { return host.Status().NAT != string(nat.TypeUnknown) })
+	hostBox.Burn(p.hostBurn)
+	beforePunch = func(int) { clientBox.Burn(p.clientBurn) }
+	defer func() { beforePunch = nil }()
 
 	ch := clientBox.Host("192.168.1.10")
 	opts := w.options(ch, host.Password())

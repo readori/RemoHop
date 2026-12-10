@@ -178,10 +178,11 @@ func (s *Socket) Prediction() (Prediction, bool) {
 // second port again: once the NAT has forgotten the mapping towards it
 // from the measurement (an idle UDP mapping lasts from half a minute to a
 // few minutes), the answer is a new mapping, at the allocator's current
-// position. Until then the answer is the old mapping, and nothing changes.
-// It costs one round trip to the server, bounded by ctx, except within
-// predictFresh of the last answer from that port: the NAT still has the
-// mapping then, so the answer could only be the old one.
+// position. Until then the answer is the old mapping, and nothing changes:
+// in particular Last stays where advancePrediction has moved it past the
+// old mapping. It costs one round trip to the server, bounded by ctx,
+// except within predictFresh of the last answer from that port: the NAT
+// still has the mapping then, so the answer could only be the old one.
 func (s *Socket) RefreshPrediction(ctx context.Context) {
 	s.mu.Lock()
 	p, alt, at := s.pred, s.predAlt, s.predAt
@@ -195,10 +196,38 @@ func (s *Socket) RefreshPrediction(ctx context.Context) {
 	}
 	s.mu.Lock()
 	if s.pred == p {
-		s.pred.Last = r.addr.Port()
+		if !p.behind(r.addr.Port()) {
+			s.pred.Last = r.addr.Port()
+		}
 		s.predAt = time.Now()
 	}
 	s.mu.Unlock()
+}
+
+// behind reports whether port is one the allocator handed out a little
+// before Last, which is where an old mapping is once advancePrediction has
+// moved Last past it. A port far behind is the allocator starting over
+// somewhere else (the router restarted, say), and counts as its position.
+func (p Prediction) behind(port uint16) bool {
+	d := int(int16(port - p.Last))
+	if p.Step < 0 {
+		d = -d
+	}
+	return d < 0 && d >= -maxBehind
+}
+
+// maxBehind is how far behind Last a port can be for behind.
+const maxBehind = 1024
+
+// advancePrediction moves the last port of p, the socket's prediction, on
+// past n mappings the socket has made itself (see joint.go), unless the
+// NAT has been measured again since.
+func (s *Socket) advancePrediction(p Prediction, n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pred == p && p.Valid() && n > 0 {
+		s.pred.Last = p.Port(n)
+	}
 }
 
 // predictFresh is how long after the last answer from the rendezvous
@@ -222,7 +251,9 @@ func SetPredictFreshForTest(d time.Duration) (restore func()) {
 // (localPred, remotePred), and the other, whose NAT is a cone or who has
 // none, probes the predicted ports. Two symmetric NATs do not: probing a
 // window from a symmetric NAT would take a new port per probe and run its
-// own allocator past what the peer predicted.
+// own allocator past what the peer predicted. When both have a prediction
+// they can still meet, by laying out their new mappings to fit each
+// other's (see joint.go and UsesJointPrediction).
 func UsesPrediction(local, remote Type, localPred, remotePred bool) bool {
 	probes := func(t Type) bool { return t == TypeCone || t == TypeNone }
 	return (local == TypeSymmetric && localPred && probes(remote)) ||

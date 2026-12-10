@@ -91,6 +91,8 @@ type Client struct {
 	// in hard-NAT punching (see internal/nat, hard.go) if this side can:
 	// for a new session, and for moving a relayed one to a direct path
 	// when the client is the symmetric side (internal/dial, upgrade.go).
+	// Behind a symmetric NAT with a prediction it offers to punch a host
+	// behind another such NAT by both predictions instead (joint.go).
 	OfferHardNAT bool
 
 	natCh     chan nat.Type
@@ -429,9 +431,10 @@ type Peer struct {
 	// (nat.Prediction.Hint), which is taken out of Local.
 	Prediction nat.Prediction
 	// HardNAT says the peer takes part in hard-NAT punching (see
-	// internal/nat, hard.go). It travels as a hint at the end of its
-	// self-reported candidates, before a prediction's (nat.HardHint),
-	// which is taken out of Local.
+	// internal/nat, hard.go), or, for a peer with a Prediction, in
+	// punching two symmetric NATs by both predictions (joint.go). It
+	// travels as a hint at the end of its self-reported candidates,
+	// before a prediction's (nat.HardHint), which is taken out of Local.
 	HardNAT bool
 }
 
@@ -645,8 +648,9 @@ type Answer struct {
 	Local   []netip.AddrPort // the host's interface candidates right now
 	NAT     nat.Type
 	// HardNAT offers to take part in hard-NAT punching (see internal/nat,
-	// hard.go) if this side can; only for an offer whose client did, and
-	// only if the punch for it takes part (nat.Session.Hard).
+	// hard.go), or in punching two predictable symmetric NATs (joint.go),
+	// if this side can; only for an offer whose client did, and only if
+	// the punch for it takes part (nat.Session.Hard).
 	HardNAT bool
 }
 
