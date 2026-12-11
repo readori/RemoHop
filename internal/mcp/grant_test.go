@@ -175,10 +175,11 @@ func TestReadOnlyMode(t *testing.T) {
 
 func TestGrantHint(t *testing.T) {
 	for in, want := range map[string]string{
-		"files:write is not allowed by grant x":           "work around",
-		"the host's owner denied: exec: ls (grant x ...)": "Do not repeat",
-		"grant x expired at 2026-01-01T00:00:00Z":         "has ended",
-		"no such file or directory":                       "",
+		"files:write is not allowed by grant x":                          "work around",
+		"the host's owner denied: exec: ls (grant x ...)":                "Do not repeat",
+		"a team admin denied: exec: ls (grant team:x asks for approval)": "Do not repeat",
+		"grant x expired at 2026-01-01T00:00:00Z":                        "has ended",
+		"no such file or directory":                                      "",
 	} {
 		got := grantHint(in)
 		if want == "" && got != in || want != "" && !strings.Contains(got, want) {

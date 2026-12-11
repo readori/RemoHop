@@ -116,10 +116,18 @@ func (s *Server) limits(ctx context.Context, in limitsIn) (*reply[limitsOut], er
 	return textReply(out, b.String()), nil
 }
 
-// refusal reports whether msg is a grant's refusal or the host's owner
-// saying no (or not answering) to an action that needs their approval.
+// refusal reports whether msg is a grant's refusal, or an action that
+// needs approval refused by whoever answered it (the host's owner, or
+// someone a host's extension lets answer) or by nobody answering.
 func refusal(msg string) bool {
-	return strings.Contains(msg, "is not allowed by grant ") || strings.Contains(msg, "the host's owner denied") ||
+	return strings.Contains(msg, "is not allowed by grant ") || approvalRefusal(msg)
+}
+
+// approvalRefusal reports whether msg is an action under a grant that asks
+// for approval being denied or left unanswered. "the host's owner denied"
+// is how older hosts said it.
+func approvalRefusal(msg string) bool {
+	return strings.Contains(msg, " asks for approval)") || strings.Contains(msg, "the host's owner denied") ||
 		strings.Contains(msg, "nobody approved")
 }
 
@@ -156,8 +164,8 @@ func grantHint(msg string) string {
 	case strings.Contains(msg, "is not allowed by grant "):
 		return msg + "\nThis limit was set by the machine's owner and is enforced by the host. Do not try to work around it; " +
 			"call remohop_limits to see what is allowed, or ask the person to widen the grant."
-	case strings.Contains(msg, "the host's owner denied"), strings.Contains(msg, "nobody approved"):
-		return msg + "\nThe machine's owner reviews actions under this grant. Do not repeat the action unless the person asks you to."
+	case approvalRefusal(msg):
+		return msg + "\nActions under this grant are reviewed before they run. Do not repeat the action unless the person asks you to."
 	case strings.Contains(msg, "expired at"), strings.Contains(msg, "is suspended"), strings.Contains(msg, "was revoked"):
 		if strings.Contains(msg, "grant ") {
 			return msg + "\nThe grant giving this computer access has ended. Tell the person; retrying will not help."

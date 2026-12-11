@@ -260,7 +260,7 @@ Any client that starts stdio servers works: the command is `remohop`, the argume
 
 - `remohop_limits` asks the host what the agent may do: the grant's name, expiry, allowed and denied capabilities, command allow-list, file roots, approval mode and whether output is recorded. The server's instructions tell the agent to call it and to treat refusals as final.
 - A refused action fails with a sentence that names the limit and the grant, for example `files:write is not allowed by grant claude-session (/home/me/project/README is outside the writable roots: /home/me/project/out)` or `command "rm -rf build" is not allowed by grant ci-bot (allowed commands: go test; git status)`, followed by advice not to work around it.
-- A denied or unanswered approval says so (`the host's owner denied: exec: "git push"`), and the agent is told not to repeat the action unless the person asks.
+- A denied or unanswered approval says so, and who denied it (`the host's owner denied: exec: "git push"`, or whoever else answered for the host, such as `a team admin denied: ...`), and the agent is told not to repeat the action unless the person asks.
 - When a grant expires, is revoked or suspended, the session ends and further calls explain that the access has ended.
 
 ## Limits of the protection

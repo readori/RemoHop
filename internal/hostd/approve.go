@@ -54,11 +54,13 @@ type Approval struct {
 }
 
 // decision is the owner's answer to an Approval. With limited set, an
-// allowed login gets only features (see Host.DecideWith).
+// allowed login gets only features (see Host.DecideWith). by is who
+// answered when it was not the host's owner (see Host.DecideBy).
 type decision struct {
 	allow    bool
 	limited  bool
 	features []perm.Feature
+	by       string
 }
 
 // Pending lists the logins waiting for approval, oldest first.
@@ -97,6 +99,19 @@ func (h *Host) DecideWith(n int, allow bool, features []perm.Feature) error {
 		return errors.New("no such connection request")
 	}
 	_, err := h.decide(n, decision{allow: allow, limited: true, features: features})
+	return err
+}
+
+// DecideBy answers pending approval n like Decide, for someone other than
+// the host's owner whom an extension let answer it: by says who, in a few
+// words that fit "BY denied: ..." ("a team admin"). A granted session's
+// action that is refused tells the client so, and the host's log and audit
+// record it.
+func (h *Host) DecideBy(n int, allow bool, by string) error {
+	if n <= 0 {
+		return errors.New("no such request")
+	}
+	_, err := h.decide(n, decision{allow: allow, by: auth.CleanText(by, 64)})
 	return err
 }
 
@@ -181,24 +196,36 @@ func (h *Host) ask(ctx context.Context, done <-chan struct{}, res *auth.Result, 
 	if d.limited && err == nil {
 		fields = append(fields, "features", featureList(d.features))
 	}
+	if d.by != "" {
+		fields = append(fields, "by", d.by)
+	}
 	h.audit.add("approval", fields...)
-	h.log.Info("approval "+outcome, "n", a.N, "from", from)
+	h.log.Info("approval "+outcome, "n", a.N, "from", from, "by", d.by)
 	return d, err
 }
 
-// askAction asks the host's owner whether a granted session may perform
-// action. Anything but an explicit yes refuses it.
+// askAction asks the host's owner (or whoever an extension lets answer,
+// see DecideBy) whether a granted session may perform action. Anything but
+// an explicit yes refuses it.
 func (h *Host) askAction(ctx context.Context, s *Session, action string) error {
 	a := &Approval{From: s.Remote, Identity: auth.Fingerprint(s.Auth.ClientKey), Name: s.Auth.TokenName, Device: s.Auth.ClientName,
 		Auth: s.Auth.Kind, Grant: s.grant, Action: action, Since: time.Now(), decide: make(chan decision, 1)}
-	decision, _, err := h.wait(ctx, s.conn.Done(), a)
-	h.audit.add("approval", s.fields("decision", decision, "action", action)...)
-	h.log.Info("action approval "+decision, "n", a.N, "grant", s.grant, "action", action)
+	decision, d, err := h.wait(ctx, s.conn.Done(), a)
+	fields := s.fields("decision", decision, "action", action)
+	if d.by != "" {
+		fields = append(fields, "by", d.by)
+	}
+	h.audit.add("approval", fields...)
+	h.log.Info("action approval "+decision, "n", a.N, "grant", s.grant, "action", action, "by", d.by)
 	switch decision {
 	case "allowed":
 		return nil
 	case "denied":
-		return fmt.Errorf("the host's owner denied: %s (grant %s asks for approval)", action, s.grant)
+		by := d.by
+		if by == "" {
+			by = "the host's owner"
+		}
+		return fmt.Errorf("%s denied: %s (grant %s asks for approval)", by, action, s.grant)
 	case "timeout":
 		return fmt.Errorf("nobody approved %q at the host in time, so it was refused (grant %s asks for approval)", action, s.grant)
 	}

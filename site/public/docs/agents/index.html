@@ -227,7 +227,7 @@ claude mcp add remohop -e REMOHOP_CONFIG_DIR=$HOME/.config/remohop-agent -- remo
 <ul>
 <li><code>remohop_limits</code> asks the host what the agent may do: the grant's name, expiry, allowed and denied capabilities, command allow-list, file roots, approval mode and whether output is recorded. The server's instructions tell the agent to call it and to treat refusals as final.</li>
 <li>A refused action fails with a sentence that names the limit and the grant, for example <code>files:write is not allowed by grant claude-session (/home/me/project/README is outside the writable roots: /home/me/project/out)</code> or <code>command "rm -rf build" is not allowed by grant ci-bot (allowed commands: go test; git status)</code>, followed by advice not to work around it.</li>
-<li>A denied or unanswered approval says so (<code>the host's owner denied: exec: "git push"</code>), and the agent is told not to repeat the action unless the person asks.</li>
+<li>A denied or unanswered approval says so, and who denied it (<code>the host's owner denied: exec: "git push"</code>, or whoever else answered for the host, such as <code>a team admin denied: ...</code>), and the agent is told not to repeat the action unless the person asks.</li>
 <li>When a grant expires, is revoked or suspended, the session ends and further calls explain that the access has ended.</li>
 </ul>
 <h2 id="limits-of-the-protection">Limits of the protection</h2>
