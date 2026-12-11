@@ -1,6 +1,6 @@
 module github.com/readori/RemoHop
 
-go 1.26.11
+go 1.26.12
 
 require (
 	// The PAKE behind password logins. An unreleased module (the last commit is
@@ -20,7 +20,7 @@ require (
 	github.com/klauspost/reedsolomon v1.14.2
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/quic-go/quic-go v0.65.0
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0
 )
@@ -28,7 +28,7 @@ require (
 require (
 	github.com/godbus/dbus/v5 v5.1.0
 	github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	// QR codes for the two-step check's setup (internal/qrcode): BSD
 	// 3-clause, pure Go, no dependencies outside the standard library.
 	rsc.io/qr v0.2.0
