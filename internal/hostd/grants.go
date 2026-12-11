@@ -596,7 +596,9 @@ func (g sessionGuard) File(ctx context.Context, op string, a grant.Access, p str
 }
 
 func (g sessionGuard) FileScope() (*grant.Scope, error) {
-	e, err := g.s.host.activeGrant(g.s.grant)
+	// The session's grant, also when an authorizer gave it (a team's
+	// policy): the host's own grants do not hold those.
+	e, err := g.s.activeGrant()
 	if err != nil {
 		return nil, err
 	}
