@@ -589,7 +589,7 @@
       values = await sectionDialog(s, a);
       if (!values) return;
     } else if (a.confirm) {
-      const ok = await sheet(tx(a.confirm), [{id: 'ok', label: tx(a.label)}]);
+      const ok = await sheet(tx(a.confirm), [{id: 'ok', label: tx(a.label), kind: a.danger ? 'danger' : 'primary'}]);
       if (ok !== 'ok') return;
     }
     try { await sectionRun(s, a, values); }
@@ -1002,16 +1002,23 @@
     const d = $('dlg-ask'); d.returnValue = ''; d.showModal(); $('ask-input').focus();
     return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'ok' ? $('ask-input').value : null), {once: true}));
   }
+  // sheet asks title and resolves to the id of the item chosen, or '' for
+  // Cancel. Items are a menu of choices, or, with kind 'danger' or
+  // 'primary', the answer to a question: a button beside Cancel, red for
+  // what cannot be undone (as other dialogs' confirm buttons).
   function sheet(title, items) {
     const d = document.createElement('dialog');
     const f = document.createElement('form'); f.method = 'dialog'; f.className = 'dlg';
     const h = document.createElement('h2'); h.textContent = title; f.append(h);
-    for (const it of items) {
-      const b = document.createElement('button'); b.className = 'btn text'; b.value = it.id; b.textContent = it.label;
-      b.classList.add('block'); f.append(b);
-    }
     const acts = document.createElement('div'); acts.className = 'acts';
-    const c = document.createElement('button'); c.className = 'btn outline'; c.value = ''; c.textContent = t('cancel'); acts.append(c); f.append(acts);
+    const c = document.createElement('button'); c.value = ''; c.textContent = t('cancel'); acts.append(c);
+    let answer = false;
+    for (const it of items) {
+      const b = document.createElement('button'); b.value = it.id; b.textContent = it.label;
+      if (it.kind) { b.className = 'btn' + (it.kind === 'danger' ? ' danger' : ''); acts.append(b); answer = true; } else { b.className = 'btn text block'; f.append(b); }
+    }
+    c.className = answer ? 'btn text' : 'btn outline';
+    f.append(acts);
     d.append(f); document.body.append(d); d.showModal();
     return new Promise(res => d.addEventListener('close', () => { res(d.returnValue); d.remove(); }, {once: true}));
   }
@@ -1043,7 +1050,7 @@
       if (a === 'mac') { const v = await ask(t('p.mac.t', {t: peerTitle(p)}), t('p.mac.l'), ''); if (v !== null) { await api('peer/mac', {target: p.target, mac: v}); snack(t('saved')); } }
       if (a === 'showpw') { const r = await api('peer/password', {target: p.target}); await showSecret(t('p.pw.t', {t: peerTitle(p)}), r.password); return; }
       if (a === 'forgetpw') { await api('peer/password/forget', {target: p.target}); snack(t('p.forgetpw.done')); }
-      if (a === 'forget') { const ok = await sheet(t('p.forget.q', {t: peerTitle(p)}), [{id: 'yes', label: t('p.forget')}]); if (ok === 'yes') await api('peer/forget', {target: p.target}); }
+      if (a === 'forget') { const ok = await sheet(t('p.forget.q', {t: peerTitle(p)}), [{id: 'yes', label: t('p.forget'), kind: 'danger'}]); if (ok === 'yes') await api('peer/forget', {target: p.target}); }
       if (a) loadPeers(true);
     } catch (e) { snack(errText(e)); }
   }
