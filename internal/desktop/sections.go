@@ -46,6 +46,10 @@ type SectionLine struct {
 	Value string `json:"value,omitempty"`
 	// Warn shows the line as a problem.
 	Warn bool `json:"warn,omitempty"`
+	// Copy, when set, puts a Copy button on the line that copies this
+	// text: such as the whole of a key the line shows only as much of as
+	// fits.
+	Copy string `json:"copy,omitempty"`
 }
 
 // SectionAction is a button. With Fields, it first asks for their values

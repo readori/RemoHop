@@ -316,6 +316,14 @@
     if (e && e.code && T.en['err.' + e.code]) return t('err.' + e.code);
     return t('err.failed', {m: (e && e.message) || '?'});
   }
+  // copyText puts v on the clipboard, through a text box where the
+  // clipboard API is refused, and says so.
+  async function copyText(v) {
+    try { await navigator.clipboard.writeText(v); } catch (e) {
+      const ta = document.createElement('textarea'); ta.value = v; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove();
+    }
+    snack(t('copied'));
+  }
   function snack(msg) {
     const s = $('snack'); s.textContent = msg; s.hidden = false;
     clearTimeout(snack.tm); snack.tm = setTimeout(() => { s.hidden = true; }, 2600);
@@ -568,6 +576,11 @@
         const it = document.createElement('div'); it.className = 'item';
         const lb = document.createElement('span'); lb.className = 'lbl' + (l.warn ? ' bad-t' : ''); lb.textContent = tx(l.label); it.append(lb);
         if (l.value) { const v = document.createElement('span'); v.className = 'val'; v.textContent = l.value; v.title = l.value; it.append(v); }
+        if (l.copy) {
+          const cp = document.createElement('button'); cp.type = 'button'; cp.className = 'btn sm tonal'; cp.textContent = t('copy');
+          cp.addEventListener('click', () => copyText(l.copy));
+          it.append(cp);
+        }
         g.append(it);
       }
       if (s.actions.length) {
@@ -1422,12 +1435,9 @@
     catch (e) { $('pw-err').textContent = errText(e); }
   });
   $('disc-all').addEventListener('click', () => api('disconnect', {id: 0}).catch(e => snack(errText(e))));
-  for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('click', async () => {
-    const src = $(b.dataset.copy), v = (src.dataset.value || src.textContent).trim();
-    try { await navigator.clipboard.writeText(v); } catch (e) {
-      const ta = document.createElement('textarea'); ta.value = v; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove();
-    }
-    snack(t('copied'));
+  for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('click', () => {
+    const src = $(b.dataset.copy);
+    copyText((src.dataset.value || src.textContent).trim());
   });
 
   // unattended ID and password
