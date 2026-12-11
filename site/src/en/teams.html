@@ -2,7 +2,7 @@
 <h1>RemoHop Teams: your team decides which machines AI agents may reach, and what they may do there</h1>
 <p class="lede">Teams run more and more agents, and those agents run commands on build machines, test machines and even production servers. Teams gives every agent and every person the same rules: only the machines named, only the features named, deletes, pushes and deploys wait for an admin's approval, and every step leaves a signed audit record and a recording. It runs on your own servers, and the rules are a log signed by your admins' keys, which the server can store but cannot forge.</p>
 <div class="actions">
-<a class="btn primary" href="mailto:{{EMAIL}}?subject=RemoHop%20Teams%20trial">Request a trial</a>
+<a class="btn primary" href="#download">Download</a>
 <a class="btn" href="{{L:pricing}}">See pricing</a>
 </div>
 
@@ -86,6 +86,16 @@
 </ul>
 </div>
 </div>
+
+<h2 id="download">Download</h2>
+<p>RemoHop Teams is free for up to {{P:free_users}} users, with every team feature and no sign-up: download it and start. The desktop app is RemoHop with a Team section in Settings, and takes RemoHop's place on the computer, with the same settings, ID and saved computers. The command-line program, <code>remohop-teams</code>, runs the team server and the admin commands.</p>
+{{TEAMS_DL}}
+<ol>
+<li>Run the team server on a machine your devices can reach. It is a rendezvous server with the team features: <code>remohop-teams signal --data /var/lib/remohop-signal</code>.</li>
+<li>On the admin's computer, open RemoHop Teams and choose <b>Settings › Team › Create a team</b>. The admin console opens in the browser.</li>
+<li>On every other computer, open RemoHop Teams and choose <b>Settings › Team › Join a team</b> with the join code or team ID the admin sends. The admin adds it from the console's <b>Devices</b> page.</li>
+<li>Beyond {{P:free_users}} users, buy a license for your team's ID, which the console's <b>License</b> page shows, and install it on the team server with <code>remohop-teams license install</code>.</li>
+</ol>
 
 <h2 id="price">Pricing</h2>
 <p>RemoHop Teams is free for up to {{P:free_users}} users, with every team feature and no license file. Beyond that it is ${{P:user_month}} per user per month, billed yearly, with {{P:devices_per_user}} devices per user, email support and an offline license file; for more than {{P:enterprise_users}} users, contact us. The plans side by side, and the questions about licenses, are on <a href="{{L:pricing}}">Pricing</a>.</p>

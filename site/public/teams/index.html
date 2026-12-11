@@ -54,7 +54,7 @@
 <h1>RemoHop Teams: your team decides which machines AI agents may reach, and what they may do there</h1>
 <p class="lede">Teams run more and more agents, and those agents run commands on build machines, test machines and even production servers. Teams gives every agent and every person the same rules: only the machines named, only the features named, deletes, pushes and deploys wait for an admin's approval, and every step leaves a signed audit record and a recording. It runs on your own servers, and the rules are a log signed by your admins' keys, which the server can store but cannot forge.</p>
 <div class="actions">
-<a class="btn primary" href="mailto:info@remohop.com?subject=RemoHop%20Teams%20trial">Request a trial</a>
+<a class="btn primary" href="#download">Download</a>
 <a class="btn" href="/pricing/">See pricing</a>
 </div>
 
@@ -138,6 +138,28 @@
 </ul>
 </div>
 </div>
+
+<h2 id="download">Download</h2>
+<p>RemoHop Teams is free for up to 5 users, with every team feature and no sign-up: download it and start. The desktop app is RemoHop with a Team section in Settings, and takes RemoHop's place on the computer, with the same settings, ID and saved computers. The command-line program, <code>remohop-teams</code>, runs the team server and the admin commands.</p>
+<div class="table-wrap dl" tabindex="0" role="region" aria-label="RemoHop Teams downloads">
+<table>
+<thead><tr><th scope="col">System</th><th scope="col">Desktop app</th><th scope="col">Command line (team server, admin commands)</th></tr></thead>
+<tbody>
+<tr><td>Windows&nbsp;10, 11<br><span class="small">x64</span></td><td class="file"><a class="btn primary" href="https://github.com/readori/RemoHop/releases/download/teams-v1.0.2/RemoHop-Teams-windows-amd64.zip" title="RemoHop-Teams-windows-amd64.zip">RemoHop Teams</a></td><td class="file"><a href="https://github.com/readori/RemoHop/releases/download/teams-v1.0.2/remohop-teams-windows-amd64.exe"><code>remohop-teams-windows-amd64.exe</code></a></td></tr>
+<tr><td>Windows&nbsp;11<br><span class="small">ARM64</span></td><td class="file"><a class="btn primary" href="https://github.com/readori/RemoHop/releases/download/teams-v1.0.2/RemoHop-Teams-windows-arm64.zip" title="RemoHop-Teams-windows-arm64.zip">RemoHop Teams</a></td><td class="file"><a href="https://github.com/readori/RemoHop/releases/download/teams-v1.0.2/remohop-teams-windows-arm64.exe"><code>remohop-teams-windows-arm64.exe</code></a></td></tr>
+<tr><td>macOS&nbsp;12 or later<br><span class="small">Apple silicon and Intel</span></td><td class="file"><a class="btn primary" href="https://github.com/readori/RemoHop/releases/download/teams-v1.0.2/RemoHop-Teams-macos.zip" title="RemoHop-Teams-macos.zip">RemoHop Teams</a></td><td class="file">Apple silicon: <a href="https://github.com/readori/RemoHop/releases/download/teams-v1.0.2/remohop-teams-darwin-arm64"><code>remohop-teams-darwin-arm64</code></a><br>Intel: <a href="https://github.com/readori/RemoHop/releases/download/teams-v1.0.2/remohop-teams-darwin-amd64"><code>remohop-teams-darwin-amd64</code></a></td></tr>
+<tr><td>Linux<br><span class="small">x86-64</span></td><td class="file">–</td><td class="file"><a href="https://github.com/readori/RemoHop/releases/download/teams-v1.0.2/remohop-teams-linux-amd64"><code>remohop-teams-linux-amd64</code></a></td></tr>
+<tr><td>Linux<br><span class="small">ARM64</span></td><td class="file">–</td><td class="file"><a href="https://github.com/readori/RemoHop/releases/download/teams-v1.0.2/remohop-teams-linux-arm64"><code>remohop-teams-linux-arm64</code></a></td></tr>
+</tbody>
+</table>
+</div>
+<p class="links"><a href="https://github.com/readori/RemoHop/releases/tag/teams-v1.0.2">All files and SHA256SUMS (teams-v1.0.2)</a></p>
+<ol>
+<li>Run the team server on a machine your devices can reach. It is a rendezvous server with the team features: <code>remohop-teams signal --data /var/lib/remohop-signal</code>.</li>
+<li>On the admin's computer, open RemoHop Teams and choose <b>Settings › Team › Create a team</b>. The admin console opens in the browser.</li>
+<li>On every other computer, open RemoHop Teams and choose <b>Settings › Team › Join a team</b> with the join code or team ID the admin sends. The admin adds it from the console's <b>Devices</b> page.</li>
+<li>Beyond 5 users, buy a license for your team's ID, which the console's <b>License</b> page shows, and install it on the team server with <code>remohop-teams license install</code>.</li>
+</ol>
 
 <h2 id="price">Pricing</h2>
 <p>RemoHop Teams is free for up to 5 users, with every team feature and no license file. Beyond that it is $3 per user per month, billed yearly, with 20 devices per user, email support and an offline license file; for more than 500 users, contact us. The plans side by side, and the questions about licenses, are on <a href="/pricing/">Pricing</a>.</p>

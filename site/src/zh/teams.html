@@ -2,7 +2,7 @@
 <h1>RemoHop 团队版：AI 代理能连哪台机器、能做什么，由你的团队说了算</h1>
 <p class="lede">团队里的代理越来越多，它们会在构建机、测试机甚至生产服务器上执行命令。团队版给每个代理和每个人同一套规则：只能连到指定的机器，只能用指定的功能，删除、推送、部署这类操作要管理员批准，每一步都留下签名的审计记录和录像。它运行在你自己的服务器上，规则是一份由管理员密钥签名的日志，服务器能保存，但无法伪造。</p>
 <div class="actions">
-<a class="btn primary" href="mailto:{{EMAIL}}?subject=RemoHop%20Teams%20%E8%AF%95%E7%94%A8">申请试用</a>
+<a class="btn primary" href="#download">下载</a>
 <a class="btn" href="{{L:pricing}}">查看价格</a>
 </div>
 
@@ -86,6 +86,16 @@
 </ul>
 </div>
 </div>
+
+<h2 id="download">下载</h2>
+<p>RemoHop 团队版 {{P:free_users}} 个用户以内免费，包含全部团队功能，不用注册，下载就能用。桌面应用就是多了“团队”设置的 RemoHop，会在这台电脑上取代 RemoHop，沿用同样的设置、ID 和已保存的电脑。命令行程序 <code>remohop-teams</code> 用来运行团队服务器和执行管理命令。</p>
+{{TEAMS_DL}}
+<ol>
+<li>在设备都能连到的机器上运行团队服务器。它就是带团队功能的汇合服务器：<code>remohop-teams signal --data /var/lib/remohop-signal</code>。</li>
+<li>在管理员的电脑上打开 RemoHop 团队版，选择<b>设置 › 团队 › 创建团队</b>，浏览器里会打开管理控制台。</li>
+<li>在其他电脑上打开 RemoHop 团队版，选择<b>设置 › 团队 › 加入团队</b>，填入管理员发来的加入码或团队 ID，再由管理员在控制台的<b>设备</b>页添加。</li>
+<li>超过 {{P:free_users}} 个用户时，按团队 ID（控制台的<b>许可证</b>页上有）购买许可证，在团队服务器上用 <code>remohop-teams license install</code> 安装。</li>
+</ol>
 
 <h2 id="price">价格</h2>
 <p>RemoHop Teams {{P:free_users}} 个用户以内免费，包含全部团队功能，不需要许可证文件。超过之后每用户每月 {{P:user_month}} 美元，按年付费，每个用户含 {{P:devices_per_user}} 台设备、邮件支持和离线许可证文件；超过 {{P:enterprise_users}} 个用户请联系我们。各版本的详细对比和许可证常见问题见<a href="{{L:pricing}}">价格</a>页。</p>

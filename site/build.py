@@ -392,6 +392,49 @@ def channel_cards(lang):
     return "\n".join(out)
 
 
+# ---- RemoHop Teams downloads ----
+#
+# /teams/ and /zh/teams/: the {{TEAMS_DL}} placeholder. RemoHop Teams, the
+# commercial edition, is built in a private repository; its programs are
+# attached to a release of their own in this repository, tagged teams-vX.Y.Z
+# and never marked latest, so .../releases/latest stays RemoHop's (install.sh,
+# install.ps1 and the download page rely on it). Its tag does not match v*, so
+# it starts no release workflow and is not LATEST_RELEASE. Set this when a
+# Teams release is published there.
+TEAMS_RELEASE = "teams-v1.0.2"
+TEAMS_DOWNLOAD = REPO + "/releases/download/" + TEAMS_RELEASE + "/"
+# (platform, CPU, the app's file or None, [(label, command-line file)]).
+TEAMS_ASSETS = [
+    (("Windows 10、11", "Windows 10, 11"), "x64", "RemoHop-Teams-windows-amd64.zip", [(None, "remohop-teams-windows-amd64.exe")]),
+    (("Windows 11", "Windows 11"), "ARM64", "RemoHop-Teams-windows-arm64.zip", [(None, "remohop-teams-windows-arm64.exe")]),
+    (("macOS 12 及以上", "macOS 12 or later"), ("Apple 芯片和 Intel", "Apple silicon and Intel"), "RemoHop-Teams-macos.zip",
+     [(("Apple 芯片", "Apple silicon"), "remohop-teams-darwin-arm64"), (("Intel", "Intel"), "remohop-teams-darwin-amd64")]),
+    (("Linux", "Linux"), "x86-64", None, [(None, "remohop-teams-linux-amd64")]),
+    (("Linux", "Linux"), "ARM64", None, [(None, "remohop-teams-linux-arm64")]),
+]
+TEAMS_TEXT = {
+    "zh": {"app": "桌面应用", "cli": "命令行程序（团队服务器、管理命令）", "label": "RemoHop 团队版下载",
+           "all": "全部文件和 SHA256SUMS"},
+    "en": {"app": "Desktop app", "cli": "Command line (team server, admin commands)", "label": "RemoHop Teams downloads",
+           "all": "All files and SHA256SUMS"},
+}
+
+
+def teams_table(lang):
+    t, d = TEAMS_TEXT[lang], DL_TEXT[lang]
+    i = 0 if lang == "zh" else 1
+    out = [f'<div class="table-wrap dl" tabindex="0" role="region" aria-label="{t["label"]}">', "<table>",
+           f'<thead><tr><th scope="col">{d["platform"]}</th><th scope="col">{t["app"]}</th><th scope="col">{t["cli"]}</th></tr></thead>', "<tbody>"]
+    for plat, cpu, app, clis in TEAMS_ASSETS:
+        cpu = cpu[i] if isinstance(cpu, tuple) else cpu
+        a = f'<a class="btn primary" href="{TEAMS_DOWNLOAD}{app}" title="{app}">RemoHop Teams</a>' if app else "–"
+        c = "<br>".join((f"{label[i]}: " if label else "") + f'<a href="{TEAMS_DOWNLOAD}{name}"><code>{name}</code></a>' for label, name in clis)
+        out.append(f'<tr><td>{plat[i]}<br><span class="small">{cpu}</span></td><td class="file">{a}</td><td class="file">{c}</td></tr>')
+    out += ["</tbody>", "</table>", "</div>",
+            f'<p class="links"><a href="{REPO}/releases/tag/{TEAMS_RELEASE}">{t["all"]} ({TEAMS_RELEASE})</a></p>']
+    return "\n".join(out)
+
+
 def download_parts(lang):
     zh = lang == "zh"
     return {
@@ -1027,6 +1070,10 @@ def main():
                     if f"{{{{DL:{key}}}}}" not in body:
                         raise SystemExit(f"src/{lang}/download.html has no {{{{DL:{key}}}}} placeholder")
                     body = body.replace(f"{{{{DL:{key}}}}}", part)
+            if slug == "teams":
+                if "{{TEAMS_DL}}" not in body:
+                    raise SystemExit(f"src/{lang}/teams.html has no {{{{TEAMS_DL}}}} placeholder")
+                body = body.replace("{{TEAMS_DL}}", teams_table(lang))
             dest = OUT / T[lang]["prefix"].lstrip("/") / slug / "index.html"
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(page(lang, slug, title, desc, body), encoding="utf-8")
@@ -1072,6 +1119,8 @@ def main():
             sm.append("  </url>")
     sm.append("</urlset>")
     (OUT / "sitemap.xml").write_text("\n".join(sm) + "\n", encoding="utf-8")
+    if not re.fullmatch(r"teams-v\d+\.\d+\.\d+", TEAMS_RELEASE):
+        raise SystemExit(f"TEAMS_RELEASE {TEAMS_RELEASE!r} is not teams-vX.Y.Z")
     if not re.fullmatch(r"v\d+\.\d+\.\d+", LATEST_RELEASE):
         raise SystemExit(f"LATEST_RELEASE {LATEST_RELEASE!r} is not vX.Y.Z")
     tag = os.environ.get("REMOHOP_LATEST_TAG", "")
