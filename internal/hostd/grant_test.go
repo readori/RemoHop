@@ -473,6 +473,23 @@ func TestGrantApproval(t *testing.T) {
 	go answer(false)
 	_, err = run(t, conn, "echo denied", false)
 	wantRefusal(t, err, "the host's owner denied: exec: \"echo denied\"")
+	// Someone an extension lets answer is named in the refusal, not the
+	// owner.
+	go func() {
+		select {
+		case a := <-asked:
+			if err := h.DecideBy(a.N, false, "a team admin"); err != nil {
+				t.Errorf("DecideBy: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("nobody was asked")
+		}
+	}()
+	_, err = run(t, conn, "echo admin", false)
+	wantRefusal(t, err, "a team admin denied: exec: \"echo admin\"")
+	if strings.Contains(err.Error(), "owner") {
+		t.Errorf("refusal names the owner: %v", err)
+	}
 	// Nobody answers: refused once the wait times out.
 	_, err = run(t, conn, "echo unanswered", false)
 	wantRefusal(t, err, "nobody approved", "in time")
@@ -519,10 +536,14 @@ func TestGrantApproval(t *testing.T) {
 	entries, _ := hostd.GrantAudit(dir, "careful", 0)
 	for _, e := range entries {
 		if e.Event == "approval" {
-			decisions = append(decisions, e.Fields["decision"])
+			d := e.Fields["decision"]
+			if e.Fields["by"] != "" {
+				d += " by " + e.Fields["by"]
+			}
+			decisions = append(decisions, d)
 		}
 	}
-	if strings.Join(decisions, ",") != "allowed,denied,timeout,allowed" {
+	if strings.Join(decisions, ",") != "allowed,denied,denied by a team admin,timeout,allowed" {
 		t.Fatalf("approval audit: %v", decisions)
 	}
 }
