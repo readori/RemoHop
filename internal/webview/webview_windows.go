@@ -528,6 +528,7 @@ func embed(w embedder, hwnd uintptr) (err error) {
 			err = fmt.Errorf("%w: %v", errWebViewPanic, r)
 		}
 	}()
+	growStack()
 	if !w.Embed(hwnd) {
 		return errors.New("WebView2 could not create its environment")
 	}
@@ -536,6 +537,39 @@ func embed(w embedder, hwnd uintptr) (err error) {
 	}
 	return nil
 }
+
+// embedStack is how much stack growStack makes room for.
+const embedStack = 64 << 10
+
+// growStack makes the calling goroutine's stack big enough for Windows to
+// report a memory fault on it.
+//
+// The panics embed turns into errors are nil pointer dereferences: memory
+// faults, which Windows reports on the stack of the code that faulted,
+// here the goroutine's own. Before calling Go's handler it writes there
+// the processor's whole register state, which on recent server processors
+// (AVX-512, AMX) is up to about 11 KB; on some GitHub Windows runners
+// the report took about 12.6 KB below the faulting code. Go keeps only
+// 4 to 5 KB free under a goroutine's frames for this, and a new goroutine
+// starts with an 8 KB stack, so Windows wrote past its end. Go 1.26.12
+// checks for that and stops the process ("exception dispatched below
+// goroutine stack bottom") instead of recovering the panic, as this
+// package's tests did on those runners. A frame of embedStack bytes makes
+// Go move the goroutine to a stack at least twice that size, which it
+// keeps while go-webview2 starts: a stack is shrunk only by a garbage
+// collection, by half each time, and not while the goroutine waits in a
+// system call (GetMessage), where it spends that time.
+//
+//go:noinline
+func growStack() {
+	var buf [embedStack]byte
+	touchStack(buf[:])
+}
+
+// touchStack keeps growStack's frame from being optimised away.
+//
+//go:noinline
+func touchStack(b []byte) { b[len(b)-1] = 0 }
 
 // checkDataDir makes sure WebView2 can keep its data in dir, and says
 // why not, and what to do, if it cannot.
