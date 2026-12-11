@@ -452,6 +452,17 @@ try {
     await p.shot('settings-section');
     await p.eval(`${btn('Leave')}.click()`);
     check(await p.waitFor(`!!document.querySelector('dialog[open]')`), 'a dangerous action asks first');
+    // Its answer is a red button beside Cancel, as other dialogs' are, and
+    // Cancel has the focus.
+    const look = await p.eval(`(() => { const ok = ${dlgBtn('ok')}, c = ${dlgBtn('')};
+      return {acts: !!ok.closest('.acts') && ok.parentElement === c.parentElement && !!c.nextElementSibling && c.nextElementSibling === ok,
+        danger: ok.classList.contains('danger') && !ok.classList.contains('block') && getComputedStyle(ok).backgroundColor !== getComputedStyle(c).backgroundColor,
+        cancel: c.classList.contains('text'), focus: document.activeElement === c}; })()`);
+    check(look.acts && look.danger && look.cancel && look.focus, 'its confirm button is a danger button beside Cancel', look);
+    await p.shot('settings-section-confirm');
+    await p.eval(`window.__theme = document.documentElement.dataset.theme; document.documentElement.dataset.theme = 'dark'`);
+    await p.shot('settings-section-confirm-dark');
+    await p.eval(`window.__theme ? document.documentElement.dataset.theme = window.__theme : delete document.documentElement.dataset.theme`);
     await p.eval(`${dlgBtn('ok')}.click()`);
     check(await p.waitFor(`!!(${btn('Join a team')})`), 'and runs when confirmed');
   }
