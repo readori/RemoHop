@@ -108,7 +108,8 @@ func TestPageInBrowser(t *testing.T) {
 						{Name: "list", Kind: "check", Label: Text{En: "List the team's computers"}, Default: "true", Help: &Text{En: "Under the team's name."}},
 					}}}}
 			}
-			return SectionState{Lines: []SectionLine{{Label: Text{En: "Team", Zh: "团队"}, Value: joined}},
+			return SectionState{Lines: []SectionLine{{Label: Text{En: "Team", Zh: "团队"}, Value: joined},
+				{Label: Text{En: "This device's key"}, Value: "ed25519 AAAA", Copy: "ed25519 AAAA-the-whole-key"}},
 				Actions: []SectionAction{{ID: "leave", Label: Text{En: "Leave", Zh: "退出"}, Danger: true, Confirm: &Text{En: "Leave the team?"}}}}
 		},
 		Run: func(_ context.Context, _, action string, v map[string]string) (SectionResult, error) {

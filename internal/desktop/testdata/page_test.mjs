@@ -448,6 +448,9 @@ try {
     await p.eval(`document.querySelector('dialog[open] input[name=code]').value = 'ACME-1'; document.querySelector('dialog[open] input[name=list]').checked = false; ${dlgBtn('ok')}.click()`);
     check(await p.waitFor(`!document.querySelector('dialog[open]') && (document.querySelector('${sec} .val') || {}).textContent === 'ACME-1 list=false'`), 'the action runs with the values, and the section shows its new state');
     check(await p.eval(`document.querySelector('${sec} .sec-msg').textContent === 'Joined.'`), 'with its message');
+    // A line with a value to copy has a Copy button, which copies all of it.
+    await p.eval(`window.__copied = null; navigator.clipboard.writeText = v => { window.__copied = v; return Promise.resolve(); }; ${btn('Copy')}.click()`);
+    check(await p.waitFor(`window.__copied === 'ed25519 AAAA-the-whole-key' && document.getElementById('snack').textContent === 'Copied'`), 'a line copies its whole value');
     await p.eval(`document.querySelector('#sg-x-test-team').scrollIntoView()`);
     await p.shot('settings-section');
     await p.eval(`${btn('Leave')}.click()`);
