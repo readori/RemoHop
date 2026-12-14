@@ -1,8 +1,9 @@
 # Cloudflare Pages response headers. https://developers.cloudflare.com/pages/configuration/headers/
 #
-# The site has no JavaScript, no inline styles and no third-party resources, so
-# the policy can start from default-src 'none' and allow only what the pages
-# use: one same-origin stylesheet, same-origin images and the web manifest.
+# The site has no JavaScript, no inline styles and no third-party resources
+# (except the buy page, below), so the policy can start from default-src 'none'
+# and allow only what the pages use: one same-origin stylesheet, same-origin
+# images and the web manifest.
 
 /*
   Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
@@ -12,6 +13,27 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Cross-Origin-Opener-Policy: same-origin
   Permissions-Policy: accelerometer=(), autoplay=(), browsing-topics=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), usb=(), xr-spatial-tracking=()
+
+# The buy page is the one page with scripts: its own (/assets/buy.js) and
+# Paddle's checkout (Paddle.js from cdn.paddle.com, which opens the checkout
+# in a frame from buy.paddle.com and adds inline styles). It replaces the
+# site-wide policy, allows payment requests in that frame (Apple Pay, Google
+# Pay), and lets the checkout open popups (PayPal). Paddle's default payment
+# link points here: Paddle.js opens a checkout for a ?_ptxn= transaction.
+/buy/*
+  ! Content-Security-Policy
+  ! Permissions-Policy
+  ! Cross-Origin-Opener-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' https://cdn.paddle.com; style-src 'self' 'unsafe-inline' https://cdn.paddle.com; img-src 'self' data: https://cdn.paddle.com; font-src https://cdn.paddle.com; connect-src https://cdn.paddle.com https://api.paddle.com; frame-src https://buy.paddle.com; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+  Permissions-Policy: accelerometer=(), autoplay=(), browsing-topics=(), camera=(), geolocation=(), gyroscope=(), microphone=(), payment=(self "https://buy.paddle.com"), usb=()
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
+/zh/buy/*
+  ! Content-Security-Policy
+  ! Permissions-Policy
+  ! Cross-Origin-Opener-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' https://cdn.paddle.com; style-src 'self' 'unsafe-inline' https://cdn.paddle.com; img-src 'self' data: https://cdn.paddle.com; font-src https://cdn.paddle.com; connect-src https://cdn.paddle.com https://api.paddle.com; frame-src https://buy.paddle.com; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+  Permissions-Policy: accelerometer=(), autoplay=(), browsing-topics=(), camera=(), geolocation=(), gyroscope=(), microphone=(), payment=(self "https://buy.paddle.com"), usb=()
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
 
 # The version file the desktop app reads once a day (internal/update): short
 # caching, so a release reaches the apps within the hour.

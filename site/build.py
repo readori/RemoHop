@@ -96,6 +96,15 @@ DOCS = ROOT / "docs"
 # The stylesheet is cached for a year (see _headers), so its URL carries a
 # content hash. Editing site.css therefore needs a rebuild.
 CSS_VERSION = hashlib.sha256((OUT / "assets" / "site.css").read_bytes()).hexdigest()[:10]
+# The same for the buy page's script.
+BUY_JS = hashlib.sha256((OUT / "assets" / "buy.js").read_bytes()).hexdigest()[:10]
+
+# Paddle, which sells RemoHop Teams licenses (the buy page). The client-side
+# token is public by design: it can only open a checkout. The price is the
+# one-time Teams price, per user for 12 months; the license shop
+# (remohop-teams license shop) issues the license when Paddle reports the sale.
+PADDLE_TOKEN = "live_33a3b9718e30ae5953b72da0590"
+PADDLE_PRICE = "pri_01m9vcvh01hwv2dtz4pgezmapz"
 
 # Team edition prices, in US dollars, used by the pricing, Teams and home
 # pages as {{P:name}}. Change a price here and run this script.
@@ -167,6 +176,12 @@ PAGES = {
         "RemoHop 如何处理数据：会话端到端加密，应用不收集分析数据；汇合服务器只处理 IP 地址、ID 和连接时间等元数据，可选账号保存邮箱哈希和设备列表。",
         "Privacy policy",
         "How RemoHop handles data: sessions are end-to-end encrypted and the apps collect no analytics; a rendezvous server processes metadata such as IP addresses, IDs and connection times, and optional accounts store an email hash and a device list.",
+    ),
+    "buy": (
+        "购买 RemoHop 团队版",
+        f"在线购买 RemoHop 团队版许可证：每用户每年 {PRICES['user_year']} 美元，通过 Paddle 付款，许可证文件发到你的邮箱，离线生效，不自动续费。",
+        "Buy RemoHop Teams",
+        f"Buy a RemoHop Teams license online: ${PRICES['user_year']} per user per year, paid through Paddle, with the license file sent by email. It works offline and never renews by itself.",
     ),
     "refunds": (
         "退款政策",
@@ -243,6 +258,7 @@ FOOT = [
     ("f_editions", [
         ("pricing", "价格", "Pricing"),
         ("teams", "RemoHop 团队版", "RemoHop Teams"),
+        ("buy", "购买团队版", "Buy Teams"),
         ("licensing", "许可证", "Licensing"),
     ]),
     ("f_legal", [
@@ -259,7 +275,7 @@ T = {
         "f_product": "产品", "f_editions": "版本", "f_legal": "条款", "f_contact": "联系",
         "legal": pick("RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。",
                       "RemoHop 是独立的开源项目。源码将在各平台应用上架后以 GNU AGPL-3.0 公开，另提供商业授权。")
-        + "本网站不使用 Cookie、分析脚本或任何第三方资源。",
+        + "本网站不使用 Cookie、分析脚本或任何第三方资源，购买页上 Paddle 的结账程序除外。",
         "docs": "文档", "doc_src": "源文件（GitHub）",
         "sitename": "RemoHop", "locale": "zh_CN",
     },
@@ -269,7 +285,7 @@ T = {
         "f_product": "Product", "f_editions": "Editions", "f_legal": "Legal", "f_contact": "Contact",
         "legal": pick("RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available.",
                       "RemoHop is an independent open-source project. The source will be published under the GNU AGPL-3.0 once the apps are out; a commercial license is available.")
-        + " This website uses no cookies, no analytics and no third-party resources.",
+        + " This website uses no cookies, no analytics and no third-party resources, except Paddle's checkout on the buy page.",
         "docs": "Docs", "doc_src": "Source file (GitHub)",
         "sitename": "RemoHop", "locale": "en_US",
     },
@@ -689,6 +705,7 @@ def gate(text):
 def fill(text, lang):
     text = gate(text)
     text = text.replace("{{REPO}}", REPO).replace("{{SUPPORT_EMAIL}}", SUPPORT_EMAIL).replace("{{PRIVACY_EMAIL}}", PRIVACY_EMAIL).replace("{{EMAIL}}", EMAIL).replace("{{TELEGRAM}}", TELEGRAM).replace("{{UPDATED}}", UPDATED)
+    text = text.replace("{{PADDLE_TOKEN}}", PADDLE_TOKEN).replace("{{PADDLE_PRICE}}", PADDLE_PRICE).replace("{{BUY_JS}}", BUY_JS)
     def price(m):
         if m.group(1) not in PRICES:
             raise SystemExit(f"unknown price {{{{P:{m.group(1)}}}}}")
