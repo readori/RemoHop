@@ -1,11 +1,8 @@
 <h1>购买 RemoHop 团队版</h1>
-<p class="lede">给你的团队的自托管许可证：每用户 {{P:user_year}} 美元，有效 12 个月。通过我们的经销商 Paddle 付款，许可证文件几分钟内发到你的邮箱。</p>
+<p class="lede">给你的团队的自托管许可证：每用户 {{P:user_year}} 美元，有效 12 个月。通过 Stripe 用银行卡付款，许可证文件几分钟内发到你的邮箱。</p>
 
-<div class="buy-fallback" id="buy-fallback">
-<p class="note">结账需要 JavaScript 和 Paddle 的结账脚本。如果这里没有加载出来，请写信到 <a href="mailto:{{EMAIL}}?subject=RemoHop%20Teams%20license">{{EMAIL}}</a>，写明用户数和团队 ID，我们会发给你付款链接。</p>
-</div>
-
-<form class="buy" id="buy" hidden data-token="{{PADDLE_TOKEN}}" data-price="{{PADDLE_PRICE}}" data-unit="{{P:user_year}}" data-locale="zh-Hans" data-max-teams="3">
+<form class="buy" method="post" action="{{SHOP}}/checkout">
+<input type="hidden" name="lang" value="zh">
 <div>
 <label for="users">用户数</label>
 <input type="number" id="users" name="users" min="1" max="{{P:enterprise_users}}" step="1" value="10" required inputmode="numeric">
@@ -13,22 +10,17 @@
 </div>
 <div>
 <label for="teams">团队 ID <span class="opt">（可选）</span></label>
-<textarea id="teams" name="teams" rows="2" spellcheck="false" autocomplete="off" placeholder="64 位十六进制字符"></textarea>
+<input type="text" id="teams" name="teams" autocomplete="off" spellcheck="false" placeholder="64 位十六进制字符" pattern="\s*([0-9a-fA-F]{64}[\s,]*){0,3}" title="最多 3 个团队 ID，每个 64 位十六进制字符，用空格或逗号分开">
 <p class="hint">许可证只对它写明的团队有效，最多 3 个。<code>remohop-teams team license</code> 和控制台的<b>许可证</b>页面会显示团队 ID。留空也可以：付款后我们发邮件给你一个链接，再填写团队 ID。</p>
 </div>
-<p class="total">合计：<output id="total" for="users">$360</output> <span class="hint">另按适用地区加收销售税或增值税</span></p>
-<p class="err" id="buy-err" role="alert" hidden></p>
+<p class="total">每用户 {{P:user_year}} 美元。付款前 Stripe 会显示总价，以及应加收的销售税或增值税。</p>
 <p><button class="btn primary" type="submit">去付款</button></p>
 </form>
 
-<div class="note" id="buy-done" role="status" tabindex="-1" hidden>
-<p><strong>谢谢购买。</strong>Paddle 会把收据发到你的邮箱。几分钟内我们会把许可证文件发到同一个地址；如果你没填团队 ID，发来的是填写团队 ID 的链接。在团队服务器上用 <code>remohop-teams license install</code> 安装。</p>
-</div>
-
 <h2 id="how">购买流程</h2>
 <ol>
-<li>选好用户数、填上团队 ID，在 Paddle 的结账窗口付款：信用卡、PayPal、Apple Pay 或 Google Pay，视你所在的国家而定。</li>
-<li>Paddle 是我们的记录商户（Merchant of Record），负责收款并发送收据和发票。适用地区会加收销售税或增值税；以公司名义购买，可在结账时填写增值税号或税号。</li>
+<li>选好用户数、填上团队 ID，在 Stripe 的结账页面付款。以公司名义购买，可在那里填写公司名称和增值税号或税号。</li>
+<li>Stripe 收款并发送收据邮件，发票在收据里。</li>
 <li>我们为你的团队签发许可证并发到你的邮箱。许可证离线生效：你的服务器从不联系我们来验证它。</li>
 <li>在团队服务器上安装：<code>remohop-teams license install lic_….json</code>。</li>
 </ol>
@@ -40,7 +32,4 @@
 <li><b>退款。</b>14 天内无理由全额退款，详见<a href="{{L:refunds}}">退款政策</a>。</li>
 <li><b>超过 {{P:enterprise_users}} 个用户、需要发票付款或采购订单。</b>请<a href="mailto:{{EMAIL}}?subject=RemoHop%20Enterprise">写信给我们</a>。</li>
 </ul>
-<p>购买即表示你接受<a href="{{L:terms}}#teams">使用条款</a>。本页从 Paddle 加载它的结账程序，你在结账窗口里填写的内容由 Paddle 处理，详见<a href="{{L:privacy}}#website">隐私政策</a>。</p>
-
-<script src="https://cdn.paddle.com/paddle/v2/paddle.js" defer></script>
-<script src="/assets/buy.js?v={{BUY_JS}}" defer></script>
+<p>卖方是 RemoHop 的发布方 {{COMPANY}}。购买即表示你接受<a href="{{L:terms}}#teams">使用条款</a>。表单把用户数和团队 ID 发给我们的许可证商店，由它在 Stripe 打开结账页面，详见<a href="{{L:privacy}}#buy">隐私政策</a>。</p>

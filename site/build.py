@@ -96,15 +96,12 @@ DOCS = ROOT / "docs"
 # The stylesheet is cached for a year (see _headers), so its URL carries a
 # content hash. Editing site.css therefore needs a rebuild.
 CSS_VERSION = hashlib.sha256((OUT / "assets" / "site.css").read_bytes()).hexdigest()[:10]
-# The same for the buy page's script.
-BUY_JS = hashlib.sha256((OUT / "assets" / "buy.js").read_bytes()).hexdigest()[:10]
-
-# Paddle, which sells RemoHop Teams licenses (the buy page). The client-side
-# token is public by design: it can only open a checkout. The price is the
-# one-time Teams price, per user for 12 months; the license shop
-# (remohop-teams license shop) issues the license when Paddle reports the sale.
-PADDLE_TOKEN = "live_33a3b9718e30ae5953b72da0590"
-PADDLE_PRICE = "pri_01m9vcvh01hwv2dtz4pgezmapz"
+# The company that sells RemoHop Teams licenses (the terms, the refund
+# policy and the buy page name it as {{COMPANY}}).
+COMPANY = "INNOVAQUEST INC."
+# The license shop (remohop-teams license shop): the buy page posts to
+# SHOP/checkout, which starts a Stripe Checkout and sends the buyer there.
+SHOP = "https://shop.remohop.com"
 
 # Team edition prices, in US dollars, used by the pricing, Teams and home
 # pages as {{P:name}}. Change a price here and run this script.
@@ -179,15 +176,21 @@ PAGES = {
     ),
     "buy": (
         "购买 RemoHop 团队版",
-        f"在线购买 RemoHop 团队版许可证：每用户每年 {PRICES['user_year']} 美元，通过 Paddle 付款，许可证文件发到你的邮箱，离线生效，不自动续费。",
+        f"在线购买 RemoHop 团队版许可证：每用户每年 {PRICES['user_year']} 美元，通过 Stripe 付款，许可证文件发到你的邮箱，离线生效，不自动续费。",
         "Buy RemoHop Teams",
-        f"Buy a RemoHop Teams license online: ${PRICES['user_year']} per user per year, paid through Paddle, with the license file sent by email. It works offline and never renews by itself.",
+        f"Buy a RemoHop Teams license online: ${PRICES['user_year']} per user per year, paid through Stripe, with the license file sent by email. It works offline and never renews by itself.",
+    ),
+    "buy/thanks": (
+        "谢谢购买",
+        "RemoHop 团队版许可证的付款已完成：许可证文件会发到你的邮箱。",
+        "Thank you",
+        "Your payment for a RemoHop Teams license went through: the license file is on its way to your email.",
     ),
     "refunds": (
         "退款政策",
-        "RemoHop 团队版许可证的退款政策：首次购买、续期和加购在 14 天内可无理由全额退款，通过 Paddle 退回。",
+        "RemoHop 团队版许可证的退款政策：首次购买、续期和加购在 14 天内可无理由全额退款，退款退回原付款方式。",
         "Refund policy",
-        "The refund policy for RemoHop Teams licenses: a full refund within 14 days of a first purchase, a renewal or added users, no reason needed, returned by Paddle.",
+        "The refund policy for RemoHop Teams licenses: a full refund within 14 days of a first purchase, a renewal or added users, no reason needed, returned to the payment method used.",
     ),
     "terms": (
         "使用条款",
@@ -275,7 +278,7 @@ T = {
         "f_product": "产品", "f_editions": "版本", "f_legal": "条款", "f_contact": "联系",
         "legal": pick("RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。",
                       "RemoHop 是独立的开源项目。源码将在各平台应用上架后以 GNU AGPL-3.0 公开，另提供商业授权。")
-        + "本网站不使用 Cookie、分析脚本或任何第三方资源，购买页上 Paddle 的结账程序除外。",
+        + "本网站不使用 Cookie、分析脚本或任何第三方资源。",
         "docs": "文档", "doc_src": "源文件（GitHub）",
         "sitename": "RemoHop", "locale": "zh_CN",
     },
@@ -285,7 +288,7 @@ T = {
         "f_product": "Product", "f_editions": "Editions", "f_legal": "Legal", "f_contact": "Contact",
         "legal": pick("RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available.",
                       "RemoHop is an independent open-source project. The source will be published under the GNU AGPL-3.0 once the apps are out; a commercial license is available.")
-        + " This website uses no cookies, no analytics and no third-party resources, except Paddle's checkout on the buy page.",
+        + " This website uses no cookies, no analytics and no third-party resources.",
         "docs": "Docs", "doc_src": "Source file (GitHub)",
         "sitename": "RemoHop", "locale": "en_US",
     },
@@ -705,7 +708,7 @@ def gate(text):
 def fill(text, lang):
     text = gate(text)
     text = text.replace("{{REPO}}", REPO).replace("{{SUPPORT_EMAIL}}", SUPPORT_EMAIL).replace("{{PRIVACY_EMAIL}}", PRIVACY_EMAIL).replace("{{EMAIL}}", EMAIL).replace("{{TELEGRAM}}", TELEGRAM).replace("{{UPDATED}}", UPDATED)
-    text = text.replace("{{PADDLE_TOKEN}}", PADDLE_TOKEN).replace("{{PADDLE_PRICE}}", PADDLE_PRICE).replace("{{BUY_JS}}", BUY_JS)
+    text = text.replace("{{COMPANY}}", COMPANY).replace("{{SHOP}}", SHOP)
     def price(m):
         if m.group(1) not in PRICES:
             raise SystemExit(f"unknown price {{{{P:{m.group(1)}}}}}")

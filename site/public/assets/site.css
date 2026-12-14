@@ -302,18 +302,16 @@
   button.btn { font: inherit; font-weight: 650; cursor: pointer; }
   /* The checkout form on the buy page. */
   .buy { display: grid; gap: 1.1rem; max-inline-size: 36rem; margin-block: 1.6rem 1.8rem; padding: 1.2rem 1.3rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
-  .buy[hidden], .buy-fallback[hidden] { display: none; }
   .buy > *, .buy p { margin: 0; }
   .buy label { display: block; font-weight: 650; margin-block-end: 0.35rem; }
   .buy .opt, .buy .hint { color: var(--ink-2); font-weight: 400; font-size: 0.88rem; }
   .buy p.hint { margin-block-start: 0.35rem; }
-  .buy input, .buy textarea { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius-sm); padding: 0.5rem 0.65rem; inline-size: 100%; }
-  .buy input { max-inline-size: 9rem; }
-  .buy textarea { font-family: var(--mono); font-size: 0.85rem; resize: vertical; word-break: break-all; }
-  .buy input:focus-visible, .buy textarea:focus-visible { outline-offset: 0; border-color: var(--accent); }
-  .buy .total { font-size: 1.15rem; }
-  .buy .total output { font-weight: 700; }
-  .buy .err { color: var(--danger); }
+  .buy input { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius-sm); padding: 0.5rem 0.65rem; inline-size: 100%; }
+  .buy input[type=number] { max-inline-size: 9rem; }
+  .buy input[type=text] { font-family: var(--mono); font-size: 0.85rem; }
+  .buy input:focus-visible { outline-offset: 0; border-color: var(--accent); }
+  .buy .total { color: var(--ink-2); }
+  .buy input:user-invalid { border-color: var(--danger); }
   /* The main call to action: a light running round its rim. */
   .btn.glow {
     border: 2px solid transparent; padding-inline: 1.35rem;
