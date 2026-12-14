@@ -85,7 +85,7 @@ EMAIL = "info@remohop.com"  # general contact
 SUPPORT_EMAIL = "support@remohop.com"  # support page and store support lines
 PRIVACY_EMAIL = "privacy@remohop.com"  # privacy policy
 TELEGRAM = "https://t.me/remohop"
-UPDATED = "2026-11-26"
+UPDATED = "2026-12-14"
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -168,6 +168,12 @@ PAGES = {
         "Privacy policy",
         "How RemoHop handles data: sessions are end-to-end encrypted and the apps collect no analytics; a rendezvous server processes metadata such as IP addresses, IDs and connection times, and optional accounts store an email hash and a device list.",
     ),
+    "refunds": (
+        "退款政策",
+        "RemoHop 团队版许可证的退款政策：首次购买、续期和加购在 14 天内可无理由全额退款，通过 Paddle 退回。",
+        "Refund policy",
+        "The refund policy for RemoHop Teams licenses: a full refund within 14 days of a first purchase, a renewal or added users, no reason needed, returned by Paddle.",
+    ),
     "terms": (
         "使用条款",
         "使用 RemoHop 软件、移动应用、本网站和 RemoHop 运营的服务器时适用的条款。",
@@ -242,6 +248,7 @@ FOOT = [
     ("f_legal", [
         ("privacy", "隐私政策", "Privacy policy"),
         ("terms", "使用条款", "Terms of use"),
+        ("refunds", "退款政策", "Refund policy"),
     ]),
 ]
 
