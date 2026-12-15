@@ -836,8 +836,9 @@ func TestRealtimeLostWindow(t *testing.T) {
 		{"a host that predates it", true, false, time.Second},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			clientAcksGivenUp, hostTakesGivenUp = c.client, c.host
-			defer func() { clientAcksGivenUp, hostTakesGivenUp = true, true }()
+			oldClient.Store(!c.client)
+			oldHost.Store(!c.host)
+			defer func() { oldClient.Store(false); oldHost.Store(false) }()
 			gap, st := lostWindow(t)
 			t.Logf("the picture stood still for %v; %+v", gap.Round(time.Millisecond), st)
 			if gap > c.limit {

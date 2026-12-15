@@ -465,7 +465,7 @@ func (r *rtHost) rtStalled(now time.Time, acked uint32, srtt time.Duration) bool
 // again. When they filled the window, that frame, the key frame it waits
 // for, was never sent. The caller takes them as acknowledged.
 func (r *rtHost) rtGivenUp(acked, seq uint32) (uint32, bool) {
-	if !r.gaveUp || !hostTakesGivenUp {
+	if !r.gaveUp || oldHost.Load() {
 		return 0, false
 	}
 	r.gaveUp = false
@@ -487,7 +487,7 @@ func (r *rtHost) rtGivenUp(acked, seq uint32) (uint32, bool) {
 // hold back what the path does not take. On the stream frames arrive in
 // order, behind their Hello.
 func (r *rtHost) rtSuperseded(acked, seq uint32) bool {
-	return r.rt != nil && acked != seq && hostTakesGivenUp
+	return r.rt != nil && acked != seq && !oldHost.Load()
 }
 
 // rtAcked notes that the client's acks moved forward.
