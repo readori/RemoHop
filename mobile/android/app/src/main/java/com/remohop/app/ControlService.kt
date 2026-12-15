@@ -219,11 +219,11 @@ class ControlInjector(private val context: Context) : InputInjector {
         val svc = need()
         Keys.action(code)?.let { svc.performGlobalAction(it); return }
         when (code) {
-            "Backspace" -> if (!editFocused(svc) { it.dropLast(1) }) cutBeforeCursor(svc)
+            "Backspace" -> if (!editFocused(svc, TextEdit::backspace)) cutBeforeCursor(svc)
             "Enter", "NumpadEnter" -> enter(svc)
             // A field that does not take text directly (a web page, a
             // custom view) gets the character pasted, as typeText does.
-            else -> Keys.char(code, shift)?.let { c -> if (!editFocused(svc) { it + c }) runCatching { paste(svc, c) } }
+            else -> Keys.char(code, shift)?.let { c -> if (!editFocused(svc) { t, a, b -> TextEdit.insert(t, a, b, c) }) runCatching { paste(svc, c) } }
         }
     }
 
@@ -234,6 +234,7 @@ class ControlInjector(private val context: Context) : InputInjector {
      */
     private fun cutBeforeCursor(svc: ControlService) {
         val node = svc.focused() ?: return
+        if (!node.refresh()) return
         var start = node.textSelectionStart
         val end = node.textSelectionEnd
         if (start < 0 || end < 0) return
@@ -253,23 +254,41 @@ class ControlInjector(private val context: Context) : InputInjector {
         if (Build.VERSION.SDK_INT >= 30 && node.actionList.any { it.id == android.R.id.accessibilityActionImeEnter }) {
             node.performAction(android.R.id.accessibilityActionImeEnter)
         } else if (node.isMultiLine) {
-            editFocused(svc) { it + "\n" }
+            editFocused(svc) { t, a, b -> TextEdit.insert(t, a, b, "\n") }
         }
     }
 
-    /** Replaces the focused field's text with [f] of it. */
-    private fun editFocused(svc: ControlService, f: (String) -> String): Boolean {
+    /**
+     * Edits the focused field's text at its cursor with [edit] (the text,
+     * the selection's start and end), and puts the cursor where the edit
+     * leaves it. False when the field does not take text directly.
+     */
+    private fun editFocused(svc: ControlService, edit: (String, Int, Int) -> TextEdit.Result?): Boolean {
         val node = svc.focused() ?: return false
-        if (!node.isEditable) return false
+        // Read the field afresh: the node comes from the accessibility
+        // cache, which hears of the last edit only later. Keys pressed
+        // quickly (a held Backspace) would each edit the same old text, and
+        // most of them would be lost.
+        if (!node.refresh() || !node.isEditable) return false
         // A field showing its hint reports the hint as its text.
-        val current = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
-        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, f(current)) }
-        return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        val hint = node.isShowingHintText
+        val current = if (hint) "" else node.text?.toString().orEmpty()
+        val r = edit(current, if (hint) 0 else node.textSelectionStart, if (hint) 0 else node.textSelectionEnd) ?: return true
+        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, r.text) }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+        // Setting the text puts the cursor at the end.
+        if (r.cursor != r.text.length) {
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, r.cursor)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, r.cursor)
+            })
+        }
+        return true
     }
 
     override fun typeText(text: String) {
         val svc = need()
-        if (editFocused(svc) { it + text }) return
+        if (editFocused(svc) { t, a, b -> TextEdit.insert(t, a, b, text) }) return
         // No editable field takes text directly (a web page, a custom
         // view): paste it from the clipboard into whatever has the focus.
         paste(svc, text)
@@ -297,6 +316,37 @@ class ControlInjector(private val context: Context) : InputInjector {
         strokes.cancel()
         shift = false
         ctrl = false
+    }
+}
+
+/** A keyboard's edits of a field's text at its cursor. Pure Kotlin: unit-tested. */
+object TextEdit {
+    /** The text after an edit, and where the cursor is then. */
+    data class Result(val text: String, val cursor: Int)
+
+    /** The selection as [lo, hi], within the text; one the field does not report (-1) is the end. */
+    private fun selection(text: String, start: Int, end: Int): Pair<Int, Int> {
+        if (start < 0 || end < 0 || start > text.length || end > text.length) return text.length to text.length
+        return minOf(start, end) to maxOf(start, end)
+    }
+
+    /** Typing [s]: it replaces the selection, or goes in at the cursor. */
+    fun insert(text: String, start: Int, end: Int, s: String): Result {
+        val (lo, hi) = selection(text, start, end)
+        return Result(text.substring(0, lo) + s + text.substring(hi), lo + s.length)
+    }
+
+    /**
+     * Backspace: deletes the selection, or the character before the cursor
+     * (both halves of a surrogate pair, such as an emoji). Null when there
+     * is nothing before the cursor.
+     */
+    fun backspace(text: String, start: Int, end: Int): Result? {
+        val (lo, hi) = selection(text, start, end)
+        if (lo != hi) return Result(text.substring(0, lo) + text.substring(hi), lo)
+        if (lo == 0) return null
+        val from = if (lo >= 2 && Character.isLowSurrogate(text[lo - 1]) && Character.isHighSurrogate(text[lo - 2])) lo - 2 else lo - 1
+        return Result(text.substring(0, from) + text.substring(lo), from)
     }
 }
 

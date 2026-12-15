@@ -324,4 +324,27 @@ class HostModeLogicTest {
         assertEquals("A, B, C", HostSharing.names(listOf("A", "B", "C")))
         assertEquals("A, B, C +2", HostSharing.names(listOf("A", "B", "C", "D", "E")))
     }
+
+    @Test fun textEditsAtTheCursor() {
+        // Backspace at the end, in the middle, and with nothing before the cursor.
+        assertEquals(TextEdit.Result("abc", 3), TextEdit.backspace("abcd", 4, 4))
+        assertEquals(TextEdit.Result("studoffice", 4), TextEdit.backspace("studiooffice", 6, 6)?.let { TextEdit.backspace(it.text, it.cursor, it.cursor) })
+        assertNull(TextEdit.backspace("abc", 0, 0))
+        assertNull(TextEdit.backspace("", -1, -1))
+        // A selection is deleted whole, whichever way it was made.
+        assertEquals(TextEdit.Result("ad", 1), TextEdit.backspace("abcd", 3, 1))
+        // An emoji (a surrogate pair) goes in one Backspace.
+        assertEquals(TextEdit.Result("a", 1), TextEdit.backspace("a\uD83D\uDE00", 3, 3))
+        // A field that reports no cursor edits at the end, as before.
+        assertEquals(TextEdit.Result("abc", 3), TextEdit.backspace("abcd", -1, -1))
+        assertEquals(TextEdit.Result("abcx", 4), TextEdit.insert("abc", -1, -1, "x"))
+        assertEquals(TextEdit.Result("abcx", 4), TextEdit.insert("abc", 9, 9, "x"))
+        // Typing goes in at the cursor, or replaces the selection.
+        assertEquals(TextEdit.Result("axbc", 2), TextEdit.insert("abc", 1, 1, "x"))
+        assertEquals(TextEdit.Result("axyd", 3), TextEdit.insert("abcd", 1, 3, "xy"))
+        // Held Backspace: each press works on what the last one left.
+        var r = TextEdit.Result("studio-office-laptop", 7)
+        repeat(7) { r = TextEdit.backspace(r.text, r.cursor, r.cursor)!! }
+        assertEquals(TextEdit.Result("office-laptop", 0), r)
+    }
 }
