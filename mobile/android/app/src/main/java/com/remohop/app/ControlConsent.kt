@@ -23,6 +23,11 @@ import java.util.TimeZone
  * disclosure's Agree), to turn it off at any time ([withdraw]). Nothing
  * else in the app opens them (ControlConsentTest checks the sources).
  *
+ * The disclosure also comes up by itself the first time the app is opened
+ * ([introduceOnFirstOpen]) and the first time host mode is switched on,
+ * whichever comes first, unless the owner already agreed or switched the
+ * service on.
+ *
  * Without a recorded agreement the service does nothing even when it is
  * switched on (the owner switched it on straight from the system settings):
  * [ControlInjector] refuses input and the core is told control is not
@@ -34,6 +39,15 @@ object ControlConsent {
     private lateinit var held: ConsentRecord
     private var installed = false
 
+    /**
+     * Whether the disclosure comes up by itself the first time the app is
+     * opened. Google Play asks that a prominent disclosure appear in the
+     * normal use of the app, without going into a menu or settings, so it
+     * is the first thing a new user (and a reviewer) sees. Off only for
+     * instrumented tests that open the main screen (RemoHopTestRunner).
+     */
+    @Volatile var introduceOnFirstOpen = true
+
     /** Once, from the Application: loads the record and asks on opening when the service is on without agreement. */
     fun install(app: Application) {
         if (installed) return
@@ -43,9 +57,12 @@ object ControlConsent {
             override fun onActivityResumed(a: Activity) {
                 // The app's own screens only: not over the approval dialog or the disclosure itself.
                 if (a !is MainActivity && a !is SettingsActivity) return
-                if (record.askOnOpen(ControlService.enabledInSettings(a) || ControlService.instance != null)) {
+                val enabled = ControlService.enabledInSettings(a) || ControlService.instance != null
+                if (record.askOnOpen(enabled)) {
                     Diag.log("control: the accessibility service is on without the owner's agreement; showing the disclosure")
                     ControlDisclosure.show(a, ControlDisclosure.Reason.ENABLED_WITHOUT_AGREEMENT)
+                } else if (a is MainActivity && introduceOnFirstOpen && record.introduceOnFirstOpen(enabled)) {
+                    ControlDisclosure.show(a, ControlDisclosure.Reason.FIRST_OPEN)
                 }
             }
             override fun onActivityStarted(a: Activity) {}
@@ -205,7 +222,16 @@ class ConsentRecord(private val store: ConsentStore) {
     }
 
     /** See [ControlConsent.introduceOnHostModeOn]. */
-    fun introduceOnHostModeOn(enabledInSettings: Boolean): Boolean {
+    fun introduceOnHostModeOn(enabledInSettings: Boolean): Boolean = introduce(enabledInSettings)
+
+    /**
+     * The first time the app is opened: the same one-time introduction as
+     * when host mode is first switched on, so whichever comes first shows
+     * it and the other does not show it again.
+     */
+    fun introduceOnFirstOpen(enabledInSettings: Boolean): Boolean = introduce(enabledInSettings)
+
+    private fun introduce(enabledInSettings: Boolean): Boolean {
         val shown = store.getBoolean(KEY_INTRO_SHOWN)
         if (!ControlPolicy.introduceOnHostModeOn(shown, agreedAt, enabledInSettings)) return false
         store.putBoolean(KEY_INTRO_SHOWN, true)
@@ -261,7 +287,7 @@ object ControlPolicy {
     /** The accessibility settings open to turn the service on only after Agree; to turn it off, always. */
     fun mayOpenSettings(purpose: Purpose, agreedAt: Long): Boolean = purpose == Purpose.TURN_OFF || agreedAt > 0
 
-    /** The first time host mode is switched on, the disclosure comes up unless the owner already decided. */
+    /** The first time the app opens or host mode is switched on, the disclosure comes up unless the owner already decided. */
     fun introduceOnHostModeOn(shownBefore: Boolean, agreedAt: Long, enabledInSettings: Boolean): Boolean =
         !shownBefore && agreedAt <= 0 && !enabledInSettings
 
