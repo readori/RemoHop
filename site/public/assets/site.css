@@ -137,8 +137,11 @@
      centred or aligned component still wins. */
   :lang(zh-CN) :where(p, li, dd, figcaption, blockquote) { text-align: justify; }
   /* In a narrow box (a diagram node, a card, a table cell) a justified line
-     has too few characters to spread, so its gaps grow: align to the start. */
-  :lang(zh-CN) :where(.node, .card, .cards, .tier, .task, .panel, td, th, .h-stat) :where(p, li, dd) { text-align: start; }
+     has too few characters to spread, so its gaps grow: align to the start.
+     Wrap plainly there too: without justification nothing spreads a line
+     that "pretty" shortened, and Safari shortens them a lot to even out the
+     lines, so card text stopped well short of the card's right edge. */
+  :lang(zh-CN) :where(.node, .card, .cards, .tier, .task, .panel, td, th, .h-stat) :where(p, li, dd) { text-align: start; text-wrap: wrap; }
   /* Chinese: headings, buttons and labels break only at spaces and
      punctuation, so a word is never split across lines ("控 / 制"). A run
      too long for its box still breaks (overflow-wrap on body). Running
