@@ -725,3 +725,83 @@ func TestProvidedInputRefusalOrder(t *testing.T) {
 		t.Fatalf("no input at all: %q", got)
 	}
 }
+
+// A second viewer that keeps changing what it asks for (each change is a
+// ctlConfig, as a viewer's window resizing sends) while the hub applies what
+// the viewers want together must not deadlock the screen. The hub reads each
+// viewer's wants while it holds the screen's lock; a viewer used to hold its
+// own wants lock while it asked the screen for its size, so the two waited
+// on each other forever: no viewer got a picture again, the encoder's next
+// PushFrame never returned, and the stuck viewer's handler outlived its
+// session.
+func TestProvidedTwoViewersChangingWantsNoDeadlock(t *testing.T) {
+	src := newFakeSource()
+	sc := newTestScreen(src, nil)
+	v1 := openPViewer(t, sc, Options{FPS: 30})
+	waitStart(t, src)
+	v2 := openPViewer(t, sc, Options{FPS: 60})
+	go func() {
+		for range v2.frames {
+		}
+	}()
+	go func() {
+		for range v1.frames {
+		}
+	}()
+	// Sent from another goroutine: a deadlocked session stops reading its
+	// stream, and the sends would block the test.
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		for i := range 2000 {
+			if wire.WriteJSON(v2.conn, Control{Type: ctlConfig, MaxHeight: 1000 + i%2*200}) != nil {
+				return
+			}
+		}
+	}()
+	select {
+	case <-sent:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the screen is deadlocked: the second viewer's session stopped reading its stream")
+	}
+	ok := make(chan int, 1)
+	go func() { ok <- sc.Viewers() }()
+	select {
+	case n := <-ok:
+		if n != 2 {
+			t.Fatalf("%d viewers, want 2", n)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the screen is deadlocked: Viewers did not return")
+	}
+	v1.conn.Close()
+	v2.conn.Close()
+	for _, v := range []*pviewer{v1, v2} {
+		select {
+		case <-v.done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a viewer's handler is still running after its stream closed")
+		}
+	}
+}
+
+// The hub reads a viewer's wants while it holds the screen's lock, so a
+// viewer must never hold its wants lock while it waits for the screen's.
+func TestProvidedWantsLockOrder(t *testing.T) {
+	src := newFakeSource()
+	sc := newTestScreen(src, nil)
+	p := sc.newSession(context.Background(), nil, Options{FPS: 30, Scale: 1}, false, false)
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	sc.subs[p] = struct{}{}
+	go p.changed()
+	// Let changed get as far as it can while the hub holds the lock.
+	time.Sleep(50 * time.Millisecond)
+	got := make(chan screenParams, 1)
+	go func() { got <- sc.wantLocked() }() // as the hub loop does, under sc.mu
+	select {
+	case <-got:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the hub waits for a viewer's wants while that viewer waits for the hub's lock")
+	}
+}
