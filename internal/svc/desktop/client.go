@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -883,10 +884,11 @@ func (s *Session) noteDrop(seq uint32, net bool) {
 	s.ackDrops = true
 }
 
-// clientAcksGivenUp and hostTakesGivenUp are for tests that stand in for a
-// client or a host that predates the acks of frames the client gave up
-// (Session.ackDrops; rtHost.rtGivenUp and rtSuperseded).
-var clientAcksGivenUp, hostTakesGivenUp = true, true
+// oldClient and oldHost are for tests that stand in for a client or a host
+// that predates the acks of frames the client gave up (Session.ackDrops;
+// rtHost.rtGivenUp and rtSuperseded). They are atomic: a session's
+// goroutines may still read them while a test puts them back.
+var oldClient, oldHost atomic.Bool
 
 // givenUp returns the newest frame the session dropped, if the session has
 // to acknowledge it itself now (see ackDrops): nothing waits for the
@@ -894,7 +896,7 @@ var clientAcksGivenUp, hostTakesGivenUp = true, true
 func (s *Session) givenUp() (seq uint32, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.ackDrops || len(s.events) > 0 || !clientAcksGivenUp {
+	if !s.ackDrops || len(s.events) > 0 || oldClient.Load() {
 		return 0, false
 	}
 	s.ackDrops = false
