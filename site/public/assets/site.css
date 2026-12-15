@@ -312,6 +312,13 @@
   .buy input:focus-visible { outline-offset: 0; border-color: var(--accent); }
   .buy .total { color: var(--ink-2); }
   .buy input:user-invalid { border-color: var(--danger); }
+  /* Radio buttons and checkboxes: the box beside its label, the hint under the label. */
+  .buy fieldset { display: grid; gap: 0.75rem; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+  .buy legend { padding: 0; margin-block-end: 0.35rem; font-weight: 650; }
+  .buy .choice { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.6rem; align-items: start; }
+  .buy .choice input { grid-row: 1 / span 2; inline-size: 1.2rem; block-size: 1.2rem; margin: 0.15rem 0 0; padding: 0; accent-color: var(--accent-bg); }
+  .buy .choice label { margin: 0; }
+  .buy .choice p.hint { grid-column: 2; margin-block-start: 0.15rem; }
   /* The main call to action: a light running round its rim. */
   .btn.glow {
     border: 2px solid transparent; padding-inline: 1.35rem;

@@ -1,7 +1,8 @@
 <h1>Buy RemoHop Teams</h1>
-<p class="lede">A self-hosted license for your team: ${{P:user_year}} per user for 12 months. You pay by card through Stripe, and the license file arrives by email within minutes.</p>
+<p class="lede">A self-hosted license for your team: ${{P:user_year}} per user per year, as a yearly subscription or paid once for 12 months. You pay by card through Stripe, and the license file arrives by email within minutes.</p>
 
 <form class="buy" method="post" action="{{SHOP}}/checkout">
+<input type="hidden" name="v" value="2">
 <input type="hidden" name="lang" value="en">
 <div>
 <label for="users">Users</label>
@@ -13,13 +14,31 @@
 <input type="text" id="teams" name="teams" autocomplete="off" spellcheck="false" placeholder="64 hex characters" pattern="\s*([0-9a-fA-F]{64}[\s,]*){0,3}" title="Up to 3 team IDs, each 64 hex characters, separated by spaces or commas">
 <p class="hint">The license covers the teams it names, up to 3. <code>remohop-teams team license</code> and the console's <b>License</b> page show the ID. Leave it empty and we email you a link to give it after you pay.</p>
 </div>
-<p class="total">${{P:user_year}} per user. Stripe shows the total, with any sales tax or VAT, before you pay.</p>
+<fieldset>
+<legend>Renewal</legend>
+<div class="choice">
+<input type="radio" id="renew-yearly" name="renew" value="yearly" checked aria-describedby="renew-yearly-hint">
+<label for="renew-yearly">Yearly subscription</label>
+<p class="hint" id="renew-yearly-hint">${{P:user_year}} per user, charged every year until you cancel. After each renewal we email you a new license file.</p>
+</div>
+<div class="choice">
+<input type="radio" id="renew-once" name="renew" value="once" aria-describedby="renew-once-hint">
+<label for="renew-once">Pay once for 12 months</label>
+<p class="hint" id="renew-once-hint">No renewal. To go on, buy again before the license ends.</p>
+</div>
+</fieldset>
+<div class="choice">
+<input type="checkbox" id="remind" name="remind" value="1" checked aria-describedby="remind-hint">
+<label for="remind">Email me 30, 7 and 3 days before the license ends</label>
+<p class="hint" id="remind-hint">You can turn the reminders off from any reminder email.</p>
+</div>
+<p class="total">${{P:user_year}} per user per year. Stripe shows the total, with any sales tax or VAT, before you pay. The subscription renews every year at the same price per user, charged on the renewal date. Cancel any time from the link in every email: cancelling stops the next renewal, and the license runs to its end date.</p>
 <p><button class="btn primary" type="submit">Continue to payment</button></p>
 </form>
 
 <h2 id="how">How it works</h2>
 <ol>
-<li>Choose the number of users and give your team ID, then pay on Stripe's checkout page. To buy as a business, give your company's name and VAT or tax ID there.</li>
+<li>Choose the number of users and a yearly subscription or a one-time purchase, give your team ID, then pay on Stripe's checkout page. To buy as a business, give your company's name and VAT or tax ID there.</li>
 <li>Stripe takes the payment and emails the receipt; the invoice is in the receipt.</li>
 <li>We sign a license for your team and email it to you. It works offline: your server never calls us to check it.</li>
 <li>Install it on the team server: <code>remohop-teams license install lic_….json</code>.</li>
@@ -27,9 +46,10 @@
 
 <h2 id="terms">Good to know</h2>
 <ul>
-<li><b>12 months, no automatic renewal.</b> A purchase is a license for 12 months. Nothing renews by itself: to go on, buy again for the same team before the license ends, and we send a new license.</li>
+<li><b>Yearly subscription or once.</b> A subscription renews by itself every 12 months until you cancel, and we email a new license after each renewal. A one-time purchase is a license for 12 months and does not renew: to go on, buy again for the same team before the license ends, and we send a new license.</li>
+<li><b>Reminders.</b> We email you 30, 7 and 3 days before a license ends; for a subscription, that is before it renews. They are on unless you untick them, and you can turn them off from any reminder email.</li>
 <li><b>More users later.</b> Write to us and we send a payment link for the extra users and a new license.</li>
 <li><b>Refunds.</b> A full refund within 14 days, no reason needed: see the <a href="{{L:refunds}}">refund policy</a>.</li>
 <li><b>More than {{P:enterprise_users}} users, invoices or purchase orders.</b> <a href="mailto:{{EMAIL}}?subject=RemoHop%20Enterprise">Write to us</a>.</li>
 </ul>
-<p>The seller is RemoHop. Buying means you accept the <a href="{{L:terms}}#teams">terms of use</a>. The form sends the number of users and the team IDs to our license shop, which opens the checkout at Stripe: see our <a href="{{L:privacy}}#buy">privacy policy</a>.</p>
+<p>The seller is RemoHop. Buying means you accept the <a href="{{L:terms}}#teams">terms of use</a>. The form sends the number of users, the team IDs and your choices of renewal and reminders to our license shop, which opens the checkout at Stripe: see our <a href="{{L:privacy}}#buy">privacy policy</a>.</p>
