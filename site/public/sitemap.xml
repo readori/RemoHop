@@ -127,6 +127,34 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://remohop.com/privacy/"/>
   </url>
   <url>
+    <loc>https://remohop.com/zh/buy/</loc>
+    <lastmod>2026-12-14</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/buy/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://remohop.com/buy/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://remohop.com/buy/"/>
+  </url>
+  <url>
+    <loc>https://remohop.com/buy/</loc>
+    <lastmod>2026-12-14</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/buy/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://remohop.com/buy/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://remohop.com/buy/"/>
+  </url>
+  <url>
+    <loc>https://remohop.com/zh/buy/thanks/</loc>
+    <lastmod>2026-12-14</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/buy/thanks/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://remohop.com/buy/thanks/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://remohop.com/buy/thanks/"/>
+  </url>
+  <url>
+    <loc>https://remohop.com/buy/thanks/</loc>
+    <lastmod>2026-12-14</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/buy/thanks/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://remohop.com/buy/thanks/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://remohop.com/buy/thanks/"/>
+  </url>
+  <url>
     <loc>https://remohop.com/zh/refunds/</loc>
     <lastmod>2026-12-14</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/refunds/"/>

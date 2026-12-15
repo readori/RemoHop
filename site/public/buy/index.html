@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Buy RemoHop Teams | RemoHop</title>
+<meta name="description" content="Buy a RemoHop Teams license online: $36 per user per year, paid through Stripe, with the license file sent by email. It works offline and never renews by itself.">
+<link rel="stylesheet" href="/assets/site.css?v=75ee5be37a">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://remohop.com/buy/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/buy/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/buy/">
+<link rel="alternate" hreflang="x-default" href="https://remohop.com/buy/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RemoHop">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Buy RemoHop Teams | RemoHop">
+<meta property="og:description" content="Buy a RemoHop Teams license online: $36 per user per year, paid through Stripe, with the license file sent by email. It works offline and never renews by itself.">
+<meta property="og:url" content="https://remohop.com/buy/">
+<meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="1006">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-head">
+<div class="wrap">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
+<ul>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
+</ul>
+</nav>
+<p class="lang mt0"><a href="/zh/buy/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
+</div>
+</header>
+<main id="main" tabindex="-1">
+<div class="wrap prose">
+<h1>Buy RemoHop Teams</h1>
+<p class="lede">A self-hosted license for your team: $36 per user for 12&nbsp;months. You pay by card through Stripe, and the license file arrives by email within minutes.</p>
+
+<form class="buy" method="post" action="https://shop.remohop.com/checkout">
+<input type="hidden" name="lang" value="en">
+<div>
+<label for="users">Users</label>
+<input type="number" id="users" name="users" min="1" max="500" step="1" value="10" required inputmode="numeric">
+<p class="hint">Everyone in the team, admins included. Each user brings 20 devices; AI agents and servers are devices. Teams Free already covers 5 users and 50 devices.</p>
+</div>
+<div>
+<label for="teams">Team ID <span class="opt">(optional)</span></label>
+<input type="text" id="teams" name="teams" autocomplete="off" spellcheck="false" placeholder="64 hex characters" pattern="\s*([0-9a-fA-F]{64}[\s,]*){0,3}" title="Up to 3 team IDs, each 64 hex characters, separated by spaces or commas">
+<p class="hint">The license covers the teams it names, up to 3. <code>remohop-teams team license</code> and the console's <b>License</b> page show the ID. Leave it empty and we email you a link to give it after you pay.</p>
+</div>
+<p class="total">$36 per user. Stripe shows the total, with any sales tax or VAT, before you pay.</p>
+<p><button class="btn primary" type="submit">Continue to payment</button></p>
+</form>
+
+<h2 id="how">How it works</h2>
+<ol>
+<li>Choose the number of users and give your team ID, then pay on Stripe's checkout page. To buy as a business, give your company's name and VAT or tax ID there.</li>
+<li>Stripe takes the payment and emails the receipt; the invoice is in the receipt.</li>
+<li>We sign a license for your team and email it to you. It works offline: your server never calls us to check it.</li>
+<li>Install it on the team server: <code>remohop-teams license install lic_….json</code>.</li>
+</ol>
+
+<h2 id="terms">Good to know</h2>
+<ul>
+<li><b>12&nbsp;months, no automatic renewal.</b> A purchase is a license for 12&nbsp;months. Nothing renews by itself: to go on, buy again for the same team before the license ends, and we send a new license.</li>
+<li><b>More users later.</b> Write to us and we send a payment link for the extra users and a new license.</li>
+<li><b>Refunds.</b> A full refund within 14&nbsp;days, no reason needed: see the <a href="/refunds/">refund policy</a>.</li>
+<li><b>More than 500 users, invoices or purchase orders.</b> <a href="mailto:info@remohop.com?subject=RemoHop%20Enterprise">Write to us</a>.</li>
+</ul>
+<p>The seller is RemoHop. Buying means you accept the <a href="/terms/#teams">terms of use</a>. The form sends the number of users and the team IDs to our license shop, which opens the checkout at Stripe: see our <a href="/privacy/#buy">privacy policy</a>.</p>
+</div>
+</main>
+<footer class="site-foot">
+<div class="wrap">
+<nav class="cols" aria-label="Footer">
+<div>
+<h2>Product</h2>
+<ul>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
+</ul>
+</div>
+<div>
+<h2>Editions</h2>
+<ul>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/buy/">Buy Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
+</ul>
+</div>
+<div>
+<h2>Legal</h2>
+<ul>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
+<li><a href="/refunds/">Refund policy</a></li>
+</ul>
+</div>
+<div>
+<h2>Contact</h2>
+<ul>
+<li><a href="/support/">Support</a></li>
+<li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
+<li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
+</ul>
+</div>
+</nav>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
+</div>
+</footer>
+</body>
+</html>

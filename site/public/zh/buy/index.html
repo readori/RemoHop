@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>购买 RemoHop 团队版 | RemoHop</title>
+<meta name="description" content="在线购买 RemoHop 团队版许可证：每用户每年 36 美元，通过 Stripe 付款，许可证文件发到你的邮箱，离线生效，不自动续费。">
+<link rel="stylesheet" href="/assets/site.css?v=75ee5be37a">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://remohop.com/zh/buy/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/buy/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/buy/">
+<link rel="alternate" hreflang="x-default" href="https://remohop.com/buy/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RemoHop">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="购买 RemoHop 团队版 | RemoHop">
+<meta property="og:description" content="在线购买 RemoHop 团队版许可证：每用户每年 36 美元，通过 Stripe 付款，许可证文件发到你的邮箱，离线生效，不自动续费。">
+<meta property="og:url" content="https://remohop.com/zh/buy/">
+<meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="1006">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="site-head">
+<div class="wrap">
+<a class="brand" href="/zh/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="主导航">
+<ul>
+<li><a href="/zh/features/">功能</a></li>
+<li><a href="/zh/how-it-works/">工作原理</a></li>
+<li><a href="/zh/security/">安全</a></li>
+<li><a href="/zh/teams/">团队版</a></li>
+<li><a href="/zh/pricing/">价格</a></li>
+<li><a href="/zh/docs/">文档</a></li>
+<li><a href="/zh/download/">下载</a></li>
+<li><a href="/zh/support/">支持</a></li>
+</ul>
+</nav>
+<p class="lang mt0"><a href="/buy/" lang="en" hreflang="en">English</a></p>
+</div>
+</header>
+<main id="main" tabindex="-1">
+<div class="wrap prose">
+<h1>购买 RemoHop 团队版</h1>
+<p class="lede">给你的团队的自托管许可证：每用户 36 美元，有效 12&nbsp;个月。通过 Stripe 用银行卡付款，许可证文件几分钟内发到你的邮箱。</p>
+
+<form class="buy" method="post" action="https://shop.remohop.com/checkout">
+<input type="hidden" name="lang" value="zh">
+<div>
+<label for="users">用户数</label>
+<input type="number" id="users" name="users" min="1" max="500" step="1" value="10" required inputmode="numeric">
+<p class="hint">团队里的所有人，包括管理员。每个用户含 20 台设备；AI 代理和服务器算设备。团队免费版已经包含 5&nbsp;个用户和 50 台设备。</p>
+</div>
+<div>
+<label for="teams">团队 ID <span class="opt">（可选）</span></label>
+<input type="text" id="teams" name="teams" autocomplete="off" spellcheck="false" placeholder="64 位十六进制字符" pattern="\s*([0-9a-fA-F]{64}[\s,]*){0,3}" title="最多 3 个团队 ID，每个 64 位十六进制字符，用空格或逗号分开">
+<p class="hint">许可证只对它写明的团队有效，最多 3&nbsp;个。<code>remohop-teams team license</code> 和控制台的<b>许可证</b>页面会显示团队 ID。留空也可以：付款后我们发邮件给你一个链接，再填写团队 ID。</p>
+</div>
+<p class="total">每用户 36 美元。付款前 Stripe 会显示总价，以及应加收的销售税或增值税。</p>
+<p><button class="btn primary" type="submit">去付款</button></p>
+</form>
+
+<h2 id="how">购买流程</h2>
+<ol>
+<li>选好用户数、填上团队 ID，在 Stripe 的结账页面付款。以公司名义购买，可在那里填写公司名称和增值税号或税号。</li>
+<li>Stripe 收款并发送收据邮件，发票在收据里。</li>
+<li>我们为你的团队签发许可证并发到你的邮箱。许可证离线生效：你的服务器从不联系我们来验证它。</li>
+<li>在团队服务器上安装：<code>remohop-teams license install lic_….json</code>。</li>
+</ol>
+
+<h2 id="terms">须知</h2>
+<ul>
+<li><b>12&nbsp;个月，不自动续费。</b>每次购买得到 12&nbsp;个月的许可证，不会自动扣款。要继续使用，请在到期前为同一个团队再买一次，我们会发给你新的许可证。</li>
+<li><b>以后加用户。</b>写信给我们，我们发给你加购用户的付款链接和新的许可证。</li>
+<li><b>退款。</b>14&nbsp;天内无理由全额退款，详见<a href="/zh/refunds/">退款政策</a>。</li>
+<li><b>超过 500&nbsp;个用户、需要发票付款或采购订单。</b>请<a href="mailto:info@remohop.com?subject=RemoHop%20Enterprise">写信给我们</a>。</li>
+</ul>
+<p>卖方是 RemoHop。购买即表示你接受<a href="/zh/terms/#teams">使用条款</a>。表单把用户数和团队 ID 发给我们的许可证商店，由它在 Stripe 打开结账页面，详见<a href="/zh/privacy/#buy">隐私政策</a>。</p>
+</div>
+</main>
+<footer class="site-foot">
+<div class="wrap">
+<nav class="cols" aria-label="页脚">
+<div>
+<h2>产品</h2>
+<ul>
+<li><a href="/zh/features/">功能</a></li>
+<li><a href="/zh/how-it-works/">工作原理</a></li>
+<li><a href="/zh/security/">安全</a></li>
+<li><a href="/zh/download/">下载</a></li>
+<li><a href="/zh/apps/">移动应用</a></li>
+<li><a href="/zh/self-hosting/">自建服务器</a></li>
+<li><a href="/zh/compare/">与同类产品对比</a></li>
+<li><a href="/zh/docs/">文档</a></li>
+<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+</ul>
+</div>
+<div>
+<h2>版本</h2>
+<ul>
+<li><a href="/zh/pricing/">价格</a></li>
+<li><a href="/zh/teams/">RemoHop 团队版</a></li>
+<li><a href="/zh/buy/">购买团队版</a></li>
+<li><a href="/zh/licensing/">许可证</a></li>
+</ul>
+</div>
+<div>
+<h2>条款</h2>
+<ul>
+<li><a href="/zh/privacy/">隐私政策</a></li>
+<li><a href="/zh/terms/">使用条款</a></li>
+<li><a href="/zh/refunds/">退款政策</a></li>
+</ul>
+</div>
+<div>
+<h2>联系</h2>
+<ul>
+<li><a href="/zh/support/">支持</a></li>
+<li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
+<li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
+</ul>
+</div>
+</nav>
+<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+</div>
+</footer>
+</body>
+</html>

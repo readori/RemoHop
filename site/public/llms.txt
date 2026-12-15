@@ -24,7 +24,9 @@ Key facts:
 - [Security model](https://remohop.com/security/): What RemoHop protects and what it does not: end-to-end encryption, the CPace password-authenticated key exchange, host key pinning, rate limits, host access control, and the exceptions such as the browser gateway.
 - [Self-hosting the rendezvous server](https://remohop.com/self-hosting/): Run remohop signal on a small VM: ports, memory use, the relay, the websocket bridge, and the limits, traffic budget and visible metadata when you offer a relay to the public.
 - [Privacy policy](https://remohop.com/privacy/): How RemoHop handles data: sessions are end-to-end encrypted and the apps collect no analytics; a rendezvous server processes metadata such as IP addresses, IDs and connection times, and optional accounts store an email hash and a device list.
-- [Refund policy](https://remohop.com/refunds/): The refund policy for RemoHop Teams licenses: a full refund within 14 days of a first purchase, a renewal or added users, no reason needed, returned by Paddle.
+- [Buy RemoHop Teams](https://remohop.com/buy/): Buy a RemoHop Teams license online: $36 per user per year, paid through Stripe, with the license file sent by email. It works offline and never renews by itself.
+- [Thank you](https://remohop.com/buy/thanks/): Your payment for a RemoHop Teams license went through: the license file is on its way to your email.
+- [Refund policy](https://remohop.com/refunds/): The refund policy for RemoHop Teams licenses: a full refund within 14 days of a first purchase, a renewal or added users, no reason needed, returned to the payment method used.
 - [Terms of use](https://remohop.com/terms/): The terms that apply when you use the RemoHop software, the mobile apps, this website and servers operated by the RemoHop project.
 - [Licensing: AGPL-3.0 and commercial](https://remohop.com/licensing/): RemoHop is dual-licensed: everyone may use it under the GNU AGPL-3.0, and a commercial license is available from the RemoHop project where the AGPL does not fit.
 - [RemoHop Teams: policies, approvals and audit for a team](https://remohop.com/teams/): RemoHop Teams is the self-hosted commercial edition: people and devices in groups, policies that become grants on each host, OIDC or SAML sign-in, SCIM provisioning, admin approvals, central audit and recordings, and a membership log signed by admin keys that the team server cannot forge.
@@ -43,7 +45,9 @@ Key facts:
 - [安全模型](https://remohop.com/zh/security/): RemoHop 保护什么、不保护什么：端到端加密、CPace 密码认证密钥交换、主机密钥固定、限速、被控端访问控制，以及浏览器网关等例外。
 - [自建汇合服务器与公共服务器](https://remohop.com/zh/self-hosting/): 在一台小虚拟机上运行 remohop signal：端口、内存占用、中继、websocket 桥，以及面向公众提供中继时的限额、流量预算和运营者能看到的数据。
 - [隐私政策](https://remohop.com/zh/privacy/): RemoHop 如何处理数据：会话端到端加密，应用不收集分析数据；汇合服务器只处理 IP 地址、ID 和连接时间等元数据，可选账号保存邮箱哈希和设备列表。
-- [退款政策](https://remohop.com/zh/refunds/): RemoHop 团队版许可证的退款政策：首次购买、续期和加购在 14 天内可无理由全额退款，通过 Paddle 退回。
+- [购买 RemoHop 团队版](https://remohop.com/zh/buy/): 在线购买 RemoHop 团队版许可证：每用户每年 36 美元，通过 Stripe 付款，许可证文件发到你的邮箱，离线生效，不自动续费。
+- [谢谢购买](https://remohop.com/zh/buy/thanks/): RemoHop 团队版许可证的付款已完成：许可证文件会发到你的邮箱。
+- [退款政策](https://remohop.com/zh/refunds/): RemoHop 团队版许可证的退款政策：首次购买、续期和加购在 14 天内可无理由全额退款，退款退回原付款方式。
 - [使用条款](https://remohop.com/zh/terms/): 使用 RemoHop 软件、移动应用、本网站和 RemoHop 运营的服务器时适用的条款。
 - [许可证：AGPL-3.0 与商业授权](https://remohop.com/zh/licensing/): RemoHop 采用双许可：所有人都可按 GNU AGPL-3.0 使用；AGPL 不适合的场景可向 RemoHop 项目购买商业授权。
 - [RemoHop 团队版：团队的策略、审批与审计](https://remohop.com/zh/teams/): RemoHop 团队版是自托管的商业版：人员与设备分组，按策略授权，OIDC 或 SAML 登录、SCIM 同步，管理员审批，集中审计和录像，团队成员与策略记在由管理员密钥签名的日志里，团队服务器无法伪造。

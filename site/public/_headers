@@ -13,6 +13,15 @@
   Cross-Origin-Opener-Policy: same-origin
   Permissions-Policy: accelerometer=(), autoplay=(), browsing-topics=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), usb=(), xr-spatial-tracking=()
 
+# The buy page's form posts to the license shop, which sends the buyer on to
+# Stripe's checkout; that page alone may submit a form, and only there.
+/buy/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action https://shop.remohop.com https://checkout.stripe.com; frame-ancestors 'none'; upgrade-insecure-requests
+/zh/buy/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action https://shop.remohop.com https://checkout.stripe.com; frame-ancestors 'none'; upgrade-insecure-requests
+
 # The version file the desktop app reads once a day (internal/update): short
 # caching, so a release reaches the apps within the hour.
 /version.json

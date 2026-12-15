@@ -96,6 +96,9 @@ DOCS = ROOT / "docs"
 # The stylesheet is cached for a year (see _headers), so its URL carries a
 # content hash. Editing site.css therefore needs a rebuild.
 CSS_VERSION = hashlib.sha256((OUT / "assets" / "site.css").read_bytes()).hexdigest()[:10]
+# The license shop (remohop-teams license shop): the buy page posts to
+# SHOP/checkout, which starts a Stripe Checkout and sends the buyer there.
+SHOP = "https://shop.remohop.com"
 
 # Team edition prices, in US dollars, used by the pricing, Teams and home
 # pages as {{P:name}}. Change a price here and run this script.
@@ -168,11 +171,23 @@ PAGES = {
         "Privacy policy",
         "How RemoHop handles data: sessions are end-to-end encrypted and the apps collect no analytics; a rendezvous server processes metadata such as IP addresses, IDs and connection times, and optional accounts store an email hash and a device list.",
     ),
+    "buy": (
+        "购买 RemoHop 团队版",
+        f"在线购买 RemoHop 团队版许可证：每用户每年 {PRICES['user_year']} 美元，通过 Stripe 付款，许可证文件发到你的邮箱，离线生效，不自动续费。",
+        "Buy RemoHop Teams",
+        f"Buy a RemoHop Teams license online: ${PRICES['user_year']} per user per year, paid through Stripe, with the license file sent by email. It works offline and never renews by itself.",
+    ),
+    "buy/thanks": (
+        "谢谢购买",
+        "RemoHop 团队版许可证的付款已完成：许可证文件会发到你的邮箱。",
+        "Thank you",
+        "Your payment for a RemoHop Teams license went through: the license file is on its way to your email.",
+    ),
     "refunds": (
         "退款政策",
-        "RemoHop 团队版许可证的退款政策：首次购买、续期和加购在 14 天内可无理由全额退款，通过 Paddle 退回。",
+        "RemoHop 团队版许可证的退款政策：首次购买、续期和加购在 14 天内可无理由全额退款，退款退回原付款方式。",
         "Refund policy",
-        "The refund policy for RemoHop Teams licenses: a full refund within 14 days of a first purchase, a renewal or added users, no reason needed, returned by Paddle.",
+        "The refund policy for RemoHop Teams licenses: a full refund within 14 days of a first purchase, a renewal or added users, no reason needed, returned to the payment method used.",
     ),
     "terms": (
         "使用条款",
@@ -243,6 +258,7 @@ FOOT = [
     ("f_editions", [
         ("pricing", "价格", "Pricing"),
         ("teams", "RemoHop 团队版", "RemoHop Teams"),
+        ("buy", "购买团队版", "Buy Teams"),
         ("licensing", "许可证", "Licensing"),
     ]),
     ("f_legal", [
@@ -689,6 +705,7 @@ def gate(text):
 def fill(text, lang):
     text = gate(text)
     text = text.replace("{{REPO}}", REPO).replace("{{SUPPORT_EMAIL}}", SUPPORT_EMAIL).replace("{{PRIVACY_EMAIL}}", PRIVACY_EMAIL).replace("{{EMAIL}}", EMAIL).replace("{{TELEGRAM}}", TELEGRAM).replace("{{UPDATED}}", UPDATED)
+    text = text.replace("{{SHOP}}", SHOP)
     def price(m):
         if m.group(1) not in PRICES:
             raise SystemExit(f"unknown price {{{{P:{m.group(1)}}}}}")
