@@ -96,9 +96,6 @@ DOCS = ROOT / "docs"
 # The stylesheet is cached for a year (see _headers), so its URL carries a
 # content hash. Editing site.css therefore needs a rebuild.
 CSS_VERSION = hashlib.sha256((OUT / "assets" / "site.css").read_bytes()).hexdigest()[:10]
-# The company that sells RemoHop Teams licenses (the terms, the refund
-# policy and the buy page name it as {{COMPANY}}).
-COMPANY = "INNOVAQUEST INC."
 # The license shop (remohop-teams license shop): the buy page posts to
 # SHOP/checkout, which starts a Stripe Checkout and sends the buyer there.
 SHOP = "https://shop.remohop.com"
@@ -708,7 +705,7 @@ def gate(text):
 def fill(text, lang):
     text = gate(text)
     text = text.replace("{{REPO}}", REPO).replace("{{SUPPORT_EMAIL}}", SUPPORT_EMAIL).replace("{{PRIVACY_EMAIL}}", PRIVACY_EMAIL).replace("{{EMAIL}}", EMAIL).replace("{{TELEGRAM}}", TELEGRAM).replace("{{UPDATED}}", UPDATED)
-    text = text.replace("{{COMPANY}}", COMPANY).replace("{{SHOP}}", SHOP)
+    text = text.replace("{{SHOP}}", SHOP)
     def price(m):
         if m.group(1) not in PRICES:
             raise SystemExit(f"unknown price {{{{P:{m.group(1)}}}}}")
