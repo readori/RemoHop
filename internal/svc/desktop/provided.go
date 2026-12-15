@@ -789,6 +789,8 @@ type providedSession struct {
 	inputChanged chan struct{}
 
 	// What the session asks of the encoder (wants), shared with the hub.
+	// The hub takes wantMu while it holds the screen's mu, so nothing may
+	// wait for the screen's mu while holding wantMu.
 	wantMu sync.Mutex
 	want   screenParams
 
@@ -901,8 +903,13 @@ func (p *providedSession) targetBitrate() int64 {
 }
 
 func (p *providedSession) setWants() {
+	// maxSize asks the screen for its size, under the screen's lock. That
+	// must come before wantMu: the hub reads wants while it holds the
+	// screen's lock (wantLocked), and with the two taken in opposite orders
+	// the hub and this session would wait for each other forever.
+	w := screenParams{maxSize: p.maxSize(), fps: p.fps, bitrate: p.bitrate}
 	p.wantMu.Lock()
-	p.want = screenParams{maxSize: p.maxSize(), fps: p.fps, bitrate: p.bitrate}
+	p.want = w
 	p.wantMu.Unlock()
 }
 
