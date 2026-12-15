@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>购买 RemoHop 团队版 | RemoHop</title>
-<meta name="description" content="在线购买 RemoHop 团队版许可证：每用户每年 36 美元，通过 Stripe 付款，许可证文件发到你的邮箱，离线生效，不自动续费。">
-<link rel="stylesheet" href="/assets/site.css?v=75ee5be37a">
+<meta name="description" content="在线购买 RemoHop 团队版许可证：每用户每年 36 美元，按年订阅或一次性购买 12 个月，通过 Stripe 付款，许可证文件发到你的邮箱，离线生效。">
+<link rel="stylesheet" href="/assets/site.css?v=47d6f3af25">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -21,7 +21,7 @@
 <meta property="og:site_name" content="RemoHop">
 <meta property="og:locale" content="zh_CN">
 <meta property="og:title" content="购买 RemoHop 团队版 | RemoHop">
-<meta property="og:description" content="在线购买 RemoHop 团队版许可证：每用户每年 36 美元，通过 Stripe 付款，许可证文件发到你的邮箱，离线生效，不自动续费。">
+<meta property="og:description" content="在线购买 RemoHop 团队版许可证：每用户每年 36 美元，按年订阅或一次性购买 12 个月，通过 Stripe 付款，许可证文件发到你的邮箱，离线生效。">
 <meta property="og:url" content="https://remohop.com/zh/buy/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -51,9 +51,10 @@
 <main id="main" tabindex="-1">
 <div class="wrap prose">
 <h1>购买 RemoHop 团队版</h1>
-<p class="lede">给你的团队的自托管许可证：每用户 36 美元，有效 12&nbsp;个月。通过 Stripe 用银行卡付款，许可证文件几分钟内发到你的邮箱。</p>
+<p class="lede">给你的团队的自托管许可证：每用户每年 36 美元，可以按年订阅，也可以一次性购买 12&nbsp;个月。通过 Stripe 用银行卡付款，许可证文件几分钟内发到你的邮箱。</p>
 
 <form class="buy" method="post" action="https://shop.remohop.com/checkout">
+<input type="hidden" name="v" value="2">
 <input type="hidden" name="lang" value="zh">
 <div>
 <label for="users">用户数</label>
@@ -65,13 +66,31 @@
 <input type="text" id="teams" name="teams" autocomplete="off" spellcheck="false" placeholder="64 位十六进制字符" pattern="\s*([0-9a-fA-F]{64}[\s,]*){0,3}" title="最多 3 个团队 ID，每个 64 位十六进制字符，用空格或逗号分开">
 <p class="hint">许可证只对它写明的团队有效，最多 3&nbsp;个。<code>remohop-teams team license</code> 和控制台的<b>许可证</b>页面会显示团队 ID。留空也可以：付款后我们发邮件给你一个链接，再填写团队 ID。</p>
 </div>
-<p class="total">每用户 36 美元。付款前 Stripe 会显示总价，以及应加收的销售税或增值税。</p>
+<fieldset>
+<legend>续费方式</legend>
+<div class="choice">
+<input type="radio" id="renew-yearly" name="renew" value="yearly" checked aria-describedby="renew-yearly-hint">
+<label for="renew-yearly">按年订阅</label>
+<p class="hint" id="renew-yearly-hint">每用户 36 美元，每年扣款一次，直到你取消。每次续费后，我们把新的许可证文件发到你的邮箱。</p>
+</div>
+<div class="choice">
+<input type="radio" id="renew-once" name="renew" value="once" aria-describedby="renew-once-hint">
+<label for="renew-once">一次性购买 12&nbsp;个月</label>
+<p class="hint" id="renew-once-hint">不续费。要继续使用，请在许可证到期前再买一次。</p>
+</div>
+</fieldset>
+<div class="choice">
+<input type="checkbox" id="remind" name="remind" value="1" checked aria-describedby="remind-hint">
+<label for="remind">在许可证到期前 30&nbsp;天、7&nbsp;天和 3&nbsp;天发邮件提醒我</label>
+<p class="hint" id="remind-hint">在任何一封提醒邮件里都可以关闭提醒。</p>
+</div>
+<p class="total">每用户每年 36 美元。付款前 Stripe 会显示总价，以及应加收的销售税或增值税。订阅每年按同样的每用户价格自动续费，在续费日扣款。随时可以用每封邮件里的链接取消：取消后不再续费，许可证照常用到到期日。</p>
 <p><button class="btn primary" type="submit">去付款</button></p>
 </form>
 
 <h2 id="how">购买流程</h2>
 <ol>
-<li>选好用户数、填上团队 ID，在 Stripe 的结账页面付款。以公司名义购买，可在那里填写公司名称和增值税号或税号。</li>
+<li>选好用户数、填上团队 ID，选择按年订阅或一次性购买，然后在 Stripe 的结账页面付款。以公司名义购买，可在那里填写公司名称和增值税号或税号。</li>
 <li>Stripe 收款并发送收据邮件，发票在收据里。</li>
 <li>我们为你的团队签发许可证并发到你的邮箱。许可证离线生效：你的服务器从不联系我们来验证它。</li>
 <li>在团队服务器上安装：<code>remohop-teams license install lic_….json</code>。</li>
@@ -79,12 +98,13 @@
 
 <h2 id="terms">须知</h2>
 <ul>
-<li><b>12&nbsp;个月，不自动续费。</b>每次购买得到 12&nbsp;个月的许可证，不会自动扣款。要继续使用，请在到期前为同一个团队再买一次，我们会发给你新的许可证。</li>
+<li><b>按年订阅或一次性购买。</b>订阅每 12&nbsp;个月自动续费，直到你取消；每次续费后我们发给你新的许可证。一次性购买得到 12&nbsp;个月的许可证，不会续费：要继续使用，请在到期前为同一个团队再买一次，我们会发给你新的许可证。</li>
+<li><b>到期提醒。</b>许可证到期前 30&nbsp;天、7&nbsp;天和 3&nbsp;天，我们发邮件提醒你；订阅的到期日就是续费日。提醒默认开启，购买时可以取消勾选，之后也可以在任何一封提醒邮件里关闭。</li>
 <li><b>以后加用户。</b>写信给我们，我们发给你加购用户的付款链接和新的许可证。</li>
 <li><b>退款。</b>14&nbsp;天内无理由全额退款，详见<a href="/zh/refunds/">退款政策</a>。</li>
 <li><b>超过 500&nbsp;个用户、需要发票付款或采购订单。</b>请<a href="mailto:info@remohop.com?subject=RemoHop%20Enterprise">写信给我们</a>。</li>
 </ul>
-<p>卖方是 RemoHop。购买即表示你接受<a href="/zh/terms/#teams">使用条款</a>。表单把用户数和团队 ID 发给我们的许可证商店，由它在 Stripe 打开结账页面，详见<a href="/zh/privacy/#buy">隐私政策</a>。</p>
+<p>卖方是 RemoHop。购买即表示你接受<a href="/zh/terms/#teams">使用条款</a>。表单把用户数、团队 ID，以及你选择的续费方式和提醒设置发给我们的许可证商店，由它在 Stripe 打开结账页面，详见<a href="/zh/privacy/#buy">隐私政策</a>。</p>
 </div>
 </main>
 <footer class="site-foot">

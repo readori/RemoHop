@@ -85,7 +85,7 @@ EMAIL = "info@remohop.com"  # general contact
 SUPPORT_EMAIL = "support@remohop.com"  # support page and store support lines
 PRIVACY_EMAIL = "privacy@remohop.com"  # privacy policy
 TELEGRAM = "https://t.me/remohop"
-UPDATED = "2026-12-14"
+UPDATED = "2026-12-15"
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -173,9 +173,9 @@ PAGES = {
     ),
     "buy": (
         "购买 RemoHop 团队版",
-        f"在线购买 RemoHop 团队版许可证：每用户每年 {PRICES['user_year']} 美元，通过 Stripe 付款，许可证文件发到你的邮箱，离线生效，不自动续费。",
+        f"在线购买 RemoHop 团队版许可证：每用户每年 {PRICES['user_year']} 美元，按年订阅或一次性购买 12 个月，通过 Stripe 付款，许可证文件发到你的邮箱，离线生效。",
         "Buy RemoHop Teams",
-        f"Buy a RemoHop Teams license online: ${PRICES['user_year']} per user per year, paid through Stripe, with the license file sent by email. It works offline and never renews by itself.",
+        f"Buy a RemoHop Teams license online: ${PRICES['user_year']} per user per year, as a yearly subscription or once for 12 months, paid through Stripe, with the license file sent by email. It works offline.",
     ),
     "buy/thanks": (
         "谢谢购买",
