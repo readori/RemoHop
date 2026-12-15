@@ -347,4 +347,13 @@ class HostModeLogicTest {
         repeat(7) { r = TextEdit.backspace(r.text, r.cursor, r.cursor)!! }
         assertEquals(TextEdit.Result("office-laptop", 0), r)
     }
+
+    @Test fun editKeys() {
+        assertEquals(android.view.KeyEvent.KEYCODE_DEL, Keys.editKey("Backspace"))
+        assertEquals(android.view.KeyEvent.KEYCODE_FORWARD_DEL, Keys.editKey("Delete"))
+        assertEquals(android.view.KeyEvent.KEYCODE_ENTER, Keys.editKey("NumpadEnter"))
+        assertEquals(android.view.KeyEvent.KEYCODE_DPAD_LEFT, Keys.editKey("ArrowLeft"))
+        assertNull(Keys.editKey("KeyA"))
+        assertNull(Keys.editKey("Escape"))
+    }
 }

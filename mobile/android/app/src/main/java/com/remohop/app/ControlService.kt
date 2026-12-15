@@ -2,6 +2,7 @@ package com.remohop.app
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.accessibilityservice.InputMethod
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -13,9 +14,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
 import com.remohop.app.core.remohopcore.InputInjector
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -81,6 +84,19 @@ class ControlService : AccessibilityService() {
     }
 
     /** The node with the input focus, if any. */
+    /**
+     * The focused editor's input connection (Android 13 and later, with
+     * flagInputMethodEditor): keys and text sent through it act at the
+     * cursor, in the order sent, as a keyboard's do. Null when no editor
+     * has the focus.
+     */
+    @RequiresApi(33)
+    fun input(): InputMethod.AccessibilityInputConnection? = try {
+        inputMethod?.takeIf { it.currentInputStarted }?.currentInputConnection
+    } catch (e: Exception) {
+        null
+    }
+
     fun focused(): AccessibilityNodeInfo? = try {
         rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
     } catch (e: Exception) {
@@ -218,13 +234,40 @@ class ControlInjector(private val context: Context) : InputInjector {
         if (!down) return
         val svc = need()
         Keys.action(code)?.let { svc.performGlobalAction(it); return }
+        // Android 13 and later: through the focused editor's input
+        // connection, as a keyboard types. Each key acts on what the last
+        // one left, however fast they come, in native fields and web pages
+        // alike. Before 13, or with no editor focused, the field is edited
+        // through its accessibility node.
+        if (code != "Enter" && code != "NumpadEnter") Keys.editKey(code)?.let { if (sendKey(svc, it)) return }
         when (code) {
             "Backspace" -> if (!editFocused(svc, TextEdit::backspace)) cutBeforeCursor(svc)
             "Enter", "NumpadEnter" -> enter(svc)
             // A field that does not take text directly (a web page, a
             // custom view) gets the character pasted, as typeText does.
-            else -> Keys.char(code, shift)?.let { c -> if (!editFocused(svc) { t, a, b -> TextEdit.insert(t, a, b, c) }) runCatching { paste(svc, c) } }
+            else -> Keys.char(code, shift)?.let { c ->
+                if (!commit(svc, c) && !editFocused(svc) { t, a, b -> TextEdit.insert(t, a, b, c) }) runCatching { paste(svc, c) }
+            }
         }
+    }
+
+    /** Presses and releases [keyCode] in the focused editor (Android 13+); false when there is none. */
+    private fun sendKey(svc: ControlService, keyCode: Int): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return false
+        val ic = svc.input() ?: return false
+        val meta = if (shift) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
+        val t = SystemClock.uptimeMillis()
+        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
+        ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, keyCode, 0, meta))
+        return true
+    }
+
+    /** Types [text] at the cursor of the focused editor (Android 13+); false when there is none. */
+    private fun commit(svc: ControlService, text: String): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return false
+        val ic = svc.input() ?: return false
+        ic.commitText(text, 1, null)
+        return true
     }
 
     /**
@@ -253,6 +296,8 @@ class ControlInjector(private val context: Context) : InputInjector {
         val node = svc.focused() ?: return
         if (Build.VERSION.SDK_INT >= 30 && node.actionList.any { it.id == android.R.id.accessibilityActionImeEnter }) {
             node.performAction(android.R.id.accessibilityActionImeEnter)
+        } else if (sendKey(svc, KeyEvent.KEYCODE_ENTER)) {
+            return
         } else if (node.isMultiLine) {
             editFocused(svc) { t, a, b -> TextEdit.insert(t, a, b, "\n") }
         }
@@ -288,7 +333,7 @@ class ControlInjector(private val context: Context) : InputInjector {
 
     override fun typeText(text: String) {
         val svc = need()
-        if (editFocused(svc) { t, a, b -> TextEdit.insert(t, a, b, text) }) return
+        if (commit(svc, text) || editFocused(svc) { t, a, b -> TextEdit.insert(t, a, b, text) }) return
         // No editable field takes text directly (a web page, a custom
         // view): paste it from the clipboard into whatever has the focus.
         paste(svc, text)
@@ -364,6 +409,22 @@ object Keys {
         "ContextMenu" -> AccessibilityService.GLOBAL_ACTION_RECENTS
         "F1" -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
         "F2" -> AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
+        else -> null
+    }
+
+    /**
+     * The Android key code of an editing key, sent to the focused editor as
+     * a key press: Backspace and Delete, Enter, and the arrows (with Shift,
+     * they select).
+     */
+    fun editKey(code: String): Int? = when (code) {
+        "Backspace" -> KeyEvent.KEYCODE_DEL
+        "Delete" -> KeyEvent.KEYCODE_FORWARD_DEL
+        "Enter", "NumpadEnter" -> KeyEvent.KEYCODE_ENTER
+        "ArrowLeft" -> KeyEvent.KEYCODE_DPAD_LEFT
+        "ArrowRight" -> KeyEvent.KEYCODE_DPAD_RIGHT
+        "ArrowUp" -> KeyEvent.KEYCODE_DPAD_UP
+        "ArrowDown" -> KeyEvent.KEYCODE_DPAD_DOWN
         else -> null
     }
 
