@@ -1,0 +1,5 @@
+What's new in RemoHop 1.0.7:
+• The accessibility service disclosure now opens when you first start the app. Remote control of this phone stays off unless you read it to the end and tap Agree.
+• Choose your server: the official server, your own server, or none.
+• The remote control card shows the right status.
+• Security updates.
