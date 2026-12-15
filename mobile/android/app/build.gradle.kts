@@ -16,7 +16,7 @@ android {
         targetSdk = 36
         versionCode = (findProperty("remohop.versionCode") as String?)?.toInt() ?: 1
         versionName = (findProperty("remohop.versionName") as String?) ?: "0.1.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.remohop.app.RemoHopTestRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 

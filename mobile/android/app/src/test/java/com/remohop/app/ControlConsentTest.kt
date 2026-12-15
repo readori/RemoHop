@@ -81,6 +81,24 @@ class ControlConsentTest {
         assertFalse(ConsentRecord(MapStore()).introduceOnHostModeOn(enabledInSettings = true))
     }
 
+    @Test fun disclosureTheFirstTimeTheAppOpens() {
+        val store = MapStore()
+        val r = ConsentRecord(store)
+        assertTrue(r.introduceOnFirstOpen(enabledInSettings = false))
+        // Only once, whatever the answer was, also in a new process.
+        assertFalse(r.introduceOnFirstOpen(enabledInSettings = false))
+        assertFalse(ConsentRecord(store).introduceOnFirstOpen(enabledInSettings = false))
+        // Shown at the first opening: not again when host mode is switched on.
+        assertFalse(ConsentRecord(store).introduceOnHostModeOn(enabledInSettings = false))
+        // Shown when host mode was switched on: not again as the app opens.
+        val hostFirst = MapStore()
+        assertTrue(ConsentRecord(hostFirst).introduceOnHostModeOn(enabledInSettings = false))
+        assertFalse(ConsentRecord(hostFirst).introduceOnFirstOpen(enabledInSettings = false))
+        // Not when the owner already agreed, or the service is on (then askOnOpen asks).
+        assertFalse(ConsentRecord(MapStore()).apply { agree(5) }.introduceOnFirstOpen(enabledInSettings = false))
+        assertFalse(ConsentRecord(MapStore()).introduceOnFirstOpen(enabledInSettings = true))
+    }
+
     @Test fun serviceOnWithoutAgreementAsksAsTheAppOpensOncePerRun() {
         val store = MapStore()
         val r = ConsentRecord(store)

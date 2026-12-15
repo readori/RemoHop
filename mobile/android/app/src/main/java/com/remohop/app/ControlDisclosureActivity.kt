@@ -23,7 +23,7 @@ import com.google.android.material.R as M
 /** Opens the accessibility service disclosure. */
 object ControlDisclosure {
     /** Why it opens (for the diagnostic log only). */
-    enum class Reason { CARD, HOST_MODE_ON, ALLOW_CONTROL, REQUEST, ENABLED_WITHOUT_AGREEMENT }
+    enum class Reason { FIRST_OPEN, CARD, HOST_MODE_ON, ALLOW_CONTROL, REQUEST, ENABLED_WITHOUT_AGREEMENT }
 
     /**
      * Shows the disclosure over [a]. With [session], Agree also gives that
@@ -50,15 +50,20 @@ object ControlDisclosure {
  * leaving the screen (Home, another app, the screen going off) are a
  * decline and change nothing.
  *
- * It opens from the This device page's card (Turn on), from Allow control
- * for a connected device, from a request's Turn on control, the first time
- * host mode is switched on, and as the app opens when the service was
- * switched on in the system settings without the owner's agreement.
+ * It opens by itself the first time the app is opened (Play wants it in the
+ * normal use of the app, not behind a menu), from the This device page's
+ * card (Turn on), from Allow control for a connected device, from a
+ * request's Turn on control, the first time host mode is switched on (when
+ * the app's first opening did not already show it), and as the app opens
+ * when the service was switched on in the system settings without the
+ * owner's agreement.
  *
  * History: Google Play rejected the app twice for "missing prominent
  * disclosure" (Dec 2026). The disclosure was then a dialog reachable only
  * deep in host mode, and its first version said the service reads nothing
  * on the screen, which the system's own "retrieve window content" contradicts.
+ * A third rejection (1.0.6, Dec 9) came with the disclosure reachable from
+ * Settings and host mode: from 1.0.7 it also opens on the app's first start.
  */
 class ControlDisclosureActivity : AppCompatActivity() {
     private lateinit var ui: SettingsUi

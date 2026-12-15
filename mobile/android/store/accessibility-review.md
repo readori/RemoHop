@@ -4,11 +4,17 @@ What to give Google Play so that a reviewer finds RemoHop's prominent
 disclosure for its use of the AccessibilityService API, and what to record
 for the video Play asks for with every submission.
 
-Background: Play rejected com.remohop.app twice (the second time in
-December 2026) with "Missing prominent disclosure". The disclosure was then
-a dialog that appeared only deep in host mode, so the reviewer most likely
-never saw it. From this version on:
+Background: Play rejected com.remohop.app three times with "Missing
+prominent disclosure". The first two times (up to early December 2026) the
+disclosure was a dialog deep in host mode. The third time (1.0.6, 1033,
+rejected Dec 9) it was a full screen reachable from Settings and from host
+mode, but Play's User Data policy wants it "in the normal usage of the app",
+without going into a menu or settings. From 1.0.7 on:
 
+- **The disclosure opens by itself the first time the app is opened**, full
+  screen, before anything else, with **Agree** and **No thanks**. It comes
+  up once (also once after updating from an older version, unless the owner
+  already agreed or saw it when switching on host mode).
 - **This device** (Settings → This device) starts with a card, "Let
   approved devices control this phone (uses an Accessibility service)",
   whether host mode is on or not, with its state and **Turn on**. The main
@@ -38,10 +44,14 @@ needed.
 
 > **Name:** Accessibility service disclosure (remote control)
 >
-> No login is needed. To see the in-app disclosure for the
-> AccessibilityService API:
+> No login is needed. The in-app disclosure for the AccessibilityService
+> API opens by itself, full screen, the first time RemoHop is opened after
+> installing it: "Accessibility service disclosure", with "Agree" and
+> "No thanks".
 >
-> 1. Install and open RemoHop.
+> To open it again later:
+>
+> 1. Open RemoHop.
 > 2. Tap the gear icon (⚙, Settings) at the top right of the first screen.
 > 3. In Settings, under "This device", tap "Remote control (Accessibility
 >    service)" (or "Allow remote connection"). The "This device" page opens.
@@ -52,8 +62,8 @@ needed.
 >    accesses and that none of it leaves the phone. "Agree" opens Android's
 >    accessibility settings; "No thanks" (or Back) leaves the service off.
 >
-> The same disclosure also appears automatically the first time you switch
-> on "Allow remote connection" on the "This device" page.
+> It also appears automatically when the service is switched on from
+> Android's settings without Agree.
 >
 > To see the service in use you need a second device with RemoHop (the
 > desktop app from remohop.com, or RemoHop on another phone): after Agree,
@@ -63,7 +73,8 @@ needed.
 > "Also let them control this phone" ticked. The video linked in the
 > Accessibility API declaration shows this.
 
-If the app language is Chinese, the same steps are: ⚙ → 本机 → "远程控制（无障碍服务）"
+If the app language is Chinese, the disclosure on first start is "无障碍服务使用说明"
+with 同意 / 不同意, and the steps to open it again are: ⚙ → 本机 → "远程控制（无障碍服务）"
 → card "允许批准的设备控制这台手机（使用无障碍服务）" → 开启 → "无障碍服务使用说明" with
 同意 / 不同意.
 
@@ -80,12 +91,11 @@ between the two, so that it is clear the input comes from it.
 
 | Time | Shot | Caption |
 | --- | --- | --- |
-| 0:00–0:05 | Open RemoHop. Tap ⚙ at the top right. | "RemoHop: open Settings" |
-| 0:05–0:10 | Settings: the "This device" section with "Remote control (Accessibility service) · Off". Tap it. | "Remote control uses an Accessibility service" |
-| 0:10–0:15 | This device: the card at the top, state "Off: devices you allow can only view this phone". Tap **Turn on**. | "Turn on goes through the disclosure" |
-| 0:15–0:35 | The full-screen "Accessibility service disclosure". Scroll slowly through every section, top to bottom, so each can be read. | "Prominent disclosure: what it does, what data it accesses, how it is used" |
-| 0:35–0:40 | Tap **No thanks**. Back on the card: still "Off". | "Declining leaves control off" |
-| 0:40–0:45 | Tap **Turn on** again. The button reads **Read on** until the text has been scrolled to the end; scroll to the end, then tap **Agree**. | "Agree is the only way on, after reading" |
+| 0:00–0:05 | Freshly installed: tap the RemoHop icon. The full-screen "Accessibility service disclosure" opens by itself, before anything else. | "First start: the disclosure comes first" |
+| 0:05–0:25 | Scroll slowly through every section, top to bottom, so each can be read. | "Prominent disclosure: what it does, what data it accesses, how it is used" |
+| 0:25–0:30 | Tap **No thanks**. The app opens; nothing was switched on. | "Declining leaves control off" |
+| 0:30–0:35 | Tap ⚙ → "Remote control (Accessibility service) · Off". The card at the top of This device says "Off: devices you allow can only view this phone". | "Remote control uses an Accessibility service" |
+| 0:35–0:45 | Tap **Turn on**: the same disclosure. The button reads **Read on** until the text has been scrolled to the end; scroll to the end, then tap **Agree**. | "Agree is the only way on, after reading" |
 | 0:45–0:55 | Android's accessibility settings open. Open "RemoHop remote control" (under Downloaded apps or Installed apps), switch it on, confirm Android's own dialog. | "Enable the service in Android's settings" |
 | 0:55–1:00 | Back in RemoHop: the card says "On" and "Agreed on …". Switch on "Allow remote connection"; the ID and password show. | "Consent is recorded on the phone" |
 | 1:00–1:10 | On the second device, connect with the ID and password. On the phone the request dialog: tick "Also let them control this phone", tap Allow, then Android's screen sharing prompt: Start. | "The owner approves the session with Control" |
@@ -137,9 +147,10 @@ Play Console → App content → Accessibility API. Suggested answers:
 > which Android asks the owner to allow every time, and goes end-to-end
 > encrypted only to the approved device.
 >
-> The service is off until the owner taps Turn on in the app, reads a
-> full-screen prominent disclosure ("Accessibility service disclosure") and
-> taps Agree; only then does the app open the system's accessibility
+> The service is off until the owner reads a full-screen prominent
+> disclosure ("Accessibility service disclosure") and taps Agree. The
+> disclosure opens by itself the first time the app is opened, and again
+> from Turn on (Settings → This device) at any time; only then does the app open the system's accessibility
 > settings. Declining, Back or leaving the screen is not consent. The app
 > records the time of consent on the device and does not use the service
 > without it. The service acts only during a session the owner approved
@@ -167,19 +178,20 @@ requires.
 6. [ ] Check that the privacy policy at remohop.com/privacy is deployed
        with the corrected accessibility service paragraph.
 7. [ ] Send for review. In the reply to the rejection (Policy status →
-       Appeal or the Help Center form), say where the disclosure is:
-       Settings → This device → Turn on, and on first switching on host
-       mode.
+       Appeal or the Help Center form), say where the disclosure is: it
+       opens by itself on the app's first start, and from Settings → This
+       device → Turn on.
 
 ---
 
 ## 中文摘要
 
-Google Play 两次以“缺少显著披露”拒绝了 com.remohop.app，最可能的原因是审核人员根本没看到披露：以前它只在被控模式深处弹出。现在：
+Google Play 三次以“缺少显著披露”拒绝了 com.remohop.app。前两次披露藏在被控模式深处；第三次（1.0.6，12-09）已经能从设置和被控模式打开，但政策要求披露出现在应用的正常使用中，不能要用户进菜单或设置去找。从 1.0.7 起：
 
+- **第一次打开应用时，整页的“无障碍服务使用说明”会自己弹出**，在其他内容之前，带“同意”和“不同意”。只弹一次（从旧版本升级后也弹一次，除非之前已经同意过或已经看过）。
 - **本机** 页最上方总有一张卡片“允许批准的设备控制这台手机（使用无障碍服务）”，显示状态和 **开启** 按钮；设置首页也有一行“远程控制（无障碍服务）”。
-- **开启** 会打开整页的“无障碍服务使用说明”，只有点 **同意** 才会打开系统无障碍设置；点“不同意”、返回或离开页面都算拒绝。第一次打开“允许远程连接”时也会自动显示这份说明。
+- **开启** 会打开同一份说明，只有点 **同意** 才会打开系统无障碍设置；点“不同意”、返回或离开页面都算拒绝。如果首次启动时没有显示过，第一次打开“允许远程连接”时也会自动显示。
 - 应用在手机上记录同意的时间（“已于 … 同意”），并可“关闭并撤回同意”。没有同意就在系统设置里开启的服务不会被使用，下次打开应用时会显示说明。
 - 不设置 isAccessibilityTool。
 
-提交前：(a) 把上面的步骤贴到 Play 管理中心的“应用访问权限”；(b) 按镜头表录一段 90 秒以内的新视频（说明页、同意、在系统设置里开启、第二台设备控制手机、拒绝时控制保持关闭），以不公开方式上传到 YouTube；(c) 用上面的文字填写无障碍 API 声明，并附上视频链接；(d) 构建新版本、更新商店描述、确认隐私政策已部署，然后提交审核。
+提交前：(a) 把上面的步骤贴到 Play 管理中心的“应用访问权限”；(b) 按镜头表录一段 90 秒以内的新视频（新装后首次打开就弹出说明页、同意、在系统设置里开启、第二台设备控制手机、拒绝时控制保持关闭），以不公开方式上传到 YouTube；(c) 用上面的文字填写无障碍 API 声明，并附上视频链接；(d) 构建新版本、更新商店描述、确认隐私政策已部署，然后提交审核。

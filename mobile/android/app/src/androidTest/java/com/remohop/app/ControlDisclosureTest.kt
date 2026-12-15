@@ -56,6 +56,27 @@ class ControlDisclosureTest {
 
     private fun disclosure() = ActivityScenario.launch(ControlDisclosureActivity::class.java)
 
+    @Test fun theDisclosureOpensByItselfTheFirstTimeTheAppOpens() {
+        ControlConsent.introduceOnFirstOpen = true
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                assertTrue("the disclosure did not open on the first start", waitUntil(10_000) { resumed() is ControlDisclosureActivity })
+                val d = resumed() as ControlDisclosureActivity
+                ins.runOnMainSync { d.findViewById<Button>(R.id.ax_disclosure_decline).performClick() }
+                assertTrue(waitUntil(5_000) { resumed() is MainActivity })
+                assertFalse(ControlConsent.agreed(ctx))
+            }
+            // Only the first time: the next start goes straight to the app.
+            ActivityScenario.launch(MainActivity::class.java).use {
+                assertTrue(waitUntil(5_000) { resumed() is MainActivity })
+                Thread.sleep(1_000)
+                assertTrue("the disclosure came up again", resumed() is MainActivity)
+            }
+        } finally {
+            ControlConsent.introduceOnFirstOpen = false
+        }
+    }
+
     @Test fun theCardIsAtTheTopAndOpensTheDisclosure() {
         HostMode.setEnabled(ctx, false)
         ActivityScenario.launch<SettingsActivity>(
