@@ -219,6 +219,20 @@ html.pseudo-fs, html.pseudo-fs body { overflow: hidden; }
   -webkit-mask: var(--i-collapse) center / contain no-repeat; mask: var(--i-collapse) center / contain no-repeat; }
 .stage:fullscreen .exitfs, .stage.pseudo-fs .exitfs { display: flex; }
 .exitfs.dim { opacity: .4; }
+/* In full screen the toolbar floats over the top of the picture, folded
+   into a small handle (desktop.js foldToolbar). Pointing at the handle,
+   tapping it or tabbing to it unfolds the bar, which folds again a moment
+   after the pointer leaves. Fixed, so that a picture scrolled at Actual
+   size does not take it along. */
+.fsbar { position: fixed; z-index: 6; top: 0; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column-reverse; align-items: center;
+  width: max-content; max-width: calc(100% - 140px); }
+.fsbar[hidden] { display: none; }
+.fsbar > .toolbar { margin: 0; padding: 0 10px; max-height: 0; overflow: hidden; visibility: hidden; border-radius: 0 0 10px 10px;
+  background: var(--panel); color: var(--fg); box-shadow: var(--shadow); transition: visibility 0s .4s, max-height 0s .4s, padding 0s .4s; }
+.fsbar:hover > .toolbar, .fsbar:focus-within > .toolbar, .fsbar.open > .toolbar { max-height: 70vh; overflow: auto; visibility: visible; padding: 8px 10px; transition-delay: 0s; }
+.fshandle { display: flex; align-items: center; justify-content: center; width: 72px; height: 16px; min-height: 0; padding: 0; border: 0; border-radius: 0 0 9px 9px;
+  background: rgba(16, 20, 32, .55); }
+.fshandle::before { content: ""; width: 30px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .85); }
 .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; background: rgba(0,0,0,.72); color: #eee; font-size: 1.05rem; overflow-wrap: anywhere; }
 .overlay:empty, .overlay[hidden] { display: none; }
 #d-msg { flex-direction: column; gap: 4px; }

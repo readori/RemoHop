@@ -1361,6 +1361,15 @@
       swallowed.add(e.code || 'KeyM');
       return;
     }
+    // F11 goes in or out of full screen here, as in a browser, instead of
+    // reaching the host. (A browser usually keeps F11 for itself; the
+    // desktop app's window passes it on.)
+    if (e.code === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+      if (!e.repeat) $('d-fs').click();
+      swallowed.add('F11');
+      return;
+    }
+    if (e.code === 'Escape' && escHeld(e)) return;
     if (!e.code) return;
     if (e.repeat && pressed.has(e.code) && noRepeat.has(e.code)) return;
     pressed.add(e.code); send({type: 'key', code: e.code, down: true});
@@ -1918,11 +1927,45 @@
   // way the stage shows a floating exit button (#d-exitfs), so a touch
   // screen without an Esc key can always get out.
   const pseudoOn = () => $('d-stage').classList.contains('pseudo-fs');
+  // The picture is in full screen, of either kind.
+  function fsOn() { return document.fullscreenElement === $('d-stage') || pseudoOn(); }
   function pseudoFs(on) {
     $('d-stage').classList.toggle('pseudo-fs', on);
     document.documentElement.classList.toggle('pseudo-fs', on);
     SD.say($('d-fs'), on ? 'd.exitfs' : 'd.fs');
+    foldToolbar(on);
     layout();
+  }
+  // In full screen the toolbar goes with the picture, folded into a small
+  // handle at the top edge (#d-fsbar), so that the picture has the whole
+  // screen: pointing at the handle, tapping it or tabbing to it unfolds the
+  // bar. Leaving full screen puts the bar back above the picture.
+  const toolbar = document.querySelector('#panel-desktop > .toolbar'), fsbar = $('d-fsbar'), fshandle = $('d-fshandle');
+  function fsbarOpen(on) {
+    fsbar.classList.toggle('open', on);
+    fshandle.setAttribute('aria-expanded', String(on));
+  }
+  function foldToolbar(on) {
+    if (!toolbar || !fsbar || on === (toolbar.parentNode === fsbar)) return;
+    if (on) fsbar.append(toolbar); else $('d-stage').before(toolbar);
+    fsbar.hidden = !on;
+    fsbarOpen(false);
+  }
+  if (fshandle) fshandle.addEventListener('click', () => fsbarOpen(!fsbar.classList.contains('open')));
+  // A click on the picture folds the bar again.
+  canvas.addEventListener('pointerdown', () => { if (fsbar && fsbar.classList.contains('open')) fsbarOpen(false); });
+  // Esc in full screen: one press reaches the host (where the browser's
+  // keyboard lock or the desktop app lets the page have it), and holding
+  // it down for a second leaves full screen. The repeats of a press that
+  // began in full screen are not sent, also after it has left. The exit
+  // button and the toolbar's Full screen button leave at once.
+  const ESC_HOLD_MS = 1000;
+  const esc = {at: 0, fs: false};
+  function escHeld(e) {
+    if (!e.repeat) { esc.fs = fsOn(); esc.at = performance.now(); return false; }
+    if (!esc.fs) return false;
+    if (esc.at && fsOn() && performance.now() - esc.at >= ESC_HOLD_MS) { esc.at = 0; exitFs(); }
+    return true;
   }
   function exitFs() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -1939,8 +1982,23 @@
     canvas.focus();
   });
   $('d-exitfs').addEventListener('click', exitFs);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && pseudoOn() && !keysHere()) pseudoFs(false); });
-  document.addEventListener('fullscreenchange', () => SD.say($('d-fs'), document.fullscreenElement ? 'd.exitfs' : 'd.fs'));
+  // With the keyboard elsewhere on the page (a toolbar button), or on a
+  // picture whose keys do not go to the host (view only), Esc leaves full
+  // screen where the browser has not already (pseudo full screen, keyboard
+  // lock), unless it is closing the drawing tools; F11 goes in or out, as
+  // it does on the picture.
+  document.addEventListener('keydown', e => {
+    if (keysHere() && inputOK()) return;
+    if (e.key === 'Escape' && fsOn() && !ann.on) exitFs();
+    else if (e.code === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !e.repeat && !$('panel-desktop').hidden) {
+      e.preventDefault();
+      $('d-fs').click();
+    }
+  }, true);
+  document.addEventListener('fullscreenchange', () => {
+    SD.say($('d-fs'), document.fullscreenElement ? 'd.exitfs' : 'd.fs');
+    foldToolbar(fsOn());
+  });
 
   // ---- Files: dropped on or pasted into the picture, and copied on the
   // host (docs/design/desktop-file-transfer.md). Dropped files go to the

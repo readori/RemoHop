@@ -81,12 +81,10 @@ const (
 	wmDispatch      = wmApp + 1
 	wmTray          = wmApp + 2
 
-	wsOverlappedWindow = 0x00CF0000
-	wsPopup            = 0x80000000
-	wsExTopmost        = 0x00000008
-	wsExToolWindow     = 0x00000080
-	wsExNoActivate     = 0x08000000
-	cwUseDefault       = 0x80000000
+	wsExTopmost    = 0x00000008
+	wsExToolWindow = 0x00000080
+	wsExNoActivate = 0x08000000
+	cwUseDefault   = 0x80000000
 
 	swHide        = 0
 	swShow        = 5
@@ -213,6 +211,9 @@ type winWindow struct {
 	// revealed: the window's first show is done or no longer due
 	// (firstPaint).
 	revealed bool
+	// fs: the page has an element in full screen, and the window covers
+	// its monitor (fullscreen_windows.go).
+	fs winFullScreen
 }
 
 var (
@@ -462,6 +463,12 @@ func (a *winApp) NewWindow(o Options) (Window, error) {
 		s.PutIsWebMessageEnabled(false)
 	}
 	w.web = web
+	if !o.Overlay {
+		// An element in full screen (the remote desktop's Full screen) takes
+		// the whole monitor, not only the web view. Without it the page still
+		// works, in a window with its title bar.
+		_ = w.watchFullScreen()
+	}
 	web.Resize()
 	// The window is not on screen yet. WebView2 starts out visible; told it
 	// is hidden, the show that follows (firstPaint, or Show for a window

@@ -492,6 +492,14 @@ func (a *macApp) NewWindow(o Options) (Window, error) {
 		win.Send(sel("center"))
 	}
 	conf := alloc("WKWebViewConfiguration").Send(sel("init"))
+	// Element full screen (the remote desktop's Full screen button), off by
+	// default in WKWebView: with it, WebKit moves the element to a full
+	// screen window of its own, menu bar and Dock hidden, and back. macOS
+	// 12.3 and later; before that the page covers only its window
+	// (desktop.js, pseudoFs).
+	if prefs := conf.Send(sel("preferences")); prefs != 0 && objc.Send[bool](prefs, sel("respondsToSelector:"), sel("setElementFullscreenEnabled:")) {
+		prefs.Send(sel("setElementFullscreenEnabled:"), true)
+	}
 	view := alloc("WKWebView").Send(sel("initWithFrame:configuration:"), rect, conf)
 	if view == 0 {
 		return nil, fmt.Errorf("%w: could not create a WKWebView", ErrUnavailable)
