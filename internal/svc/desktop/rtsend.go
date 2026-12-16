@@ -138,7 +138,7 @@ func newRTSender(id uint32, send func([]byte) error, pathRate func() float64) *r
 
 // setPace tells the sender the session's bitrate and frame rate.
 func (s *rtSender) setPace(bitrate int64, fps int) {
-	s.rate.Store(max(bitrate, minBitrate))
+	s.rate.Store(max(bitrate, MinBitrate))
 	s.period.Store(int64(time.Second / time.Duration(max(fps, 1))))
 }
 

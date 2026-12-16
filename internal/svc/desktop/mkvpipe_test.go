@@ -159,10 +159,19 @@ func TestCaptureHubKeyFramesInBand(t *testing.T) {
 	if len(keys) != 4 {
 		t.Errorf("key frames at %v of %d frames, want the first and one per request (3)", keys, len(stamps))
 	}
-	// FLV carries the low 32 bits of the milliseconds.
-	now := uint32(start.UnixMilli())
-	if d := int64(stamps[0]) - int64(now); d < -2000 || d > 5000 {
-		t.Errorf("first timestamp %d ms, the session started at %d: not the hub's wall clock", stamps[0], now)
+	// FLV carries the low 31 bits of the milliseconds (flvTime), so the
+	// difference is taken modulo 2^31: comparing 32 bits failed for the
+	// half of every 49.7 days in which bit 31 of the Unix milliseconds is set.
+	const span = int64(1) << 31
+	d := (int64(stamps[0]) - start.UnixMilli()) % span
+	if d > span/2 {
+		d -= span
+	} else if d < -span/2 {
+		d += span
+	}
+	if d < -2000 || d > 5000 {
+		t.Errorf("first timestamp %d ms is %d ms from the session's start at %d (low 31 bits %d): not the hub's wall clock",
+			stamps[0], d, start.UnixMilli(), start.UnixMilli()&(span-1))
 	}
 }
 

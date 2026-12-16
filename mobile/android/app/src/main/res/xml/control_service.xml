@@ -5,12 +5,15 @@
      (ControlConsent). It reacts to no events (one type must be set); window
      content can be retrieved, and is used only to find and edit the focused
      text field when the controller types (the disclosure says so).
+     flagInputMethodEditor (Android 13+) lets it type into the focused field
+     through the field's input connection, as a keyboard does, at the
+     cursor and in order; it does not replace the owner's keyboard.
      Deliberately not an accessibility tool (isAccessibilityTool is not set). -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/hm_ax_description"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault"
+    android:accessibilityFlags="flagDefault|flagInputMethodEditor"
     android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
     android:notificationTimeout="1000" />
