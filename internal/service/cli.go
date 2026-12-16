@@ -581,7 +581,7 @@ func runService(ctx context.Context, env *cli.Env, args []string) int {
 		return cli.ExitError
 	}
 	defer logf.Close()
-	if err := runAsService(ctx, "RemoHop", o.hostArgs()[1:], o.Unattended, logf); err != nil {
+	if err := runAsService(ctx, "RemoHop", dir, o.hostArgs()[1:], o.Unattended, logf); err != nil {
 		env.Errorf("service: %v", err)
 		return cli.ExitError
 	}

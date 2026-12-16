@@ -38,7 +38,10 @@ import (
 // The service has the host's role from then on: on macOS and Linux it is
 // the same identity and ID as the app's (the same config directory), and
 // the app shows it as "served by the background service"; on Windows the
-// service has its own identity in %ProgramData%\RemoHop.
+// service has its own identity in %ProgramData%\RemoHop, and while it runs
+// the app shows its ID in the same way and keeps its own host off, so that
+// the computer has one ID (startHost). The service publishes its ID there in
+// a file every user may read (unattended.PublicFile).
 
 // UnattendedState is shown under "This computer".
 type UnattendedState struct {
@@ -59,7 +62,25 @@ type UnattendedState struct {
 	// CtrlAltDel: the Windows policy lets the service send Ctrl+Alt+Del
 	// (AllowCtrlAltDel asks an administrator to allow it).
 	CtrlAltDel bool `json:"ctrl_alt_del,omitempty"`
+	// Online: the Windows service is connected to its rendezvous server
+	// (as it publishes; false when it does not say).
+	Online bool `json:"online,omitempty"`
+	// ServerChanged: the Windows service uses another rendezvous server
+	// than the one chosen in the app since (OldServer, "" for none). It
+	// is given its server when it is turned on or updated, so
+	// UpdateService moves it to the new one.
+	ServerChanged bool   `json:"server_changed,omitempty"`
+	OldServer     string `json:"old_server,omitempty"`
 }
+
+// The unattended-access service as the app sees it; tests stand in for it.
+var (
+	// ownServiceIdentity: the service has an identity and ID of its own,
+	// in serviceConfigDir (Windows), not the app's.
+	ownServiceIdentity = runtime.GOOS == "windows"
+	// askService is serviceInfo.
+	askService = serviceInfo
+)
 
 type unattendedCache struct {
 	mu    sync.Mutex
@@ -143,15 +164,27 @@ func (a *App) UnattendedState() UnattendedState {
 // readUnattended asks the service how it is. unattended.mu is held.
 func (a *App) readUnattended() {
 	u := &unattended
-	si, why := serviceInfo(a.ctx)
+	si, why := askService(a.ctx)
 	installed := si.Installed
 	u.st = UnattendedState{Available: unattendedAvailable(), Installed: installed, Running: si.Running, Admin: runtime.GOOS == "windows", StatusError: why}
 	if installed {
-		if runtime.GOOS == "windows" {
+		if ownServiceIdentity {
 			if u.winID == "" {
 				a.mu.Lock()
 				u.winID = signal.FormatID(a.settings.ServiceID)
 				a.mu.Unlock()
+			}
+			if p, ok := servicePublic(); ok && si.Running {
+				// What the service says now, rather than what an
+				// administrator step last found.
+				if id := signal.FormatID(p.ID); id != "" && id != u.winID {
+					u.winID = id
+					a.update(func(s *Settings) { s.ServiceID = p.ID })
+				}
+				u.st.Online = p.Online
+				if want := a.chosenServer(); p.Signal != want {
+					u.st.ServerChanged, u.st.OldServer = true, p.Signal
+				}
 			}
 			u.st.ID = u.winID
 			a.mu.Lock()
@@ -190,6 +223,66 @@ func (u *unattendedCache) outdatedVersion(a *App, current, svc string) string {
 		return ""
 	}
 	return svc
+}
+
+// servicePublic is what the Windows service publishes about itself
+// (unattended.PublicFile); ok is false when it publishes nothing: it does
+// not run, or it is from before it did.
+func servicePublic() (ua.Public, bool) { return ua.ReadPublic(serviceDir()) }
+
+// serviceRuns reports whether the Windows unattended-access service, which
+// has an identity and ID of its own, is installed and running: then it
+// serves this computer, and the app's own host stays off (startHost).
+func (a *App) serviceRuns() bool {
+	if !ownServiceIdentity {
+		return false
+	}
+	si, _ := askService(a.ctx)
+	return si.Installed && si.Running
+}
+
+// recheckService hands this computer from the app's host to the Windows
+// service when the service started by other means than the app, and back
+// when it stopped: the app restarts its host when it turns the service on
+// or off itself. Not while an administrator step is under way (an update
+// stops the service for a moment).
+func (a *App) recheckService() {
+	if !ownServiceIdentity {
+		return
+	}
+	unattended.mu.Lock()
+	busy := unattended.busy
+	unattended.mu.Unlock()
+	a.mu.Lock()
+	on, serves := a.settings.Incoming, a.svcServes
+	a.mu.Unlock()
+	if on && !busy && a.serviceRuns() != serves {
+		a.log.Info("the unattended-access service started or stopped; looking again at who serves this computer", "was_service", serves)
+		a.restartHost()
+	}
+}
+
+// serviceServerChanged runs when the user chose another rendezvous server
+// while unattended access is on. The user's own service (macOS, Linux)
+// reads the setting when it starts, and is restarted, which needs nobody's
+// permission (as the app's own host is). The Windows service was given its
+// server on its command line by an administrator step: it is not changed
+// without one, and Unattended access says that it still uses the old server
+// and offers to update it (UnattendedState.ServerChanged).
+func (a *App) serviceServerChanged() {
+	if ownServiceIdentity {
+		unattended.mu.Lock()
+		unattended.at = time.Time{}
+		unattended.mu.Unlock()
+		a.wake()
+		return
+	}
+	if si, _ := askService(a.ctx); si.Installed && si.Running {
+		a.log.Info("restarting the background service for the new rendezvous server")
+		if err := runService(a.ctx, "restart"); err != nil {
+			a.log.Warn("the background service could not be restarted; it uses the old rendezvous server until it restarts", "err", err)
+		}
+	}
 }
 
 func unattendedAvailable() bool {
@@ -289,6 +382,9 @@ func (a *App) EnableUnattended(ctx context.Context, password string) error {
 		})
 		if err == nil && r.ID != "" {
 			a.setServiceID(r.ID)
+		}
+		if err == nil {
+			a.restartHost() // the service serves this computer now
 		}
 		if err == nil && r.More {
 			a.log.Info("unattended access turned on; installing ffmpeg for the service")
@@ -391,6 +487,7 @@ func (a *App) DisableUnattended(ctx context.Context) error {
 		_, err = a.elevated(ctx, "disable", "")
 		if err == nil {
 			a.update(func(s *Settings) { s.ServiceFFmpeg = "" })
+			a.restartHost() // the app's own host serves this computer again
 		}
 	} else {
 		err = runService(ctx, "uninstall")
@@ -941,10 +1038,23 @@ func restoreSAS(dir string) {
 // chose none (reachable by address only).
 func serviceSignalArgs() []string {
 	all, _ := config.All()
-	if addr := strings.TrimSpace(all[signal.SettingAddr]); addr != "" {
+	if addr := serviceServer(all); addr != "" {
 		return []string{"--signal", addr}
 	}
 	return []string{"--no-signal"}
+}
+
+// serviceServer is the rendezvous server the Windows service is given, from
+// the user's settings all (serviceSignalArgs): "" for none.
+func serviceServer(all map[string]string) string {
+	return strings.TrimSpace(all[signal.SettingAddr])
+}
+
+// chosenServer is the rendezvous server the Windows service would be given
+// now (serviceServer), to compare with the one it runs with.
+func (a *App) chosenServer() string {
+	all, _ := config.AllIn(a.dir)
+	return serviceServer(all)
 }
 
 // waitServiceID waits for the newly started service to register and
@@ -1005,11 +1115,15 @@ func fileSize(path string) int64 {
 // serviceConfigDir is the Windows service's config directory (see
 // internal/service: %ProgramData%\RemoHop).
 func serviceConfigDir() (string, error) {
+	return serviceDir(), nil
+}
+
+func serviceDir() string {
 	base := os.Getenv("ProgramData")
 	if base == "" {
 		base = `C:\ProgramData`
 	}
-	return filepath.Join(base, "RemoHop"), nil
+	return filepath.Join(base, "RemoHop")
 }
 
 // ServiceSessions lists the sessions of the unattended-access service. On

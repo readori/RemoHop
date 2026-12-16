@@ -63,7 +63,7 @@
       'in.off': 'Off: nobody can connect', 'in.starting': 'Connecting to the server…', 'in.ready': 'Ready: every connection asks you',
       'in.offline': 'Offline: trying again…', 'in.noserver': 'No server: reachable by address on this network',
       'in.unreach': "Can't reach {s}. Check the address in Settings › Rendezvous server.", 'in.official': 'the official server', 'in.fix': 'Rendezvous server settings',
-      'in.elsewhere': 'Served by the RemoHop service (ID {id})', 'in.error': 'Could not start',
+      'in.elsewhere': 'Served by the RemoHop service (ID {id})', 'in.elsewhere.off': 'Served by the RemoHop service (ID {id}), not connected to its server', 'in.error': 'Could not start',
       'in.addr': 'Address: {a}', 'in.sessions': 'Connected now', 'in.discall': 'Disconnect everyone',
       'ff.missing': 'Screen sharing needs ffmpeg, which is not installed on this computer. Whoever connects can still use files and commands.',
       'ff.install': 'Install screen sharing component (ffmpeg, about {mb} MB)', 'ff.from': 'ffmpeg {v} from {s}. RemoHop checks the download against a fingerprint built into it before using it.',
@@ -124,6 +124,8 @@
       'upd.autofail': 'The automatic update to {v} did not work ({m}); it is tried again at the next check',
       'upd.done': 'Updated to {v}', 'upd.svc': 'The unattended-access service still runs {v}.', 'upd.svc.old': 'The unattended-access service runs an older version, which this app cannot manage. Update it.',
       'err.service_outdated': 'The unattended-access service is running, but it is an older version that this app cannot talk to. Update the service (it asks for an administrator).', 'upd.svc.do': 'Update the unattended-access service too', 'un.upd': 'Update the service',
+      'un.srv': 'Still uses the previous rendezvous server ({s}). Update the service to move it to the new one.', 'un.srv.ok': 'The unattended-access service uses the new server now',
+      'srv.svc': 'Unattended access still uses the previous server ({s}) until the service is updated.',
       'upd.svc.ok': 'The unattended-access service runs this version now', 'err.auto_blocked': 'This copy cannot install updates by itself.',
       'h.closeq': 'Disconnect from {t}?', 'h.popout': 'Open in a window', 'h.close': 'Disconnect and close',
       'err.no_server': 'Enter the server address.', 'err.bad_server': 'That is not a server address (like signal.example.com:21116).',
@@ -196,7 +198,7 @@
       'in.off': '已关闭：谁都连不上', 'in.starting': '正在连接服务器…', 'in.ready': '已就绪：每次连接都会先问你',
       'in.offline': '离线：正在重试…', 'in.noserver': '没有服务器：同一网络内可按地址连接',
       'in.unreach': '无法连接 {s}。请在 设置 › 汇合服务器 中检查地址。', 'in.official': '官方服务器', 'in.fix': '汇合服务器设置',
-      'in.elsewhere': '由 RemoHop 服务提供（ID {id}）', 'in.error': '无法启动',
+      'in.elsewhere': '由 RemoHop 服务提供（ID {id}）', 'in.elsewhere.off': '由 RemoHop 服务提供（ID {id}），服务未连上汇合服务器', 'in.error': '无法启动',
       'in.addr': '地址：{a}', 'in.sessions': '当前连接', 'in.discall': '全部断开',
       'ff.missing': '屏幕共享需要 ffmpeg，但这台电脑上没有安装。连接进来的人仍然可以使用文件和命令。',
       'ff.install': '安装屏幕共享组件（ffmpeg，约 {mb} MB）', 'ff.from': 'ffmpeg {v}，来自 {s}。RemoHop 使用前会用内置的指纹校验下载的文件。',
@@ -257,6 +259,8 @@
       'upd.autofail': '自动更新到 {v} 没有成功（{m}），下次检查时会再试',
       'upd.done': '已更新到 {v}', 'upd.svc': '无人值守访问服务仍在运行 {v}。', 'upd.svc.old': '无人值守访问服务运行的是旧版本，这个应用无法管理它。请更新服务。',
       'err.service_outdated': '无人值守访问服务正在运行，但它是旧版本，这个应用无法与它通信。请更新服务（需要管理员权限）。', 'upd.svc.do': '同时更新无人值守访问服务', 'un.upd': '更新服务',
+      'un.srv': '仍在使用之前的汇合服务器（{s}）。更新服务后改用新的服务器。', 'un.srv.ok': '无人值守访问服务已改用新的服务器',
+      'srv.svc': '在更新服务之前，无人值守访问仍使用之前的服务器（{s}）。',
       'upd.svc.ok': '无人值守访问服务已是这个版本', 'err.auto_blocked': '这个版本无法自动安装更新。',
       'h.closeq': '断开与 {t} 的连接？', 'h.popout': '在新窗口中打开', 'h.close': '断开并关闭',
       'err.no_server': '请输入服务器地址。', 'err.bad_server': '这不是服务器地址（例如 signal.example.com:21116）。',
@@ -1274,7 +1278,7 @@
       case 'starting': cls = 'wait'; txt = t('in.starting'); break;
       case 'ready': cls = i.online ? 'ok' : 'wait'; txt = t(i.online ? 'in.ready' : 'in.offline'); break;
       case 'no_server': cls = 'ok'; txt = t('in.noserver'); break;
-      case 'elsewhere': cls = 'ok'; txt = t('in.elsewhere', {id: i.other_id || '?'}); break;
+      case 'elsewhere': cls = i.other_offline ? 'wait' : 'ok'; txt = t(i.other_offline ? 'in.elsewhere.off' : 'in.elsewhere', {id: i.other_id || '?'}); break;
       case 'error': cls = 'bad'; txt = t('in.error'); break;
     }
     // A server that does not answer within about 10 s is likely a wrong
@@ -1288,7 +1292,8 @@
     $('in-offnote').hidden = i.on;
     // The sidebar's foot: this computer, reachable or not, and its ID.
     $('me-pres').className = 'pres' + (cls === 'ok' ? ' online' : cls === 'wait' ? ' wait' : cls === 'bad' ? ' bad' : '');
-    $('me-s').textContent = showCreds && i.id ? i.id : t(i.on && cls !== 'bad' ? 'me.on' : 'me.off');
+    // Served by the service: its ID (on Windows another than the app's).
+    $('me-s').textContent = showCreds && i.id ? i.id : i.on && i.phase === 'elsewhere' && i.other_id ? i.other_id : t(i.on && cls !== 'bad' ? 'me.on' : 'me.off');
     $('me').title = t('me.title') + ' · ' + txt;
     const id = $('in-id');
     id.textContent = i.id || (i.phase === 'no_server' ? '—' : '…'); id.classList.toggle('pending', !i.id);
@@ -1343,6 +1348,9 @@
     // banner can be dismissed, and gives way to an app update). An old
     // service may lack what the app's version fixed, ffmpeg of its own
     // for screen sharing among them.
+    // The Windows service keeps the rendezvous server it was given until
+    // it is updated (the same button).
+    if (u.installed && u.server_changed) { sub = t('un.srv', {s: u.old_server || t('srv.none')}); ucls = 'wait'; }
     if (u.installed && u.outdated) { sub = svcOutdatedText(u.outdated); ucls = 'wait'; }
     if (u.busy) { sub = t('un.busy'); ucls = 'wait'; }
     $('un-status').className = 'status ' + ucls;
@@ -1355,12 +1363,12 @@
     // (a service set up before the app turned it on with it).
     $('un-cad').hidden = !(u.installed && u.needs_admin && !u.ctrl_alt_del);
     $('un-cad').title = t('un.cad.help');
-    $('un-upd').hidden = !u.outdated;
+    $('un-upd').hidden = !u.outdated && !u.server_changed;
     $('svc-row').hidden = !u.installed;
     // Buttons that make Windows ask for an administrator carry its shield,
     // and say so when hovered (no fine print under them).
     document.documentElement.classList.toggle('needs-admin', !!u.needs_admin);
-    for (const id of ['un-sess', 'un-pw', 'un-upd', 'un-ok', 'un-idget', 'un-reveal']) $(id).title = u.needs_admin ? t('un.admin') : '';
+    for (const id of ['un-sess', 'un-pw', 'un-upd', 'un-ok', 'un-idget', 'un-reveal', 'srv-svc-upd']) $(id).title = u.needs_admin ? t('un.admin') : '';
     // The service's own ID and password (another ID than this app's on
     // Windows). The password shows only when asked for, and hides again.
     $('un-creds').hidden = !u.installed; $('un-creds-off').hidden = !!u.installed;
@@ -1710,6 +1718,10 @@
       $('srv-addr').value = s.server.mode === 'custom' ? s.server.addr : '';
     }
     $('srv-val').textContent = s.server.mode === 'custom' ? s.server.addr : s.server.mode === 'none' ? t('srv.none') : t('srv.official');
+    const u = s.unattended || {};
+    $('srv-svc').hidden = !(u.installed && u.server_changed);
+    $('srv-svc-t').textContent = t('srv.svc', {s: u.old_server || t('srv.none')});
+    $('srv-svc-upd').disabled = !!u.busy;
     for (const b of $('set-lang').children) b.setAttribute('aria-pressed', String(b.dataset.lang === (s.lang || '')));
     for (const b of $('set-theme').children) b.setAttribute('aria-pressed', String(b.dataset.theme === (s.theme || '')));
     $('autostart-box').hidden = !s.autostart.available;
@@ -1861,7 +1873,11 @@
   $('upd-ai').addEventListener('change', ev => api('update/auto-install', {on: ev.target.checked}).catch(e => { ev.target.checked = !ev.target.checked; snack(errText(e)); }));
   $('upd-always').addEventListener('click', () => api('update/auto-install', {on: true}).catch(e => snack(errText(e))));
   $('un-cad').addEventListener('click', () => api('unattended/sas').then(() => snack(t('un.cad.ok'))).catch(e => snack(errText(e))));
-  for (const id of ['upd-svc', 'un-upd']) $(id).addEventListener('click', () => api('update/service').then(() => snack(t('upd.svc.ok'))).catch(e => snack(errText(e))));
+  for (const id of ['upd-svc', 'un-upd', 'srv-svc-upd']) $(id).addEventListener('click', () => {
+    // Only the server to change: say that, not "this version".
+    const srv = S && S.unattended && S.unattended.server_changed && !S.unattended.outdated;
+    api('update/service').then(() => snack(t(srv ? 'un.srv.ok' : 'upd.svc.ok'))).catch(e => snack(errText(e)));
+  });
   $('upd-now').addEventListener('click', () => api('update/check').catch(e => snack(errText(e))));
   $('upd-install').addEventListener('click', () => api('update/install').catch(e => snack(errText(e))));
   $('upd-get').addEventListener('click', () => api('update/open', {target: 'download', lang}).catch(e => snack(errText(e))));

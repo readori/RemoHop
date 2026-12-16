@@ -134,6 +134,7 @@ type App struct {
 	errCode   string
 	errText   string
 	otherID   string
+	svcServes bool // the Windows unattended-access service serves this computer (startHost)
 	host      *hostd.Host
 	hostStop  context.CancelFunc
 	hostDone  chan struct{}
@@ -422,9 +423,22 @@ func (a *App) startHost() {
 		a.mu.Unlock()
 		return
 	}
-	a.phase, a.errCode, a.errText, a.otherID = PhaseStarting, "", "", ""
+	a.phase, a.errCode, a.errText, a.otherID, a.svcServes = PhaseStarting, "", "", "", false
 	a.mu.Unlock()
 	a.wake()
+
+	// On Windows the unattended-access service has an identity of its
+	// own, which StartExclusive below does not see: while it runs, it is
+	// the one that serves this computer, as it is on macOS and Linux,
+	// and the app's host (another ID, gone when the app quits) stays off.
+	if a.serviceRuns() {
+		a.mu.Lock()
+		a.phase, a.otherID, a.svcServes = PhaseElsewhere, signal.FormatID(a.settings.ServiceID), true
+		a.mu.Unlock()
+		a.log.Info("the unattended-access service serves this computer")
+		a.wake()
+		return
+	}
 
 	hc := hostd.Config{
 		Dir:        a.cfg.Dir,
@@ -515,7 +529,7 @@ func (a *App) stopHost() {
 	a.mu.Lock()
 	stop, done := a.hostStop, a.hostDone
 	a.host, a.hostStop, a.hostDone = nil, nil, nil
-	a.phase, a.errCode, a.errText, a.otherID = PhaseOff, "", "", ""
+	a.phase, a.errCode, a.errText, a.otherID, a.svcServes = PhaseOff, "", "", "", false
 	a.mu.Unlock()
 	if stop != nil {
 		stop()
@@ -858,6 +872,7 @@ func (a *App) SetServer(mode, addr string) error {
 	}
 	a.log.Info("rendezvous server changed", "mode", mode)
 	a.restartHost()
+	a.serviceServerChanged()
 	a.peersMu.Lock()
 	a.peersAt = time.Time{}
 	a.peersMu.Unlock()
@@ -990,7 +1005,11 @@ type Incoming struct {
 	Error     string `json:"error,omitempty"`
 	ID        string `json:"id,omitempty"`
 	OtherID   string `json:"other_id,omitempty"`
-	Password  string `json:"password,omitempty"`
+	// OtherOffline: the Windows unattended-access service, which serves
+	// this computer (PhaseElsewhere), says it is not connected to its
+	// rendezvous server.
+	OtherOffline bool   `json:"other_offline,omitempty"`
+	Password     string `json:"password,omitempty"`
 	// PasswordMode: "temporary" (new at every start, "New" replaces it)
 	// or "fixed" (the user's own, SetOwnPassword).
 	PasswordMode string `json:"password_mode"`
@@ -1082,13 +1101,21 @@ func (a *App) State() State {
 	if own != "" {
 		in.PasswordMode = "fixed"
 	}
-	h, started, server := a.host, a.started, a.server
+	h, started, server, svcServes := a.host, a.started, a.server, a.svcServes
 	trusted := map[string]bool{}
 	for _, t := range a.settings.Trusted {
 		trusted[t.Identity] = true
 	}
 	a.mu.Unlock()
 	in.TOTP = a.totpState() // a file read: outside a.mu
+	if svcServes {
+		if p, ok := servicePublic(); ok {
+			if p.ID != "" {
+				in.OtherID = signal.FormatID(p.ID)
+			}
+			in.OtherOffline = !p.Online && p.Signal != ""
+		}
+	}
 	if h != nil {
 		now := a.cfg.Now()
 		hs := h.Status()

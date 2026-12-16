@@ -381,6 +381,7 @@ func (a *App) autoLoop() {
 		a.tryApply()
 		if tick {
 			a.restartOldService()
+			a.recheckService()
 		}
 	}
 }
