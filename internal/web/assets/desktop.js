@@ -238,7 +238,8 @@
     const next = fallbackHeights.find(v => v < height);
     if (!next || height <= 480) return false;
     resetDecoder(); cfg = null;
-    if ([...$('d-quality').options].some(o => +o.value === next)) $('d-quality').value = String(next);
+    // qualityValue too: the menu's switches put it back after they act.
+    if ([...$('d-quality').options].some(o => +o.value === next)) $('d-quality').value = qualityValue = String(next);
     send({type: 'config', max_height: next});
     return true;
   }
