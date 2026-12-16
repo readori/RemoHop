@@ -293,6 +293,7 @@ remohop dev desktop --transport stream</code></pre>
 <li>RemoHop's own copy, on Windows and macOS.</li>
 </ol>
 <p>RemoHop's copy is downloaded only when someone asks for it: <code>remohop ffmpeg install</code>, or <strong>Install screen sharing component</strong> in the desktop app (on Home, while incoming connections are on) and in the Quick Support window, which show its progress. It is a build pinned in RemoHop's source: a fixed, versioned file and its SHA-256. The download goes over HTTPS, through the proxy that <code>HTTPS_PROXY</code> names if there is one, is checked against that hash before it is unpacked, and only the <code>ffmpeg</code> program is taken out of it. A file that does not match is deleted and never run.</p>
+<p>Where the download is slow or blocked, get the same archive another way (another network, a mirror, a USB stick) and install it from the file: <code>remohop ffmpeg</code> prints the archive's address and SHA-256, and <code>remohop ffmpeg install --from ARCHIVE</code> checks its size and SHA-256 as a download is checked, refuses any other file, and works with downloads switched off too. For the unattended-access service, add <code>--service</code> from an elevated prompt: <code>remohop ffmpeg install --service --from ARCHIVE</code>.</p>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Host / Build / Download">
 <table>
 <thead><tr><th scope="col">Host</th><th scope="col">Build</th><th scope="col">Download</th></tr></thead>
