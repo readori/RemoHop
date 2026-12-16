@@ -150,7 +150,7 @@ docker save -o remohop-signal.tar ghcr.io/readori/remohop-signal:v1.0.16</code><
 <p>这串字符就是服务器的公钥。在电脑上固定它以后，就算有人冒充你的服务器，客户端也会拒绝连接。</p>
 <h2 id="第-4-步让电脑和手机改用你的服务器">第 4 步：让电脑和手机改用你的服务器</h2>
 <p><strong>桌面应用（Windows、macOS、Linux）：</strong> 打开<strong>设置</strong>，在服务器那一项选<strong>我自己的服务器</strong>，填 <code>myhome.example.com</code>（端口是默认的 21116 时不用写；换过端口就写 <code>myhome.example.com:21216</code>）。</p>
-<p><strong>开了无人值守的电脑：</strong> 无人值守服务用的是它开启或上次更新时的服务器。改完服务器以后，在 macOS&nbsp;和&nbsp;Linux 上服务会自动改用新服务器。在 Windows 上，“无人值守访问”会提示“仍在使用之前的汇合服务器”，点<strong>更新服务</strong>，同意一次管理员确认即可。旧版本的应用没有这个提示，就把<strong>无人值守</strong>关掉再打开一次。</p>
+<p><strong>开了无人值守的电脑：</strong> 无人值守服务用的是它开启或上次更新时的服务器。改完服务器以后，在 macOS&nbsp;和&nbsp;Linux 上服务会自动改用新服务器。在 Windows 上，“无人值守访问”会提示“仍在使用之前的汇合服务器”，点<strong>更新服务</strong>，同意一次管理员确认即可。用 <code>remohop config set signal-pin</code> 固定的服务器公钥（见下面的命令行）也会一起交给服务；只改了公钥时，同样会提示更新服务。旧版本的应用没有这个提示，就把<strong>无人值守</strong>关掉再打开一次。</p>
 <p><strong>手机应用：</strong> 设置 → 服务器，填同样的地址。</p>
 <p><strong>命令行（含固定公钥）：</strong></p>
 <pre tabindex="0"><code class="language-bash">remohop config set signal myhome.example.com
