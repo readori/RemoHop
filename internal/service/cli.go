@@ -16,7 +16,7 @@ import (
 )
 
 const usage = `Usage: remohop service install [--user|--system] [--signal ADDR|--no-signal]
-                           [--name NAME] [--run-as ACCOUNT] [--linger]
+                           [--signal-pin KEY] [--name NAME] [--run-as ACCOUNT] [--linger]
                            [--exe PATH] [--config-dir DIR] [--unattended]
        remohop service install --role signal [--listen ADDR] [--alt ADDR] [--relay
                            [--relay-ports LO-HI]] [--panel ADDR] [--name NAME]
@@ -25,7 +25,7 @@ const usage = `Usage: remohop service install [--user|--system] [--signal ADDR|-
        remohop service start|stop|restart
        remohop service status [--json]
        remohop service logs [-f] [-n N]
-       remohop service print [--user|--system] [--signal ADDR]
+       remohop service print [--user|--system] [--signal ADDR] [--signal-pin KEY]
 
 Run the host (` + "`remohop host`" + `) as an operating-system service, so this machine
 is controllable from boot or login without a terminal left open, and comes
@@ -48,6 +48,10 @@ Flags for install:
   --system    system-wide service (default as root; needs root)
   --signal    rendezvous server for the host (default: global --signal flag,
               REMOHOP_SIGNAL, then ` + "`remohop config get signal`" + ` at start)
+  --signal-pin  the rendezvous server's public key (` + "`remohop signal --show-key`" + `):
+              the host refuses a server with another key. Give it with
+              --signal: a server given there takes no pin from the
+              instance's config file
   --no-signal run the host with --no-signal: no rendezvous server, reachable
               by address only (remohop ADDR:PORT ...)
   --name      service name (default "remohop"; lets several instances coexist)
@@ -243,6 +247,7 @@ func runInstall(ctx context.Context, env *cli.Env, sub string, args []string) in
 	scope := scopeFlags(fs)
 	var o Options
 	fs.StringVar(&o.Signal, "signal", env.Globals.Signal, "")
+	fs.StringVar(&o.SignalPin, "signal-pin", "", "")
 	fs.StringVar(&o.Name, "name", "", "")
 	fs.StringVar(&o.RunAs, "run-as", "", "")
 	fs.StringVar(&o.Exe, "exe", "", "")
@@ -558,13 +563,14 @@ func runLogs(ctx context.Context, env *cli.Env, args []string) int {
 func runService(ctx context.Context, env *cli.Env, args []string) int {
 	fs := newFlags(env, "run")
 	signal := fs.String("signal", "", "")
+	pin := fs.String("signal-pin", "", "")
 	noSignal := fs.Bool("no-signal", false, "")
 	configDir := fs.String("config-dir", "", "")
 	unattended := fs.Bool("unattended", false, "")
 	if code, ok := parse(env, fs, args, 0); !ok {
 		return code
 	}
-	o := Options{Signal: *signal, NoSignal: *noSignal, ConfigDir: *configDir, Unattended: *unattended}
+	o := Options{Signal: *signal, SignalPin: *pin, NoSignal: *noSignal, ConfigDir: *configDir, Unattended: *unattended}
 	if err := o.validate(); err != nil {
 		env.Errorf("service: %v", err)
 		return cli.ExitUsage

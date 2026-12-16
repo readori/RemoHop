@@ -35,6 +35,8 @@ remohop config set signal HOST:PORT
 remohop config set signal-pin KEY
 ```
 
+A host run as a service (`remohop service install`) reads these settings when it starts. A server given on the command line takes no pin from them, so give its key there too: `remohop service install --signal HOST:PORT --signal-pin KEY` (the same flags work for `remohop host`). The desktop app does this for the Windows unattended-access service, with the server and key chosen in the app.
+
 Or bake both into a build:
 
 ```bash

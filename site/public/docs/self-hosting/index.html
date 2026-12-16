@@ -72,6 +72,7 @@ sudo remohop signal --show-key --data /var/lib/remohop-signal</code></pre>
 <p>Point clients at it and pin its key:</p>
 <pre tabindex="0"><code class="language-bash">remohop config set signal HOST:PORT
 remohop config set signal-pin KEY</code></pre>
+<p>A host run as a service (<code>remohop service install</code>) reads these settings when it starts. A server given on the command line takes no pin from them, so give its key there too: <code>remohop service install --signal HOST:PORT --signal-pin KEY</code> (the same flags work for <code>remohop host</code>). The desktop app does this for the Windows unattended-access service, with the server and key chosen in the app.</p>
 <p>Or bake both into a build:</p>
 <pre tabindex="0"><code class="language-bash">go build -ldflags "-X github.com/readori/RemoHop/internal/dial.DefaultSignal=HOST:PORT -X github.com/readori/RemoHop/internal/dial.DefaultSignalPin=KEY" -o remohop ./cmd/remohop</code></pre>
 <h2 id="networks-that-allow-only-https-websocket-bridge">Networks that allow only HTTPS (websocket bridge)</h2>

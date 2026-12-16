@@ -2,13 +2,17 @@ package desktop
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/readori/RemoHop/internal/auth"
+	"github.com/readori/RemoHop/internal/config"
 	"github.com/readori/RemoHop/internal/signal"
 	ua "github.com/readori/RemoHop/internal/unattended"
 )
@@ -172,5 +176,58 @@ func TestWindowsServiceServerChanged(t *testing.T) {
 	set(true, false)
 	if u := a.UnattendedState(); u.ServerChanged {
 		t.Errorf("a stopped service: %+v", u)
+	}
+}
+
+// The Windows service is given the key pinned for the chosen server, and a
+// key pinned since (or unpinned) is a change to offer the update for, as
+// another server is.
+func TestWindowsServicePin(t *testing.T) {
+	publish, set := fakeWindowsService(t)
+	set(true, true)
+	a, _ := startApp(t, "")
+	if err := a.SetServer(serverCustom, "nas.local"); err != nil {
+		t.Fatal(err)
+	}
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := auth.EncodeKey(pub)
+	if got := strings.Join(serviceSignalArgs(), " "); got != "--signal nas.local" {
+		t.Errorf("without a pin: %q", got)
+	}
+	if err := config.Set(signal.SettingPin, pin); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(serviceSignalArgs(), " "); got != "--signal nas.local --signal-pin "+pin {
+		t.Errorf("with a pin: %q", got)
+	}
+
+	publish(&ua.Public{ID: "123456789", Online: true, Signal: "nas.local"}) // from before the pin
+	if u := a.UnattendedState(); !u.ServerChanged || !u.PinChanged || u.OldServer != "nas.local" {
+		t.Errorf("a key pinned since: %+v", u)
+	}
+	publish(&ua.Public{ID: "123456789", Online: true, Signal: "nas.local", Pin: pin})
+	if u := a.UnattendedState(); u.ServerChanged || u.PinChanged {
+		t.Errorf("the same server and key: %+v", u)
+	}
+	if err := config.Set(signal.SettingPin, ""); err != nil {
+		t.Fatal(err)
+	}
+	publish(&ua.Public{ID: "123456789", Online: true, Signal: "nas.local", Pin: pin})
+	if u := a.UnattendedState(); !u.ServerChanged || !u.PinChanged {
+		t.Errorf("the key unpinned since: %+v", u)
+	}
+
+	// No server: no pin either, whatever is set.
+	if err := config.Set(signal.SettingPin, pin); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetServer(serverNone, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(serviceSignalArgs(), " "); got != "--no-signal" {
+		t.Errorf("without a server: %q", got)
 	}
 }

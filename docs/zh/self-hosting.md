@@ -35,6 +35,8 @@ remohop config set signal HOST:PORT
 remohop config set signal-pin KEY
 ```
 
+作为服务运行的被控端（`remohop service install`）在启动时读取这些设置。在命令行上指定的服务器不会从设置里取公钥，所以要在命令行上一并给出：`remohop service install --signal HOST:PORT --signal-pin KEY`（`remohop host` 也接受这两个参数）。桌面应用为 Windows 无人值守访问服务这样做，使用应用里选定的服务器和公钥。
+
 也可以在构建时写进程序：
 
 ```bash

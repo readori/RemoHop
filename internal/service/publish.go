@@ -19,9 +19,9 @@ const publishEvery = 2 * time.Second
 const hostStatusFile = "host.json"
 
 // publishStatus keeps the Windows service's public file
-// (unattended.PublicFile: its ID, online state and rendezvous server, which
-// the desktop app shows) in step with its host's status file in dir, looking
-// every interval, until ctx ends. A file left by an earlier run is removed
+// (unattended.PublicFile: its ID, online state, rendezvous server and that
+// server's key, which the desktop app shows) in step with its host's status
+// file in dir, looking every interval, until ctx ends. A file left by an earlier run is removed
 // first, and the file is removed at the end: nothing serves that ID then.
 // write puts the file in place; one that fails is tried again the next time.
 func publishStatus(ctx context.Context, dir string, every time.Duration, write func(unattended.Public) error) {
@@ -58,9 +58,10 @@ func hostPublic(dir string) (unattended.Public, bool) {
 		ID     string `json:"id"`
 		Online bool   `json:"online"`
 		Signal string `json:"signal"`
+		Pin    string `json:"signal_pin"`
 	}
 	if json.Unmarshal(b, &st) != nil || st.PID != os.Getpid() {
 		return unattended.Public{}, false
 	}
-	return unattended.Public{ID: st.ID, Online: st.Online, Signal: st.Signal}, true
+	return unattended.Public{ID: st.ID, Online: st.Online, Signal: st.Signal, Pin: st.Pin}, true
 }

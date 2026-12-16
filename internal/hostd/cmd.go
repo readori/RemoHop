@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -31,8 +32,23 @@ const (
 	SettingListen   = "host-listen"
 )
 
-const hostUsage = `Usage: remohop host [--signal ADDR] [--password PW] [--listen ADDR:PORT]
-                [--no-signal] [--no-pairing]
+// checkSignalPin accepts the --signal-pin of `remohop host`: a key as the
+// signal-pin setting takes it, and not with --no-signal.
+func checkSignalPin(pin string, noSignal bool) error {
+	if pin == "" {
+		return nil
+	}
+	if noSignal {
+		return errors.New("--signal-pin and --no-signal are exclusive")
+	}
+	if _, err := auth.DecodeKey(pin); err != nil {
+		return fmt.Errorf("--signal-pin: %v (the key `remohop signal --show-key` prints)", err)
+	}
+	return nil
+}
+
+const hostUsage = `Usage: remohop host [--signal ADDR] [--signal-pin KEY] [--password PW]
+                [--listen ADDR:PORT] [--no-signal] [--no-pairing]
        remohop host status [--json] [--show-password]
        remohop host approve [--json] | remohop host approve N | remohop host deny N
        remohop host otp [new]
@@ -55,6 +71,10 @@ that with ` + "`remohop signal --relay`" + `; still end-to-end encrypted).
 Flags:
   --signal ADDR       rendezvous server (default: the global --signal flag,
                       REMOHOP_SIGNAL, then ` + "`remohop config get signal`" + `)
+  --signal-pin KEY    the rendezvous server's public key, as
+                      ` + "`remohop signal --show-key`" + ` prints it: a server with
+                      another key is refused (default: the signal-pin
+                      setting, for the configured server only)
   --no-signal         do not register anywhere; the host is then reachable
                       only by address (remohop ADDR:PORT ...), e.g. on a LAN
   --password PW       fixed password for this run (at least 8 characters).
@@ -222,6 +242,7 @@ func runHost(ctx context.Context, env *cli.Env, args []string) int {
 	fs := cli.NewFlagSet(env, "host", hostUsage)
 	sig := fs.String("signal", env.Globals.Signal, "")
 	noSignal := fs.Bool("no-signal", false, "")
+	pin := fs.String("signal-pin", "", "")
 	password := fs.String("password", "", "")
 	listen := fs.String("listen", "", "")
 	noPairing := fs.Bool("no-pairing", false, "")
@@ -230,6 +251,10 @@ func runHost(ctx context.Context, env *cli.Env, args []string) int {
 	}
 	if fs.NArg() != 0 {
 		env.Errorf("host: unexpected argument %q (subcommands: status, sessions, approve, deny, otp, passwd, authorize, paired, revoke, grant, grants, panic, resume, audit, chat)", fs.Arg(0))
+		return cli.ExitUsage
+	}
+	if err := checkSignalPin(*pin, *noSignal); err != nil {
+		env.Errorf("host: %v", err)
 		return cli.ExitUsage
 	}
 
@@ -288,6 +313,11 @@ func runHost(ctx context.Context, env *cli.Env, args []string) int {
 		if err != nil {
 			env.Errorf("host: %v\n     (or use --no-signal to serve direct connections only)", err)
 			return cli.ExitUsage
+		}
+		if *pin != "" {
+			// Also for a server given with --signal, which takes no pin
+			// from the config file (it was set for another server).
+			cfg.SignalOptions.Pin = *pin
 		}
 		if cfg.Signal == "" {
 			// Only the websocket bridge is configured.
