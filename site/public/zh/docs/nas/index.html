@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>在 NAS 上自建服务器（飞牛 fnOS、群晖、威联通、Unraid） | RemoHop</title>
+<meta name="description" content="这一页一步一步地讲：怎样把 RemoHop 的汇合服务器放在家里的 NAS 上，再让所有电脑和手机改用它。用不着懂 Linux，大部分操作都在 NAS 的网页界面里完成。">
+<link rel="stylesheet" href="/assets/site.css?v=fad7cbd0c8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://remohop.com/zh/docs/nas/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/nas/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/docs/nas/">
+<link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/nas/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RemoHop">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="在 NAS 上自建服务器（飞牛 fnOS、群晖、威联通、Unraid） | RemoHop">
+<meta property="og:description" content="这一页一步一步地讲：怎样把 RemoHop 的汇合服务器放在家里的 NAS 上，再让所有电脑和手机改用它。用不着懂 Linux，大部分操作都在 NAS 的网页界面里完成。">
+<meta property="og:url" content="https://remohop.com/zh/docs/nas/">
+<meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="1006">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="site-head">
+<div class="wrap">
+<a class="brand" href="/zh/" aria-label="RemoHop 首页"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="主导航">
+<ul>
+<li><a href="/zh/features/">功能</a></li>
+<li><a href="/zh/how-it-works/">工作原理</a></li>
+<li><a href="/zh/security/">安全</a></li>
+<li><a href="/zh/teams/">团队版</a></li>
+<li><a href="/zh/pricing/">价格</a></li>
+<li><a href="/zh/docs/" aria-current="true">文档</a></li>
+<li><a href="/zh/download/">下载</a></li>
+<li><a href="/zh/support/">支持</a></li>
+</ul>
+</nav>
+<p class="lang mt0"><a href="/docs/nas/" lang="en" hreflang="en">English</a></p>
+</div>
+</header>
+<main id="main" tabindex="-1">
+<div class="wrap prose doc">
+<p class="crumbs"><a href="/zh/docs/#more">文档</a></p>
+<h1 id="在-nas-上自建服务器飞牛-fnos群晖威联通unraid">在 NAS 上自建服务器（飞牛 fnOS、群晖、威联通、Unraid）</h1>
+<p>这一页一步一步地讲：怎样把 RemoHop 的汇合服务器放在家里的 NAS 上，再让所有电脑和手机改用它。用不着懂 Linux，大部分操作都在 NAS 的网页界面里完成。</p>
+<h2 id="先了解自建了能得到什么">先了解：自建了能得到什么</h2>
+<p>汇合服务器只做两件事：</p>
+<ol>
+<li><strong>牵线</strong>：给每台电脑一个 ID，让双方找到对方，再尝试直接连接（打洞）。</li>
+<li><strong>中继</strong>：两边实在直连不上时，画面经过服务器转发。</li>
+</ol>
+<p>你的屏幕和文件始终是端到端加密的，服务器只能看到密文。自建的好处：</p>
+<ul>
+<li>服务器就在国内、就在你家，牵线更快；需要中继时也不用绕道海外。</li>
+<li>ID 由你自己的服务器分配，只要不删服务器的数据，ID 就一直不变。</li>
+<li>不依赖任何第三方服务器。</li>
+</ul>
+<p>要注意的是：走中继时，画面要经过你家宽带的<strong>上行</strong>带宽（国内家庭宽带上行常见 30–100&nbsp;Mbit/s）。大多数连接能直连，用不到中继。</p>
+<h2 id="第-0-步确认你家有公网-ip最重要">第 0 步：确认你家有公网 IP（最重要）</h2>
+<p>外面的电脑要能连到你家的 NAS，家里必须有公网 IPv4 地址（或者双方都能用 IPv6）。</p>
+<ol>
+<li>登录路由器，找到 <strong>WAN 口 IP</strong>（有时叫“外网 IP”或“宽带 IP”）。</li>
+<li>用手机流量以外的家里网络，打开任意一个“查询我的 IP”网站，看它显示的 IP。</li>
+<li>对比两个地址：
+<ul>
+<li><strong>两个地址一样</strong>：有公网 IP，继续往下做。</li>
+<li><strong>不一样</strong>，或者 WAN 口 IP 以 <code>100.64</code>–<code>100.127</code>、<code>10.</code>、<code>172.16</code>–<code>172.31</code>、<code>192.168.</code> 开头：说明你在运营商的大内网里，外面连不进来。可以打电话给运营商，说“家里装了监控，需要公网 IP”，很多地区能免费改。改不了的话，可以把服务器放到一台便宜的云服务器上，见<a href="/zh/docs/self-hosting/">自建汇合服务器</a>。</li>
+</ul></li>
+</ol>
+<p>家里的公网 IP 一般每隔几天会变。所以还需要一个<strong>动态域名（DDNS）</strong>，让一个固定的名字（例如 <code>myhome.example.com</code>）始终指向你家当前的 IP。大多数路由器和 NAS 系统都自带 DDNS 设置，飞牛 fnOS 也可以在应用中心安装 DDNS 工具。下文用 <code>myhome.example.com</code> 代表你的域名。</p>
+<h2 id="第-1-步在-nas-上运行服务器docker">第 1 步：在 NAS 上运行服务器（Docker）</h2>
+<h3 id="飞牛-fnos">飞牛 fnOS</h3>
+<ol>
+<li>在<strong>应用中心</strong>安装 <strong>Docker</strong>。</li>
+<li>打开 Docker，进入 <strong>Compose</strong>，点<strong>新增项目</strong>。项目名称填 <code>remohop</code>，选一个存放目录（例如 <code>/vol1/docker/remohop</code>），选择“创建 docker-compose.yml”。不同版本的菜单名称可能略有不同。</li>
+<li>把下面的内容粘贴进去，勾选“创建后立即启动”，确定。</li>
+</ol>
+<pre tabindex="0"><code class="language-yaml">services:
+  signal:
+    image: ghcr.io/readori/remohop-signal:v1.0.16   # 版本号见发布页，建议固定
+    container_name: remohop-signal
+    restart: unless-stopped
+    network_mode: host          # 直接用 NAS 的网络，UDP 最可靠
+    command:
+      - --relay                 # 开启中继
+      - --relay-ports=40000-40099
+    volumes:
+      - remohop-data:/data      # 服务器密钥和 ID 表：千万别删，否则所有 ID 都会变
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  remohop-data:</code></pre>
+<ol start="4">
+<li>等容器状态变成“运行中”，健康状态变成“healthy”。</li>
+</ol>
+<h3 id="群晖container-manager威联通container-stationunraid">群晖（Container Manager）、威联通（Container Station）、Unraid</h3>
+<p>做法一样：新建一个“项目”或“应用”（compose），粘贴上面的内容并启动。只有图形界面、不能用 compose 的，就按上面的内容手动填：镜像、<code>host</code> 网络模式、两个启动参数、一个挂载到 <code>/data</code> 的卷。</p>
+<h3 id="拉取镜像太慢或失败">拉取镜像太慢或失败</h3>
+<p>镜像放在 ghcr.io，国内有时很慢。按顺序试：</p>
+<ul>
+<li>
+<p>在 NAS 的 Docker 设置里配置镜像加速或代理，然后重试。</p>
+</li>
+<li>
+<p>在一台能顺畅下载的电脑上运行下面两条命令，把生成的 <code>remohop-signal.tar</code> 拷到 NAS，在 Docker 的<strong>镜像 → 导入</strong>里导入。NAS 是 ARM 的（<code>uname -m</code> 显示 <code>aarch64</code>），把 <code>amd64</code> 换成 <code>arm64</code>。</p>
+<pre tabindex="0"><code class="language-bash">docker pull --platform linux/amd64 ghcr.io/readori/remohop-signal:v1.0.16
+docker save -o remohop-signal.tar ghcr.io/readori/remohop-signal:v1.0.16</code></pre>
+</li>
+<li>
+<p>也可以完全不用 Docker，见文末的<a href="#不用-docker飞牛-fnos-等基于-debian-的系统">不用 Docker</a>。</p>
+</li>
+</ul>
+<h3 id="已经在跑-rustdesk-服务器">已经在跑 RustDesk 服务器？</h3>
+<p>RustDesk 的服务器也用 21116 端口，两者会冲突。给 RemoHop 换一个端口：在 <code>command:</code> 里加一行 <code>- --listen=:21216</code>，同时在 <code>read_only: true</code> 上面加：</p>
+<pre tabindex="0"><code class="language-yaml">    environment:
+      REMOHOP_HEALTH_ADDR: 127.0.0.1:21216</code></pre>
+<p>之后把下文所有的 <code>21116</code> 换成 <code>21216</code>，<code>21117</code> 换成 <code>21217</code>（检测端口总是主端口加 1）。</p>
+<h2 id="第-2-步在路由器上做端口转发">第 2 步：在路由器上做端口转发</h2>
+<p>在路由器的“端口转发”或“虚拟服务器”里，把下面的 <strong>UDP</strong> 端口转发到 NAS 的局域网 IP（例如 <code>192.168.1.10</code>）：</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="外部端口 / 内部端口 / 协议 / 用途">
+<table>
+<thead><tr><th scope="col">外部端口</th><th scope="col">内部端口</th><th scope="col">协议</th><th scope="col">用途</th></tr></thead>
+<tbody>
+<tr><td>21116</td><td>21116</td><td>UDP</td><td>牵线（必需）</td></tr>
+<tr><td>21117</td><td>21117</td><td>UDP</td><td>检测网络类型（建议）</td></tr>
+<tr><td>40000–40099</td><td>40000–40099</td><td>UDP</td><td>中继（建议）</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>协议一定要选 <strong>UDP</strong>（或“UDP+TCP”）。只选 TCP 是最常见的错误。</li>
+<li>NAS 自己开了防火墙的话，也要放行这几个 UDP 端口。</li>
+<li>光猫如果也在做路由（“光猫拨号”），要么把光猫改成桥接、由路由器拨号，要么在光猫上也做一遍同样的转发。</li>
+</ul>
+<h2 id="第-3-步拿到服务器公钥可选但推荐">第 3 步：拿到服务器公钥（可选，但推荐）</h2>
+<p>在 Docker 里打开 <code>remohop-signal</code> 容器的<strong>日志</strong>，找到这一行：</p>
+<pre tabindex="0"><code>server key: XXXXXXXX...</code></pre>
+<p>这串字符就是服务器的公钥。在电脑上固定它以后，就算有人冒充你的服务器，客户端也会拒绝连接。</p>
+<h2 id="第-4-步让电脑和手机改用你的服务器">第 4 步：让电脑和手机改用你的服务器</h2>
+<p><strong>桌面应用（Windows、macOS、Linux）：</strong> 打开<strong>设置</strong>，在服务器那一项选<strong>我自己的服务器</strong>，填 <code>myhome.example.com</code>（端口是默认的 21116 时不用写；换过端口就写 <code>myhome.example.com:21216</code>）。</p>
+<p><strong>开了无人值守的电脑：</strong> 无人值守服务记住的是开启时的服务器。改完服务器以后，把<strong>无人值守</strong>关掉再打开一次，服务才会改用新服务器。</p>
+<p><strong>手机应用：</strong> 设置 → 服务器，填同样的地址。</p>
+<p><strong>命令行（含固定公钥）：</strong></p>
+<pre tabindex="0"><code class="language-bash">remohop config set signal myhome.example.com
+remohop config set signal-pin 第3步拿到的公钥</code></pre>
+<p><strong>注意：换服务器后，每台电脑的 ID 会变一次</strong>，因为 ID 是由服务器分配的。之后只要服务器的数据卷还在，ID 就不会再变。</p>
+<h2 id="第-5-步检查是否成功">第 5 步：检查是否成功</h2>
+<p>在任意一台电脑上运行：</p>
+<pre tabindex="0"><code class="language-bash">remohop doctor</code></pre>
+<p>它会检查服务器能不能连上、公钥是否匹配，以及这台电脑的网络类型。然后从<strong>外面的网络</strong>（例如手机开热点给笔记本）连一次家里的电脑：能连上，就大功告成了。</p>
+<h2 id="常见问题">常见问题</h2>
+<p><strong>连不上服务器。</strong>
+按顺序检查：</p>
+<ol>
+<li>容器是否在运行。</li>
+<li>端口转发选的是不是 UDP。</li>
+<li>域名解析出的 IP 是不是你家当前的公网 IP。</li>
+<li>是否在运营商大内网里（见第 0 步）。</li>
+</ol>
+<p>在家里的局域网内测试时，有些路由器不支持“从内网访问自己的公网地址”（NAT 回环），这不代表外面连不上。一定要从外部网络测试。</p>
+<p><strong>ID 又变了。</strong>
+看看是不是删除并重建了数据卷（<code>remohop-data</code>），或者改了 compose 里卷的名字。只要卷还在，升级镜像、重启容器都不会改变 ID。</p>
+<p><strong>怎么升级。</strong>
+把 compose 里的版本号改成新版本，在 Docker 里重新部署（或执行“拉取并重建”）。数据卷保留，ID 不变。</p>
+<p><strong>画面卡、经常走中继。</strong>
+运行 <code>remohop &lt;ID&gt; ping</code> 查看连接路径。显示 relayed 说明走了中继，速度受你家上行带宽限制。两边的网络类型都比较严格时只能中继，可以考虑在路由器上开启 UPnP，或者给被控电脑做一个端口转发。</p>
+<h2 id="不用-docker飞牛-fnos-等基于-debian-的系统">不用 Docker（飞牛 fnOS 等基于 Debian 的系统）</h2>
+<p>飞牛 fnOS 基于 Debian，自带 systemd，可以直接运行 RemoHop 的程序：</p>
+<ol>
+<li>在发布页下载 <code>remohop_linux_amd64.tar.gz</code>（ARM 的 NAS 用 <code>remohop_linux_arm64.tar.gz</code>），用 NAS 的文件管理上传。</li>
+<li>在 NAS 的设置里开启 SSH，用电脑登录 NAS，进入上传的目录，运行：</li>
+</ol>
+<pre tabindex="0"><code class="language-bash">tar xzf remohop_linux_amd64.tar.gz
+sudo install -m 755 remohop /usr/local/bin/remohop
+sudo /usr/local/bin/remohop service install --role signal --relay --relay-ports 40000-40099
+sudo remohop signal --show-key --data /var/lib/remohop-signal</code></pre>
+<p>最后一条命令打印服务器公钥。之后从<a href="#第-2-步在路由器上做端口转发">第 2 步</a>接着做。服务开机自动启动；升级时换掉 <code>/usr/local/bin/remohop</code>，再运行 <code>sudo systemctl restart remohop-signal</code>。</p>
+<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/zh/nas.md">源文件（GitHub）</a></p>
+</div>
+</main>
+<footer class="site-foot">
+<div class="wrap">
+<nav class="cols" aria-label="页脚">
+<div>
+<h2>产品</h2>
+<ul>
+<li><a href="/zh/features/">功能</a></li>
+<li><a href="/zh/how-it-works/">工作原理</a></li>
+<li><a href="/zh/security/">安全</a></li>
+<li><a href="/zh/download/">下载</a></li>
+<li><a href="/zh/apps/">移动应用</a></li>
+<li><a href="/zh/self-hosting/">自建服务器</a></li>
+<li><a href="/zh/compare/">与同类产品对比</a></li>
+<li><a href="/zh/docs/">文档</a></li>
+<li><a href="https://github.com/readori/RemoHop">源码（GitHub）</a></li>
+</ul>
+</div>
+<div>
+<h2>版本</h2>
+<ul>
+<li><a href="/zh/pricing/">价格</a></li>
+<li><a href="/zh/teams/">RemoHop 团队版</a></li>
+<li><a href="/zh/buy/">购买团队版</a></li>
+<li><a href="/zh/licensing/">许可证</a></li>
+</ul>
+</div>
+<div>
+<h2>条款</h2>
+<ul>
+<li><a href="/zh/privacy/">隐私政策</a></li>
+<li><a href="/zh/terms/">使用条款</a></li>
+<li><a href="/zh/refunds/">退款政策</a></li>
+</ul>
+</div>
+<div>
+<h2>联系</h2>
+<ul>
+<li><a href="/zh/support/">支持</a></li>
+<li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
+<li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
+</ul>
+</div>
+</nav>
+<p class="legal">RemoHop 是独立的开源项目，以 GNU AGPL-3.0 开源，另提供商业授权。本网站不使用 Cookie、分析脚本或任何第三方资源。</p>
+</div>
+</footer>
+</body>
+</html>

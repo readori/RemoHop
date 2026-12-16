@@ -30,6 +30,7 @@
 
 - [被控端访问控制](host-access-control.md)：功能开关、审批、一次性密码、密钥登录、审计日志。
 - [自建汇合服务器](self-hosting.md)：中继、websocket 桥、公共服务器。
+- [在 NAS 上自建服务器](nas.md)：飞牛 fnOS、群晖、威联通、Unraid，一步一步的图文式教程。
 - [工作原理](how-it-works.md)：连接如何建立，中继何时使用。
 
 ## 参考

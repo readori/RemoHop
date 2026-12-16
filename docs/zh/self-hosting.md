@@ -2,6 +2,8 @@
 
 [English](../en/self-hosting.md)
 
+想放在家里的 NAS（飞牛 fnOS、群晖、威联通、Unraid）上？看[在 NAS 上自建服务器](nas.md)，一步一步讲清楚。
+
 汇合服务器很轻，一台小虚拟机就够，例如 Oracle Cloud Always Free 的 1 OCPU / 1 GB 实例。实测（数字来自 `remohop help signal` 和测量，不是保证）：空闲时约 17 MB 内存，每个在线主机约 70 KB，1000 个主机约 85 MB。
 
 ```bash
