@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Self-hosting the rendezvous server | RemoHop</title>
-<meta name="description" content="The rendezvous server is light. A small VM is enough, for example an Oracle Cloud Always Free instance with 1 OCPU and 1 GB. Measured figures, not…">
+<meta name="description" content="Running it on a NAS at home (fnOS, Synology, QNAP, Unraid)? See Run your own server on a NAS for a step-by-step guide.">
 <link rel="stylesheet" href="/assets/site.css?v=fad7cbd0c8">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -21,7 +21,7 @@
 <meta property="og:site_name" content="RemoHop">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Self-hosting the rendezvous server | RemoHop">
-<meta property="og:description" content="The rendezvous server is light. A small VM is enough, for example an Oracle Cloud Always Free instance with 1 OCPU and 1 GB. Measured figures, not…">
+<meta property="og:description" content="Running it on a NAS at home (fnOS, Synology, QNAP, Unraid)? See Run your own server on a NAS for a step-by-step guide.">
 <meta property="og:url" content="https://remohop.com/docs/self-hosting/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -52,6 +52,7 @@
 <div class="wrap prose doc">
 <p class="crumbs"><a href="/docs/#more">Docs</a></p>
 <h1 id="self-hosting-the-rendezvous-server">Self-hosting the rendezvous server</h1>
+<p>Running it on a NAS at home (fnOS, Synology, QNAP, Unraid)? See <a href="/docs/nas/">Run your own server on a NAS</a> for a step-by-step guide.</p>
 <p>The rendezvous server is light. A small VM is enough, for example an Oracle Cloud Always Free instance with 1 OCPU and 1&nbsp;GB. Measured figures, not guarantees: about 17&nbsp;MB RSS idle, about 70&nbsp;KB per online host, about 85&nbsp;MB with 1000 hosts online.</p>
 <pre tabindex="0"><code class="language-bash">remohop signal --relay --relay-ports 40000-40099
 remohop signal --print-firewall --relay --relay-ports 40000-40099

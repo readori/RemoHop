@@ -2,6 +2,8 @@
 
 [中文](../zh/self-hosting.md)
 
+Running it on a NAS at home (fnOS, Synology, QNAP, Unraid)? See [Run your own server on a NAS](nas.md) for a step-by-step guide.
+
 The rendezvous server is light. A small VM is enough, for example an Oracle Cloud Always Free instance with 1 OCPU and 1 GB. Measured figures, not guarantees: about 17 MB RSS idle, about 70 KB per online host, about 85 MB with 1000 hosts online.
 
 ```bash

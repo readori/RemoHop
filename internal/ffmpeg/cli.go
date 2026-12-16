@@ -11,7 +11,7 @@ import (
 )
 
 const usage = `Usage: remohop ffmpeg [status] [--json]
-       remohop ffmpeg install [--force] [--service]
+       remohop ffmpeg install [--force] [--service] [--from ARCHIVE]
        remohop ffmpeg remove
 
 Screen sharing (remote desktop, quick support) runs ffmpeg on the computer
@@ -22,6 +22,10 @@ REMOHOP_FFMPEG names; ffmpeg on PATH (the system's); RemoHop's own copy.
   install   download RemoHop's copy (Windows and macOS): a build pinned in
             RemoHop, checked against its SHA-256 before it is unpacked, into
             this user's RemoHop directory. --force downloads it again.
+            --from ARCHIVE: install from that build's zip, downloaded
+            elsewhere (where the download is slow or blocked, or on a
+            computer without internet); ` + "`remohop ffmpeg`" + ` prints its
+            address and SHA-256. It is checked the same way.
             --service: for the Windows service with unattended access
             instead, into its directory (%ProgramData%\RemoHop\ffmpeg),
             which only SYSTEM and the Administrators can change. Run it from
@@ -59,6 +63,7 @@ func run(ctx context.Context, env *cli.Env, args []string) int {
 	asJSON := fs.Bool("json", false, "")
 	force := fs.Bool("force", false, "")
 	forService := fs.Bool("service", false, "")
+	from := fs.String("from", "", "")
 	if err := fs.Parse(args); err != nil {
 		return cli.FlagExit(err)
 	}
@@ -73,9 +78,9 @@ func run(ctx context.Context, env *cli.Env, args []string) int {
 	switch sub {
 	case "install":
 		if *forService {
-			return runInstallService(ctx, env, *force)
+			return runInstallService(ctx, env, *force, *from)
 		}
-		return runInstall(ctx, env, *force)
+		return runInstall(ctx, env, *force, *from)
 	case "remove":
 		had, err := Remove()
 		if err != nil {
@@ -195,6 +200,10 @@ func runStatus(ctx context.Context, env *cli.Env, asJSON bool) int {
 		fmt.Fprintf(w, "`remohop ffmpeg install` downloads ffmpeg %s from %s (%s, about %d MB).\n",
 			st.Pinned.Version, st.Pinned.Source, st.Pinned.License, st.Pinned.SizeMB)
 	}
+	if st.Pinned != nil && st.Found == nil && len(st.Pinned.URLs) > 0 {
+		fmt.Fprintf(w, "Or download the archive another way and run `remohop ffmpeg install --from FILE`:\n  %s\n  SHA-256 %s\n",
+			st.Pinned.URLs[0], st.Pinned.SHA256)
+	}
 	if ss := st.Service; ss != nil {
 		switch {
 		case ss.Found != nil:
@@ -214,13 +223,13 @@ func runStatus(ctx context.Context, env *cli.Env, asJSON bool) int {
 	return cli.ExitOK
 }
 
-func runInstall(ctx context.Context, env *cli.Env, force bool) int {
+func runInstall(ctx context.Context, env *cli.Env, force bool, from string) int {
 	b, ok := Pinned()
 	if !ok {
 		env.Errorf("ffmpeg install: %v", ErrUnsupported)
 		return cli.ExitError
 	}
-	if off, by := DownloadDisabled(); off {
+	if off, by := DownloadDisabled(); off && from == "" {
 		env.Errorf("ffmpeg install: downloading ffmpeg is switched off (%s)", by)
 		return cli.ExitError
 	}
@@ -229,13 +238,18 @@ func runInstall(ctx context.Context, env *cli.Env, force bool) int {
 			"--force installs RemoHop's copy anyway, for when that one is gone.\n", f.Path, f.Kind.Describe())
 		return cli.ExitOK
 	}
-	fmt.Fprintf(env.Stderr, "downloading ffmpeg %s from %s (%s, about %d MB)\n", b.Version, b.Source, b.License, b.SizeMB())
-	p, err := Install(ctx, Options{Force: force, Progress: printProgress(env)})
+	if from == "" {
+		fmt.Fprintf(env.Stderr, "downloading ffmpeg %s from %s (%s, about %d MB)\n", b.Version, b.Source, b.License, b.SizeMB())
+	}
+	p, err := Install(ctx, Options{Force: force, Progress: printProgress(env), From: from})
 	if err != nil {
 		env.Errorf("ffmpeg install: %v", err)
+		if from == "" {
+			fmt.Fprint(env.Stderr, fromHint(b))
+		}
 		return cli.ExitError
 	}
-	fmt.Fprintf(env.Stdout, "installed %s (SHA-256 of the download checked)\n", p)
+	fmt.Fprintf(env.Stdout, "installed %s (SHA-256 of the archive checked)\n", p)
 	return cli.ExitOK
 }
 
@@ -260,7 +274,7 @@ func printProgress(env *cli.Env) Progress {
 
 // runInstallService is `install --service`: RemoHop's copy for the Windows
 // service, where only SYSTEM and the Administrators can change it.
-func runInstallService(ctx context.Context, env *cli.Env, force bool) int {
+func runInstallService(ctx context.Context, env *cli.Env, force bool, from string) int {
 	if Service == nil {
 		env.Errorf("ffmpeg install --service: only the Windows service has a directory of its own; on %s the service uses this user's ffmpeg", runtime.GOOS)
 		return cli.ExitError
@@ -295,16 +309,31 @@ func runInstallService(ctx context.Context, env *cli.Env, force bool) int {
 		fmt.Fprintf(env.Stdout, "%s uses %s (%s): nothing to install. %s\n", t.Name, f.Path, f.Kind.Describe(), again)
 		return cli.ExitOK
 	}
-	if off, by := DownloadDisabledFor(t); off {
+	if off, by := DownloadDisabledFor(t); off && from == "" {
 		env.Errorf("ffmpeg install --service: downloading ffmpeg is switched off (%s)", by)
 		return cli.ExitError
 	}
-	fmt.Fprintf(env.Stderr, "downloading ffmpeg %s from %s (%s, about %d MB) for %s\n", b.Version, b.Source, b.License, b.SizeMB(), t.Name)
-	f, err := InstallFor(ctx, t, Options{Force: force, Progress: printProgress(env)})
+	if from == "" {
+		fmt.Fprintf(env.Stderr, "downloading ffmpeg %s from %s (%s, about %d MB) for %s\n", b.Version, b.Source, b.License, b.SizeMB(), t.Name)
+	}
+	f, err := InstallFor(ctx, t, Options{Force: force, Progress: printProgress(env), From: from})
 	if err != nil {
 		env.Errorf("ffmpeg install --service: %v", err)
+		if from == "" {
+			fmt.Fprint(env.Stderr, fromHint(b))
+		}
 		return cli.ExitError
 	}
-	fmt.Fprintf(env.Stdout, "%s uses %s (SHA-256 of the download checked; only SYSTEM and the Administrators can change it)\n", t.Name, f.Path)
+	fmt.Fprintf(env.Stdout, "%s uses %s (SHA-256 of the archive checked; only SYSTEM and the Administrators can change it)\n", t.Name, f.Path)
 	return cli.ExitOK
+}
+
+// fromHint says how to install from an archive downloaded elsewhere, after
+// a download failed.
+func fromHint(b Build) string {
+	if len(b.URLs) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("If the download is slow or blocked here, download the archive another way (%d MB):\n  %s\n"+
+		"check that its SHA-256 is %s, and install it with\n  remohop ffmpeg install --from FILE\n", b.SizeMB(), b.URLs[0], b.SHA256)
 }
