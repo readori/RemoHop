@@ -38,6 +38,11 @@ type Options struct {
 	// instance's directory (InstallFor). Whoever sets it makes sure that
 	// only the accounts that instance trusts can change what is there.
 	Dir string
+	// From, if set, is the pinned build's archive already on this
+	// computer (downloaded elsewhere, from a mirror, carried over on a USB
+	// stick): it is checked against the pin as a download is, and nothing
+	// is downloaded.
+	From string
 
 	// For tests: another build, and what checks that the program runs
 	// (nil: Version).
@@ -64,7 +69,7 @@ var ErrUnsupported = errors.New("RemoHop has no ffmpeg build to download for " +
 // ffmpeg program in Dir. It returns the program's path. An unverified
 // download is deleted and never opened as an archive, let alone run.
 func Install(ctx context.Context, o Options) (string, error) {
-	if off, by := DownloadDisabled(); off {
+	if off, by := DownloadDisabled(); off && o.From == "" {
 		return "", fmt.Errorf("downloading ffmpeg is switched off (%s): install ffmpeg yourself, or point %s at one", by, PathEnv)
 	}
 	b, ok := Pinned()
@@ -104,7 +109,13 @@ func Install(ctx context.Context, o Options) (string, error) {
 		}
 	}
 
-	archive, used, err := download(ctx, o.Client, b, dir, progress)
+	var archive, used string
+	if o.From != "" {
+		archive, err = copyArchive(o.From, b, dir)
+		used = "file " + filepath.Base(o.From)
+	} else {
+		archive, used, err = download(ctx, o.Client, b, dir, progress)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -235,6 +246,50 @@ func httpClient(c *http.Client) *http.Client {
 		return nil
 	}
 	return &cc
+}
+
+// copyArchive copies the archive at src into a temporary file in dir, as
+// download would leave it, if it is the pinned build: the same size and
+// SHA-256. Anything else is refused before it is opened as an archive.
+func copyArchive(src string, b Build, dir string) (string, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	if fi, err := in.Stat(); err != nil {
+		return "", err
+	} else if !fi.Mode().IsRegular() || fi.Size() != b.Size {
+		return "", fmt.Errorf("%s is not the ffmpeg %s archive RemoHop uses (%d bytes, SHA-256 %s)%s",
+			src, b.Version, b.Size, b.SHA256, downloadAt(b))
+	}
+	f, err := os.CreateTemp(dir, archivePrefix+"*.zip")
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	h := sha256.New()
+	_, err = io.Copy(io.MultiWriter(f, h), io.LimitReader(in, b.Size+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && hex.EncodeToString(h.Sum(nil)) != b.SHA256 {
+		err = fmt.Errorf("%s does not match the ffmpeg %s archive RemoHop uses (SHA-256 %s)%s",
+			src, b.Version, b.SHA256, downloadAt(b))
+	}
+	if err != nil {
+		os.Remove(name)
+		return "", err
+	}
+	return name, nil
+}
+
+// downloadAt says where b's archive is, for an error.
+func downloadAt(b Build) string {
+	if len(b.URLs) == 0 {
+		return ""
+	}
+	return ": download " + b.URLs[0]
 }
 
 // download fetches b from the first mirror that works into a temporary

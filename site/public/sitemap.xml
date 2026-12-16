@@ -421,6 +421,20 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/mobile-apps/"/>
   </url>
   <url>
+    <loc>https://remohop.com/zh/docs/nas/</loc>
+    <lastmod>2026-12-15</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/nas/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://remohop.com/docs/nas/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/nas/"/>
+  </url>
+  <url>
+    <loc>https://remohop.com/docs/nas/</loc>
+    <lastmod>2026-12-15</lastmod>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/nas/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://remohop.com/docs/nas/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/nas/"/>
+  </url>
+  <url>
     <loc>https://remohop.com/zh/docs/platforms/</loc>
     <lastmod>2026-12-15</lastmod>
     <xhtml:link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/platforms/"/>

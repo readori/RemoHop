@@ -23,6 +23,7 @@ The user guide exists in two languages with the same pages: [中文](zh/README.m
 | Mobile apps | [移动端应用](zh/mobile-apps.md) | [Mobile apps](en/mobile-apps.md) |
 | Host access control | [被控端访问控制](zh/host-access-control.md) | [Host access control](en/host-access-control.md) |
 | Self-hosting the rendezvous server, relay, websocket bridge | [自建汇合服务器](zh/self-hosting.md) | [Self-hosting](en/self-hosting.md) |
+| Running your own server on a NAS (fnOS, Synology, QNAP, Unraid), step by step | [在 NAS 上自建服务器](zh/nas.md) | [Run your own server on a NAS](en/nas.md) |
 | How it works | [工作原理](zh/how-it-works.md) | [How it works](en/how-it-works.md) |
 | Platform support and limitations | [平台支持与限制](zh/platforms.md) | [Platform support and limitations](en/platforms.md) |
 | Building and testing | [构建与测试](zh/building.md) | [Building and testing](en/building.md) |
