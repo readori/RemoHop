@@ -30,6 +30,7 @@ Every remote command has the form `remohop <ID> <command>`. The pages use `dev` 
 
 - [Host access control](host-access-control.md): feature switches, approval, one-time passwords, key logins, audit log.
 - [Self-hosting](self-hosting.md): the rendezvous server, relay, websocket bridge and public servers.
+- [Run your own server on a NAS](nas.md): fnOS, Synology, QNAP and Unraid, step by step.
 - [How it works](how-it-works.md): how a connection is made and when the relay is used.
 
 ## Reference

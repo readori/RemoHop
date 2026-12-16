@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>自建汇合服务器 | RemoHop</title>
-<meta name="description" content="汇合服务器很轻，一台小虚拟机就够，例如 Oracle Cloud Always Free 的 1 OCPU / 1 GB 实例。实测（数字来自 remohop help signal 和测量，不是保证）：空闲时约 17 MB 内存，每个在线主机约 70 KB，1000 个主机约 85 MB。">
+<meta name="description" content="想放在家里的 NAS（飞牛 fnOS、群晖、威联通、Unraid）上？看在 NAS 上自建服务器，一步一步讲清楚。">
 <link rel="stylesheet" href="/assets/site.css?v=fad7cbd0c8">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -21,7 +21,7 @@
 <meta property="og:site_name" content="RemoHop">
 <meta property="og:locale" content="zh_CN">
 <meta property="og:title" content="自建汇合服务器 | RemoHop">
-<meta property="og:description" content="汇合服务器很轻，一台小虚拟机就够，例如 Oracle Cloud Always Free 的 1 OCPU / 1 GB 实例。实测（数字来自 remohop help signal 和测量，不是保证）：空闲时约 17 MB 内存，每个在线主机约 70 KB，1000 个主机约 85 MB。">
+<meta property="og:description" content="想放在家里的 NAS（飞牛 fnOS、群晖、威联通、Unraid）上？看在 NAS 上自建服务器，一步一步讲清楚。">
 <meta property="og:url" content="https://remohop.com/zh/docs/self-hosting/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -52,6 +52,7 @@
 <div class="wrap prose doc">
 <p class="crumbs"><a href="/zh/docs/#more">文档</a></p>
 <h1 id="自建汇合服务器">自建汇合服务器</h1>
+<p>想放在家里的 NAS（飞牛 fnOS、群晖、威联通、Unraid）上？看<a href="/zh/docs/nas/">在 NAS 上自建服务器</a>，一步一步讲清楚。</p>
 <p>汇合服务器很轻，一台小虚拟机就够，例如 Oracle Cloud Always Free 的 1 OCPU / 1&nbsp;GB 实例。实测（数字来自 <code>remohop help signal</code> 和测量，不是保证）：空闲时约 17&nbsp;MB 内存，每个在线主机约 70&nbsp;KB，1000&nbsp;个主机约 85&nbsp;MB。</p>
 <pre tabindex="0"><code class="language-bash">remohop signal --relay --relay-ports 40000-40099
 remohop signal --print-firewall --relay --relay-ports 40000-40099
