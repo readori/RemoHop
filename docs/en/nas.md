@@ -128,7 +128,7 @@ That is the server's public key. Clients that pin it refuse a server pretending 
 
 **Desktop app:** open **Settings**, choose **My own server** and enter `myhome.example.com`. Add `:21216` only if you changed the port.
 
-**Computers with unattended access on:** the unattended service keeps the server it was started with. After changing the server, turn **unattended access** off and on again.
+**Computers with unattended access on:** the unattended service uses the server it had when it was turned on or last updated. After you change the server, macOS and Linux move the service over by themselves. On Windows, Unattended access says it "still uses the previous rendezvous server": click **Update the service** and approve the administrator prompt. A server key pinned with `remohop config set signal-pin` (below) goes to the service too, and a changed key gets the same notice. Older versions of the app don't show this; there, turn **unattended access** off and on again.
 
 **Phone app:** Settings → Server. Enter the same address.
 
