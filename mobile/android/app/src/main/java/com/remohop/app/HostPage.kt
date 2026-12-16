@@ -79,6 +79,21 @@ class HostPage(
 
     private fun str(id: Int, vararg args: Any) = a.getString(id, *args)
 
+    /**
+     * Android 13+: a connection request reaches the owner as a notification
+     * (HostMode.notifyRequest) while RemoHop is in the background, and the
+     * app may post none until the owner allows it. The controller side asks
+     * when a session first needs it (MainActivity.askNotifications); host
+     * mode asks here, when it is turned on, or the other side waits for an
+     * approval that the phone never shows. Android itself stops asking
+     * once the owner has refused twice.
+     */
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        a.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+    }
+
     /** The page's explanations (its ⓘ). */
     fun info(): Pair<String, List<Pair<String, String>>> = str(R.string.hm_this_device) to listOf(
         str(R.string.hm_info_what_t) to str(R.string.hm_info_what),
@@ -107,6 +122,7 @@ class HostPage(
         var c = ui.section(col, null, SettingsUi.Tone.PRIMARY)
         sw = ui.switchRow(c, str(R.string.hm_allow), s.on, R.drawable.ic_s_device) { on ->
             HostMode.setEnabled(a, on)
+            if (on) askNotifications()
             // The first time: what control would mean, before any request comes in ("No thanks" keeps it view only).
             if (on && ControlConsent.introduceOnHostModeOn(a)) ControlDisclosure.show(a, ControlDisclosure.Reason.HOST_MODE_ON)
         }
@@ -517,6 +533,8 @@ class HostPage(
     private companion object {
         const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
         const val MASKED_PASSWORD = "••••••••"
+        /** The notification permission's request; its answer needs no handling (HostMode checks each time). */
+        const val REQ_NOTIFICATIONS = 41
     }
 }
 
