@@ -238,6 +238,50 @@ func TestDesktopBridgeCodecs(t *testing.T) {
 	}
 }
 
+// The page's bitrate: a connect's bitrate parameter within the host's
+// range is asked of the host as a fixed bitrate; none, one out of range or
+// one that is not a number leaves the host's automatic bitrate. A bitrate
+// chosen during the session (-1 for automatic) reaches the host as is.
+func TestDesktopBridgeBitrate(t *testing.T) {
+	for _, c := range []struct {
+		param string
+		want  int64
+	}{
+		{"", 0},
+		{"8000000", 8_000_000},
+		{fmt.Sprint(desktop.MinBitrate), desktop.MinBitrate},
+		{fmt.Sprint(desktop.MaxBitrate), desktop.MaxBitrate},
+		{fmt.Sprint(desktop.MinBitrate - 1), 0},
+		{fmt.Sprint(desktop.MaxBitrate + 1), 0},
+		{"-1", 0},
+		{"8M", 0},
+		{"99999999999999999999999", 0},
+	} {
+		f, reg := newFakeDesktop(t, desktop.Hello{Input: true})
+		r := newRigServing(t, peertest.Options{}, reg)
+		var params []string
+		if c.param != "" {
+			params = []string{"bitrate", c.param}
+		}
+		ws := openDesk(t, r, params...)
+		readControl(t, ws, "hello")
+		if o := f.asked(); len(o) != 1 || o[0].Bitrate != c.want {
+			t.Fatalf("bitrate=%q: asked %+v, want bitrate %d", c.param, o, c.want)
+		}
+		if c.param != "8000000" {
+			ws.Close()
+			continue
+		}
+		for _, b := range []int64{4_000_000, -1} {
+			sendTerm(t, ws, map[string]any{"type": "config", "bitrate": b})
+			if got := <-f.ctl; got.Type != "config" || got.Bitrate != b {
+				t.Fatalf("config bitrate %d: host got %+v", b, got)
+			}
+		}
+		ws.Close()
+	}
+}
+
 // Privacy mode: the page's switch reaches a host that offers it, and the
 // answer comes back with the state; to an older host nothing is sent and
 // the page is told why.

@@ -177,6 +177,8 @@ The host (the computer whose screen is shared) encodes its screen with ffmpeg, w
 
 RemoHop's copy is downloaded only when someone asks for it: `remohop ffmpeg install`, or **Install screen sharing component** in the desktop app (on Home, while incoming connections are on) and in the Quick Support window, which show its progress. It is a build pinned in RemoHop's source: a fixed, versioned file and its SHA-256. The download goes over HTTPS, through the proxy that `HTTPS_PROXY` names if there is one, is checked against that hash before it is unpacked, and only the `ffmpeg` program is taken out of it. A file that does not match is deleted and never run.
 
+Where the download is slow or blocked, get the same archive another way (another network, a mirror, a USB stick) and install it from the file: `remohop ffmpeg` prints the archive's address and SHA-256, and `remohop ffmpeg install --from ARCHIVE` checks its size and SHA-256 as a download is checked, refuses any other file, and works with downloads switched off too. For the unattended-access service, add `--service` from an elevated prompt: `remohop ffmpeg install --service --from ARCHIVE`.
+
 | Host | Build | Download |
 |---|---|---|
 | Windows x64 / arm64 | ffmpeg 9.0.2 from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) (the build of 31 October 2026) | 195 MB / 137 MB |

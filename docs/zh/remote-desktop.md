@@ -177,6 +177,8 @@ macOS 被控端采集需要“屏幕录制”权限，输入需要“辅助功�
 
 只有在有人要求时才会下载 RemoHop 的副本：运行 `remohop ffmpeg install`，或在桌面应用（首页，“允许别人连接”打开时）和快速协助窗口中点 **安装屏幕共享组件**，窗口会显示进度。下载的是 RemoHop 源代码中固定的版本：一个固定、带版本号的文件及其 SHA-256。下载走 HTTPS（如果设置了 `HTTPS_PROXY`，就经过它指定的代理），解压前先用这个哈希校验，并且只从中取出 `ffmpeg` 程序。不匹配的文件会被删除，绝不会运行。
 
+下载很慢或被挡住时（例如在中国大陆），可以换个方式取得同一个压缩包（其他网络、镜像、U 盘拷贝），再从本地安装：`remohop ffmpeg` 会显示压缩包的地址和 SHA-256，下载后运行 `remohop ffmpeg install --from 压缩包路径`。它和下载一样先校验大小和 SHA-256，不是固定版本的文件一律拒绝；下载被关闭时也能用。给无人值守访问的服务装，在管理员命令提示符中加 `--service`：`remohop ffmpeg install --service --from 压缩包路径`。
+
 | 被控机 | 版本 | 下载大小 |
 |---|---|---|
 | Windows x64 / arm64 | 来自 [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) 的 ffmpeg 9.0.2（2026 年 10 月 31 日的构建） | 195 MB / 137 MB |

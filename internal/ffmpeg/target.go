@@ -189,7 +189,7 @@ func PrepareFor(t Target) (p Plan, note string, err error) {
 // Call PrepareFor first. Downloads switched off for t (DownloadDisabledFor)
 // are refused. It returns the ffmpeg t uses afterwards.
 func InstallFor(ctx context.Context, t Target, o Options) (Found, error) {
-	if off, by := DownloadDisabledFor(t); off {
+	if off, by := DownloadDisabledFor(t); off && o.From == "" {
 		return Found{}, fmt.Errorf("downloading ffmpeg is switched off (%s)", by)
 	}
 	o.Dir = t.CopyDir()

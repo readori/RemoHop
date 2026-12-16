@@ -387,6 +387,53 @@ func TestDownloadOff(t *testing.T) {
 	}
 }
 
+// TestInstallFrom: an archive already on the computer (--from) is checked
+// against the pin like a download, and installed with downloads switched
+// off and nothing fetched; another file is refused and nothing is left.
+func TestInstallFrom(t *testing.T) {
+	isolate(t)
+	t.Setenv(DownloadEnv, "off")
+	s := newServer(t)
+	zipData := makeZip(t, entry{name: "ffmpeg", data: program})
+	b := buildOf(zipData, "ffmpeg", len(program), s.URL+"/a.zip")
+	src := filepath.Join(t.TempDir(), "ffmpeg-carried-over.zip")
+	os.WriteFile(src, zipData, 0o644)
+	dir := t.TempDir()
+	o := testOptions(s, b, dir)
+	o.From = src
+	got, err := Install(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(got); !bytes.Equal(data, program) || s.hits.Load() != 0 {
+		t.Fatalf("installed %q with %d requests", data, s.hits.Load())
+	}
+	if m, err := readManifest(dir); err != nil || m.SHA256 != b.SHA256 || m.URL != "file ffmpeg-carried-over.zip" {
+		t.Errorf("manifest: %+v %v", m, err)
+	}
+	if data, _ := os.ReadFile(src); !bytes.Equal(data, zipData) {
+		t.Error("the archive given was changed")
+	}
+
+	// The same size, another content; then another size.
+	bad := append([]byte(nil), zipData...)
+	bad[len(bad)/2] ^= 1
+	os.WriteFile(src, bad, 0o644)
+	dir = t.TempDir()
+	o = testOptions(s, b, dir)
+	o.From, o.Force = src, true
+	if _, err := Install(context.Background(), o); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Errorf("another archive must be refused: %v", err)
+	}
+	os.WriteFile(src, append(zipData, 0), 0o644)
+	if _, err := Install(context.Background(), o); err == nil || !strings.Contains(err.Error(), "bytes") {
+		t.Errorf("an archive of another size must be refused: %v", err)
+	}
+	if l := leftovers(t, dir); len(l) != 0 {
+		t.Errorf("left in the directory: %v", l)
+	}
+}
+
 // TestExtract: only the named member, a regular file of the pinned size,
 // is taken; an archive that lies about it is refused.
 func TestExtract(t *testing.T) {

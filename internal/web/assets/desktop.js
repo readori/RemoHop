@@ -59,6 +59,13 @@
   const TRANSPORT_KEYS = {auto: 'd.q.transport.auto', realtime: 'd.q.transport.realtime', stream: 'd.q.transport.stream'};
   let transport = 'auto';
   try { const v = localStorage.getItem('sd.transport'); if (TRANSPORTS.includes(v)) transport = v; } catch (e) { /* storage off */ }
+  // The bitrate asked of the host (the quality menu's "Bitrate"), in bits
+  // per second: 0 is automatic (the host picks one for the size and frame
+  // rate and lowers it when the connection is busy), anything else a fixed
+  // bitrate, which the host keeps. Remembered on this device.
+  const BITRATES = [0, 2e6, 4e6, 8e6, 16e6, 30e6];
+  let bitrate = 0;
+  try { const v = +localStorage.getItem('sd.bitrate'); if (BITRATES.includes(v)) bitrate = v; } catch (e) { /* storage off */ }
   // swallowed: codes of the page's own shortcuts, kept from the host.
   const meta = new Map(), pressed = new Set(), buttons = new Set(), swallowed = new Set();
   const stats = {decoded: 0, skipped: 0, errors: 0, fps: 0, mbps: 0, latency: 0, rtt: 0, decodeMs: 0, presentMs: 0, host: null, rt: null, wf: 0, wb: 0, ws: performance.now(), bytes: 0};
@@ -231,7 +238,8 @@
     const next = fallbackHeights.find(v => v < height);
     if (!next || height <= 480) return false;
     resetDecoder(); cfg = null;
-    if ([...$('d-quality').options].some(o => +o.value === next)) $('d-quality').value = String(next);
+    // qualityValue too: the menu's switches put it back after they act.
+    if ([...$('d-quality').options].some(o => +o.value === next)) $('d-quality').value = qualityValue = String(next);
     send({type: 'config', max_height: next});
     return true;
   }
@@ -343,6 +351,7 @@
     if (compatCapture) params.capture = 'compatible';
     const mh = +$('d-quality').value; if (mh) params.max_height = mh;
     params.fps = wantFPS();
+    if (bitrate) params.bitrate = bitrate;
     // This page draws the host's pointer (see "The remote pointer").
     if (P) params.cursor = '1';
     const sock = new WebSocket(SD.wsURL('desktop/ws', params));
@@ -1215,7 +1224,9 @@
     // last 10 s rather than everything since it was last open.
     const recent = recentDeltas(t, h.dropped, stats.skipped);
     if ($('d-hud').hidden) return;
-    $('d-hud').textContent = `${hello.width}×${hello.height} ${codecLabel(hello)}\n${hello.encoder}${hello.hardware ? ' (GPU)' : ' (CPU)'} ${((h.bitrate || hello.bitrate || 0) / 1e6).toFixed(0)} Mbit/s\n` +
+    const mbps = (h.bitrate || hello.bitrate || 0) / 1e6;
+    $('d-hud').textContent = `${hello.width}×${hello.height} ${codecLabel(hello)}\n${hello.encoder}${hello.hardware ? ' (GPU)' : ' (CPU)'} ` +
+      tr(bitrate ? 'd.hud.br.fixed' : 'd.hud.br.auto', {n: mbps.toFixed(mbps < 10 ? 1 : 0)}) + '\n' +
       `${stats.fps.toFixed(0)} fps ${stats.mbps.toFixed(2)} Mbit/s` + (h.capture_ms || h.encode_ms ? ` (${tr('d.hud.split', {c: (h.capture_ms || 0).toFixed(0), e: (h.encode_ms || 0).toFixed(0)})})`
         : h.pipeline_ms ? ` (${tr('d.hud.encode')} ${h.pipeline_ms.toFixed(0)} ms)` : '') + `\n${tr('d.hud.latency')} ${stats.latency ? stats.latency.toFixed(0) + ' ms' : tr('d.hud.na')} ${tr('d.hud.rtt')} ${stats.rtt.toFixed(1)} ms${h.ack_ms ? ' ' + tr('d.hud.ack', {ms: h.ack_ms.toFixed(0)}) : ''}\n` +
       tr('d.hud.host', {fps: (h.fps || 0).toFixed(0), total: num(h.dropped), recent: recent.dropped}) + (h.restarts ? ' ' + tr('d.hud.restarts', {n: h.restarts}) : '') +
@@ -1837,7 +1848,7 @@
   // The quality menu: a size limit, or "10-bit colour", which switches
   // 10-bit video on or off (smoother gradients where the host's encoder
   // and this browser can; the colours stay SDR) and leaves the size as it
-  // was.
+  // was; so do the other switches and the bitrate choices.
   let qualityValue = $('d-quality').value;
   function tenBitOption() {
     const o = $('d-tenbit');
@@ -1866,13 +1877,30 @@
     if (!o) {
       o = document.createElement('option'); o.value = 'capture'; o.id = 'd-capture';
       SD.sayAttr(o, 'title', 'd.q.capture.tip');
-      $('d-quality').appendChild(o);
+      $('d-quality').insertBefore(o, $('d-bitrate'));
     }
     SD.say(o, hello.capture_mode === 'compatible' ? 'd.q.capture.on' : 'd.q.capture.off');
   }
   function crispOption() { SD.say($('d-crisp'), crisp ? 'd.q.crisp.on' : 'd.q.crisp.off'); }
   crispOption();
+  // "Bitrate": Auto or a fixed bitrate (options "br:<bits per second>");
+  // the one in use carries a check mark.
+  function bitrateOptions() {
+    for (const o of $('d-bitrate').children) {
+      const b = +o.value.slice(3), name = b ? {k: 'd.q.br.mbps', v: {n: b / 1e6}} : {k: 'd.q.br.auto'};
+      if (b === bitrate) SD.say(o, 'd.q.br.chosen', {s: name}); else SD.say(o, name.k, name.v);
+    }
+  }
+  bitrateOptions();
   $('d-quality').addEventListener('change', () => {
+    if ($('d-quality').value.startsWith('br:')) {
+      bitrate = +$('d-quality').value.slice(3);
+      $('d-quality').value = qualityValue;
+      try { localStorage.setItem('sd.bitrate', String(bitrate)); } catch (e) { /* storage off */ }
+      bitrateOptions();
+      send({type: 'config', bitrate: bitrate || -1});
+      return;
+    }
     if ($('d-quality').value === 'transport') {
       $('d-quality').value = qualityValue;
       transport = TRANSPORTS[(TRANSPORTS.indexOf(transport) + 1) % TRANSPORTS.length];

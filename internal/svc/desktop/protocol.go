@@ -264,8 +264,10 @@ const (
 const (
 	defaultFPS = 60
 	maxFPS     = 240
-	minBitrate = 200_000
-	maxBitrate = 400_000_000
+	// MinBitrate and MaxBitrate bound a fixed bitrate (Options.Bitrate),
+	// in bits per second.
+	MinBitrate = 200_000
+	MaxBitrate = 400_000_000
 	maxDisplay = 64
 	// DisplayAll selects every monitor at once; see Options.Display.
 	DisplayAll = -1
@@ -279,8 +281,8 @@ func (o *Options) normalize() error {
 	case o.FPS < 1 || o.FPS > maxFPS:
 		return fmt.Errorf("fps %d out of range 1..%d", o.FPS, maxFPS)
 	}
-	if o.Bitrate != 0 && (o.Bitrate < minBitrate || o.Bitrate > maxBitrate) {
-		return fmt.Errorf("bitrate %d out of range %d..%d", o.Bitrate, minBitrate, maxBitrate)
+	if o.Bitrate != 0 && (o.Bitrate < MinBitrate || o.Bitrate > MaxBitrate) {
+		return fmt.Errorf("bitrate %d out of range %d..%d", o.Bitrate, MinBitrate, MaxBitrate)
 	}
 	if o.MaxHeight != 0 && (o.MaxHeight < 64 || o.MaxHeight > 8640) {
 		return fmt.Errorf("max height %d out of range 64..8640", o.MaxHeight)

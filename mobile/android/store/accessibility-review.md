@@ -135,9 +135,11 @@ Play Console → App content → Accessibility API. Suggested answers:
 > AccessibilityService API: the service performs the approved device's
 > input with dispatchGesture (taps, long presses, swipes, scrolling and
 > pinch) and performGlobalAction (Back, Home, Recent apps, notifications,
-> quick settings), and types text with ACTION_SET_TEXT into the focused
-> field or, when that is not possible, by putting the text on the clipboard
-> and ACTION_PASTE.
+> quick settings), and types the approved device's keys into the focused
+> field: on Android 13 and later through the field's input connection
+> (flagInputMethodEditor, alongside the owner's own keyboard, which it
+> does not replace), otherwise with ACTION_SET_TEXT or, when that is not
+> possible, by putting the text on the clipboard and ACTION_PASTE.
 >
 > It retrieves window content only to find the focused input field
 > (findFocus) and read its current text, so it can add or delete

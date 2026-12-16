@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Run your own server on a NAS (fnOS, Synology, QNAP, Unraid) | RemoHop</title>
+<meta name="description" content="This page walks you through putting the RemoHop rendezvous server on a NAS at home and switching your computers and phones to it. You don&#x27;t need to know…">
+<link rel="stylesheet" href="/assets/site.css?v=fad7cbd0c8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://remohop.com/docs/nas/">
+<link rel="alternate" hreflang="zh-CN" href="https://remohop.com/zh/docs/nas/">
+<link rel="alternate" hreflang="en" href="https://remohop.com/docs/nas/">
+<link rel="alternate" hreflang="x-default" href="https://remohop.com/docs/nas/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RemoHop">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Run your own server on a NAS (fnOS, Synology, QNAP, Unraid) | RemoHop">
+<meta property="og:description" content="This page walks you through putting the RemoHop rendezvous server on a NAS at home and switching your computers and phones to it. You don&#x27;t need to know…">
+<meta property="og:url" content="https://remohop.com/docs/nas/">
+<meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="1006">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-head">
+<div class="wrap">
+<a class="brand" href="/" aria-label="RemoHop home"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="13" fill="#2546d8"/><path d="M13 31V17H34M30 47H51V33M24 32H42M35 25L42 32L35 39" fill="none" stroke="#f7f8ff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>RemoHop</span></a>
+<nav class="site-nav" aria-label="Primary">
+<ul>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/teams/">Teams</a></li>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/docs/" aria-current="true">Docs</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/support/">Support</a></li>
+</ul>
+</nav>
+<p class="lang mt0"><a href="/zh/docs/nas/" lang="zh-CN" hreflang="zh-CN">中文</a></p>
+</div>
+</header>
+<main id="main" tabindex="-1">
+<div class="wrap prose doc">
+<p class="crumbs"><a href="/docs/#more">Docs</a></p>
+<h1 id="run-your-own-server-on-a-nas-fnos-synology-qnap-unraid">Run your own server on a NAS (fnOS, Synology, QNAP, Unraid)</h1>
+<p>This page walks you through putting the RemoHop rendezvous server on a NAS at home and switching your computers and phones to it. You don't need to know Linux: most of it happens in the NAS's web interface.</p>
+<h2 id="what-you-get">What you get</h2>
+<p>The rendezvous server does two jobs:</p>
+<ol>
+<li><strong>Matchmaking:</strong> it gives every computer an ID, helps the two sides find each other, and tries a direct connection (hole punching).</li>
+<li><strong>Relay:</strong> when no direct connection is possible, the screen goes through the server.</li>
+</ol>
+<p>Your screen and files stay end-to-end encrypted. The server only sees ciphertext. Running your own server gets you:</p>
+<ul>
+<li>A nearby server: connections set up faster, and relayed sessions don't detour abroad.</li>
+<li>IDs that stay the same, because your own server assigns them, as long as you keep its data.</li>
+<li>No third-party server.</li>
+</ul>
+<p>One thing to keep in mind: a relayed session uses your home connection's <strong>upload</strong> bandwidth. Most sessions connect directly and never use the relay.</p>
+<h2 id="step-0-check-that-you-have-a-public-ip-the-important-part">Step 0: check that you have a public IP (the important part)</h2>
+<p>Computers outside your home can only reach the NAS if your home connection has a public IPv4 address (or both sides have IPv6).</p>
+<ol>
+<li>Log in to your router and find its <strong>WAN IP</strong>.</li>
+<li>From your home network (not mobile data), open any "what is my IP" website.</li>
+<li>Compare the two addresses:
+<ul>
+<li><strong>They match:</strong> you have a public IP. Carry on.</li>
+<li><strong>They differ</strong>, or the WAN IP starts with <code>100.64</code>–<code>100.127</code>, <code>10.</code>, <code>172.16</code>–<code>172.31</code> or <code>192.168.</code>: you are behind your ISP's carrier-grade NAT, and nothing outside can connect in. Many ISPs give you a public IP if you ask. If yours won't, run the server on a small cloud VM instead (see <a href="/docs/self-hosting/">Self-hosting</a>).</li>
+</ul></li>
+</ol>
+<p>Home IPs change every few days, so you also need <strong>dynamic DNS (DDNS)</strong>. It keeps a fixed name, such as <code>myhome.example.com</code>, pointing at your current IP. Most routers and NAS systems have a DDNS setting built in. Below, <code>myhome.example.com</code> stands for your name.</p>
+<h2 id="step-1-run-the-server-on-the-nas-docker">Step 1: run the server on the NAS (Docker)</h2>
+<h3 id="fnos">fnOS</h3>
+<ol>
+<li>In the <strong>App Center</strong>, install <strong>Docker</strong>.</li>
+<li>In Docker, open <strong>Compose</strong> and add a new project named <code>remohop</code> in a folder of your choice (menu names vary a little between versions).</li>
+<li>Paste the following, choose to start it after creating, and confirm.</li>
+</ol>
+<pre tabindex="0"><code class="language-yaml">services:
+  signal:
+    image: ghcr.io/readori/remohop-signal:v1.0.16   # see the releases page; pin a version
+    container_name: remohop-signal
+    restart: unless-stopped
+    network_mode: host          # use the NAS's network directly: the most reliable for UDP
+    command:
+      - --relay                 # turn the relay on
+      - --relay-ports=40000-40099
+    volumes:
+      - remohop-data:/data      # the server key and the ID table: never delete it, or every ID changes
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  remohop-data:</code></pre>
+<ol start="4">
+<li>Wait until the container is running and shows "healthy".</li>
+</ol>
+<h3 id="synology-container-manager-qnap-container-station-unraid">Synology (Container Manager), QNAP (Container Station), Unraid</h3>
+<p>Same idea: create a project or stack (compose), paste the file above and start it. Without compose, fill in the same things by hand:</p>
+<ul>
+<li>the image;</li>
+<li><code>host</code> network mode;</li>
+<li>the two arguments;</li>
+<li>a volume mounted at <code>/data</code>.</li>
+</ul>
+<h3 id="pulling-the-image-is-slow-or-fails">Pulling the image is slow or fails</h3>
+<p>The image is on ghcr.io. Try these in order:</p>
+<ol>
+<li>
+<p>Set a registry mirror or proxy in the NAS's Docker settings, then pull again.</p>
+</li>
+<li>
+<p>Use another computer with a good connection. Run the two commands below there, copy <code>remohop-signal.tar</code> to the NAS, and import it under <strong>Images → Import</strong>. If the NAS is ARM (<code>uname -m</code> prints <code>aarch64</code>), use <code>arm64</code> instead of <code>amd64</code>.</p>
+<pre tabindex="0"><code class="language-bash">docker pull --platform linux/amd64 ghcr.io/readori/remohop-signal:v1.0.16
+docker save -o remohop-signal.tar ghcr.io/readori/remohop-signal:v1.0.16</code></pre>
+</li>
+<li>
+<p>Skip Docker altogether: see <a href="#without-docker-fnos-and-other-debian-based-systems">Without Docker</a>.</p>
+</li>
+</ol>
+<h3 id="already-running-a-rustdesk-server">Already running a RustDesk server?</h3>
+<p>A RustDesk server also uses port 21116. Move RemoHop to another port:</p>
+<ol>
+<li>Add <code>- --listen=:21216</code> under <code>command:</code>.</li>
+<li>Add this above <code>read_only: true</code>:</li>
+</ol>
+<pre tabindex="0"><code class="language-yaml">    environment:
+      REMOHOP_HEALTH_ADDR: 127.0.0.1:21216</code></pre>
+<p>Below, read <code>21216</code> for <code>21116</code> and <code>21217</code> for <code>21117</code> (the detection port is always the main port plus one).</p>
+<h2 id="step-2-forward-the-ports-on-your-router">Step 2: forward the ports on your router</h2>
+<p>In the router's port forwarding settings (sometimes called "virtual server"), forward these <strong>UDP</strong> ports to the NAS's LAN IP:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="External / Internal / Protocol / Purpose">
+<table>
+<thead><tr><th scope="col">External</th><th scope="col">Internal</th><th scope="col">Protocol</th><th scope="col">Purpose</th></tr></thead>
+<tbody>
+<tr><td>21116</td><td>21116</td><td>UDP</td><td>matchmaking (required)</td></tr>
+<tr><td>21117</td><td>21117</td><td>UDP</td><td>NAT type detection (recommended)</td></tr>
+<tr><td>40000–40099</td><td>40000–40099</td><td>UDP</td><td>relay (recommended)</td></tr>
+</tbody>
+</table>
+</div>
+<p>Check these:</p>
+<ul>
+<li>Choose <strong>UDP</strong> (or UDP+TCP). TCP only is the most common mistake.</li>
+<li>If the NAS runs its own firewall, open the same UDP ports there.</li>
+<li>If your ISP's modem also routes, forward the ports there too, or switch the modem to bridge mode.</li>
+</ul>
+<h2 id="step-3-get-the-servers-key-optional-recommended">Step 3: get the server's key (optional, recommended)</h2>
+<p>Open the logs of the <code>remohop-signal</code> container and find:</p>
+<pre tabindex="0"><code>server key: XXXXXXXX...</code></pre>
+<p>That is the server's public key. Clients that pin it refuse a server pretending to be yours.</p>
+<h2 id="step-4-switch-computers-and-phones-to-your-server">Step 4: switch computers and phones to your server</h2>
+<p><strong>Desktop app:</strong> open <strong>Settings</strong>, choose <strong>My own server</strong> and enter <code>myhome.example.com</code>. Add <code>:21216</code> only if you changed the port.</p>
+<p><strong>Computers with unattended access on:</strong> the unattended service keeps the server it was started with. After changing the server, turn <strong>unattended access</strong> off and on again.</p>
+<p><strong>Phone app:</strong> Settings → Server. Enter the same address.</p>
+<p><strong>Command line (with the key pinned):</strong></p>
+<pre tabindex="0"><code class="language-bash">remohop config set signal myhome.example.com
+remohop config set signal-pin KEY_FROM_STEP_3</code></pre>
+<p><strong>Every computer gets a new ID once when you switch servers</strong>, because the server assigns IDs. After that, IDs stay the same for as long as the server's data volume exists.</p>
+<h2 id="step-5-check-it-works">Step 5: check it works</h2>
+<p>On any computer, run:</p>
+<pre tabindex="0"><code class="language-bash">remohop doctor</code></pre>
+<p>It checks:</p>
+<ul>
+<li>that the server answers;</li>
+<li>that its key matches;</li>
+<li>what kind of network the computer is on.</li>
+</ul>
+<p>Then connect to a home computer from <strong>outside</strong> (for example a laptop on a phone hotspot).</p>
+<h2 id="questions">Questions</h2>
+<p><strong>Clients cannot reach the server.</strong>
+Check:</p>
+<ol>
+<li>that the container is running;</li>
+<li>that the forwarded ports are UDP;</li>
+<li>that the name resolves to your current public IP;</li>
+<li>that you are not behind carrier-grade NAT (step 0).</li>
+</ol>
+<p>Some routers cannot reach their own public address from inside (no NAT loopback). Always test from outside.</p>
+<p><strong>The ID changed again.</strong>
+The data volume (<code>remohop-data</code>) was deleted or renamed. Upgrading the image and restarting the container keep IDs.</p>
+<p><strong>How to upgrade.</strong>
+Change the version in the compose file and redeploy. The volume stays, and so do the IDs.</p>
+<p><strong>Sessions are slow or often relayed.</strong>
+Run <code>remohop &lt;ID&gt; ping</code>. "relayed" means the session goes through your server and is limited by your upload bandwidth. Turning on UPnP on the router, or forwarding a port to the host computer, helps direct connections.</p>
+<h2 id="without-docker-fnos-and-other-debian-based-systems">Without Docker (fnOS and other Debian-based systems)</h2>
+<p>fnOS is based on Debian and has systemd, so it can run RemoHop directly:</p>
+<ol>
+<li>From the releases page, download <code>remohop_linux_amd64.tar.gz</code> (<code>remohop_linux_arm64.tar.gz</code> for ARM). Upload it with the NAS's file manager.</li>
+<li>Turn on SSH in the NAS settings, log in, go to the upload folder and run:</li>
+</ol>
+<pre tabindex="0"><code class="language-bash">tar xzf remohop_linux_amd64.tar.gz
+sudo install -m 755 remohop /usr/local/bin/remohop
+sudo /usr/local/bin/remohop service install --role signal --relay --relay-ports 40000-40099
+sudo remohop signal --show-key --data /var/lib/remohop-signal</code></pre>
+<p>The last command prints the server key. Continue with <a href="#step-2-forward-the-ports-on-your-router">step 2</a>.</p>
+<p>The service starts at boot. To upgrade:</p>
+<ol>
+<li>Replace <code>/usr/local/bin/remohop</code>.</li>
+<li>Run <code>sudo systemctl restart remohop-signal</code>.</li>
+</ol>
+<p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/en/nas.md">Source file (GitHub)</a></p>
+</div>
+</main>
+<footer class="site-foot">
+<div class="wrap">
+<nav class="cols" aria-label="Footer">
+<div>
+<h2>Product</h2>
+<ul>
+<li><a href="/features/">Features</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/security/">Security</a></li>
+<li><a href="/download/">Download</a></li>
+<li><a href="/apps/">Apps</a></li>
+<li><a href="/self-hosting/">Self-hosting</a></li>
+<li><a href="/compare/">Compared with others</a></li>
+<li><a href="/docs/">Docs</a></li>
+<li><a href="https://github.com/readori/RemoHop">Source (GitHub)</a></li>
+</ul>
+</div>
+<div>
+<h2>Editions</h2>
+<ul>
+<li><a href="/pricing/">Pricing</a></li>
+<li><a href="/teams/">RemoHop Teams</a></li>
+<li><a href="/buy/">Buy Teams</a></li>
+<li><a href="/licensing/">Licensing</a></li>
+</ul>
+</div>
+<div>
+<h2>Legal</h2>
+<ul>
+<li><a href="/privacy/">Privacy policy</a></li>
+<li><a href="/terms/">Terms of use</a></li>
+<li><a href="/refunds/">Refund policy</a></li>
+</ul>
+</div>
+<div>
+<h2>Contact</h2>
+<ul>
+<li><a href="/support/">Support</a></li>
+<li><a href="mailto:info@remohop.com">info@remohop.com</a></li>
+<li><a href="https://t.me/remohop" rel="noopener">Telegram</a></li>
+</ul>
+</div>
+</nav>
+<p class="legal">RemoHop is an independent open-source project, published under the GNU AGPL-3.0, with a commercial license available. This website uses no cookies, no analytics and no third-party resources.</p>
+</div>
+</footer>
+</body>
+</html>
