@@ -24,7 +24,7 @@ func TestPublishStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	status := func(pid int, id string, online bool) {
-		body := fmt.Sprintf(`{"pid":%d,"id":%q,"online":%v,"signal":"nas.local","password":"secret"}`, pid, id, online)
+		body := fmt.Sprintf(`{"pid":%d,"id":%q,"online":%v,"signal":"nas.local","signal_pin":"KEY","password":"secret"}`, pid, id, online)
 		if err := os.WriteFile(filepath.Join(dir, hostStatusFile), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -72,12 +72,12 @@ func TestPublishStatus(t *testing.T) {
 	fail = 2
 	mu.Unlock()
 	status(os.Getpid(), "", false)
-	if g := wait(1); g[0] != (unattended.Public{Signal: "nas.local"}) {
+	if g := wait(1); g[0] != (unattended.Public{Signal: "nas.local", Pin: "KEY"}) {
 		t.Errorf("first: %+v", g[0])
 	}
 	status(os.Getpid(), "123456789", true)
 	g := wait(2)
-	if g[1] != (unattended.Public{ID: "123456789", Online: true, Signal: "nas.local"}) {
+	if g[1] != (unattended.Public{ID: "123456789", Online: true, Signal: "nas.local", Pin: "KEY"}) {
 		t.Errorf("registered: %+v", g[1])
 	}
 	time.Sleep(50 * time.Millisecond)

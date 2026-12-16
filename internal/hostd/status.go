@@ -42,6 +42,9 @@ type Status struct {
 	Direct    []string `json:"direct,omitempty"`
 	Identity  string   `json:"identity"`
 	Signal    string   `json:"signal,omitempty"`
+	// SignalPin is the rendezvous server's key the host insists on, if
+	// any (a public key, not a secret).
+	SignalPin string `json:"signal_pin,omitempty"`
 	// Transport is how the host is registered: "udp", or "websocket"
 	// through the rendezvous server's websocket bridge (clients then
 	// arrive relayed); empty while offline.
@@ -119,6 +122,7 @@ func (h *Host) Status() Status {
 		Listen:       h.sock.LocalAddr().String(),
 		Identity:     auth.Fingerprint(h.identity.Public()),
 		Signal:       h.cfg.Signal,
+		SignalPin:    h.cfg.SignalOptions.Pin,
 		Transport:    h.transportLocked(),
 		NAT:          string(h.natType),
 		PortMap:      pm,

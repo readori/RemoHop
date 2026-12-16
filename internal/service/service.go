@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/readori/RemoHop/internal/auth"
 	"github.com/readori/RemoHop/internal/snapenv"
 )
 
@@ -54,6 +55,9 @@ type Options struct {
 	Scope  Scope
 	Name   string // service name; empty means DefaultName
 	Signal string // --signal for the host; empty: host default
+	// SignalPin is --signal-pin for the host: the rendezvous server's
+	// public key; empty: the host's default (the signal-pin setting).
+	SignalPin string
 	// NoSignal runs the host with --no-signal: reachable by address only.
 	NoSignal bool
 	// ConfigDir overrides the instance's REMOHOP_CONFIG_DIR; empty means the
@@ -172,8 +176,8 @@ func (o Options) validate() error {
 		if o.Unattended {
 			return errors.New("--unattended is for --role host")
 		}
-		if o.Signal != "" || o.NoSignal || o.RunAs != "" || o.Linger || o.ConfigDir != "" {
-			return errors.New("--signal, --no-signal, --run-as, --linger and --config-dir are for --role host; " +
+		if o.Signal != "" || o.SignalPin != "" || o.NoSignal || o.RunAs != "" || o.Linger || o.ConfigDir != "" {
+			return errors.New("--signal, --signal-pin, --no-signal, --run-as, --linger and --config-dir are for --role host; " +
 				"a rendezvous server runs as its own unprivileged user with its state in /var/lib/" + o.name())
 		}
 		if len(o.SignalArgs) > 40 {
@@ -201,6 +205,14 @@ func (o Options) validate() error {
 	}
 	if o.NoSignal && o.Signal != "" {
 		return fmt.Errorf("--signal and --no-signal are exclusive")
+	}
+	if o.SignalPin != "" {
+		if o.NoSignal {
+			return fmt.Errorf("--signal-pin and --no-signal are exclusive")
+		}
+		if _, err := auth.DecodeKey(o.SignalPin); err != nil {
+			return fmt.Errorf("invalid --signal-pin: %v (the key `remohop signal --show-key` prints)", err)
+		}
 	}
 	for flag, p := range map[string]string{"--exe": o.Exe, "--config-dir": o.ConfigDir} {
 		if p == "" {
@@ -238,6 +250,9 @@ func (o Options) hostArgs() []string {
 		a = append(a, "--no-signal")
 	case o.Signal != "":
 		a = append(a, "--signal", o.Signal)
+	}
+	if o.SignalPin != "" && !o.NoSignal {
+		a = append(a, "--signal-pin", o.SignalPin)
 	}
 	return a
 }

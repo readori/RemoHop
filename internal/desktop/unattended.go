@@ -66,11 +66,14 @@ type UnattendedState struct {
 	// (as it publishes; false when it does not say).
 	Online bool `json:"online,omitempty"`
 	// ServerChanged: the Windows service uses another rendezvous server
-	// than the one chosen in the app since (OldServer, "" for none). It
-	// is given its server when it is turned on or updated, so
-	// UpdateService moves it to the new one.
+	// than the one chosen in the app since (OldServer, "" for none), or
+	// checks another key for it (PinChanged). It is given both when it is
+	// turned on or updated, so UpdateService moves it to the new ones.
 	ServerChanged bool   `json:"server_changed,omitempty"`
 	OldServer     string `json:"old_server,omitempty"`
+	// PinChanged: the server is the same, but the key pinned for it in
+	// the app (signal-pin) is not the one the service checks.
+	PinChanged bool `json:"pin_changed,omitempty"`
 }
 
 // The unattended-access service as the app sees it; tests stand in for it.
@@ -182,8 +185,11 @@ func (a *App) readUnattended() {
 					a.update(func(s *Settings) { s.ServiceID = p.ID })
 				}
 				u.st.Online = p.Online
-				if want := a.chosenServer(); p.Signal != want {
+				switch addr, pin := a.chosenServer(); {
+				case p.Signal != addr:
 					u.st.ServerChanged, u.st.OldServer = true, p.Signal
+				case p.Pin != pin:
+					u.st.ServerChanged, u.st.PinChanged, u.st.OldServer = true, true, p.Signal
 				}
 			}
 			u.st.ID = u.winID
@@ -1034,25 +1040,36 @@ func restoreSAS(dir string) {
 }
 
 // serviceSignalArgs are the `service install` arguments for the rendezvous
-// server chosen in the app: --signal ADDR, or --no-signal when the user
-// chose none (reachable by address only).
+// server chosen in the app: --signal ADDR, with --signal-pin KEY when its
+// key is pinned, or --no-signal when the user chose none (reachable by
+// address only). The service's own settings know nothing of the pin, and a
+// server given on its command line takes none from them anyway.
 func serviceSignalArgs() []string {
 	all, _ := config.All()
-	if addr := serviceServer(all); addr != "" {
-		return []string{"--signal", addr}
+	addr, pin := serviceServer(all)
+	switch {
+	case addr == "":
+		return []string{"--no-signal"}
+	case pin != "":
+		return []string{"--signal", addr, "--signal-pin", pin}
 	}
-	return []string{"--no-signal"}
+	return []string{"--signal", addr}
 }
 
-// serviceServer is the rendezvous server the Windows service is given, from
-// the user's settings all (serviceSignalArgs): "" for none.
-func serviceServer(all map[string]string) string {
-	return strings.TrimSpace(all[signal.SettingAddr])
+// serviceServer is the rendezvous server the Windows service is given, and
+// the key it pins, from the user's settings all (serviceSignalArgs): ""
+// for none. A pin goes only with an address, as signal.Resolve has it.
+func serviceServer(all map[string]string) (addr, pin string) {
+	addr = strings.TrimSpace(all[signal.SettingAddr])
+	if addr == "" {
+		return "", ""
+	}
+	return addr, strings.TrimSpace(all[signal.SettingPin])
 }
 
-// chosenServer is the rendezvous server the Windows service would be given
-// now (serviceServer), to compare with the one it runs with.
-func (a *App) chosenServer() string {
+// chosenServer is the rendezvous server and pin the Windows service would
+// be given now (serviceServer), to compare with the ones it runs with.
+func (a *App) chosenServer() (addr, pin string) {
 	all, _ := config.AllIn(a.dir)
 	return serviceServer(all)
 }
