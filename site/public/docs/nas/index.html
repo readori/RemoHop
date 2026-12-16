@@ -161,7 +161,7 @@ docker save -o remohop-signal.tar ghcr.io/readori/remohop-signal:v1.0.16</code><
 <p>That is the server's public key. Clients that pin it refuse a server pretending to be yours.</p>
 <h2 id="step-4-switch-computers-and-phones-to-your-server">Step 4: switch computers and phones to your server</h2>
 <p><strong>Desktop app:</strong> open <strong>Settings</strong>, choose <strong>My own server</strong> and enter <code>myhome.example.com</code>. Add <code>:21216</code> only if you changed the port.</p>
-<p><strong>Computers with unattended access on:</strong> the unattended service keeps the server it was started with. After changing the server, turn <strong>unattended access</strong> off and on again.</p>
+<p><strong>Computers with unattended access on:</strong> the unattended service uses the server it had when it was turned on or last updated. After you change the server, macOS and Linux move the service over by themselves. On Windows, Unattended access says it "still uses the previous rendezvous server": click <strong>Update the service</strong> and approve the administrator prompt. Older versions of the app don't show this; there, turn <strong>unattended access</strong> off and on again.</p>
 <p><strong>Phone app:</strong> Settings → Server. Enter the same address.</p>
 <p><strong>Command line (with the key pinned):</strong></p>
 <pre tabindex="0"><code class="language-bash">remohop config set signal myhome.example.com
