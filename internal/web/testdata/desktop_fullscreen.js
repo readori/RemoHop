@@ -3,7 +3,10 @@
 // a small handle at the top edge and unfolds while the pointer is on it,
 // one Esc on the picture reaches the host and holding it leaves full
 // screen, F11 on the picture goes in and out without reaching the host,
-// the floating exit button leaves, and in view only F11 and one Esc work. Prints "RESULT <json>".
+// the floating exit button leaves, and in view only F11 and one Esc work.
+// After a click on a toolbar button the bar folds when the mouse leaves;
+// focus from the keyboard keeps it open. The page's banner shows on the
+// picture in full screen. Prints "RESULT <json>".
 'use strict';
 const {chromium} = require('playwright');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -40,6 +43,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const keysSent = () => page.evaluate(() => window.__sent.filter(m => m.type === 'key').map(m => m.code + (m.down ? '+' : '-')));
   try {
     await page.goto(process.env.PAGE_URL);
+    // The web console's banner (app.js), above the workspace.
+    await page.evaluate(() => {
+      const b = document.createElement('div'); b.id = 'banner'; b.className = 'banner'; b.hidden = true;
+      document.body.prepend(b);
+    });
     await page.evaluate(() => window.SD.tabs.desktop.show('c1'));
     await waitWS(1);
     await deliver({type: 'hello', input: true, codec: 'avc1.42001f', width: 640, height: 480, encoder: 'libx264', displays: [{width: 640, height: 480}]});
@@ -67,6 +75,54 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await sleep(800);
     out.tappedAway = await look();
 
+    // A click on a toolbar button: the bar folds once the mouse leaves it,
+    // and the keys go back to the picture.
+    await page.mouse.move(h.x + h.w / 2, h.y + h.h / 2);
+    await sleep(150);
+    await page.click('#d-stats');
+    await page.mouse.move(600, 500);
+    await sleep(800);
+    out.afterClick = {look: await look(), focus: await page.evaluate(() => document.activeElement && document.activeElement.id)};
+    // The stats off again.
+    await page.mouse.move(h.x + h.w / 2, h.y + h.h / 2);
+    await sleep(150);
+    await page.click('#d-stats');
+    await page.mouse.move(600, 500);
+    await sleep(800);
+    // A menu stays open while it has the focus (its list is outside the
+    // bar), and the bar folds once a choice is made.
+    await page.mouse.move(h.x + h.w / 2, h.y + h.h / 2);
+    await sleep(150);
+    await page.evaluate(() => {
+      const q = document.getElementById('d-quality');
+      q.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerId: 1}));
+      q.focus();
+    });
+    await page.mouse.move(600, 500);
+    await sleep(800);
+    out.menuOpen = await look();
+    await page.selectOption('#d-quality', '720');
+    await sleep(800);
+    out.menuChosen = {look: await look(), focus: await page.evaluate(() => document.activeElement && document.activeElement.id)};
+    // Tab to the handle (focus from the keyboard): the bar unfolds and
+    // stays open without the mouse, until the focus leaves it.
+    await page.evaluate(() => document.getElementById('d-fshandle').focus());
+    await sleep(150);
+    out.keyboardOpen = await look();
+    await page.evaluate(() => document.getElementById('d-canvas').focus());
+    await sleep(800);
+    out.keyboardLeft = await look();
+
+    // The page's banner (the session reconnecting) shows on the picture.
+    await page.evaluate(() => { const b = document.getElementById('banner'); b.textContent = 'Reconnecting'; b.hidden = false; });
+    await sleep(100);
+    out.banner = await page.evaluate(() => {
+      const b = document.getElementById('banner'), r = b.getBoundingClientRect();
+      return {inStage: b.parentNode === document.getElementById('d-stage'), x: r.left, y: r.top, w: r.width, h: r.height,
+        visible: getComputedStyle(b).display !== 'none' && r.width > 1, inner: {w: innerWidth, h: innerHeight},
+        onTop: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b};
+    });
+
     // One Esc goes to the host; full screen stays.
     await page.evaluate(() => { window.__sent.length = 0; });
     await key('keydown', 'Escape', false);
@@ -82,6 +138,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await key('keyup', 'Escape', false);
     await sleep(400);
     out.escHeld = {sent: await keysSent(), look: await look()};
+    // Out of full screen the banner is back above the workspace.
+    out.bannerBack = await page.evaluate(() => document.body.firstElementChild === document.getElementById('banner'));
+    await page.evaluate(() => { document.getElementById('banner').hidden = true; });
 
     // F11 on the picture: in, then out, and the host never sees it.
     await page.evaluate(() => { window.__sent.length = 0; });

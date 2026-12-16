@@ -14,8 +14,11 @@ import (
 // holding Esc for a second leaves (its repeats are not sent); F11 on the
 // picture goes in and out and never reaches the host; the exit button
 // leaves; in view only, where the picture's keys do not reach the host, F11
-// goes in and one Esc leaves. Leaving puts the toolbar back above the
-// picture.
+// goes in and one Esc leaves. After a click on a toolbar button the bar
+// folds once the mouse leaves it and the picture has the keys again; a menu
+// keeps it open until a choice is made; focus from the keyboard keeps it
+// open until it leaves. The page's banner (reconnecting) shows on the
+// picture. Leaving puts the toolbar and the banner back.
 func TestDesktopTabFullScreen(t *testing.T) {
 	j := runDesktopScript(t, "desktop_fullscreen.js")
 	type box struct{ X, Y, W, H float64 }
@@ -28,7 +31,20 @@ func TestDesktopTabFullScreen(t *testing.T) {
 		Sent []string
 		Look look
 	}
+	type withFocus struct {
+		Look  look
+		Focus string
+	}
 	var res struct {
+		AfterClick, MenuChosen withFocus
+		MenuOpen, KeyboardOpen look
+		KeyboardLeft           look
+		Banner                 struct {
+			InStage, Visible, OnTop bool
+			X, Y, W, H              float64
+			Inner                   struct{ W, H float64 }
+		}
+		BannerBack                                      bool
 		Fatal                                           string
 		Errors                                          []string
 		Before, Folded, Hover, Away, Tapped, TappedAway look
@@ -70,6 +86,28 @@ func TestDesktopTabFullScreen(t *testing.T) {
 		if !on(l) || l.ToolbarSeen {
 			t.Errorf("%s: the toolbar does not fold again: %+v", name, l)
 		}
+	}
+
+	if l := res.AfterClick.Look; !on(l) || l.ToolbarSeen || res.AfterClick.Focus != "d-canvas" {
+		t.Errorf("after a click on a toolbar button and the mouse away: the bar does not fold or the picture lacks the keys (%q): %+v", res.AfterClick.Focus, l)
+	}
+	if !res.MenuOpen.ToolbarSeen {
+		t.Errorf("the bar folded while one of its menus had the focus: %+v", res.MenuOpen)
+	}
+	if l := res.MenuChosen.Look; l.ToolbarSeen || res.MenuChosen.Focus != "d-canvas" {
+		t.Errorf("after a choice in a menu: the bar does not fold or the picture lacks the keys (%q): %+v", res.MenuChosen.Focus, l)
+	}
+	if !res.KeyboardOpen.ToolbarSeen {
+		t.Errorf("focus from the keyboard on the handle does not unfold the bar: %+v", res.KeyboardOpen)
+	}
+	if res.KeyboardLeft.ToolbarSeen {
+		t.Errorf("the bar stays open after the focus left it: %+v", res.KeyboardLeft)
+	}
+	if b := res.Banner; !b.InStage || !b.Visible || !b.OnTop || b.Y < 0 || b.X < 0 || b.X+b.W > b.Inner.W || b.Y+b.H > b.Inner.H {
+		t.Errorf("the page's banner does not show on the picture in full screen: %+v", b)
+	}
+	if !res.BannerBack {
+		t.Error("the page's banner is not back in its place after full screen")
 	}
 
 	if got := strings.Join(res.EscOnce.Sent, " "); got != "Escape+ Escape-" || !on(res.EscOnce.Look) {

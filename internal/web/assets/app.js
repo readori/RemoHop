@@ -739,6 +739,9 @@
   }
   SD.showConnErr = showConnErr;
   function showConnect() {
+    // The picture's full screen ends with the workspace it is in (the
+    // session is over): the window comes back, with the banner saying why.
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     // A session's passing notice (its host's key, pinned on the first
     // connection) is not about the host list: it stayed there after the
     // session, showing the last host's key (phone test).

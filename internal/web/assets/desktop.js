@@ -1939,8 +1939,11 @@
   // In full screen the toolbar goes with the picture, folded into a small
   // handle at the top edge (#d-fsbar), so that the picture has the whole
   // screen: pointing at the handle, tapping it or tabbing to it unfolds the
-  // bar. Leaving full screen puts the bar back above the picture.
+  // bar. The page's banner (app.js: the session is reconnecting, or lost)
+  // goes onto the picture too, or a dropped connection would leave a
+  // frozen picture that says nothing. Leaving full screen puts both back.
   const toolbar = document.querySelector('#panel-desktop > .toolbar'), fsbar = $('d-fsbar'), fshandle = $('d-fshandle');
+  const bannerHome = document.createComment('banner');
   function fsbarOpen(on) {
     fsbar.classList.toggle('open', on);
     fshandle.setAttribute('aria-expanded', String(on));
@@ -1949,11 +1952,33 @@
     if (!toolbar || !fsbar || on === (toolbar.parentNode === fsbar)) return;
     if (on) fsbar.append(toolbar); else $('d-stage').before(toolbar);
     fsbar.hidden = !on;
+    fsbar.classList.remove('focus');
     fsbarOpen(false);
+    // The web console's page has the banner; the bare desktop panel may not.
+    const banner = document.getElementById('banner');
+    if (on && banner && !bannerHome.parentNode) { banner.before(bannerHome); $('d-stage').append(banner); }
+    else if (!on && bannerHome.parentNode) bannerHome.replaceWith(banner || '');
   }
   if (fshandle) fshandle.addEventListener('click', () => fsbarOpen(!fsbar.classList.contains('open')));
   // A click on the picture folds the bar again.
   canvas.addEventListener('pointerdown', () => { if (fsbar && fsbar.classList.contains('open')) fsbarOpen(false); });
+  if (fsbar) {
+    // Focus that came from the keyboard (Tab to the handle) keeps the bar
+    // open until it leaves the bar; a click does not, so the bar folds when
+    // the mouse leaves it, and the keys go back to the picture. A menu
+    // (Quality, Frame rate) stays open while it has the focus, its list
+    // being outside the bar, and the bar folds once a choice is made.
+    let clicked = false;
+    fsbar.addEventListener('pointerdown', () => { clicked = true; setTimeout(() => { clicked = false; }, 0); }, true);
+    fsbar.addEventListener('focusin', e => fsbar.classList.toggle('focus', !clicked || e.target.tagName === 'SELECT'));
+    fsbar.addEventListener('focusout', e => { if (!fsbar.contains(e.relatedTarget)) fsbar.classList.remove('focus'); });
+    fsbar.addEventListener('change', e => { if (e.target.tagName === 'SELECT') canvas.focus({preventScroll: true}); });
+    fsbar.addEventListener('pointerleave', e => {
+      if (e.pointerType === 'touch') return; // a tap ends with a pointerleave; the picture folds the bar
+      fsbarOpen(false);
+      if (fsbar.contains(document.activeElement) && !fsbar.classList.contains('focus')) canvas.focus({preventScroll: true});
+    });
+  }
   // Esc in full screen: one press reaches the host (where the browser's
   // keyboard lock or the desktop app lets the page have it), and holding
   // it down for a second leaves full screen. The repeats of a press that

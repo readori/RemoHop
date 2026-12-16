@@ -1180,6 +1180,19 @@
     renderOut();
     if (view === 'host:' + target) show(hosts.size ? 'host:' + [...hosts.keys()].pop() : 'connect');
   }
+  // A computer's picture in full screen (its Full screen button or F11, in
+  // the host's frame): the keyboard lock, which gives the page Esc so that
+  // one press reaches the remote computer and holding it leaves full
+  // screen, can only be taken by the top-level page (in the frame,
+  // navigator.keyboard.lock rejects), so this page takes it for the frame
+  // and lets it go when full screen ends. A pop-out window is top-level and
+  // takes its own (desktop.js).
+  document.addEventListener('fullscreenchange', () => {
+    const kb = navigator.keyboard, f = document.fullscreenElement;
+    if (!kb || !kb.lock) return;
+    if (f && [...hosts.values()].some(h => h.iframe === f)) kb.lock().catch(() => {});
+    else if (kb.unlock) kb.unlock();
+  });
   // The computers open in this window, on the Sessions page.
   function renderOut() {
     // The app installs a downloaded update only while no computer is

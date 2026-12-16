@@ -201,6 +201,26 @@ try {
   check(await p.waitFor(`document.querySelectorAll('#lan .peer').length === 2 && document.getElementById('lan-why').hidden && document.getElementById('h-lan-none').hidden`, 8000), 'computers found again: no ⓘ');
   await p.eval(`document.querySelector('#lan .peer .btn').click()`);
   check(await p.waitFor(`document.querySelector('#tabs .tab.host[data-view="host:192.0.2.10:21118"] .name').textContent === 'studio'`), 'Connect opens its address in a tab');
+  // The computer's frame in full screen: the page takes the keyboard lock
+  // for it (the frame cannot), so that one Esc reaches the remote computer,
+  // and lets it go when full screen ends. Full screen itself is stood in
+  // for: the page sees the frame as the full screen element.
+  { const calls = await p.eval(`(() => {
+      const calls = [], fsDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'fullscreenElement');
+      const kbDesc = Object.getOwnPropertyDescriptor(Navigator.prototype, 'keyboard');
+      let fs = null;
+      Object.defineProperty(Document.prototype, 'fullscreenElement', {configurable: true, get: () => fs});
+      Object.defineProperty(Navigator.prototype, 'keyboard', {configurable: true,
+        get: () => ({lock: () => { calls.push('lock'); return Promise.resolve(); }, unlock: () => { calls.push('unlock'); }})});
+      const change = el => { fs = el; document.dispatchEvent(new Event('fullscreenchange')); };
+      change(document.querySelector('#hostviews iframe')); change(null);
+      // Something else in full screen is not a computer's picture.
+      change(document.body); change(null);
+      Object.defineProperty(Document.prototype, 'fullscreenElement', fsDesc);
+      if (kbDesc) Object.defineProperty(Navigator.prototype, 'keyboard', kbDesc); else delete Navigator.prototype.keyboard;
+      return calls;
+    })()`);
+    check(calls.join(' ') === 'lock unlock unlock unlock', 'a computer in full screen gets the keyboard lock, and gives it back', calls); }
   await p.eval(`document.querySelector('#tabs .tab.host .x[aria-label="Disconnect and close"]').click()`);
   check(await p.waitFor(`document.querySelectorAll('#tabs .tab.host').length === 0`), 'and the tab closes');
   await p.eval(`document.getElementById('tab-computer').click()`);
