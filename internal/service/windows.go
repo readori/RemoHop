@@ -380,7 +380,7 @@ func installedDataDir(s *mgr.Service) string {
 }
 
 // runAsService is `remohop service run`: the process the SCM starts.
-func runAsService(ctx context.Context, name string, args []string, unattendedAccess bool, log io.Writer) error {
+func runAsService(ctx context.Context, name, dir string, args []string, unattendedAccess bool, log io.Writer) error {
 	isSvc, err := svc.IsWindowsService()
 	if err != nil {
 		return err
@@ -391,10 +391,11 @@ func runAsService(ctx context.Context, name string, args []string, unattendedAcc
 	// Screen sharing finds ffmpeg as the service, which may not use a
 	// user's copy, and sees the machine's PATH as it is now.
 	ffmpeg.AsService(func() string { return serviceEnv(name)("PATH") })
-	return svc.Run(name, &handler{args: args, log: log, unattended: unattendedAccess})
+	return svc.Run(name, &handler{dir: dir, args: args, log: log, unattended: unattendedAccess})
 }
 
 type handler struct {
+	dir        string // the state directory
 	args       []string
 	log        io.Writer
 	unattended bool
@@ -416,6 +417,14 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<
 			defer stop()
 		}
 	}
+	// The service's ID for the desktop app, which may not read the rest
+	// of the state directory (unattended.PublicFile).
+	published := make(chan struct{})
+	defer func() { cancel(); <-published }()
+	go func() {
+		defer close(published)
+		publishStatus(ctx, h.dir, publishEvery, func(p unattended.Public) error { return unattended.WritePublic(h.dir, p) })
+	}()
 	done := make(chan error, 1)
 	go func() { done <- RunHost(ctx, h.args, h.log) }()
 	status <- svc.Status{State: svc.Running, Accepts: accepted}

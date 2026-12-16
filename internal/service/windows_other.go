@@ -23,7 +23,9 @@ func (winService) Logs(context.Context, Options, int, bool, io.Writer) error {
 	return errNotWindows
 }
 
-func runAsService(context.Context, string, []string, bool, io.Writer) error { return errNotWindows }
+func runAsService(context.Context, string, string, []string, bool, io.Writer) error {
+	return errNotWindows
+}
 
 func openServiceLog(string) (io.WriteCloser, error) { return nil, errNotWindows }
 

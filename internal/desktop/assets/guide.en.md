@@ -115,7 +115,7 @@ The other side **only sees your screen** unless you tick **Control the mouse and
 
 To reach this computer when nobody is at it, switch on **Unattended access** on Home and choose a strong password (at least 12 characters, with three of: lower case, upper case, digits, symbols). **Suggest a strong password** makes one. Anyone with the unattended ID and this password connects **without asking**, so keep it safe.
 
-It runs as a background service from start-up. The switch is green while it is on and red while it is off. **Connections** shows who is connected through it, and **Change password** replaces the password. Its ID and password are under **Settings › Unattended ID and password**; on Windows the service has an ID of its own.
+It runs as a background service from start-up. The switch is green while it is on and red while it is off. **Connections** shows who is connected through it, and **Change password** replaces the password. While it runs, Home shows the service's ID: that is this computer's ID, the same whether the app is open or not. Its ID and password are under **Settings › Unattended ID and password**; on Windows the service has an ID of its own. If you choose another rendezvous server later, on Windows the service keeps the old one until you click **Update the service**.
 
 On Windows each of these steps asks for an administrator, because the service belongs to the administrators.
 
