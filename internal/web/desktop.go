@@ -26,7 +26,9 @@ import (
 //
 //	query: c, t, decode (the codecs the page decodes: av1, hevc, h264),
 //	    decode10 (those it decodes at 10 bits), ten_bit=1 (it asks for
-//	    10-bit video), view_only, fps, max_height, display, cursor=1:
+//	    10-bit video), view_only, fps, max_height, bitrate (a fixed
+//	    bitrate in bits per second; none or out of range: automatic),
+//	    display, cursor=1:
 //	    the page draws the host's pointer itself (see below), and
 //	    transport: auto, realtime or stream (how the video travels; see
 //	    internal/svc/desktop/realtime.go), and capture: auto or compatible
@@ -52,7 +54,8 @@ import (
 //	    the host's screen the page shows, in its pixels, w 0 for all of it;
 //	    only to a host whose hello sets roi: the hellos that follow say
 //	    which part the video shows in "region"), config{fps,bitrate,max_height,ten_bit,capture}
-//	    (capture only to a host whose hello sets capture_mode),
+//	    (bitrate in bits per second, -1 back to automatic; capture only
+//	    to a host whose hello sets capture_mode),
 //	    display{display}, view_only{on}, and input: move{x,y}, button{button,down,x,y,rel},
 //	    wheel{dx,dy}, key{code,down}, release_all, move_by{dx,dy} (a locked
 //	    mouse; host pixels), and text{text}: type any Unicode text on the
@@ -153,6 +156,12 @@ func (s *Server) handleDesktopWS(w http.ResponseWriter, r *http.Request) {
 	opts := desktop.Options{ManualAck: true, ViewOnly: q.Get("view_only") == "1", Cursor: q.Get("cursor") == "1"}
 	opts.FPS, _ = strconv.Atoi(q.Get("fps"))
 	opts.MaxHeight, _ = strconv.Atoi(q.Get("max_height"))
+	// A fixed bitrate in bits per second (the page's quality menu). None,
+	// or one out of the host's range, leaves the host's automatic bitrate,
+	// which it adapts to the connection.
+	if b, err := strconv.ParseInt(q.Get("bitrate"), 10, 64); err == nil && b >= desktop.MinBitrate && b <= desktop.MaxBitrate {
+		opts.Bitrate = b
+	}
 	opts.Display, _ = strconv.Atoi(q.Get("display"))
 	list := func(k string) []string {
 		var out []string

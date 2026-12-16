@@ -54,7 +54,7 @@ window.SD = {tabs: {}, t: k => k, ticket: async () => 'tk', errVar: e => String(
 // mouse buttons and a cancelled pointer each reach the host, held keys
 // repeat (modifiers excepted), the host's "screen unavailable" state shows,
 // "Actual size" is sharp on a HiDPI screen, the quality menu reaches 1440p
-// and 2160p, and an ended session keeps its technical detail under Details.
+// and 2160p and offers the bitrates, and an ended session keeps its technical detail under Details.
 func TestDesktopTabBrowser(t *testing.T) {
 	j := runDesktopScript(t, "desktop_js.js")
 	type state struct {
@@ -135,7 +135,7 @@ func TestDesktopTabBrowser(t *testing.T) {
 	if res.Fatal != "" || len(res.Errors) > 0 {
 		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
 	}
-	if strings.Join(res.Quality, ",") != "0,2160,1440,1080,720,480,tenbit,crisp,transport" {
+	if strings.Join(res.Quality, ",") != "0,2160,1440,1080,720,480,tenbit,crisp,transport,br:0,br:2000000,br:4000000,br:8000000,br:16000000,br:30000000" {
 		t.Errorf("quality menu %v", res.Quality)
 	}
 	if f := res.First; !f.ViewOnly || !f.ViewOnlyDisabled || f.Monitors != 3 || f.MonitorsHidden {
@@ -280,6 +280,88 @@ func TestDesktopTabCodecs(t *testing.T) {
 	}
 	if !strings.HasPrefix(res.OldHost, "d.cannot") || len(res.OldHostSent) > 0 {
 		t.Errorf("older host: %q, sent %v", res.OldHost, res.OldHostSent)
+	}
+}
+
+// The quality menu's "Bitrate" in a real browser (testdata/desktop_bitrate.js):
+// Auto at first, with no bitrate asked; a fixed bitrate goes to the host
+// as a config message in bits per second, keeps the size limit, and is
+// checked in the menu and named in Stats; Auto goes as -1; the choice is
+// asked for at the next connect and after a reload, and a remembered value
+// the menu does not offer is ignored.
+func TestDesktopTabBitrate(t *testing.T) {
+	j := runDesktopScript(t, "desktop_bitrate.js")
+	type choice struct {
+		Configs []map[string]any
+		Quality string
+		Stored  string
+		Options []string
+	}
+	var res struct {
+		Fatal                 string
+		Errors                []string
+		URL, URL2, URL3, URL4 string
+		OptionsAuto, Options3 []string
+		HUDAuto, HUDFixed     string
+		Fixed, Auto           choice
+		Strings               map[string]string
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
+		t.Fatalf("%v: %s", err, j)
+	}
+	if res.Fatal != "" || len(res.Errors) > 0 {
+		t.Fatalf("%s %v", res.Fatal, res.Errors)
+	}
+	t.Logf("%+v", res)
+	const auto, chosenAuto = "d.q.br.auto", `d.q.br.chosen {"s":{"k":"d.q.br.auto"}}`
+	mbps := func(n int) string { return fmt.Sprintf(`d.q.br.mbps {"n":%d}`, n) }
+	chosen := func(n int) string { return fmt.Sprintf(`d.q.br.chosen {"s":{"k":"d.q.br.mbps","v":{"n":%d}}}`, n) }
+	menu := func(sel int) string {
+		var o []string
+		for _, n := range []int{0, 2, 4, 8, 16, 30} {
+			switch {
+			case n == 0 && sel == 0:
+				o = append(o, chosenAuto)
+			case n == 0:
+				o = append(o, auto)
+			case n == sel:
+				o = append(o, chosen(n))
+			default:
+				o = append(o, mbps(n))
+			}
+		}
+		return strings.Join(o, " | ")
+	}
+	query := func(u string) url.Values { p, _ := url.Parse(u); return p.Query() }
+	if q := query(res.URL); q.Has("bitrate") || strings.Join(res.OptionsAuto, " | ") != menu(0) {
+		t.Errorf("first session: %s, menu %q", res.URL, res.OptionsAuto)
+	}
+	if !strings.Contains(res.HUDAuto, "d.hud.br.auto") || !strings.Contains(res.HUDFixed, "d.hud.br.fixed") {
+		t.Errorf("stats: auto %q, fixed %q", res.HUDAuto, res.HUDFixed)
+	}
+	if f := res.Fixed; len(f.Configs) != 1 || f.Configs[0]["bitrate"] != float64(8000000) || len(f.Configs[0]) != 2 ||
+		f.Quality != "720" || f.Stored != "8000000" || strings.Join(f.Options, " | ") != menu(8) {
+		t.Errorf("8 Mbit/s: %+v", f)
+	}
+	if a := res.Auto; len(a.Configs) != 1 || a.Configs[0]["bitrate"] != float64(-1) || a.Quality != "720" || a.Stored != "0" ||
+		strings.Join(a.Options, " | ") != menu(0) {
+		t.Errorf("auto: %+v", a)
+	}
+	if q := query(res.URL2); q.Get("bitrate") != "16000000" || q.Get("max_height") != "720" {
+		t.Errorf("next session %s", res.URL2)
+	}
+	if q := query(res.URL3); q.Get("bitrate") != "4000000" || strings.Join(res.Options3, " | ") != menu(4) {
+		t.Errorf("after a reload: %s, menu %q", res.URL3, res.Options3)
+	}
+	if q := query(res.URL4); q.Has("bitrate") {
+		t.Errorf("a remembered bitrate the menu does not offer was asked for: %s", res.URL4)
+	}
+	want := map[string]string{"enLabel": "Bitrate", "enAuto": "Auto ✓", "enHUD": "bitrate 8 Mbit/s (fixed)",
+		"zhLabel": "码率", "zhAuto": "自动 ✓", "zhMbps": "8 Mbit/s", "zhHUD": "码率 8 Mbit/s（自动）"}
+	for k, v := range want {
+		if res.Strings[k] != v {
+			t.Errorf("string %s: %q, want %q", k, res.Strings[k], v)
+		}
 	}
 }
 
