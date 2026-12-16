@@ -151,8 +151,8 @@ func parseRate(s string) (int64, error) {
 		mult, t = 1e9, t[:len(t)-1]
 	}
 	v, err := strconv.ParseFloat(t, 64)
-	if r := v * mult; err != nil || !(r >= minBitrate && r <= maxBitrate) {
-		return 0, fmt.Errorf("bad bitrate %q (want e.g. 8M or 2500k, between %dk and %dM)", s, minBitrate/1000, maxBitrate/1_000_000)
+	if r := v * mult; err != nil || !(r >= MinBitrate && r <= MaxBitrate) {
+		return 0, fmt.Errorf("bad bitrate %q (want e.g. 8M or 2500k, between %dk and %dM)", s, MinBitrate/1000, MaxBitrate/1_000_000)
 	}
 	return int64(v * mult), nil
 }

@@ -1,9 +1,10 @@
 // i18n.js: the web client's two languages (English, Simplified Chinese).
 // Loaded before the other scripts. Static text carries data-i18n (text),
 // data-i18n-rich (text with <strong>, <em> and <code> from this table
-// only), or data-i18n-<attr> (placeholder, aria-label, title, alt); text
-// set from scripts goes through say()/sayAttr(), which record the key so a
-// language switch re-renders it in place, without reloading the session.
+// only), or data-i18n-<attr> (placeholder, aria-label, title, alt, label);
+// text set from scripts goes through say()/sayAttr(), which record the key
+// so a language switch re-renders it in place, without reloading the
+// session.
 //
 // The language is, in order: ?lang= in the address (the mobile apps pass
 // their setting this way), the choice saved by the header switch, the
@@ -208,6 +209,11 @@
       'd.q.transport.realtime': 'Real-time video: on',
       'd.q.transport.stream': 'Real-time video: off',
       'd.q.transport.tip': 'Real-time video sends the picture as QUIC datagrams with error correction, so a lost packet does not hold up the frames behind it',
+      'd.q.br': 'Bitrate',
+      'd.q.br.auto': 'Auto',
+      'd.q.br.mbps': '{n} Mbit/s',
+      'd.q.br.chosen': '{s} ✓',
+      'd.q.br.tip': 'Auto lets the host lower the bitrate when the connection is busy; a fixed bitrate stays the same',
       'd.transport.fail': 'Cannot switch the video transport: {err}',
       'd.privacy': 'Privacy',
       'd.privacy.on': 'Privacy: on',
@@ -378,6 +384,8 @@
       'd.hud.encode': 'capture+encode',
       'd.hud.split': 'capture {c} ms + encode {e} ms',
       'd.hud.10bit': '10-bit',
+      'd.hud.br.auto': 'bitrate {n} Mbit/s (auto)',
+      'd.hud.br.fixed': 'bitrate {n} Mbit/s (fixed)',
       'd.hud.viewonly': 'view only',
       'd.hud.input': 'input on',
       'd.hud.ptr.page': 'pointer drawn here',
@@ -760,6 +768,11 @@
       'd.q.transport.realtime': '实时视频：开',
       'd.q.transport.stream': '实时视频：关',
       'd.q.transport.tip': '实时视频把画面作为带纠错的 QUIC 数据报发送，丢一个包不会卡住后面的帧',
+      'd.q.br': '码率',
+      'd.q.br.auto': '自动',
+      'd.q.br.mbps': '{n} Mbit/s',
+      'd.q.br.chosen': '{s} ✓',
+      'd.q.br.tip': '自动时，网络繁忙时被控端会降低码率；固定码率不会变',
       'd.transport.fail': '无法切换视频传输方式：{err}',
       'd.privacy': '隐私模式',
       'd.privacy.on': '隐私模式：开',
@@ -922,6 +935,8 @@
       'd.hud.encode': '采集+编码',
       'd.hud.split': '采集 {c} ms + 编码 {e} ms',
       'd.hud.10bit': '10 位',
+      'd.hud.br.auto': '码率 {n} Mbit/s（自动）',
+      'd.hud.br.fixed': '码率 {n} Mbit/s（固定）',
       'd.hud.viewonly': '仅查看',
       'd.hud.input': '可控制',
       'd.hud.ptr.page': '指针由本端绘制',
@@ -1245,7 +1260,7 @@
     }
   }
 
-  const ATTRS = ['placeholder', 'aria-label', 'title', 'alt'];
+  const ATTRS = ['placeholder', 'aria-label', 'title', 'alt', 'label'];
   function vars(el, name) {
     const v = el.getAttribute(name + '-vars');
     if (!v) return undefined;
