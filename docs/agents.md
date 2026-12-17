@@ -209,7 +209,7 @@ Edit `claude_desktop_config.json` (Settings, Developer, Edit Config). It is in `
 }
 ```
 
-On Windows use `"command": "C:\\Program Files\\RemoHop\\remohop.exe"` (or wherever `remohop.exe` is) and a Windows path in `env`. Leave out `env` when the agent uses your normal configuration. Restart Claude Desktop after editing.
+On Windows use the full path of the command-line `remohop.exe` (from `remohop_windows_<arch>.zip` or `install.ps1`, e.g. `"command": "C:\\Users\\you\\AppData\\Local\\Programs\\RemoHop\\remohop.exe"`), not the desktop app or the service's copy in Program Files, and a Windows path in `env`. Leave out `env` when the agent uses your normal configuration. Restart Claude Desktop after editing.
 
 ### Cursor
 

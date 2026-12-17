@@ -194,7 +194,7 @@ claude mcp add remohop -e REMOHOP_CONFIG_DIR=$HOME/.config/remohop-agent -- remo
     }
   }
 }</code></pre>
-<p>On Windows use <code>"command": "C:\\Program Files\\RemoHop\\remohop.exe"</code> (or wherever <code>remohop.exe</code> is) and a Windows path in <code>env</code>. Leave out <code>env</code> when the agent uses your normal configuration. Restart Claude Desktop after editing.</p>
+<p>On Windows use the full path of the command-line <code>remohop.exe</code> (from <code>remohop_windows_&lt;arch&gt;.zip</code> or <code>install.ps1</code>, e.g. <code>"command": "C:\\Users\\you\\AppData\\Local\\Programs\\RemoHop\\remohop.exe"</code>), not the desktop app or the service's copy in Program Files, and a Windows path in <code>env</code>. Leave out <code>env</code> when the agent uses your normal configuration. Restart Claude Desktop after editing.</p>
 <h3 id="cursor">Cursor</h3>
 <p><code>~/.cursor/mcp.json</code> for all projects, or <code>.cursor/mcp.json</code> in one project:</p>
 <pre tabindex="0"><code class="language-json">{

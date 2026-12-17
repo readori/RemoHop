@@ -23,8 +23,9 @@
 .PARAMETER BaseUrl   Directory holding the assets, instead of GitHub (a mirror or a test server).
 .PARAMETER NoPath    Do not add BinDir to the user PATH.
 .PARAMETER App       Also install the desktop app: RemoHop.exe (from RemoHop-windows-<arch>.zip,
-                     checked against the same SHA256SUMS) next to remohop.exe, with a Start menu
-                     shortcut. The app needs the Microsoft Edge WebView2 runtime, which Windows
+                     checked against the same SHA256SUMS) in BinDir\app, with a Start menu
+                     shortcut. (Not next to remohop.exe: Windows file names ignore case, so
+                     RemoHop.exe would replace the command-line program.) The app needs the Microsoft Edge WebView2 runtime, which Windows
                      10 and 11 have; without it, it opens in an Edge window.
 
   Trust: the checksum alone only detects a damaged download, since SHA256SUMS comes from
@@ -196,7 +197,12 @@ try {
     Expand-Archive -Path (Join-Path $tmp $appAsset) -DestinationPath (Join-Path $tmp 'app') -Force
     $appExe = Join-Path $tmp 'app\RemoHop.exe'
     if (-not (Test-Path $appExe)) { Fail 'the app zip has no RemoHop.exe' }
-    $appTarget = Join-Path $BinDir 'RemoHop.exe'
+    # In a folder of its own: next to remohop.exe it would be the same file (names ignore
+    # case), and 'remohop' on PATH would start the app, which prints nothing (#340). Earlier
+    # versions of this script put it there; the remohop.exe installed above replaced it.
+    $appDir = Join-Path $BinDir 'app'
+    New-Item -ItemType Directory -Path $appDir -Force | Out-Null
+    $appTarget = Join-Path $appDir 'RemoHop.exe'
     if (Test-Path $appTarget) {
       # A running app cannot be overwritten but can be renamed (see remohop.exe above).
       $old = "$appTarget.old-" + [Guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -204,13 +210,13 @@ try {
       Remove-Item $old -Force -ErrorAction SilentlyContinue
     }
     Copy-Item $appExe $appTarget -Force
-    Get-ChildItem -Path $BinDir -Filter 'RemoHop.exe.old*' -ErrorAction SilentlyContinue |
+    Get-ChildItem -Path $appDir -Filter 'RemoHop.exe.old*' -ErrorAction SilentlyContinue |
       ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
     # Start menu shortcut (per user).
     $programs = [Environment]::GetFolderPath('Programs')
     $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $programs 'RemoHop.lnk'))
     $lnk.TargetPath = $appTarget
-    $lnk.WorkingDirectory = $BinDir
+    $lnk.WorkingDirectory = $appDir
     $lnk.Description = 'RemoHop'
     $lnk.Save()
     Write-Host "Installed $appTarget (Start menu: RemoHop)"

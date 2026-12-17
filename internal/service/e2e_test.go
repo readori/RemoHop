@@ -118,7 +118,7 @@ func TestServiceE2E(t *testing.T) {
 	waitFor("`remohop status` to report the host again", hostUp)
 	var winCopy string
 	if runtime.GOOS == "windows" {
-		winCopy = filepath.Join(serviceExeDir(), serviceExeName(name))
+		winCopy = filepath.Join(serviceExeDir(), serviceExeName(name, bin))
 		if _, err := os.Stat(winCopy); err != nil {
 			t.Errorf("the service's copy of the binary: %v", err)
 		}

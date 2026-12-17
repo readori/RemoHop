@@ -18,7 +18,8 @@ import (
 // The unattended-access service after the app upgrades itself.
 //
 // Windows: the service runs its own copy of the program,
-// %ProgramFiles%\RemoHop\remohop.exe, which only administrators can change
+// %ProgramFiles%\RemoHop\RemoHop-service.exe (remohop.exe before 1.0.18,
+// #340), which only administrators can change
 // (`service install` copies it there). Upgrading the app leaves that copy
 // as it was: the app reads the copy's version and, when it is older, offers
 // one action, "Update the unattended-access service too", which runs the

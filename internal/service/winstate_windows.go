@@ -32,9 +32,18 @@ func serviceExeDir() string {
 	return filepath.Join(pf, "RemoHop")
 }
 
-func serviceExeName(svcName string) string {
+// serviceExeName is the file name of the service's copy of src. The default
+// service's copy is remohop.exe, the command-line program's own name, unless
+// src is a GUI program (the desktop app, RemoHop.exe): a GUI program under
+// that name looks like a broken CLI to whoever runs it from a terminal (it
+// returns at once, prints nothing and asks nothing), so it is kept as
+// RemoHop-service.exe instead (#340).
+func serviceExeName(svcName, src string) string {
 	switch l := strings.ToLower(svcName); {
 	case l == "remohop":
+		if guiExe(src) {
+			return guiServiceExe
+		}
 		return "remohop.exe"
 	case strings.HasPrefix(l, "remohop"):
 		return svcName + ".exe"
@@ -42,18 +51,22 @@ func serviceExeName(svcName string) string {
 	return "remohop-" + svcName + ".exe"
 }
 
+// guiServiceExe is the default service's copy of a GUI program.
+const guiServiceExe = "RemoHop-service.exe"
+
 // installBinary returns the binary the service should run: src itself when
 // it already lies where only administrators can write, else a copy of it in
 // serviceExeDir (replacing the previous copy, which may still be running).
 func installBinary(src, svcName string) (exe string, copied bool, err error) {
 	if adminOnlyLocation(src) {
+		retireOtherCopy(svcName, src)
 		return src, false, nil
 	}
 	dir := serviceExeDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", false, err
 	}
-	dst := filepath.Join(dir, serviceExeName(svcName))
+	dst := filepath.Join(dir, serviceExeName(svcName, src))
 	if a, err1 := os.Stat(src); err1 == nil {
 		if b, err2 := os.Stat(dst); err2 == nil && os.SameFile(a, b) {
 			return dst, false, nil
@@ -76,7 +89,39 @@ func installBinary(src, svcName string) (exe string, copied bool, err error) {
 		return "", false, err
 	}
 	removeOldCopies(dst)
+	retireOtherCopy(svcName, dst)
 	return dst, true, nil
+}
+
+// retireOtherCopy deletes the default service's copy under the name it no
+// longer uses (kept is the program it now runs): after an
+// upgrade from the desktop app, the GUI program an earlier version kept as
+// remohop.exe; after installing from the command-line program, a
+// RemoHop-service.exe. A remohop.exe that is a console program is left
+// alone, as it may be one somebody put there.
+func retireOtherCopy(svcName, kept string) {
+	if !strings.EqualFold(svcName, "remohop") {
+		return
+	}
+	dir := serviceExeDir()
+	for _, name := range []string{"remohop.exe", guiServiceExe} {
+		f := filepath.Join(dir, name)
+		if strings.EqualFold(f, kept) {
+			continue
+		}
+		if _, err := os.Lstat(f); err != nil {
+			continue
+		}
+		if name == "remohop.exe" && !guiExe(f) {
+			continue
+		}
+		// It may still be running (a helper process of the old service):
+		// rename it aside, deleted now or by a later install.
+		if os.Remove(f) != nil {
+			os.Rename(f, f+".old-"+randSuffix())
+		}
+		removeOldCopies(f)
+	}
 }
 
 // removeOldCopies deletes the copies replaced earlier that are no longer
