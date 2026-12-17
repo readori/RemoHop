@@ -280,8 +280,12 @@ jobs:
         run: make cross CROSS_TARGETS="${{ matrix.target }}"
 
   # The committed website (site/public) must be what site/build.py makes of its sources.
+  # Not on tag pushes: a release is tagged on a commit whose site still names the release
+  # before it (LATEST_RELEASE is moved only once the new release is published), so the
+  # check fails there by design. main is checked on every push.
   site:
     name: website is up to date
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
