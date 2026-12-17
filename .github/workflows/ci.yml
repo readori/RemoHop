@@ -208,11 +208,12 @@ jobs:
 
       # Where the Windows service may run its binary without a copy: only
       # where nobody but administrators can change it, on disk (not by
-      # path alone: C:\Windows\Temp is open to every user).
+      # path alone: C:\Windows\Temp is open to every user). And the name of
+      # the copy: the desktop app's is not remohop.exe (#340).
       - name: Windows service binary location
         if: ${{ runner.os == 'Windows' && !cancelled() }}
         shell: bash
-        run: go test -count=1 -v -run 'AdminOnly' ./internal/service/
+        run: go test -count=1 -v -run 'AdminOnly|InstallBinary|GUIExe' ./internal/service/
 
       # The proxy the websocket bridge goes through: the system's proxy
       # settings as this OS keeps them (on Windows the test sets a proxy in
