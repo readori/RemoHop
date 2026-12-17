@@ -127,7 +127,8 @@ Platforms
                     desktop: shell, files and forwards work, screenshots and
                     remote desktop of the logged-in screen do not. A binary
                     outside Program Files is copied to
-                    %ProgramFiles%\RemoHop\remohop.exe, which only
+                    %ProgramFiles%\RemoHop\remohop.exe (RemoHop-service.exe
+                    when it is the desktop app), which only
                     administrators can change, and the service runs that copy;
                     run ` + "`remohop service install`" + ` again after an upgrade to
                     update and restart the service. The instance's

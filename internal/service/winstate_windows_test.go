@@ -1,6 +1,7 @@
 package service
 
 import (
+	"debug/pe"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,5 +109,48 @@ func TestInstallBinaryCopies(t *testing.T) {
 	if got := commandLine(`C:\Program Files\RemoHop\remohop.exe`, []string{"service", "run", "--config-dir", `C:\a b`}); got !=
 		`"C:\Program Files\RemoHop\remohop.exe" service run --config-dir "C:\a b"` {
 		t.Errorf("commandLine: %s", got)
+	}
+}
+
+// The desktop app (a GUI program) is not kept under the command-line
+// program's name, and switching between the two retires the other copy
+// (#340).
+func TestInstallBinaryGUIName(t *testing.T) {
+	pf := t.TempDir()
+	t.Setenv("ProgramFiles", pf)
+	dir := filepath.Join(pf, "RemoHop")
+	app := filepath.Join(t.TempDir(), "RemoHop.exe")
+	writePE(t, app, pe.IMAGE_SUBSYSTEM_WINDOWS_GUI)
+	cli := filepath.Join(t.TempDir(), "remohop.exe")
+	writePE(t, cli, pe.IMAGE_SUBSYSTEM_WINDOWS_CUI)
+
+	// An earlier version kept the app as remohop.exe.
+	os.MkdirAll(dir, 0o755)
+	writePE(t, filepath.Join(dir, "remohop.exe"), pe.IMAGE_SUBSYSTEM_WINDOWS_GUI)
+	exe, copied, err := installBinary(app, "RemoHop")
+	if err != nil || !copied || exe != filepath.Join(dir, "RemoHop-service.exe") {
+		t.Fatalf("app: %q %v %v", exe, copied, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "remohop.exe")); !os.IsNotExist(err) {
+		t.Errorf("the app's old copy under the CLI's name is still there: %v", err)
+	}
+	// From the command-line program: remohop.exe again, and the app's copy goes.
+	exe, _, err = installBinary(cli, "RemoHop")
+	if err != nil || exe != filepath.Join(dir, "remohop.exe") {
+		t.Fatalf("cli: %q %v", exe, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "RemoHop-service.exe")); !os.IsNotExist(err) {
+		t.Errorf("the app's copy is still there: %v", err)
+	}
+	// Back to the app: a console remohop.exe is left alone.
+	if exe, _, err = installBinary(app, "RemoHop"); err != nil || filepath.Base(exe) != "RemoHop-service.exe" {
+		t.Fatalf("app again: %q %v", exe, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "remohop.exe")); err != nil {
+		t.Error("a console remohop.exe was removed")
+	}
+	// Named instances keep their names, which are not the CLI's.
+	if named, _, _ := installBinary(app, "lab"); filepath.Base(named) != "remohop-lab.exe" {
+		t.Errorf("named instance: %s", named)
 	}
 }

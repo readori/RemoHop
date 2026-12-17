@@ -42,9 +42,9 @@ func (w winService) Print(o Options) (string, error) {
 	}
 	copyNote := ""
 	if !adminOnlyLocation(exe) {
-		copyNote = fmt.Sprintf("binary: %s is copied to %s, which only administrators can change\n",
-			exe, filepath.Join(serviceExeDir(), serviceExeName(w.svcName(o))))
-		exe = filepath.Join(serviceExeDir(), serviceExeName(w.svcName(o)))
+		dst := filepath.Join(serviceExeDir(), serviceExeName(w.svcName(o), exe))
+		copyNote = fmt.Sprintf("binary: %s is copied to %s, which only administrators can change\n", exe, dst)
+		exe = dst
 	}
 	text := fmt.Sprintf("service %q, start type automatic (delayed), restart on failure after 5s\n%scommand: %q %v\nconfig dir: %s\n",
 		w.svcName(o), copyNote, exe, w.runArgs(o), w.dataDir(o))
