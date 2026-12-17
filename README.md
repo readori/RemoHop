@@ -23,7 +23,7 @@ RemoHop is a peer-to-peer remote control tool. One static Go binary, `remohop`, 
 | Accounts (optional) | group your own devices and see which are online; grants no access | [Accounts](docs/en/accounts.md) |
 | Same network, no server | `remohop lan` and the desktop app find the RemoHop computers on the local network (mDNS); connect by address, nothing to set up | [Quick start](docs/en/quick-start.md#find-hosts-on-this-network) |
 | Your own server | run the rendezvous server yourself, optionally with a relay and a websocket bridge | [Self-hosting](docs/en/self-hosting.md) |
-| Mobile | Android and iOS apps: controllers, and on Android the phone can also be viewed and controlled ([App Store](https://apps.apple.com/app/id6838609056); Google Play coming soon) | [Mobile apps](docs/en/mobile-apps.md) |
+| Mobile | Android and iOS apps: controllers, and on Android the phone can also be viewed and controlled ([App Store](https://apps.apple.com/app/id6838609056), [Google Play](https://play.google.com/store/apps/details?id=com.remohop.app)) | [Mobile apps](docs/en/mobile-apps.md) |
 
 Security: QUIC with TLS 1.3 inside, a password-authenticated key exchange (CPace) bound to the connection, host keys pinned on first use. A relay exists only if the rendezvous operator turns it on, is used only when no direct path can be made, and carries the same encrypted session. Accounts are optional and grant no access. There is no built-in default rendezvous server. RemoHop has not had an independent security audit. See [docs/security.md](docs/security.md).
 

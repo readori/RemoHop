@@ -6,7 +6,7 @@
 
 - iOS 不允许任何应用控制设备：iPhone 和 iPad 可以被观看，但不能被控制。
 - 汇合服务器：和桌面应用一样，第一次启动时会问用哪个：**官方服务器**（`signal.remohop.com`，由 RemoHop 运营，无需设置）、**我自己的服务器**（填地址，有密钥的话也填上），或**不用服务器**（只按地址 `host:port` 连接）。之后可在 设置 → 汇合服务器 中更改。从旧版本更新上来、之前没有设置服务器的应用会问一次。在 Android 上选“我自己的服务器”会打开汇合服务器页面填写地址，填好之前不会保存任何设置。
-- iOS 应用可以从 [App Store](https://apps.apple.com/app/id6838609056) 安装。Android 应用已提交 Google Play 审核，审核通过之前需要自己构建。
+- 可以从 [App Store](https://apps.apple.com/app/id6838609056) 和 [Google Play](https://play.google.com/store/apps/details?id=com.remohop.app) 安装，也可以自己构建。
 - Android：运行 `mobile/android/build.sh`（需要 Go、JDK 17+、Android SDK 和 NDK，`ANDROID_HOME` 要设置），默认生成 debug APK 并运行 JVM 单元测试。
 - iOS：在 macOS 上先运行 `mobile/ios/build-xcframework.sh` 生成 `Remohopcore.xcframework`，再用 Xcode 构建 `mobile/ios/RemoHop.xcodeproj`。
 - 每次改动都在 CI 中测试：iOS 应用在 iOS 模拟器中运行，应用内的测试用地址和密码连接一台 `remohop host`，在终端里执行一条命令，并在“文件”里列出一个目录；Android 应用在模拟器上运行，插桩测试与一台真实的被控端配对，使用终端、文件、下载、剪贴板和桌面标签页，并检查设置页在旋转、重建以及从桌面图标重新打开后保持不变。如果你在自己的设备上遇到问题，请告诉我们。
