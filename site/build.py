@@ -424,7 +424,7 @@ def channel_cards(lang):
 # install.ps1 and the download page rely on it). Its tag does not match v*, so
 # it starts no release workflow and is not LATEST_RELEASE. Set this when a
 # Teams release is published there.
-TEAMS_RELEASE = "teams-v1.0.3"
+TEAMS_RELEASE = "teams-v1.0.4"
 TEAMS_DOWNLOAD = REPO + "/releases/download/" + TEAMS_RELEASE + "/"
 # (platform, CPU, the app's file or None, [(label, command-line file)]).
 TEAMS_ASSETS = [
