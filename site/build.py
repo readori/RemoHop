@@ -75,7 +75,7 @@ LATEST_RELEASE = "v1.0.17"
 # stores live and <!--nostore--> blocks show while either is not. While a switch
 # is False its store address appears nowhere (the build checks it).
 IOS_LIVE = True     # RemoHop 1.0.0 approved and released on the App Store
-PLAY_LIVE = False   # in Google Play review
+PLAY_LIVE = True    # RemoHop live on Google Play (2026-12)
 STORES_LIVE = IOS_LIVE and PLAY_LIVE
 APP_STORE = "https://apps.apple.com/app/id6838609056"
 GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=com.remohop.app"
@@ -589,12 +589,8 @@ RELEASE_DOC_EDITS = [
      "- Releases are on [GitHub Releases](https://github.com/readori/RemoHop/releases), with every download listed at [remohop.com/download](https://remohop.com/download/); see [Install](docs/en/install.md). Windows binaries are not code-signed yet."),
     ("rel", "README.zh-CN.md", "- 目前还没有发布版本，请从源码编译。Windows 二进制尚未做代码签名。",
      "- 发布版本在 [GitHub Releases](https://github.com/readori/RemoHop/releases)，全部下载见 [remohop.com/zh/download](https://remohop.com/zh/download/)；安装方法见[安装](docs/zh/install.md)。Windows 二进制尚未做代码签名。"),
-    ("ios", "README.md", "| Mobile | Android and iOS controller apps (no releases yet) |",
-     "| Mobile | Android and iOS controller apps ([App Store](https://apps.apple.com/app/id6838609056); Google Play coming soon) |"),
     ("play", "README.md", "([App Store](https://apps.apple.com/app/id6838609056); Google Play coming soon)",
      "([App Store](https://apps.apple.com/app/id6838609056), [Google Play](https://play.google.com/store/apps/details?id=com.remohop.app))"),
-    ("ios", "README.zh-CN.md", "| 移动端 | Android 和 iOS 控制端应用（尚无发布版本） |",
-     "| 移动端 | Android 和 iOS 控制端应用（[App Store](https://apps.apple.com/app/id6838609056)；Google Play 即将上架） |"),
     ("play", "README.zh-CN.md", "（[App Store](https://apps.apple.com/app/id6838609056)；Google Play 即将上架）",
      "（[App Store](https://apps.apple.com/app/id6838609056)、[Google Play](https://play.google.com/store/apps/details?id=com.remohop.app)）"),
     ("rel", "docs/en/install.md",
