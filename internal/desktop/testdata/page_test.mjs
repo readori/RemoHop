@@ -647,6 +647,33 @@ try {
   check(await p.eval(`!window.__x && !document.querySelector('#dlg-req img')`), 'a hostile device name is shown as text');
   await p.eval(`document.getElementById('req-deny').click()`);
   check(p.errors.length === 0, 'no script errors', p.errors.map(e => e.text + ' ' + (e.exception && e.exception.description)));
+
+  // The "being controlled" banner (overlay.html): dragged, it goes to the
+  // screen corner nearest the pointer; its fold button makes it an icon,
+  // which a click (not a drag) unfolds. The app keeps both.
+  const o = await newPage(b, 412, 64);
+  await o.goto(new URL('overlay.html?corner=br', url).href);
+  const placed = () => o.eval(`fetch('api/hello', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).then(r => r.json()).then(j => j.state.banner)`);
+  const mouse = (type, x, y) => o.s('Input.dispatchMouseEvent', {type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1});
+  check(await o.eval(`getComputedStyle(document.getElementById('ov-fold')).display !== 'none' && !document.body.classList.contains('mini')`), 'the banner shows its fold button');
+  await o.shot('banner');
+  await mouse('mouseMoved', 150, 40); await mouse('mousePressed', 150, 40);
+  for (const [x, y] of [[130, 30], [60, 15], [5, 4]]) { await mouse('mouseMoved', x, y); await sleep(30); }
+  check(await o.eval(`document.body.classList.contains('dragging')`), 'the banner shows that it is being dragged');
+  await mouse('mouseReleased', 5, 4);
+  await sleep(300);
+  let bp = await placed();
+  check(bp && bp.corner === 'tl' && !bp.mini, 'dragged to the top left, the banner goes to that corner', bp);
+  await o.click('#ov-fold');
+  await sleep(300);
+  bp = await placed();
+  await o.size(56, 56); await o.shot('banner-mini'); await o.size(412, 64);
+  check(bp && bp.corner === 'tl' && bp.mini && await o.eval(`document.body.classList.contains('mini')`), 'the fold button makes the banner an icon in its corner', bp);
+  await o.click('#ov');
+  await sleep(300);
+  bp = await placed();
+  check(bp && bp.corner === 'tl' && !bp.mini && !await o.eval(`document.body.classList.contains('mini')`), 'a click on the icon unfolds the banner', bp);
+  check(o.errors.length === 0, 'no script errors in the banner', o.errors.map(e => e.text + ' ' + (e.exception && e.exception.description)));
 } catch (e) {
   failures++; console.log('FAIL exception: ' + redact(e.stack || e));
 } finally {

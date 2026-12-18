@@ -397,14 +397,8 @@ func (a *winApp) NewWindow(o Options) (Window, error) {
 		// No WS_BORDER: the page draws the card's edge, and Windows 11
 		// its rounded one (roundCorners).
 		style, ex = wsPopup, wsExTopmost|wsExToolWindow|wsExNoActivate
-		var wa struct{ Left, Top, Right, Bottom int32 }
-		if r, _, _ := pSystemParametersInfoW.Call(0x0030 /* SPI_GETWORKAREA */, 0, uintptr(unsafe.Pointer(&wa)), 0); r == 0 {
-			sw, _, _ := pGetSystemMetrics.Call(smCxScreen)
-			sh, _, _ := pGetSystemMetrics.Call(1 /* SM_CYSCREEN */)
-			wa.Right, wa.Bottom = int32(sw), int32(sh)-int32(a.scale(48))
-		}
-		x = uintptr(wa.Right - int32(a.scale(width)) - int32(a.scale(overlayMargin)))
-		y = uintptr(wa.Bottom - int32(a.scale(height)) - int32(a.scale(overlayMargin)))
+		ox, oy := a.overlayOrigin(o.Corner, width, height)
+		x, y = uintptr(ox), uintptr(oy)
 	}
 	hwnd, _, err := pCreateWindowExW.Call(ex, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(title)), style,
 		x, y, a.scale(width), a.scale(height), 0, 0, uintptr(a.instance), 0)
@@ -655,6 +649,33 @@ func roundCorners(hwnd uintptr) {
 	}
 	pref := uint32(2) // DWMWCP_ROUND
 	pDwmSetWindowAttribute.Call(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, uintptr(unsafe.Pointer(&pref)), unsafe.Sizeof(pref))
+}
+
+// overlayOrigin is where an overlay window of width x height (logical
+// pixels) goes: corner c of the work area (the screen above the task bar),
+// in physical pixels.
+func (a *winApp) overlayOrigin(c Corner, width, height int) (int32, int32) {
+	var wa struct{ Left, Top, Right, Bottom int32 }
+	if r, _, _ := pSystemParametersInfoW.Call(0x0030 /* SPI_GETWORKAREA */, 0, uintptr(unsafe.Pointer(&wa)), 0); r == 0 {
+		sw, _, _ := pGetSystemMetrics.Call(smCxScreen)
+		sh, _, _ := pGetSystemMetrics.Call(1 /* SM_CYSCREEN */)
+		wa.Right, wa.Bottom = int32(sw), int32(sh)-int32(a.scale(48))
+	}
+	dx, dy := overlayOffset(c, int(wa.Right-wa.Left), int(wa.Bottom-wa.Top),
+		int(a.scale(width)), int(a.scale(height)), int(a.scale(overlayMargin)))
+	return wa.Left + int32(dx), wa.Top + int32(dy)
+}
+
+// Place moves an overlay window to corner c, resized to width x height
+// (nativeui.Placer).
+func (w *winWindow) Place(c Corner, width, height int) {
+	if w.closed || !w.opts.Overlay {
+		return
+	}
+	w.opts.Corner = c
+	x, y := w.app.overlayOrigin(c, width, height)
+	pSetWindowPos.Call(w.hwnd, ^uintptr(0) /* HWND_TOPMOST */, uintptr(x), uintptr(y),
+		w.app.scale(width), w.app.scale(height), 0x0010 /* SWP_NOACTIVATE */)
 }
 
 func (w *winWindow) Navigate(url string) {

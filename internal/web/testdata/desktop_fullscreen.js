@@ -32,7 +32,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     return {real: document.fullscreenElement === st, pseudo: st.classList.contains('pseudo-fs'),
       folded: tb.parentNode === $('d-fsbar'), aboveStage: tb.nextElementSibling === st,
       barHidden: $('d-fsbar').hidden, toolbarSeen: getComputedStyle(tb).visibility !== 'hidden' && box(tb).h > 1,
-      toolbar: box(tb), handle: box($('d-fshandle')), inner: {w: innerWidth, h: innerHeight}};
+      toolbar: box(tb), handle: box($('d-fshandle')), inner: {w: innerWidth, h: innerHeight},
+      exitShown: getComputedStyle($('d-exitfs')).display !== 'none'};
   });
   // key sends a key event to the picture as the page gets it.
   const key = (type, code, repeat) => page.evaluate(([type, code, repeat]) => {

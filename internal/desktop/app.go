@@ -22,6 +22,7 @@ import (
 	"github.com/readori/RemoHop/internal/dial"
 	"github.com/readori/RemoHop/internal/ffmpeg"
 	"github.com/readori/RemoHop/internal/hostd"
+	"github.com/readori/RemoHop/internal/nativeui"
 	"github.com/readori/RemoHop/internal/perm"
 	"github.com/readori/RemoHop/internal/signal"
 	"github.com/readori/RemoHop/internal/update"
@@ -959,6 +960,24 @@ func (a *App) SetTheme(theme string) error {
 	return a.update(func(s *Settings) { s.Theme = t })
 }
 
+// BannerPlace is where the "being controlled" banner sits: Corner is
+// "br", "bl", "tr" or "tl", Mini that it is folded into an icon.
+type BannerPlace struct {
+	Corner string `json:"corner"`
+	Mini   bool   `json:"mini"`
+}
+
+// SetBanner keeps where the "being controlled" banner sits: a corner of
+// the screen ("br", "bl", "tr", "tl") and whether it is folded into a
+// small icon. The window shell moves it (Server, PlaceBanner).
+func (a *App) SetBanner(corner string, mini bool) error {
+	c, ok := nativeui.ParseCorner(corner)
+	if !ok {
+		return Errorf("bad_request", "corner is br, bl, tr or tl")
+	}
+	return a.update(func(s *Settings) { s.BannerCorner, s.BannerMini = string(c), mini })
+}
+
 // --- state ---------------------------------------------------------------------
 
 // Request is a connection request as the page shows it.
@@ -1027,10 +1046,12 @@ type Incoming struct {
 
 // State is everything the page shows.
 type State struct {
-	Version  string          `json:"version"`
-	Setup    bool            `json:"setup"`
-	Lang     string          `json:"lang"`
-	Theme    string          `json:"theme"`
+	Version string `json:"version"`
+	Setup   bool   `json:"setup"`
+	Lang    string `json:"lang"`
+	Theme   string `json:"theme"`
+	// Banner is where the "being controlled" banner sits (App.SetBanner).
+	Banner   BannerPlace     `json:"banner"`
 	Server   ServerState     `json:"server"`
 	Incoming Incoming        `json:"incoming"`
 	Trusted  []TrustedDevice `json:"trusted"`
@@ -1093,6 +1114,7 @@ func (a *App) State() State {
 	chosen := mode != serverNone || config.Bool(all[signal.SettingNone], false)
 	a.mu.Lock()
 	st := State{Version: cli.Version, Setup: a.settings.Setup, Lang: a.settings.Lang, Theme: a.settings.Theme,
+		Banner: BannerPlace{Corner: nativeui.Corner(a.settings.BannerCorner).String(), Mini: a.settings.BannerMini},
 		Server: ServerState{Mode: mode, Addr: addr, Chosen: chosen}, Timeout: int(a.cfg.AskTimeout / time.Second),
 		Trusted: append([]TrustedDevice{}, a.settings.Trusted...)}
 	in := Incoming{On: a.settings.Incoming, Phase: a.phase, ErrorCode: a.errCode, Error: a.errText, OtherID: a.otherID,

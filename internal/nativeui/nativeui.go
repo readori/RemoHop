@@ -83,6 +83,9 @@ type Options struct {
 	// work area (where notifications appear, clear of the app's own
 	// window and tab bar): the "this computer is being controlled" banner.
 	Overlay bool
+	// Corner is the work area's corner an Overlay window starts in
+	// (zero: bottom right).
+	Corner Corner
 	// Background and DarkBackground are the page's own background
 	// colours ("#rrggbb") in light and dark mode. The window shows the one
 	// that applies until the page has drawn, instead of the web engine's
@@ -146,6 +149,60 @@ type Window interface {
 	Hide()
 	// Close closes the window for good.
 	Close()
+}
+
+// Corner is a corner of the work area, where an Overlay window sits.
+type Corner string
+
+// The corners. The zero value is the bottom right, where notifications
+// appear.
+const (
+	BottomRight Corner = ""
+	BottomLeft  Corner = "bl"
+	TopRight    Corner = "tr"
+	TopLeft     Corner = "tl"
+)
+
+// ParseCorner reads "br", "bl", "tr" or "tl" ("" is "br").
+func ParseCorner(s string) (Corner, bool) {
+	switch s {
+	case "", "br":
+		return BottomRight, true
+	case "bl", "tr", "tl":
+		return Corner(s), true
+	}
+	return BottomRight, false
+}
+
+// String is the corner as ParseCorner reads it.
+func (c Corner) String() string {
+	if c == BottomRight {
+		return "br"
+	}
+	return string(c)
+}
+
+// OverlayOffset is where an Overlay window of width x height goes in an
+// area of aw x ah (the work area), from the area's top-left corner, in the
+// same units, margin away from the area's edges. A window larger than the
+// area is kept at its top-left edge.
+func OverlayOffset(c Corner, aw, ah, width, height, margin int) (dx, dy int) {
+	dx, dy = aw-width-margin, ah-height-margin
+	if c == BottomLeft || c == TopLeft {
+		dx = margin
+	}
+	if c == TopRight || c == TopLeft {
+		dy = margin
+	}
+	return max(dx, 0), max(dy, 0)
+}
+
+// Placer is implemented by the windows of a system that can move an
+// Overlay window: Place puts it, resized to width x height logical pixels,
+// in corner c of the work area it starts in. Called on the UI thread; on a
+// window that is not an Overlay it does nothing.
+type Placer interface {
+	Place(c Corner, width, height int)
 }
 
 // Tray is a status-area icon with a menu.
