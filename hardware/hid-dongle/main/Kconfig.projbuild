@@ -1,0 +1,43 @@
+menu "RemoHop dongle"
+
+config REMOHOP_BUTTON_GPIO
+    int "Button GPIO (pressed pulls it low)"
+    default 0
+    help
+        Short press: pairing mode for 2 minutes. Hold 10 seconds: factory
+        reset. GPIO0 is the BOOT button on the XIAO ESP32S3, the
+        ESP32-S3-DevKitC-1 and most ESP32-C3 boards.
+
+config REMOHOP_LED_GPIO
+    int "Status LED GPIO (-1 for none)"
+    default 21 if IDF_TARGET_ESP32S3
+    default -1
+    help
+        Blinks in pairing mode. GPIO21 is the user LED of the XIAO ESP32S3.
+        The DevKitC's RGB LED needs a driver; set -1 there.
+
+config REMOHOP_LED_ACTIVE_LOW
+    bool "The LED lights when the GPIO is low"
+    default y
+
+config REMOHOP_GLOBE_KEY
+    bool "Report the Globe (fn) key with Apple's vendor usage"
+    default y
+
+config REMOHOP_ABS_POINTER
+    bool "Experimental: absolute pointer report"
+    default n
+    help
+        Adds report 5, an absolute pointer, to test whether iOS or iPadOS
+        accepts one. Forget the dongle on the phone and pair again after
+        changing this: hosts cache the report map.
+
+config REMOHOP_DEV_OPEN_CONTROL
+    bool "Development only: control service without link encryption"
+    default n
+    help
+        Lets a test computer use the control service without bonding. The
+        app-level key is still required, but typed text crosses the air in
+        the clear. Never ship this.
+
+endmenu
