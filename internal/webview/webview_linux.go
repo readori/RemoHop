@@ -354,7 +354,7 @@ func (a *gtkApp) NewWindow(o Options) (Window, error) {
 		l.setKeepAbove(w.win, true)
 		l.setSkipTaskbar(w.win, true)
 		l.setSkipPager(w.win, true)
-		x, y := a.overlayOrigin(width, height)
+		x, y := a.overlayOrigin(o.Corner, width, height)
 		l.windowMove(w.win, x, y)
 	}
 	w.view = l.webViewNew()
@@ -396,13 +396,26 @@ func (a *gtkApp) enableFeatures(view uintptr) {
 // gdkRect is a GdkRectangle.
 type gdkRect struct{ X, Y, W, H int32 }
 
-// overlayOrigin is where the banner goes: the bottom-right corner of the
-// primary monitor's work area, where notifications appear, away from the
-// app's own window and its tab bar. Wayland compositors may place it
-// elsewhere.
-func (a *gtkApp) overlayOrigin(width, height int) (int32, int32) {
+// overlayOrigin is where the banner goes: corner c of the primary
+// monitor's work area, the bottom right (where notifications appear, away
+// from the app's own window and its tab bar) unless the person moved it.
+// Wayland compositors may place it elsewhere.
+func (a *gtkApp) overlayOrigin(c Corner, width, height int) (int32, int32) {
 	r := a.workarea()
-	return r.X + r.W - int32(width) - overlayMargin, r.Y + r.H - int32(height) - overlayMargin
+	dx, dy := overlayOffset(c, int(r.W), int(r.H), width, height, overlayMargin)
+	return r.X + int32(dx), r.Y + int32(dy)
+}
+
+// Place moves an overlay window to corner c, resized to width x height
+// (nativeui.Placer).
+func (w *gtkWindow) Place(c Corner, width, height int) {
+	if w.closed || !w.opts.Overlay {
+		return
+	}
+	w.opts.Corner = c
+	x, y := w.app.overlayOrigin(c, width, height)
+	w.app.l.windowResize(w.win, int32(width), int32(height))
+	w.app.l.windowMove(w.win, x, y)
 }
 
 // workarea is the primary monitor's work area (the screen minus panels),

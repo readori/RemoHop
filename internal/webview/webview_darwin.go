@@ -482,11 +482,11 @@ func (a *macApp) NewWindow(o Options) (Window, error) {
 		win.Send(sel("setLevel:"), floatingLevel)
 		win.Send(sel("setCollectionBehavior:"), uint(1|16|64)) // all spaces, stationary, not in Cmd-` cycle
 		win.Send(sel("setHidesOnDeactivate:"), false)
-		// The bottom-right corner of the visible frame (above the Dock),
-		// away from the menu bar and the app's window and tab bar.
-		if scr := cls("NSScreen").Send(sel("mainScreen")); scr != 0 {
-			f := objc.Send[nsRect](scr, sel("visibleFrame"))
-			win.Send(sel("setFrameOrigin:"), nsPoint{f.Origin.X + f.Size.W - float64(width) - overlayMargin, f.Origin.Y + overlayMargin})
+		// A corner of the visible frame (above the Dock, below the menu
+		// bar), the bottom right unless the person moved it, away from the
+		// app's window and tab bar.
+		if p, ok := overlayOrigin(cls("NSScreen").Send(sel("mainScreen")), o.Corner, width, height); ok {
+			win.Send(sel("setFrameOrigin:"), p)
 		}
 	} else {
 		win.Send(sel("center"))
@@ -515,6 +515,34 @@ func (a *macApp) NewWindow(o Options) (Window, error) {
 		w.Show()
 	}
 	return w, nil
+}
+
+// overlayOrigin is the origin (bottom left, as AppKit has it) of an
+// overlay window of width x height in corner c of screen scr's visible
+// frame.
+func overlayOrigin(scr objc.ID, c Corner, width, height int) (nsPoint, bool) {
+	if scr == 0 {
+		return nsPoint{}, false
+	}
+	f := objc.Send[nsRect](scr, sel("visibleFrame"))
+	dx, dy := overlayOffset(c, int(f.Size.W), int(f.Size.H), width, height, overlayMargin)
+	return nsPoint{f.Origin.X + float64(dx), f.Origin.Y + f.Size.H - float64(dy) - float64(height)}, true
+}
+
+// Place moves an overlay window to corner c of the screen it is on,
+// resized to width x height (nativeui.Placer).
+func (w *macWindow) Place(c Corner, width, height int) {
+	if w.closed || !w.opts.Overlay {
+		return
+	}
+	w.opts.Corner = c
+	scr := w.win.Send(sel("screen"))
+	if scr == 0 {
+		scr = cls("NSScreen").Send(sel("mainScreen"))
+	}
+	if p, ok := overlayOrigin(scr, c, width, height); ok {
+		w.win.Send(sel("setFrame:display:"), nsRect{Origin: p, Size: nsSize{float64(width), float64(height)}}, true)
+	}
 }
 
 func (w *macWindow) Navigate(url string) {

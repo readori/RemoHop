@@ -99,6 +99,10 @@ func (s *Server) Origin() string {
 	return u[:strings.Index(u[len("http://"):], "/")+len("http://")]
 }
 
+// bannerPlacer is a shell whose "being controlled" banner can be moved:
+// PlaceBanner puts it where the settings say (App.SetBanner).
+type bannerPlacer interface{ PlaceBanner() }
+
 // SetUI connects the window shell.
 func (s *Server) SetUI(ui UI) {
 	s.mu.Lock()
@@ -177,6 +181,16 @@ func (s *Server) routes() {
 	})
 	post("/api/session", func(_ *http.Request, q req) (any, error) { return nil, a.SetSessionAccess(q.ID, q.Control, q.Files) })
 	post("/api/disconnect", func(_ *http.Request, q req) (any, error) { return nil, a.Disconnect(q.ID) })
+	// The banner (overlay.html) dragged to another corner, or folded.
+	post("/api/banner", func(_ *http.Request, q req) (any, error) {
+		if err := a.SetBanner(q.Mode, q.On); err != nil {
+			return nil, err
+		}
+		if p, ok := s.shell().(bannerPlacer); ok {
+			p.PlaceBanner()
+		}
+		return nil, nil
+	})
 	post("/api/edit-device", func(_ *http.Request, q req) (any, error) {
 		return nil, a.EditDevice(q.Identity, q.Alias, q.Control, q.Files)
 	})

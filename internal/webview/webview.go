@@ -41,7 +41,12 @@ type (
 	Tray     = nativeui.Tray
 	MenuItem = nativeui.MenuItem
 	Info     = nativeui.Info
+	Corner   = nativeui.Corner
 )
+
+// overlayOffset places an overlay window in the work area
+// (nativeui.OverlayOffset).
+var overlayOffset = nativeui.OverlayOffset
 
 // ErrUnavailable means this system has no usable native web view.
 var ErrUnavailable = nativeui.ErrUnavailable

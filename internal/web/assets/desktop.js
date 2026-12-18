@@ -1952,8 +1952,9 @@
   });
   // Full screen: the Fullscreen API where the browser has it for any
   // element; otherwise (iPhone Safari) the stage covers the window. Either
-  // way the stage shows a floating exit button (#d-exitfs), so a touch
-  // screen without an Esc key can always get out.
+  // way a touch screen, which may have no Esc key, gets a floating exit
+  // button (#d-exitfs, style.css); with a mouse, the bar at the top edge,
+  // F11 and Esc held down leave, and nothing covers the host's corner.
   const pseudoOn = () => $('d-stage').classList.contains('pseudo-fs');
   // The picture is in full screen, of either kind.
   function fsOn() { return document.fullscreenElement === $('d-stage') || pseudoOn(); }

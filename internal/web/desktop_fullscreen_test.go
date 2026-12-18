@@ -23,9 +23,9 @@ func TestDesktopTabFullScreen(t *testing.T) {
 	j := runDesktopScript(t, "desktop_fullscreen.js")
 	type box struct{ X, Y, W, H float64 }
 	type look struct {
-		Real, Pseudo, Folded, AboveStage, BarHidden, ToolbarSeen bool
-		Toolbar, Handle                                          box
-		Inner                                                    struct{ W, H float64 }
+		Real, Pseudo, Folded, AboveStage, BarHidden, ToolbarSeen, ExitShown bool
+		Toolbar, Handle                                                     box
+		Inner                                                               struct{ W, H float64 }
 	}
 	type withSent struct {
 		Sent []string
@@ -73,6 +73,11 @@ func TestDesktopTabFullScreen(t *testing.T) {
 	f := res.Folded
 	if !on(f) || !f.Folded || f.BarHidden || f.ToolbarSeen {
 		t.Fatalf("full screen: the toolbar is not folded away: %+v", f)
+	}
+	// With a mouse there is no floating exit button over the host's
+	// top-right corner (its window buttons); the bar and the keys leave.
+	if f.ExitShown {
+		t.Errorf("full screen with a mouse: the floating exit button shows: %+v", f)
 	}
 	if hc := f.Handle.X + f.Handle.W/2; f.Handle.Y > 0.5 || f.Handle.H > 20 || f.Handle.W > 100 || math.Abs(hc-f.Inner.W/2) > 1 {
 		t.Errorf("the handle is not a small tab at the middle of the top edge: %+v in %+v", f.Handle, f.Inner)

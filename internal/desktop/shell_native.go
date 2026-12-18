@@ -184,14 +184,49 @@ func (sh *nativeShell) setBanner(names []string) {
 		sh.refreshTray()
 		switch {
 		case len(names) > 0 && sh.banner == nil:
-			w, err := sh.ui.NewWindow(nativeui.Options{Title: st(sh.app, "banner"), URL: sh.srv.URL() + "overlay.html",
-				Width: 380, Height: 64, Overlay: true, OnClose: func() bool { return false }})
+			corner, mini, width, height := sh.bannerPlace()
+			u := sh.srv.URL() + "overlay.html?corner=" + corner.String()
+			if mini {
+				u += "&mini=1"
+			}
+			w, err := sh.ui.NewWindow(nativeui.Options{Title: st(sh.app, "banner"), URL: u,
+				Width: width, Height: height, Overlay: true, Corner: corner, OnClose: func() bool { return false }})
 			if err == nil {
 				sh.banner = w
 			}
 		case len(names) == 0 && sh.banner != nil:
 			sh.banner.Close()
 			sh.banner = nil
+		}
+	})
+}
+
+// The banner's sizes, full and folded into an icon (overlay.html).
+const (
+	bannerWidth, bannerHeight = 412, 64
+	bannerMini                = 56
+)
+
+// bannerPlace is where the banner goes and how big it is, from the
+// settings (App.SetBanner).
+func (sh *nativeShell) bannerPlace() (c nativeui.Corner, mini bool, width, height int) {
+	s := sh.app.Settings()
+	c, _ = nativeui.ParseCorner(s.BannerCorner)
+	if s.BannerMini {
+		return c, true, bannerMini, bannerMini
+	}
+	return c, false, bannerWidth, bannerHeight
+}
+
+// PlaceBanner moves the banner to where the settings now say: the page
+// was dragged to another corner of the screen, or folded or unfolded.
+// Where the system cannot move it, it stays (and the next one opens
+// there).
+func (sh *nativeShell) PlaceBanner() {
+	c, _, width, height := sh.bannerPlace()
+	sh.ui.Dispatch(func() {
+		if p, ok := sh.banner.(nativeui.Placer); ok && sh.banner != nil {
+			p.Place(c, width, height)
 		}
 	})
 }

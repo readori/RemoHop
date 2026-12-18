@@ -73,3 +73,28 @@ func TestBackgroundFor(t *testing.T) {
 		}
 	}
 }
+
+func TestOverlayOffset(t *testing.T) {
+	for _, c := range []struct {
+		in     string
+		dx, dy int
+	}{{"", 588, 524}, {"br", 588, 524}, {"bl", 12, 524}, {"tr", 588, 12}, {"tl", 12, 12}} {
+		corner, ok := ParseCorner(c.in)
+		if !ok {
+			t.Fatalf("ParseCorner(%q) failed", c.in)
+		}
+		if dx, dy := OverlayOffset(corner, 1000, 600, 400, 64, 12); dx != c.dx || dy != c.dy {
+			t.Errorf("%q: %d,%d, want %d,%d", c.in, dx, dy, c.dx, c.dy)
+		}
+		if c.in != "" && corner.String() != c.in {
+			t.Errorf("%q reads back as %q", c.in, corner.String())
+		}
+	}
+	if _, ok := ParseCorner("middle"); ok {
+		t.Error("a corner that is none accepted")
+	}
+	// Larger than the area: kept at its top-left edge, never off screen.
+	if dx, dy := OverlayOffset(BottomRight, 300, 50, 412, 64, 12); dx != 0 || dy != 0 {
+		t.Errorf("too large: %d,%d", dx, dy)
+	}
+}
