@@ -7,6 +7,7 @@ import (
 	"io"
 	"runtime"
 	"testing"
+	"testing/iotest"
 )
 
 func TestJSONRoundTrip(t *testing.T) {
@@ -94,5 +95,57 @@ func TestReadJSONLimit(t *testing.T) {
 	}
 	if err := ReadJSONLimit(bytes.NewReader(b.Bytes()), &v, 64); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestFrameMemoryFollowsData: a large frame is read whole, and the memory
+// for it is taken as the data arrives. The announced length is the peer's
+// word: one that announced the largest frame and stopped sending had the
+// reader hold 16 MiB (audit, 2026-12).
+func TestFrameMemoryFollowsData(t *testing.T) {
+	big := make([]byte, 3<<20+123)
+	for i := range big {
+		big[i] = byte(i * 7)
+	}
+	var b bytes.Buffer
+	if err := WriteFrame(&b, 3, big); err != nil {
+		t.Fatal(err)
+	}
+	wire := b.Bytes()
+	for _, buf := range [][]byte{nil, make([]byte, 0, 100), make([]byte, 0, len(big))} {
+		typ, p, err := ReadFrame(bytes.NewReader(wire), buf)
+		if err != nil || typ != 3 || !bytes.Equal(p, big) {
+			t.Fatalf("a %d byte frame into a buffer of %d: typ=%d len=%d err=%v", len(big), cap(buf), typ, len(p), err)
+		}
+	}
+	// One byte at a time, as a slow link delivers it.
+	if typ, p, err := ReadFrame(iotest.OneByteReader(bytes.NewReader(wire[:5+200<<10])), nil); err == nil || typ != 0 || p != nil {
+		t.Fatalf("a frame cut short: typ=%d len=%d err=%v", typ, len(p), err)
+	}
+
+	// The largest frame announced, a little of it sent.
+	var hdr [5]byte
+	binary.BigEndian.PutUint32(hdr[:], MaxFrame)
+	sent := append(hdr[:], make([]byte, 100<<10)...)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, _, err := ReadFrame(bytes.NewReader(sent), nil)
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("a frame cut short: %v, want an unexpected EOF", err)
+	}
+	if got := after.TotalAlloc - before.TotalAlloc; got > 1<<20 {
+		t.Errorf("reading 100 KiB of an announced %d MiB frame took %d KiB of memory", MaxFrame>>20, got>>10)
+	}
+
+	// A length that is negative as a 32-bit int is too large, not small.
+	binary.BigEndian.PutUint32(hdr[:], 0xffffffff)
+	if _, _, err := ReadFrame(bytes.NewReader(hdr[:]), make([]byte, 0, 8)); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a frame of 4 GiB: %v, want ErrTooLarge", err)
+	}
+	binary.BigEndian.PutUint32(hdr[:], 77)
+	hdr[4] = 5
+	if typ, n, err := ReadFrameHeader(bytes.NewReader(hdr[:])); err != nil || typ != 5 || n != 77 {
+		t.Errorf("ReadFrameHeader = %d, %d, %v", typ, n, err)
 	}
 }

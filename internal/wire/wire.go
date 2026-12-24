@@ -91,28 +91,73 @@ func WriteFrame(w io.Writer, typ byte, payload []byte) error {
 	return err
 }
 
+// frameAtOnce is the largest payload ReadFrame takes memory for before any
+// of it has arrived.
+const frameAtOnce = 64 << 10
+
 // ReadFrame reads one binary frame. If buf has enough capacity it is reused
 // for the payload, so the returned slice is only valid until the next call
 // that is handed the same buf.
+//
+// A large payload gets its memory as it arrives, not when it is announced:
+// the length is the peer's word, and a peer that announced MaxFrame on each
+// of its streams and sent nothing more had the reader hold 16 MiB for each.
 func ReadFrame(r io.Reader, buf []byte) (typ byte, payload []byte, err error) {
+	typ, n, err := ReadFrameHeader(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	if cap(buf) >= n || n <= frameAtOnce {
+		if cap(buf) >= n {
+			payload = buf[:n]
+		} else {
+			payload = make([]byte, n)
+		}
+		if _, err = io.ReadFull(r, payload); err != nil {
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			return 0, nil, err
+		}
+		return typ, payload, nil
+	}
+	payload = make([]byte, 0, frameAtOnce)
+	for len(payload) < n {
+		// As much again as has arrived, so the memory held is never
+		// more than twice what the peer has sent.
+		step := min(n-len(payload), max(len(payload), frameAtOnce))
+		if cap(payload)-len(payload) < step {
+			grown := make([]byte, len(payload), len(payload)+step)
+			copy(grown, payload)
+			payload = grown
+		}
+		m, err := io.ReadFull(r, payload[len(payload):len(payload)+step])
+		payload = payload[:len(payload)+m]
+		if err != nil {
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			return 0, nil, err
+		}
+	}
+	return typ, payload, nil
+}
+
+// ReadFrameHeader reads the header of one binary frame: its type and the
+// length of the payload that follows (at most MaxFrame), which the caller
+// then reads or skips itself. It is for a reader that decides what a frame
+// may cost before it takes the payload into memory.
+func ReadFrameHeader(r io.Reader) (typ byte, n int, err error) {
 	var hdr [5]byte
 	if _, err = io.ReadFull(r, hdr[:]); err != nil {
-		return 0, nil, err
+		return 0, 0, err
 	}
-	n := int(binary.BigEndian.Uint32(hdr[:4]))
-	if n > MaxFrame {
-		return 0, nil, ErrTooLarge
+	// Compared before it becomes an int: where an int has 32 bits, a
+	// length above 2 GiB would be a negative number, which is not above
+	// MaxFrame and then is no length to read by.
+	u := binary.BigEndian.Uint32(hdr[:4])
+	if u > MaxFrame {
+		return 0, 0, ErrTooLarge
 	}
-	if cap(buf) >= n {
-		payload = buf[:n]
-	} else {
-		payload = make([]byte, n)
-	}
-	if _, err = io.ReadFull(r, payload); err != nil {
-		if err == io.EOF {
-			err = io.ErrUnexpectedEOF
-		}
-		return 0, nil, err
-	}
-	return hdr[4], payload, nil
+	return hdr[4], int(u), nil
 }

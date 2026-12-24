@@ -40,6 +40,7 @@ package rfs
 import (
 	"encoding/binary"
 	"errors"
+	"io"
 	"io/fs"
 	"time"
 )
@@ -62,11 +63,11 @@ const (
 	// maxMeta bounds the JSON metadata of a request.
 	maxMeta = 64 << 10
 	// maxInflight is how many requests of one control stream the host
-	// serves concurrently. Together with MaxIO it caps host memory per
-	// stream at about 64 MiB.
+	// serves concurrently.
 	maxInflight = 64
-	// maxHandles bounds open files and directories per control stream.
-	maxHandles = 4096
+	// maxRequest is the largest payload of a control frame that is a
+	// request: its id and lengths, its metadata and one write's data.
+	maxRequest = 8 + maxMeta + MaxIO
 	// dirBatch is how many entries one directory read returns. Even with
 	// maximal names and symlink targets a batch stays far below
 	// wire.MaxFrame.
@@ -399,6 +400,30 @@ func appendMsg(typ byte, id uint32, meta, data []byte) []byte {
 	return buf
 }
 
+// readRequest reads the n bytes of a control frame's payload. A payload
+// larger than any request may be is not taken into memory: its id is read,
+// for the answer, and the rest is skipped (tooBig).
+func readRequest(r io.Reader, n int) (payload []byte, id uint32, tooBig bool, err error) {
+	if n > maxRequest {
+		var head [4]byte
+		if _, err = io.ReadFull(r, head[:]); err == nil {
+			_, err = io.CopyN(io.Discard, r, int64(n-len(head)))
+		}
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		return nil, binary.BigEndian.Uint32(head[:]), true, err
+	}
+	payload = make([]byte, n)
+	if _, err = io.ReadFull(r, payload); err != nil {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		return nil, 0, false, err
+	}
+	return payload, 0, false, nil
+}
+
 // parseMsg splits a control frame payload.
 func parseMsg(p []byte) (id uint32, meta, data []byte, err error) {
 	if len(p) < 8 {
@@ -411,6 +436,18 @@ func parseMsg(p []byte) (id uint32, meta, data []byte, err error) {
 	}
 	return id, p[8 : 8+ml], p[8+ml:], nil
 }
+
+// The limits all the control streams of one session share (see budget).
+// Variables, so that a test can reach them with a handful of requests.
+var (
+	// maxSessInflight is how many requests of one session the host has
+	// in memory at once, being read or served, over all its control
+	// streams. Each may hold a read or a write of MaxIO and its answer, so
+	// it caps the host's memory for the session at about 256 MiB.
+	maxSessInflight = 128
+	// maxHandles bounds the files and directories a session has open.
+	maxHandles = 4096
+)
 
 // timePtr converts t to the wire's optional nanosecond timestamp.
 func timePtr(t time.Time) *int64 {
