@@ -87,7 +87,7 @@
 </ol>
 <pre tabindex="0"><code class="language-yaml">services:
   signal:
-    image: ghcr.io/readori/remohop-signal:v1.0.18   # see the releases page; pin a version
+    image: ghcr.io/readori/remohop-signal:v1.0.19   # see the releases page; pin a version
     container_name: remohop-signal
     restart: unless-stopped
     network_mode: host          # use the NAS's network directly: the most reliable for UDP
@@ -121,8 +121,8 @@ volumes:
 </li>
 <li>
 <p>Use another computer with a good connection. Run the two commands below there, copy <code>remohop-signal.tar</code> to the NAS, and import it under <strong>Images → Import</strong>. If the NAS is ARM (<code>uname -m</code> prints <code>aarch64</code>), use <code>arm64</code> instead of <code>amd64</code>.</p>
-<pre tabindex="0"><code class="language-bash">docker pull --platform linux/amd64 ghcr.io/readori/remohop-signal:v1.0.18
-docker save -o remohop-signal.tar ghcr.io/readori/remohop-signal:v1.0.18</code></pre>
+<pre tabindex="0"><code class="language-bash">docker pull --platform linux/amd64 ghcr.io/readori/remohop-signal:v1.0.19
+docker save -o remohop-signal.tar ghcr.io/readori/remohop-signal:v1.0.19</code></pre>
 </li>
 <li>
 <p>Skip Docker altogether: see <a href="#without-docker-fnos-and-other-debian-based-systems">Without Docker</a>.</p>
