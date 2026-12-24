@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"encoding/json"
 	"io"
 	"net/netip"
 	"testing"
@@ -18,6 +19,24 @@ func (c *codeCheck) Required() bool { return c.on }
 func (c *codeCheck) Check(code string) bool {
 	c.asked++
 	return code == c.code
+}
+
+// firstReply shows the host's first answer of a login to seen.
+type firstReply struct {
+	io.ReadWriter
+	seen func(reply)
+}
+
+func (f firstReply) Read(p []byte) (int, error) {
+	n, err := f.ReadWriter.Read(p)
+	// readMsg reads the length, then the whole message at once.
+	if f.seen != nil && n > 4 {
+		var rep reply
+		if json.Unmarshal(p[:n], &rep) == nil && rep.MsgB != nil {
+			f.seen(rep)
+		}
+	}
+	return n, err
 }
 
 // A host accepts a guest's password next to its own, says in the result
@@ -80,10 +99,28 @@ func TestGuestPassword(t *testing.T) {
 	srv.AltPassword = nil
 
 	// A guest's password that is also the host's own is the guest's: who
-	// offers it must not learn from the outcome that it is the host's.
+	// offers it must not learn that it is the host's, from the outcome or
+	// from the host's answer, which holds two passwords as with any other
+	// guest's password.
+	answer := func(pw string) (alt bool) {
+		t.Helper()
+		_, _, cerr := exchange(t, srv, hb, testSrc, func(rw io.ReadWriter) error {
+			return ClientHandshakeWith(firstReply{rw, func(rep reply) { alt = rep.Alt != nil }}, cb, PasswordCredential(pw), "", ClientOptions{})
+		})
+		if cerr != nil {
+			t.Fatalf("login with %q: %v", pw, cerr)
+		}
+		return alt
+	}
+	if !answer("guestpassword") {
+		t.Fatal("the answer for a guest's password holds one password")
+	}
 	guest = &GuestPassword{Password: "fixedpassword", Gen: 6}
 	if res, err := try("fixedpassword", ""); err != nil || res.Guest != 6 {
 		t.Fatalf("one password for both: %+v %v", res, err)
+	}
+	if !answer("fixedpassword") {
+		t.Fatal("the answer holds one password when the guest's is the host's own: whoever offers the guest's can tell")
 	}
 	// Nothing on offer.
 	guest = nil

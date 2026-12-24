@@ -589,6 +589,13 @@ type Server struct {
 	// none: a host has room for two passwords. A login that proves it
 	// reports the generation in Result.Guest, and the host hands the
 	// client to whoever owns the password instead of serving it.
+	//
+	// The owner of that password is trusted less than the host, and
+	// learns nothing of the host's own password through it: a guest's
+	// password that is also the host's is the guest's (the reply and the
+	// outcome are those of any guest's password), and a login with the
+	// guest's password is no credit with the limiter, which guards the
+	// host's.
 	Guest func() *GuestPassword
 	// Tokens holds the pairing tokens and authorised keys; nil disables
 	// token and key logins.
@@ -900,7 +907,7 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 		return nil, &Error{Code: CodeAuthFailed}
 	}
 	totp := s.TOTP
-	if guest != nil && (guestFirst || res.AltPassword || subtle.ConstantTimeCompare([]byte(guest.Password), []byte(secret)) == 1) {
+	if guest != nil && (guestFirst || res.AltPassword || samePassword(guest.Password, secret)) {
 		// The guest's password: its owner's two-step check, not the
 		// host's.
 		res.Guest, res.PasswordGen = guest.Gen, 0
@@ -937,6 +944,13 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 		}
 	}
 	return s.welcome(rw, res, approve)
+}
+
+// samePassword reports whether a and b are the same, in a time that does
+// not tell how alike they are or whether they are as long.
+func samePassword(a, b string) bool {
+	x, y := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
+	return subtle.ConstantTimeCompare(x[:], y[:]) == 1
 }
 
 // askTOTP asks a client whose password checked out for its two-step code

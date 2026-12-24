@@ -198,6 +198,15 @@ func TestPageInBrowser(t *testing.T) {
 	var mu sync.Mutex
 	result := ""
 	var helper *peer.Conn
+	var stopService func() // the host of /front/on, while it runs
+	defer func() {
+		mu.Lock()
+		stop := stopService
+		mu.Unlock()
+		if stop != nil {
+			stop()
+		}
+	}()
 	var helperChat *chat.Client
 	dirs := map[string]string{} // a device keeps its identity
 	ctl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -291,6 +300,76 @@ func TestPageInBrowser(t *testing.T) {
 			}
 			u.mu.Unlock()
 			app.wake()
+		case "/front/on":
+			// As with unattended access on: another host serves this
+			// computer from the app's settings folder, as the service
+			// does on macOS and Linux, and the app is switched on
+			// beside it. old=1: a service from before the front
+			// channel, which cannot take the app's password. Answers
+			// the ID the app shows.
+			front := r.URL.Query().Get("old") != "1"
+			if err := app.SetIncoming(false); err != nil {
+				http.Error(w, err.Error(), 500)
+				return
+			}
+			addr, opts, err := signal.Resolve(sig)
+			if err != nil {
+				http.Error(w, err.Error(), 500)
+				return
+			}
+			svc, release, err := hostd.StartExclusive(hostd.Config{Dir: os.Getenv("REMOHOP_CONFIG_DIR"), Listen: "127.0.0.1:0",
+				Signal: addr, SignalOptions: opts, Password: "the-unattended-password", Control: true, Front: front,
+				NoLANDiscovery: true, NoPortMap: true})
+			if err != nil {
+				http.Error(w, err.Error(), 500)
+				return
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				defer release()
+				svc.Run(ctx)
+			}()
+			mu.Lock()
+			stopService = func() { cancel(); <-done }
+			mu.Unlock()
+			select {
+			case <-svc.Registered():
+			case <-time.After(15 * time.Second):
+				http.Error(w, "the service did not register", 500)
+				return
+			}
+			if err := app.SetIncoming(true); err != nil {
+				http.Error(w, err.Error(), 500)
+				return
+			}
+			for i := 0; i < 150; i++ {
+				if in := app.State().Incoming; in.Phase == PhaseElsewhere && in.Front == front && in.OtherID != "" {
+					fmt.Fprint(w, in.OtherID)
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			http.Error(w, fmt.Sprintf("the app beside the service: %+v", app.State().Incoming.Phase), 500)
+		case "/front/off":
+			// The service is gone: the app serves the computer again.
+			mu.Lock()
+			stop := stopService
+			stopService = nil
+			mu.Unlock()
+			if stop != nil {
+				stop()
+			}
+			for i := 0; i < 150; i++ {
+				app.recheckService()
+				if in := app.State().Incoming; in.Phase == PhaseReady && in.ID != "" {
+					fmt.Fprint(w, in.ID)
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			http.Error(w, "the app does not serve the computer again", 500)
 		case "/lan/none":
 			lanNone.Store(r.URL.Query().Get("on") == "1")
 		case "/ffmpeg/finish":

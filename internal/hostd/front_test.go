@@ -560,6 +560,52 @@ func TestFrontEndOwnPassword(t *testing.T) {
 	}
 }
 
+// A front end that offers the serving host's own password learns nothing
+// from it: a login with that password goes to the front end and its
+// question, like a login with any password of the front end's, and not to
+// the serving host. (If the serving host kept such a login, whoever may
+// attach a front end could offer guesses of the host's password and see
+// which login is not handed over, with no failed login to count.) Once the
+// front end is gone the password is the serving host's alone again.
+func TestFrontEndSamePassword(t *testing.T) {
+	quickFrontRetry(t)
+	p := &frontPair{servingDir: servingDir(t), frontDir: t.TempDir(), asked: make(chan hostd.Approval, 16)}
+	p.serving, _ = runHostIn(t, hostd.Config{Dir: p.servingDir, Listen: "127.0.0.1:0", Password: frontFixed, Front: true, Limiter: generous})
+	front, stopFront := runHostIn(t, hostd.Config{Dir: p.frontDir, FrontOf: p.servingDir, Password: frontFixed,
+		OnApproval: func(a hostd.Approval) { p.asked <- a },
+		Overrides:  &hostd.Overrides{AskAll: true, TempPasswordOnly: true}})
+	p.front = front
+	waitUntil(t, "the front end is attached", 10*time.Second, func() bool { return front.Front().Attached })
+	ctx := testCtx(t)
+
+	out := p.login(ctx, t.TempDir(), frontFixed)
+	a := nextApproval(t, p.asked)
+	front.Decide(a.N, true)
+	r := result(t, out)
+	if r.err != nil {
+		t.Fatalf("login with the password both have: %v", r.err)
+	}
+	defer r.conn.Close()
+	waitUntil(t, "the front end's session", 5*time.Second, func() bool { return len(front.Sessions()) == 1 })
+	if n := len(p.serving.Sessions()); n != 0 {
+		t.Fatalf("the serving host kept the login to itself (%d sessions): the front end can tell its password from another", n)
+	}
+
+	stopFront()
+	waitUntil(t, "the front end's session ends with it", 10*time.Second, func() bool { return r.conn.Context().Err() != nil })
+	r2 := result(t, p.login(ctx, t.TempDir(), frontFixed))
+	if r2.err != nil {
+		t.Fatalf("the serving host's password after the front end left: %v", r2.err)
+	}
+	defer r2.conn.Close()
+	waitUntil(t, "the serving host's own session", 5*time.Second, func() bool { return len(p.serving.Sessions()) == 1 })
+	select {
+	case a := <-p.asked:
+		t.Fatalf("a front end that is gone was asked about %+v", a)
+	default:
+	}
+}
+
 // A session the front end serves leaves nothing behind to come back with: no
 // pairing and no restart pairing, on the front end or on the serving host.
 // (The app's host pairs nobody; a front end does not either, whatever its

@@ -646,6 +646,52 @@ try {
   check(await p.waitFor(`document.getElementById('dlg-req').open`), 'hostile request');
   check(await p.eval(`!window.__x && !document.querySelector('#dlg-req img')`), 'a hostile device name is shown as text');
   await p.eval(`document.getElementById('req-deny').click()`);
+  // Unattended access on (another host serves this computer, as the
+  // service does) and incoming connections on: Home keeps the panel with
+  // this computer's ID and the app's temporary password, and says who keeps
+  // the ID online. A service from an earlier version, which cannot take the
+  // app's password, shows its line and no password.
+  await p.eval(`document.getElementById('tab-computer').click()`);
+  const shown = () => p.eval(`({creds: !document.getElementById('creds').hidden, id: document.getElementById('in-id').textContent,
+    pw: document.getElementById('in-pw').textContent, label: document.getElementById('in-pw-l').textContent, regen: !document.getElementById('regen').hidden,
+    status: document.getElementById('in-status-t').textContent, foot: document.getElementById('me-s').textContent, on: document.getElementById('incoming').checked})`);
+  const svcID = await control('/front/on');
+  check(/^\d[\d ]{8,}$/.test(svcID), 'a service serves this computer, with the app beside it', svcID);
+  await p.waitFor(`!document.getElementById('creds').hidden && document.getElementById('in-id').textContent === ${JSON.stringify(svcID)} && document.getElementById('in-pw').textContent.length >= 8`);
+  let fr = await shown();
+  check(fr.creds && fr.on && fr.id === svcID && fr.foot === svcID, 'beside the service, Home still shows this computer\'s ID', fr);
+  check(fr.label === 'Temporary password' && /^[A-Za-z0-9 -]{8,}$/.test(fr.pw) && fr.regen, 'and a temporary password with its New button', fr);
+  check(fr.status === 'Ready: a connection with this password asks you. The RemoHop service keeps this ID online.', 'the status says who is asked and who keeps the ID', fr.status);
+  { const bad = await p.eval(fits); check(bad.length === 0, 'the panel beside the service fits a small window', bad); }
+  await p.shot('computer-front-small');
+  await p.size(1100, 800);
+  await p.shot('computer-front');
+  await p.eval(`document.getElementById('regen').click()`);
+  check(await p.waitFor(`(t => t.length >= 8 && t !== ${JSON.stringify(fr.pw)})(document.getElementById('in-pw').textContent)`), 'New makes another temporary password beside the service');
+  await p.eval(`document.getElementById('incoming').click()`);
+  check(await p.waitFor(`document.getElementById('creds').hidden && !document.getElementById('incoming').checked`), 'switched off beside the service: no ID panel');
+  await p.eval(`document.getElementById('incoming').click()`);
+  check(await p.waitFor(`!document.getElementById('creds').hidden && document.getElementById('in-id').textContent === ${JSON.stringify(svcID)} && document.getElementById('in-pw').textContent.length >= 8`), 'and on again: the panel is back');
+  const ownID = await control('/front/off');
+  check(await p.waitFor(`!document.getElementById('creds').hidden && document.getElementById('in-id').textContent === ${JSON.stringify(ownID)} && document.getElementById('in-status-t').textContent.startsWith('Ready')`, 15000), 'the service gone: the app serves this computer itself', await shown());
+  const oldID = await control('/front/on?old=1');
+  await p.waitFor(`document.getElementById('in-status-t').textContent.includes('Served by the RemoHop service')`);
+  fr = await shown();
+  check(!fr.creds && fr.status === 'Served by the RemoHop service (ID ' + oldID + ')' && fr.foot === oldID, 'a service that cannot take the app\'s password: its line, and no password', fr);
+  // It is older than the app (Windows, until the service is updated too):
+  // Home says why there is no password and offers the update.
+  check(await p.eval(`document.getElementById('in-svcnote').hidden`), 'no note about the service while it is current');
+  await control('/unattended/fake?on=1&outdated=v1.0.19');
+  check(await p.waitFor(`!document.getElementById('in-svcnote').hidden && document.getElementById('in-svcnote').textContent.includes('no temporary password is shown here')`), 'an older service: Home says why it shows no temporary password');
+  await p.shot('computer-served');
+  await p.eval(`window.__svcupd = 0; window.fetch = (u, o) => String(u).endsWith('api/update/service')
+    ? (window.__svcupd++, Promise.resolve(new Response('{}', {status: 200}))) : window.__fetch(u, o)`);
+  await p.eval(`document.getElementById('in-svcupd').click()`);
+  check(await p.waitFor(`window.__svcupd === 1`), 'and its button updates the service');
+  await p.eval(`window.fetch = window.__fetch`);
+  await control('/unattended/fake?on=0');
+  await control('/front/off');
+  check(await p.waitFor(`!document.getElementById('creds').hidden && document.getElementById('in-status-t').textContent.startsWith('Ready')`, 15000), 'and the app serves again after it', await shown());
   check(p.errors.length === 0, 'no script errors', p.errors.map(e => e.text + ' ' + (e.exception && e.exception.description)));
 
   // The "being controlled" banner (overlay.html): dragged, it goes to the

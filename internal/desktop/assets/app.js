@@ -64,7 +64,8 @@
       'in.offline': 'Offline: trying again…', 'in.noserver': 'No server: reachable by address on this network',
       'in.unreach': "Can't reach {s}. Check the address in Settings › Rendezvous server.", 'in.official': 'the official server', 'in.fix': 'Rendezvous server settings',
       'in.elsewhere': 'Served by the RemoHop service (ID {id})', 'in.elsewhere.off': 'Served by the RemoHop service (ID {id}), not connected to its server',
-      'in.front': 'Ready. The RemoHop service keeps this computer on its ID.', 'in.front.off': 'The RemoHop service keeps this ID, and it is not connected to its server', 'in.error': 'Could not start',
+      'in.front': 'Ready: a connection with this password asks you. The RemoHop service keeps this ID online.', 'in.front.off': 'The RemoHop service, which keeps this ID online, is not connected to its server',
+      'in.svcnote': 'The unattended-access service is from an earlier version, so no temporary password is shown here. Update the service to have one again.', 'in.error': 'Could not start',
       'in.addr': 'Address: {a}', 'in.sessions': 'Connected now', 'in.discall': 'Disconnect everyone',
       'ff.missing': 'Screen sharing needs ffmpeg, which is not installed on this computer. Whoever connects can still use files and commands.',
       'ff.install': 'Install screen sharing component (ffmpeg, about {mb} MB)', 'ff.from': 'ffmpeg {v} from {s}. RemoHop checks the download against a fingerprint built into it before using it.',
@@ -201,7 +202,8 @@
       'in.offline': '离线：正在重试…', 'in.noserver': '没有服务器：同一网络内可按地址连接',
       'in.unreach': '无法连接 {s}。请在 设置 › 汇合服务器 中检查地址。', 'in.official': '官方服务器', 'in.fix': '汇合服务器设置',
       'in.elsewhere': '由 RemoHop 服务提供（ID {id}）', 'in.elsewhere.off': '由 RemoHop 服务提供（ID {id}），服务未连上汇合服务器',
-      'in.front': '可以连接。本机的 ID 由 RemoHop 服务保持在线。', 'in.front.off': '本机的 ID 由 RemoHop 服务保持，但服务未连上汇合服务器', 'in.error': '无法启动',
+      'in.front': '已就绪：用这个密码连接都会先问你。这个 ID 由 RemoHop 服务保持在线。', 'in.front.off': '保持这个 ID 在线的 RemoHop 服务未连上汇合服务器',
+      'in.svcnote': '无人值守访问服务还是旧版本，所以这里不显示临时密码。更新服务后即可恢复。', 'in.error': '无法启动',
       'in.addr': '地址：{a}', 'in.sessions': '当前连接', 'in.discall': '全部断开',
       'ff.missing': '屏幕共享需要 ffmpeg，但这台电脑上没有安装。连接进来的人仍然可以使用文件和命令。',
       'ff.install': '安装屏幕共享组件（ffmpeg，约 {mb} MB）', 'ff.from': 'ffmpeg {v}，来自 {s}。RemoHop 使用前会用内置的指纹校验下载的文件。',
@@ -1313,6 +1315,9 @@
     const showCreds = i.on && (i.phase === 'ready' || i.phase === 'starting' || i.phase === 'no_server' || front);
     $('creds').hidden = !showCreds;
     $('in-offnote').hidden = i.on;
+    // A service older than the app cannot take the app's password: say
+    // why Home shows none, and offer the way out.
+    $('in-svcnote').hidden = !(i.on && i.phase === 'elsewhere' && !front && s.unattended && s.unattended.outdated);
     // The sidebar's foot: this computer, reachable or not, and its ID.
     $('me-pres').className = 'pres' + (cls === 'ok' ? ' online' : cls === 'wait' ? ' wait' : cls === 'bad' ? ' bad' : '');
     // Served by the service: its ID (on Windows another than the app's).
@@ -1391,7 +1396,7 @@
     // Buttons that make Windows ask for an administrator carry its shield,
     // and say so when hovered (no fine print under them).
     document.documentElement.classList.toggle('needs-admin', !!u.needs_admin);
-    for (const id of ['un-sess', 'un-pw', 'un-upd', 'un-ok', 'un-idget', 'un-reveal', 'srv-svc-upd']) $(id).title = u.needs_admin ? t('un.admin') : '';
+    for (const id of ['un-sess', 'un-pw', 'un-upd', 'un-ok', 'un-idget', 'un-reveal', 'srv-svc-upd', 'in-svcupd']) $(id).title = u.needs_admin ? t('un.admin') : '';
     // The service's own ID and password (another ID than this app's on
     // Windows). The password shows only when asked for, and hides again.
     $('un-creds').hidden = !u.installed; $('un-creds-off').hidden = !!u.installed;
@@ -1896,7 +1901,7 @@
   $('upd-ai').addEventListener('change', ev => api('update/auto-install', {on: ev.target.checked}).catch(e => { ev.target.checked = !ev.target.checked; snack(errText(e)); }));
   $('upd-always').addEventListener('click', () => api('update/auto-install', {on: true}).catch(e => snack(errText(e))));
   $('un-cad').addEventListener('click', () => api('unattended/sas').then(() => snack(t('un.cad.ok'))).catch(e => snack(errText(e))));
-  for (const id of ['upd-svc', 'un-upd', 'srv-svc-upd']) $(id).addEventListener('click', () => {
+  for (const id of ['upd-svc', 'un-upd', 'srv-svc-upd', 'in-svcupd']) $(id).addEventListener('click', () => {
     // Only the server to change: say that, not "this version".
     const srv = S && S.unattended && S.unattended.server_changed && !S.unattended.outdated;
     api('update/service').then(() => snack(t(srv ? 'un.srv.ok' : 'upd.svc.ok'))).catch(e => snack(errText(e)));
