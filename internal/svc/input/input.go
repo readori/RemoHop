@@ -341,7 +341,9 @@ func (req request) validate() (*plan, error) {
 		if req.DX == 0 && req.DY == 0 {
 			return nil, errors.New("input: scroll needs a non-zero DX or DY")
 		}
-		if abs(req.DX) > MaxScroll || abs(req.DY) > MaxScroll {
+		// (Not through an absolute value: the smallest integer has none,
+		// and the host would scroll for as long as the call may take.)
+		if req.DX > MaxScroll || req.DX < -MaxScroll || req.DY > MaxScroll || req.DY < -MaxScroll {
 			return nil, fmt.Errorf("input: scroll at most %d notches per axis", MaxScroll)
 		}
 	case opType:
@@ -372,7 +374,10 @@ func (req request) validate() (*plan, error) {
 		}
 	case opKey:
 		repeat := max(req.Repeat, 1)
-		if req.Repeat < 0 || len(req.Keys) == 0 || len(req.Keys)*repeat > MaxCombos {
+		// Compared by division: both numbers are the peer's, and their
+		// product can wrap around to a small one. The host then built a
+		// list of that many combos, until it ran out of memory.
+		if req.Repeat < 0 || len(req.Keys) == 0 || len(req.Keys) > MaxCombos || repeat > MaxCombos/len(req.Keys) {
 			return nil, fmt.Errorf("input: give 1-%d key combos in total (combos x repeat)", MaxCombos)
 		}
 		var once []combo
@@ -399,13 +404,6 @@ func (req request) validate() (*plan, error) {
 		return nil, fmt.Errorf("input: coordinates %d,%d are negative or implausible", a.X, a.Y)
 	}
 	return p, nil
-}
-
-func abs(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
 }
 
 // toDisplay maps a point given in ScaleFrom pixels (or display pixels when

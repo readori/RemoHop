@@ -78,10 +78,35 @@ func guardLocal(arg string) (string, error) {
 		}
 		return "", err
 	}
-	if real == cfgReal || strings.HasPrefix(real, cfgReal+string(filepath.Separator)) {
+	if real == cfgReal || strings.HasPrefix(real, cfgReal+string(filepath.Separator)) || within(real, cfgReal) {
 		return "", fmt.Errorf("%s is inside RemoHop's configuration directory, which holds credentials; the MCP tools never read or write there", p)
 	}
 	return p, nil
+}
+
+// within reports whether p is the directory dir or lies under it, judged
+// by what the files are and not by how the path is spelled. Names alone
+// do not say it: a file system that ignores case (the default on macOS)
+// opens the configuration directory under any capitalization of its name,
+// and resolving links keeps the capitalization it was given. (On Windows
+// resolving a path gives the names as they are stored, but a network path
+// to the same disk still names the same files.) dir must exist; p, or
+// its last parts, need not (a file about to be made).
+func within(p, dir string) bool {
+	di, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for {
+		if fi, err := os.Stat(p); err == nil && os.SameFile(fi, di) {
+			return true
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return false
+		}
+		p = parent
+	}
 }
 
 // DefaultDownloadDir is where the MCP tools write when `remohop mcp` is not

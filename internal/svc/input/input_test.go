@@ -1,6 +1,7 @@
 package input
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -122,6 +123,13 @@ func TestValidate(t *testing.T) {
 		scrollReq(0, 0, ScrollOptions{}),
 		scrollReq(MaxScroll+1, 0, ScrollOptions{}),
 		{Op: opType, Text: "a", DelayMS: -2},
+		// Numbers whose product, or whose absolute value, wraps around.
+		keyReq([]string{"a", "b"}, KeyOptions{Repeat: math.MaxInt/2 + 1}),
+		keyReq([]string{"a", "b", "c", "d"}, KeyOptions{Repeat: math.MaxInt/4 + 1}),
+		keyReq([]string{"a"}, KeyOptions{Repeat: math.MaxInt}),
+		scrollReq(math.MinInt, 0, ScrollOptions{}),
+		scrollReq(0, math.MinInt, ScrollOptions{}),
+		scrollReq(-MaxScroll-1, 0, ScrollOptions{}),
 	}
 	for _, r := range bad {
 		if _, err := r.validate(); err == nil {

@@ -230,7 +230,7 @@ func (s *Server) scroll(ctx context.Context, in scrollIn) (*reply[inputOut], err
 	if in.DX == 0 && in.DY == 0 {
 		return nil, errors.New("give dy and/or dx (wheel notches; positive dy scrolls down)")
 	}
-	if abs(in.DX) > input.MaxScroll || abs(in.DY) > input.MaxScroll {
+	if in.DX > input.MaxScroll || in.DX < -input.MaxScroll || in.DY > input.MaxScroll || in.DY < -input.MaxScroll {
 		return nil, fmt.Errorf("at most %d notches per call", input.MaxScroll)
 	}
 	if (in.X == nil) != (in.Y == nil) {
@@ -269,7 +269,8 @@ func (s *Server) key(ctx context.Context, in keyIn) (*reply[inputOut], error) {
 		return nil, errors.New(`keys is empty; give combos such as ["ctrl+s"] or ["Return"]`)
 	}
 	repeat := max(in.Repeat, 1)
-	if len(in.Keys)*repeat > input.MaxCombos {
+	// (By division: the product of two numbers from the model can wrap around.)
+	if len(in.Keys) > input.MaxCombos || repeat > input.MaxCombos/len(in.Keys) {
 		return nil, fmt.Errorf("at most %d key presses per call (keys x repeat)", input.MaxCombos)
 	}
 	for _, k := range in.Keys {
@@ -316,11 +317,4 @@ func (s *Server) inputCall(ctx context.Context, target string, fn func(context.C
 	}
 	b.WriteString(verifyHint)
 	return textReply(out, b.String()), nil
-}
-
-func abs(n int) int {
-	if n < 0 {
-		return -n
-	}
-	return n
 }
