@@ -215,10 +215,13 @@ func readTalkFrame(r io.Reader, buf []byte, limit int) (byte, []byte, error) {
 	if _, err := io.ReadFull(r, hdr[:]); err != nil {
 		return 0, nil, err
 	}
-	n := int(binary.BigEndian.Uint32(hdr[:4]))
-	if n > limit {
-		return 0, nil, fmt.Errorf("talk frame of %d bytes is over %d", n, limit)
+	// (Compared before it becomes an int, which a length above 2 GiB
+	// would make negative where an int has 32 bits.)
+	u := binary.BigEndian.Uint32(hdr[:4])
+	if limit < 0 || uint64(u) > uint64(limit) {
+		return 0, nil, fmt.Errorf("talk frame of %d bytes is over %d", u, limit)
 	}
+	n := int(u)
 	if cap(buf) < n {
 		buf = make([]byte, n)
 	}

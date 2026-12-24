@@ -83,6 +83,9 @@ type hsession struct {
 	mu      sync.Mutex
 	handles map[uint64]*hfile
 	next    uint64
+	// budget is what this stream shares with the session's other control
+	// streams.
+	budget *budget
 	// guard is the session's grant, nil for full access; ctx is the
 	// stream's, for approvals the guard may wait for. scope is the
 	// grant's file scope as it was when the stream started: if the grant
@@ -113,10 +116,51 @@ func (s *hsession) place(p string, a grant.Access, follow bool) (loc, error) {
 	return placeFor(s.guard, s.scope, p, a, follow)
 }
 
+// budget is what all the control streams of one session share: the
+// requests the host has in memory, and the files and directories it holds
+// open. Both were counted for each stream, and a session may have
+// peer.MaxStreams of them: a session with nothing but a read-only grant
+// that sent 64 reads of 1 MiB on each stream, and read no answer, had the
+// host hold them all until it was killed for lack of memory (audit,
+// 2026-12).
+type budget struct {
+	requests chan struct{} // a slot for each request being read or served
+	mu       sync.Mutex
+	handles  int
+}
+
+type budgetKey struct{}
+
+func budgetOf(c *peer.Conn) *budget {
+	b := &budget{requests: make(chan struct{}, maxSessInflight)}
+	if c == nil {
+		return b
+	}
+	v, _ := c.LoadOrStoreValue(budgetKey{}, b)
+	return v.(*budget)
+}
+
+// open counts one more open handle, if the session may have one.
+func (b *budget) open() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.handles >= maxHandles {
+		return false
+	}
+	b.handles++
+	return true
+}
+
+func (b *budget) closed(n int) {
+	b.mu.Lock()
+	b.handles -= n
+	b.mu.Unlock()
+}
+
 func (s *hsession) add(hf *hfile) (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.handles) >= maxHandles {
+	if !s.budget.open() {
 		return 0, syscall.EMFILE
 	}
 	s.next++
@@ -138,13 +182,17 @@ func (s *hsession) remove(h uint64) *hfile {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	hf := s.handles[h]
-	delete(s.handles, h)
+	if hf != nil {
+		delete(s.handles, h)
+		s.budget.closed(1)
+	}
 	return hf
 }
 
 func (s *hsession) closeAll() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.budget.closed(len(s.handles))
 	for h, hf := range s.handles {
 		hf.f.Close()
 		delete(s.handles, h)
@@ -156,7 +204,7 @@ func serveControl(ctx context.Context, c *peer.Conn, st peer.Stream, raw json.Ra
 	if err := peer.DecodeReq(raw, &or); err != nil {
 		return err
 	}
-	sess := &hsession{handles: map[uint64]*hfile{}, guard: grant.Of(c), ctx: ctx}
+	sess := &hsession{handles: map[uint64]*hfile{}, guard: grant.Of(c), ctx: ctx, budget: budgetOf(c)}
 	defer sess.closeAll()
 	if sess.guard != nil {
 		var err error
@@ -180,46 +228,69 @@ func serveControl(ctx context.Context, c *peer.Conn, st peer.Stream, raw json.Ra
 		if !isEmpty(rep) {
 			meta, _ = json.Marshal(rep)
 		}
-		buf := appendMsg(typ, id, meta, data)
 		wmu.Lock()
 		defer wmu.Unlock()
-		if _, err := st.Write(buf); err != nil {
+		// (The frame is put together under the lock: an answer that waits
+		// for its turn to be written is held once, not twice.)
+		if _, err := st.Write(appendMsg(typ, id, meta, data)); err != nil {
 			st.Reset()
 		}
 	}
 	for {
-		typ, payload, err := wire.ReadFrame(st, nil)
+		typ, n, err := wire.ReadFrameHeader(st)
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				return nil
 			}
 			return err
 		}
+		// A slot of this stream and one of the session, before the
+		// request is taken into memory: what a session may make the host
+		// hold does not grow with the streams it opens.
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		select {
+		case sess.budget.requests <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		release := func() { <-sess.budget.requests; <-sem }
+		payload, id, tooBig, err := readRequest(st, n)
+		if err != nil {
+			release()
+			return err
+		}
+		if tooBig {
+			send(id, &reply{Code: "E2BIG"}, nil)
+			release()
+			continue
+		}
 		id, meta, data, err := parseMsg(payload)
 		if err != nil {
+			release()
 			st.Reset()
 			return err
 		}
 		var req request
 		if len(meta) > maxMeta || len(data) > MaxIO {
 			send(id, &reply{Code: "E2BIG"}, nil)
+			release()
 			continue
 		}
 		if len(meta) > 0 {
 			if err := json.Unmarshal(meta, &req); err != nil {
 				send(id, &reply{Code: "EINVAL", Message: "bad request: " + err.Error()}, nil)
+				release()
 				continue
 			}
-		}
-		select {
-		case sem <- struct{}{}:
-		case <-ctx.Done():
-			return ctx.Err()
 		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			defer func() { <-sem }()
+			defer release()
 			rep, out := sess.do(typ, &req, data)
 			send(id, rep, out)
 		}()

@@ -226,7 +226,7 @@ func Copy(ctx context.Context, c *rfs.Client, srcs []Path, dst Path, o CopyOptio
 		}
 		target := dst.Path
 		if dstIsDir {
-			name, err := cp.nameOf(s)
+			name, err := cp.nameOf(s, dst)
 			if err != nil {
 				cp.fail(err)
 				continue
@@ -258,8 +258,8 @@ func Copy(ctx context.Context, c *rfs.Client, srcs []Path, dst Path, o CopyOptio
 	return done()
 }
 
-// nameOf is the name a source gets inside a destination directory.
-func (cp *copier) nameOf(s Path) (string, error) {
+// nameOf is the name a source gets inside the destination directory dst.
+func (cp *copier) nameOf(s, dst Path) (string, error) {
 	// A Windows host's paths may be written with backslashes, which are
 	// ordinary name characters on any other host.
 	slash := func(p string) string { return p }
@@ -276,11 +276,37 @@ func (cp *copier) nameOf(s Path) (string, error) {
 		// usable last component: ask the host what it really is.
 		if rp, err := cp.c.Realpath(cp.ctx, s.Path); err == nil {
 			if n := baseName(Path{Remote: true, Path: slash(rp)}); n != "" {
+				if err := cp.hostNamed(s, dst, n); err != nil {
+					return "", err
+				}
 				return n, nil
 			}
 		}
 	}
 	return "", fmt.Errorf("cannot name %s inside the destination; give a destination path", s)
+}
+
+// hostNamed checks name, which the host gave for the source s and nobody
+// typed, as a name inside the local directory dst. Whatever the host
+// sends is copied into that name, so a host must not be able to pick one
+// that means something here: asked for ":~" in a home directory, it could
+// call its home ".ssh" and list an authorized_keys file, or ".git", or a
+// directory that is already there ("bin", "Library", "AppData"). So the
+// name may not be hidden, and nothing by that name may exist yet. Named
+// in full by the user (":/home/ann"), the same directory copies as ever.
+func (cp *copier) hostNamed(s, dst Path, name string) error {
+	if dst.Remote {
+		return nil // the host's files under the host's name, on the host
+	}
+	if strings.HasPrefix(name, ".") {
+		return fmt.Errorf("the host calls %s %q, a hidden name: give the destination a name of your own", s, name)
+	}
+	if _, err := cp.dst.lstat(cp.ctx, cp.dst.join(dst.Path, name)); err == nil {
+		return fmt.Errorf("the host calls %s %q, and %s already has that: name the source in full, or give the destination a name of your own", s, name, dst)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // planTree walks a source directory, creates the destination directories

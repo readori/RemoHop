@@ -186,10 +186,13 @@ func readFrame(r io.Reader, buf []byte) (byte, []byte, error) {
 	if _, err := io.ReadFull(r, hdr[:]); err != nil {
 		return 0, nil, err
 	}
-	n := int(binary.BigEndian.Uint32(hdr[:4]))
-	if n > maxFramePayload {
+	// (Compared before it becomes an int, which a length above 2 GiB
+	// would make negative where an int has 32 bits.)
+	u := binary.BigEndian.Uint32(hdr[:4])
+	if u > maxFramePayload {
 		return 0, nil, wire.ErrTooLarge
 	}
+	n := int(u)
 	if cap(buf) < n {
 		buf = make([]byte, n)
 	}

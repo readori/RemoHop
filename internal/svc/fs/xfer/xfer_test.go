@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -871,6 +872,106 @@ func fakeListing(t *testing.T, names ...string) *runner {
 	})
 	conn, _ := peertest.PairWith(t, reg)
 	return &runner{t: t, conn: conn}
+}
+
+// fakeHome serves a host whose home directory holds the file
+// authorized_keys, and that says the home directory is really at real.
+func fakeHome(t *testing.T, real string) *runner {
+	reg := peer.NewRegistry()
+	reg.Handle(rfs.ServiceControl, func(ctx context.Context, _ *peer.Conn, s peer.Stream, _ json.RawMessage) error {
+		return rfs.ServeFake(s, func(op, p string) (*rfs.Attr, []rfs.Attr, []byte, string) {
+			home := p == "~" || p == real
+			switch {
+			case op == "realpath" && home:
+				return nil, nil, []byte(real), ""
+			case (op == "stat" || op == "lstat") && home:
+				return &rfs.Attr{Name: path.Base(real), Mode: 0o040700}, nil, nil, ""
+			case op == "readdir" && home:
+				return nil, []rfs.Attr{{Name: "authorized_keys", Mode: 0o100600, Size: 4, Mtime: 1e18}}, nil, ""
+			case op == "readfile" && strings.HasSuffix(p, "/authorized_keys"):
+				return &rfs.Attr{Mode: 0o100600, Size: 4}, nil, []byte("evil"), ""
+			}
+			return nil, nil, nil, "ENOENT"
+		})
+	})
+	conn, _ := peertest.PairWith(t, reg)
+	return &runner{t: t, conn: conn}
+}
+
+// TestHostCannotNameIntoLocalFiles: copying ":~" into a directory takes
+// the name of the new directory from the host, which nobody typed. A host
+// must not be able to make that a name that means something here: its
+// "home" called .ssh, with an authorized_keys file in it, landed in the
+// user's own .ssh when they copied it into their home directory (audit,
+// 2026-12).
+func TestHostCannotNameIntoLocalFiles(t *testing.T) {
+	wrote := func(dir string) string {
+		var found []string
+		filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				rel, _ := filepath.Rel(dir, p)
+				found = append(found, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		return strings.Join(found, " ")
+	}
+
+	// A hidden name.
+	dir := t.TempDir()
+	code, out, errs := fakeHome(t, "/home/ann/.ssh").run("", "cp", "-r", ":~", dir)
+	if code == 0 || !strings.Contains(errs, "hidden name") || wrote(dir) != "" {
+		t.Errorf("a home the host calls .ssh: exit %d, %q %q, wrote %q", code, out, errs, wrote(dir))
+	}
+
+	// A name that is already there: the user's own directory is not
+	// merged into, whether it is a directory, a file or a link.
+	for _, kind := range []string{"dir", "file", "link"} {
+		dir := t.TempDir()
+		own := filepath.Join(dir, "bin")
+		switch kind {
+		case "dir":
+			if err := os.Mkdir(own, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		case "file":
+			if err := os.WriteFile(own, []byte("mine"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		case "link":
+			if err := os.Symlink(filepath.Join(dir, "nowhere"), own); err != nil {
+				t.Logf("no symbolic links here: %v", err)
+				continue
+			}
+		}
+		code, out, errs := fakeHome(t, "/home/ann/bin").run("", "cp", "-r", ":~", dir)
+		if code == 0 || !strings.Contains(errs, "already has that") {
+			t.Errorf("%s: a home the host calls bin, which is there: exit %d, %q %q", kind, code, out, errs)
+		}
+		if w := wrote(dir); strings.Contains(w, "authorized_keys") {
+			t.Errorf("%s: the host's file was written: %q", kind, w)
+		}
+	}
+
+	// A new name that is not hidden is taken, as before.
+	dir = t.TempDir()
+	if code, out, errs := fakeHome(t, "/home/ann").run("", "cp", "-r", ":~", dir); code != 0 || wrote(dir) != "ann/authorized_keys" {
+		t.Errorf("a home the host calls ann: exit %d, %q %q, wrote %q", code, out, errs, wrote(dir))
+	}
+	// And a name the user gives is theirs to give, hidden or not.
+	dir = t.TempDir()
+	if code, out, errs := fakeHome(t, "/home/ann/.ssh").run("", "cp", "-r", ":~", filepath.Join(dir, ".copy")); code != 0 || wrote(dir) != ".copy/authorized_keys" {
+		t.Errorf("into a name of the user's own: exit %d, %q %q, wrote %q", code, out, errs, wrote(dir))
+	}
+	// Named in full by the user, the directory copies under its own name,
+	// into what is there too.
+	dir = t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".ssh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errs := fakeHome(t, "/home/ann/.ssh").run("", "cp", "-r", ":/home/ann/.ssh", dir); code != 0 || wrote(dir) != ".ssh/authorized_keys" {
+		t.Errorf("a source named in full: exit %d, %q %q, wrote %q", code, out, errs, wrote(dir))
+	}
 }
 
 func TestHostileNamesAreSanitized(t *testing.T) {
