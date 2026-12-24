@@ -332,8 +332,12 @@ func TestReRegistrationReplaces(t *testing.T) {
 // connection follows it. Clients must be given the new address at once, and
 // the host is asked to register again, so it measures its NAT afresh.
 func TestHostMovesBehindItsNAT(t *testing.T) {
+	// The check for moved hosts is run by hand below, once the client has
+	// been introduced. On its timer it can come first on a slow machine,
+	// and then the host is offline when the client asks for it (this
+	// failed once in CI). TestMovedHostIsAskedOnATimer covers the timer.
 	defer moveCheckEvery.Store(moveCheckEvery.Load())
-	moveCheckEvery.Store(int64(50 * time.Millisecond))
+	moveCheckEvery.Store(int64(time.Hour))
 	tn := newTestNet(t, Limits{})
 	ctx := testCtx(t)
 	box := tn.net.NAT("203.0.113.20", vnet.PortRestrictedCone)
@@ -359,6 +363,7 @@ func TestHostMovesBehindItsNAT(t *testing.T) {
 	if in.Peer.Reflexive == reg.Reflexive || in.Peer.Reflexive.Addr() != reg.Reflexive.Addr() {
 		t.Fatalf("client was told the host is at %s; it registered from %s and has since moved to another port", in.Peer.Reflexive, reg.Reflexive)
 	}
+	tn.srv.checkMoves()
 	select {
 	case <-hc.Done():
 	case <-time.After(3 * time.Second):
@@ -375,6 +380,33 @@ func TestHostMovesBehindItsNAT(t *testing.T) {
 	}
 	if reg2.ID != reg.ID || reg2.Reflexive.Addr() != reg.Reflexive.Addr() || reg2.Reflexive == reg.Reflexive {
 		t.Fatalf("re-registered at %s", reg2.Reflexive)
+	}
+}
+
+// The server looks for moved hosts on a timer of its own: nobody has to
+// ask for the host before it is told to register again.
+func TestMovedHostIsAskedOnATimer(t *testing.T) {
+	defer moveCheckEvery.Store(moveCheckEvery.Load())
+	moveCheckEvery.Store(int64(50 * time.Millisecond))
+	tn := newTestNet(t, Limits{})
+	ctx := testCtx(t)
+	box := tn.net.NAT("203.0.113.20", vnet.PortRestrictedCone)
+	hc := tn.dial(tn.socket(box.Host("10.0.0.20")), Options{})
+	reg, err := hc.Register(ctx, newIdentity(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	box.Rebind()
+	// Any packet from the host now leaves through a new mapping. The
+	// answer may not come: the check can end the connection first.
+	hc.Presence(ctx, []string{reg.ID})
+	select {
+	case <-hc.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("the moved host was not asked to register again")
+	}
+	if ae, ok := errors.AsType[*quic.ApplicationError](hc.Err()); !ok || ae.ErrorCode != closeMoved {
+		t.Fatalf("host connection ended with %v, want code %d", hc.Err(), closeMoved)
 	}
 }
 
