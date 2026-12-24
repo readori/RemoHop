@@ -92,10 +92,36 @@ func TestInitializeAndListTools(t *testing.T) {
 	}
 }
 
-func TestPing(t *testing.T) {
+// Protocol 2026-07-28 has no ping and no initialize. A client that speaks an
+// earlier version still starts with initialize and pings its servers, and
+// must be served as before.
+func TestEarlierProtocol(t *testing.T) {
 	h := newHarness(t)
-	if err := h.cs.Ping(context.Background(), nil); err != nil {
+	ctx := context.Background()
+	ct, st := sdk.NewInMemoryTransports()
+	if _, err := h.srv.Protocol().Connect(ctx, st, nil); err != nil {
 		t.Fatal(err)
+	}
+	const version = "2025-11-25"
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).
+		Connect(ctx, ct, &sdk.ClientSessionOptions{ProtocolVersion: version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	if got := cs.InitializeResult().ProtocolVersion; got != version {
+		t.Fatalf("the session speaks %s, want %s", got, version)
+	}
+	if err := cs.Ping(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	res, err := cs.ListTools(ctx, nil)
+	if err != nil || len(res.Tools) != len(wantTools) {
+		t.Fatalf("tools: %d of %d, %v", len(res.Tools), len(wantTools), err)
+	}
+	// The session of the other tests speaks the newest version.
+	if got := h.cs.InitializeResult().ProtocolVersion; got <= version {
+		t.Fatalf("the default session speaks %s", got)
 	}
 }
 
