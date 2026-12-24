@@ -160,9 +160,15 @@ type hostState struct {
 
 	mu        sync.Mutex
 	firstSeen map[int]bool // approval N -> the device never asked before
-	// silent: approval N is a device let in again without asking
-	// (onApproval); it is not listed as a request.
-	silent map[int]bool
+	// ask: approval N is for the owner to answer (onApproval said so).
+	// Only those are listed as requests: not a device let in again
+	// without asking, and not a request in the moment between the host
+	// listing it and telling onApproval about it.
+	ask map[int]bool
+	// lastN is the latest approval onApproval was told of. The host
+	// numbers approvals in order and lists each before it tells us, so
+	// one at or below lastN that it no longer lists is over.
+	lastN int
 	// returning: approval N is a device the owner allowed in this sharing
 	// that is asked again because the screen is not shared any more; the
 	// value is whether it could control the phone then.
@@ -764,13 +770,19 @@ func StartHost() error {
 	screen.SetScreenInfo(screenInfo[0], screenInfo[1], screenInfo[2])
 	reg := phoneServices(screen)
 	run := &hostState{screen: screen, reg: reg, started: time.Now(), wake: make(chan struct{}, 1), firstSeen: map[int]bool{},
-		silent: map[int]bool{}, returning: map[int]bool{}, readmit: map[string]readmission{}}
+		ask: map[int]bool{}, returning: map[int]bool{}, readmit: map[string]readmission{}}
+	onApproval := func(a hostd.Approval) {
+		if testHookApproval != nil {
+			testHookApproval()
+		}
+		run.onApproval(a)
+	}
 	hc := hostd.Config{
 		Dir:        d,
 		AskTimeout: HostAskTimeout,
 		NoPairing:  true,
 		Logger:     log,
-		OnApproval: run.onApproval,
+		OnApproval: onApproval,
 		Services:   reg,
 		Locals:     localAddrs,
 		Password:   ownHostPassword(d),
@@ -1006,6 +1018,9 @@ func (r *hostState) watch(ctx context.Context) {
 // the owner chose it now) ran out go. It also forgets what it noted about
 // requests that are no longer waiting.
 func (r *hostState) refreshReadmit(now time.Time) {
+	r.mu.Lock()
+	told := r.lastN
+	r.mu.Unlock()
 	connected := map[string]bool{}
 	for _, s := range r.h.Sessions() {
 		connected[auth.Fingerprint(s.Auth.ClientKey)] = true
@@ -1017,9 +1032,10 @@ func (r *hostState) refreshReadmit(now time.Time) {
 	window := readmitWindow()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, m := range []map[int]bool{r.firstSeen, r.silent, r.returning} {
+	for _, m := range []map[int]bool{r.firstSeen, r.ask, r.returning} {
 		for n := range m {
-			if !waiting[n] {
+			// One above told may not be listed yet: keep it.
+			if !waiting[n] && n <= told {
 				delete(m, n)
 			}
 		}
@@ -1151,9 +1167,16 @@ func notifyHost(state *string) {
 	l.HostChanged(*state)
 }
 
+// testHookApproval, if set, runs when the host has listed an approval and
+// before onApproval hears of it: a test can stretch that moment.
+var testHookApproval func()
+
 // onApproval runs for every login (and access request) that waits for the
 // owner.
 func (r *hostState) onApproval(p hostd.Approval) {
+	r.mu.Lock()
+	r.lastN = max(r.lastN, p.N)
+	r.mu.Unlock()
 	login := len(p.Access) == 0 && p.Action == ""
 	offered := offeredFeatures()
 	if !login && !slices.ContainsFunc(p.Access, func(f perm.Feature) bool { return offered[f] }) {
@@ -1175,9 +1198,6 @@ func (r *hostState) onApproval(p hostd.Approval) {
 			r.mu.Unlock()
 		case ok:
 			quietLogger().Info("host request allowed again: the owner allowed this device in this sharing", "n", p.N, "control", control)
-			r.mu.Lock()
-			r.silent[p.N] = true
-			r.mu.Unlock()
 			go func() {
 				r.h.DecideWith(p.N, true, hostFeatures(control && controlOffered()))
 				r.poke()
@@ -1189,6 +1209,9 @@ func (r *hostState) onApproval(p hostd.Approval) {
 		r.firstSeen[p.N] = first
 		r.mu.Unlock()
 	}
+	r.mu.Lock()
+	r.ask[p.N] = true
+	r.mu.Unlock()
 	req := r.requestOf(p, time.Now())
 	hostMu.Lock()
 	l := hostListener
@@ -1398,10 +1421,10 @@ func HostStateJSON() (string, error) {
 		}
 		for _, p := range run.h.Pending() {
 			run.mu.Lock()
-			silent := run.silent[p.N]
+			ask := run.ask[p.N]
 			run.mu.Unlock()
-			if silent {
-				continue // being let in again (onApproval): nothing to ask
+			if !ask {
+				continue // being let in again, or not through onApproval yet
 			}
 			doc.Requests = append(doc.Requests, run.requestOf(p, now))
 		}

@@ -921,6 +921,11 @@ func TestScenarioSilentReadmission(t *testing.T) {
 	for _, control := range []bool{true, false} {
 		t.Run(fmt.Sprintf("control=%v", control), func(t *testing.T) {
 			h := phoneKind{startPhoneScenario(t, 0)}
+			// The host lists a login before it tells the phone's code:
+			// stretch that moment, in which nothing may be shown to the
+			// owner yet.
+			testHookApproval = func() { time.Sleep(300 * time.Millisecond) }
+			t.Cleanup(func() { testHookApproval = nil })
 			if err := SetHostReadmit(ReadmitAlways); err != nil {
 				t.Fatal(err)
 			}
