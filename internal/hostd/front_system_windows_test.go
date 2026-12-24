@@ -130,6 +130,12 @@ func TestFrontSystemHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer logFile.Close()
+	// The host's directory is SYSTEM's, as the service's is.
+	if err := os.MkdirAll(p.Dir, 0o700); err != nil {
+		facts.Error = err.Error()
+		say()
+		t.Fatal(err)
+	}
 	h, err := hostd.New(hostd.Config{Dir: p.Dir, Listen: "127.0.0.1:0", Password: p.Password, Front: true, Limiter: generous, Locals: noLocals,
 		Logger: slog.New(slog.NewTextHandler(logFile, &slog.HandlerOptions{Level: slog.LevelDebug}))})
 	if err != nil {
