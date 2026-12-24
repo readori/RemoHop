@@ -9,20 +9,39 @@
 // does not follow the pointer: the page sees it outside the window only
 // while the button is down (pointer capture), which is enough to pick a
 // corner.
+//
+// It folds itself into that icon a few seconds after it opens or is
+// unfolded, once the pointer is not over it, so it does not stay in the
+// way; a device that was not connected before unfolds it again, to say who.
 (function () {
   'use strict';
   const base = location.pathname.replace(/[^/]*$/, '');
   const W = {
     en: {one: 'is connected to this computer', many: 'are connected to this computer', devices: '{c} devices', stop: 'Disconnect',
-      fold: 'Fold into an icon (drag the banner to move it to another corner)', unfold: 'RemoHop: {n} connected. Click to show, drag to move'},
+      fold: 'Fold into an icon now (it folds by itself after a few seconds; drag the banner to move it to another corner)', unfold: 'RemoHop: {n} connected. Click to show, drag to move'},
     zh: {one: '正连接到这台电脑', many: '正连接到这台电脑', devices: '{c} 台设备', stop: '断开',
-      fold: '收起为小图标（拖动横幅可移到其他角落）', unfold: 'RemoHop：{n} 已连接。点击展开，拖动可移到其他角落'}
+      fold: '立即收起为小图标（几秒后也会自动收起；拖动横幅可移到其他角落）', unfold: 'RemoHop：{n} 已连接。点击展开，拖动可移到其他角落'}
   };
   let csrf = '', w = W.en, who = '';
   // Where the app put it (shell_native.go setBanner).
   const q = new URLSearchParams(location.search);
   let mini = q.get('mini') === '1', corner = q.get('corner') || 'br';
   const ov = document.getElementById('ov'), fold = document.getElementById('ov-fold');
+  // How long it stays open before it folds itself (ms; 0: never). The app
+  // does not set it; the page test does.
+  const autoMs = q.has('autofold') ? Number(q.get('autofold')) || 0 : 8000;
+  let autoT = 0, over = false;
+  const seen = new Set();
+  function autoFold() {
+    clearTimeout(autoT);
+    autoT = 0;
+    if (autoMs > 0 && !mini && !over && !drag) {
+      autoT = setTimeout(() => {
+        autoT = 0;
+        if (!mini && !over && !drag) place(corner, true);
+      }, autoMs);
+    }
+  }
   function labels() {
     fold.title = w.fold;
     fold.setAttribute('aria-label', w.fold);
@@ -41,7 +60,13 @@
     n.title = ss.length === 1 ? ss[0].label : ss.map(x => x.label).join('\n');
     document.getElementById('ov-s').textContent = ss.length === 1 ? w.one : w.many;
     document.getElementById('ov-stop').textContent = w.stop;
-    labels();
+    // A device that was not connected before: show who it is.
+    let fresh = false;
+    for (const x of ss) {
+      if (!seen.has(x.id)) { seen.add(x.id); fresh = true; }
+    }
+    if (fresh && mini) place(corner, false);
+    else labels();
   }
   function post(path, body) {
     return fetch(base + path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-RemoHop-CSRF': csrf}, body: JSON.stringify(body)});
@@ -50,6 +75,7 @@
     corner = c; mini = m;
     labels();
     post('api/banner', {mode: c, on: m});
+    autoFold();
   }
   document.getElementById('ov-stop').addEventListener('click', () => post('api/disconnect', {id: 0}));
   fold.addEventListener('click', () => place(corner, true));
@@ -84,7 +110,12 @@
   }
   ov.addEventListener('pointerup', e => end(e, false));
   ov.addEventListener('pointercancel', e => end(e, true));
+  // Not while the pointer is over it: the person may be about to press
+  // Disconnect.
+  ov.addEventListener('pointerenter', () => { over = true; autoFold(); });
+  ov.addEventListener('pointerleave', () => { over = false; autoFold(); });
   labels();
+  autoFold();
   fetch(base + 'api/hello', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})
     .then(r => r.json()).then(j => {
       csrf = j.csrf; render(j.state);
