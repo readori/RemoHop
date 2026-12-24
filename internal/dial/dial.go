@@ -86,6 +86,9 @@ const (
 	// maxBusyRetries is how often a login the host had no room for is
 	// tried again before giving up.
 	maxBusyRetries = 3
+	// maxLateRetries is how often a login whose credential the host
+	// accepted, but whose last messages were lost, is tried again.
+	maxLateRetries = 2
 )
 
 // directTimeout bounds the QUIC handshake with a host dialled by address.
@@ -328,6 +331,20 @@ func (e *explained) Unwrap() error { return e.err }
 
 func explain(err error, format string, args ...any) error {
 	return &explained{msg: fmt.Sprintf(format, args...), err: err}
+}
+
+// testHookProven, if set, is called when the host's confirmation has
+// checked out, before ours is sent: a test can lose it there.
+var testHookProven func(st *quic.Stream)
+
+// errLateConfirm is a login that failed after the host had proven that
+// it knows our credential: the host missed our confirmation or gave up
+// waiting for it. It does not unwrap to the host's refusal, so that it is
+// never taken for a wrong credential.
+type errLateConfirm struct{ err error }
+
+func (e *errLateConfirm) Error() string {
+	return "login did not complete after the host accepted the credential: " + e.err.Error()
 }
 
 // ErrBadTOTPCode is returned for a two-step code that is not 6 digits:
@@ -741,7 +758,7 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 	}
 	d.steps.mark(stepQUIC)
 	sock = d.onSpare(sock, rt)
-	busy := 0
+	busy, lateRetries := 0, 0
 	for {
 		loginStart := time.Now()
 		info, err := d.login(ctx, q, t, cred)
@@ -815,6 +832,23 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 			return conn, nil
 		}
 		q.CloseWithError(0, "")
+
+		if late, isLate := errors.AsType[*errLateConfirm](err); isLate {
+			// The credential is right; the login's last messages were
+			// lost. Try it again on a new connection rather than call
+			// it wrong (and forget a saved password).
+			if lateRetries >= maxLateRetries {
+				return nil, explain(late.err, "login to %s did not complete: the network lost its last messages "+
+					"(the password or pairing was accepted); try again", t.display)
+			}
+			lateRetries++
+			d.log.Debug("login confirmation lost; logging in again", "target", t.canonical, "err", late.err)
+			if q, err = d.redial(ctx, sock, t, &rt); err != nil {
+				return nil, err
+			}
+			sock = d.onSpare(sock, rt)
+			continue
+		}
 
 		// Decide whether another credential is worth a new connection.
 		code := auth.CodeOf(err)
@@ -1609,12 +1643,24 @@ func (d *dialer) login(ctx context.Context, q *quic.Conn, t *target, cred auth.C
 		return nil, errors.New("key login needs the host's key to be known first (`remohop peers trust`)")
 	}
 	name := hostd.DeviceName()
-	hopts := auth.ClientOptions{Name: name, OnWait: func() {
+	// proven: the host's confirmation checked out, so our credential is
+	// right. asked: someone was asked something on the way (the owner to
+	// approve, the user for a code), which a new connection would ask
+	// again.
+	var proven, asked bool
+	hopts := auth.ClientOptions{Name: name, OnProven: func() {
+		proven = true
+		if testHookProven != nil {
+			testHookProven(st)
+		}
+	}, OnWait: func() {
+		asked = true
 		st.SetDeadline(time.Now().Add(approvalWait))
 		d.notify(waitingNote(name, d.identity))
 	}, TOTP: func() (string, error) {
 		// The host has proven it knows the password: it asks for the
 		// code and waits while the person types it.
+		asked = true
 		st.SetDeadline(time.Now().Add(auth.DefaultTOTPWait))
 		// Once the code is typed, the host has authTimeout from then to
 		// answer: time.Now() in a closure, evaluated on return (a plain
@@ -1628,6 +1674,12 @@ func (d *dialer) login(ctx context.Context, q *quic.Conn, t *target, cred auth.C
 		}
 		if auth.CodeOf(err) == "" {
 			err = connError(q, err)
+		}
+		if code := auth.CodeOf(err); proven && !asked && (code == "" || code == auth.CodeAuthFailed) {
+			// The host proved it knows our credential, then refused or
+			// went away: it lost our confirmation or gave up waiting for
+			// it (a lossy link), which is no wrong password.
+			return nil, &errLateConfirm{err: err}
 		}
 		return nil, err
 	}
