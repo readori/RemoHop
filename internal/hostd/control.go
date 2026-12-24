@@ -220,6 +220,11 @@ func (h *Host) control(req controlRequest) controlReply {
 				}
 			}
 		}
+		if req.N == 0 {
+			// All of them: the clients a front end serves on this
+			// host's ID too (front.go).
+			n += h.endRelays(ReasonDisconnectedByOwner)
+		}
 		if req.N != 0 && n == 0 {
 			return controlReply{Error: fmt.Sprintf("no session %d", req.N)}
 		}

@@ -448,6 +448,10 @@ func (h *Host) endGrantSessions(all bool, reason string) int {
 		s.conn.CloseWithReason(reason)
 		n++
 	}
+	if all {
+		// And the clients a front end serves on this host's ID.
+		n += h.endRelays(reason)
+	}
 	return n
 }
 

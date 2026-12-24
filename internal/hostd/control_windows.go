@@ -157,6 +157,7 @@ func (c *pipeConn) RemoteAddr() net.Addr { return c.addr }
 type pipeListener struct {
 	name    string
 	namep   *uint16
+	buffer  uint32 // size of an instance's two buffers
 	sa      *windows.SecurityAttributes
 	closeEv windows.Handle
 
@@ -169,6 +170,11 @@ type pipeListener struct {
 }
 
 func listenPipe(name, sddl string) (*pipeListener, error) {
+	return listenPipeBuffered(name, sddl, 4096)
+}
+
+// listenPipeBuffered is listenPipe with buffers of that many bytes.
+func listenPipeBuffered(name, sddl string, buffer uint32) (*pipeListener, error) {
 	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return nil, err
@@ -177,7 +183,7 @@ func listenPipe(name, sddl string) (*pipeListener, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &pipeListener{name: name, namep: p, sa: &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}}
+	l := &pipeListener{name: name, namep: p, buffer: buffer, sa: &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}}
 	if l.closeEv, err = windows.CreateEvent(nil, 1, 0, nil); err != nil {
 		return nil, err
 	}
@@ -197,7 +203,7 @@ func (l *pipeListener) create(first bool) (windows.Handle, error) {
 	}
 	return windows.CreateNamedPipe(l.namep, flags,
 		windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS,
-		windows.PIPE_UNLIMITED_INSTANCES, 4096, 4096, 0, l.sa)
+		windows.PIPE_UNLIMITED_INSTANCES, l.buffer, l.buffer, 0, l.sa)
 }
 
 // Accept waits for the next client.

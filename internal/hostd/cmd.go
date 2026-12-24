@@ -273,7 +273,9 @@ func runHost(ctx context.Context, env *cli.Env, args []string) int {
 	}
 
 	applyTermKeep(settings)
-	cfg := Config{Dir: dir, Listen: *listen, Password: *password, NoPairing: *noPairing, Control: true}
+	// Front: the desktop app of whoever sits at this computer may add its
+	// temporary password to this host's ID (front.go).
+	cfg := Config{Dir: dir, Listen: *listen, Password: *password, NoPairing: *noPairing, Control: true, Front: true}
 	// With a terminal, the person at the host answers approval requests
 	// right here; without one they use `remohop host approve`.
 	tty, interactive := env.Stdin.(*os.File)

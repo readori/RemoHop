@@ -155,6 +155,19 @@ type Config struct {
 	// that stand a new host in for a restarted one set it.
 	BootID string
 
+	// Front makes the host lend its ID to a front end (front.go): the
+	// desktop app of the person at the computer attaches over a local
+	// channel, and clients that prove the app's temporary password are
+	// handed to the app to ask about and to serve. `remohop host` sets it,
+	// and so the service does.
+	Front bool
+	// FrontOf, if set, makes this host the front end of the host that
+	// serves the computer from that config directory. It has no socket
+	// and no ID: it serves the clients the serving host hands over, with
+	// its own policy, question and services (Front reports how it
+	// stands). Signal, Listen, Control and PacketConn are ignored.
+	FrontOf string
+
 	// PacketConn, if set, is used instead of opening a socket on Listen,
 	// and Locals replaces interface enumeration. Tests on a virtual
 	// network use both. Mapped, if set, replaces the router port mapping
@@ -229,9 +242,14 @@ type Host struct {
 	gate         *gate
 	// lingers bounds the connections refused for an old version that wait
 	// for their client to read why (serveConn).
-	lingers     chan struct{}
-	onChange    func()
-	record      func() // set by StartExclusive: rewrites the status file
+	lingers  chan struct{}
+	onChange func()
+	record   func() // set by StartExclusive: rewrites the status file
+	// The front end (front.go): desk is the serving host's side;
+	// frontState and frontWake are a front end's own.
+	desk        frontDesk
+	frontState  FrontState
+	frontWake   chan struct{}
 	nextSession int
 	// Grants (see grants.go).
 	grants        grantCache
@@ -344,6 +362,12 @@ func New(cfg Config) (*Host, error) {
 			return nil, err
 		}
 	}
+	if cfg.FrontOf != "" {
+		// A front end is reached through the host it attaches to, and
+		// through nothing else.
+		cfg.Signal, cfg.Listen, cfg.Control, cfg.Front = "", "", false, false
+		cfg.PacketConn = newNoSocket()
+	}
 	h := &Host{
 		cfg:        cfg,
 		log:        cfg.Logger,
@@ -358,6 +382,7 @@ func New(cfg Config) (*Host, error) {
 		gate:       newGate(),
 		restarts:   newRestarts(cfg),
 		lingers:    make(chan struct{}, maxLingers),
+		frontWake:  make(chan struct{}, 1),
 	}
 	var err error
 	if h.identity, err = auth.LoadIdentity(dir); err != nil {
@@ -393,6 +418,9 @@ func New(cfg Config) (*Host, error) {
 		// Password logins give a code as well while the owner has the
 		// two-step check on (docs/design/host-totp.md).
 		TOTP: auth.OpenTOTPStore(dir),
+	}
+	if cfg.Front {
+		h.auth.Guest = h.guestPassword
 	}
 	h.auth.ScopedKey = h.scopedKey
 
@@ -658,11 +686,21 @@ func (h *Host) Run(ctx context.Context) error {
 		wg.Go(func() { h.signalLoop(ctx) })
 	}
 	wg.Go(func() { h.revocationLoop(ctx) })
-	// The host's account (remohop login): report in, keep account-trusted keys current.
-	wg.Go(func() { account.RunHost(ctx, h.dir, h.log) })
-	h.startExtensions(ctx, &wg)
+	if h.cfg.FrontOf == "" {
+		// The host's account (remohop login): report in, keep account-trusted keys current.
+		wg.Go(func() { account.RunHost(ctx, h.dir, h.log) })
+		h.startExtensions(ctx, &wg)
+	} else {
+		// A front end is no host of its own: the account and the
+		// extensions are the serving host's business. It may share
+		// that host's directory.
+		wg.Go(func() { h.frontLoop(ctx) })
+	}
 	if h.cfg.Control {
 		wg.Go(func() { h.serveControl(ctx) })
+	}
+	if h.cfg.Front {
+		wg.Go(func() { h.serveFront(ctx) })
 	}
 
 	h.spareMu.Lock()
@@ -802,6 +840,10 @@ func (h *Host) notify() {
 	h.mu.Lock()
 	fn, record := h.onChange, h.record
 	h.mu.Unlock()
+	select {
+	case h.frontWake <- struct{}{}: // a front end's password may have changed
+	default:
+	}
 	if record != nil {
 		record()
 	}
@@ -1163,7 +1205,7 @@ func (h *Host) serveConn(ctx context.Context, q *quic.Conn) {
 	// Relayed clients count as themselves, not as the relay (loginSource).
 	source := h.loginSource(remote)
 	slot := h.gate.enter(source.Addr(), func() { q.CloseWithError(closeBusy, "too many pending logins") })
-	sess, err := h.authenticate(ctx, q, remote, source.Addr(), slot)
+	sess, relay, err := h.authenticate(ctx, q, remote, source.Addr(), slot)
 	if err != nil {
 		// Close first, then free the slot: whatever the connection holds
 		// stays accounted for until it is really gone. The refusal is in
@@ -1205,9 +1247,22 @@ func (h *Host) serveConn(ctx context.Context, q *quic.Conn) {
 		return
 	}
 	h.gate.leave(slot)
+	if relay != nil {
+		// The front end's client: it is welcomed, and the front end
+		// serves it.
+		h.relay(ctx, relay, remote)
+		return
+	}
+	h.serveSession(sess, q)
+}
 
-	// The session was set up and admitted (admit) before the client was
-	// welcomed; only now does it serve the streams the client opens.
+// serveSession serves an admitted session until it ends. q is the client's
+// connection, or nil for a session another host relays here (front.go).
+//
+// The session was set up and admitted (admit) before the client was
+// welcomed; only now does it serve the streams the client opens.
+func (h *Host) serveSession(sess *Session, q *quic.Conn) {
+	remote := sess.Remote
 	res, conn, label := sess.Auth, sess.conn, sess.conn.RemoteID()
 	path := sess.Path()
 	h.log.Info("session opened", "client", label, "identity", auth.Fingerprint(res.ClientKey), "from", remote, "auth", res.Kind, "path", path)
@@ -1225,7 +1280,7 @@ func (h *Host) serveConn(ctx context.Context, q *quic.Conn) {
 		testHookSessionBuilt()
 	}
 	conn.Start()
-	if path == "relayed" {
+	if path == "relayed" && q != nil {
 		go h.followMove(sess, q)
 	}
 
@@ -1259,9 +1314,13 @@ func (h *Host) serveConn(ctx context.Context, q *quic.Conn) {
 // A login refused here never serves a stream and is not recorded as
 // accepted. On success the caller starts the connection once the client has
 // been welcomed, or drops the session if that fails.
-func (h *Host) admit(q *quic.Conn, remote netip.AddrPort, res *auth.Result, limit map[perm.Feature]bool) (*Session, error) {
+//
+// m carries the session's streams: the client's own connection, or the hop
+// to the host that relays a client to this one (front.go). path is how the
+// client reaches the computer (Session.Path).
+func (h *Host) admit(m peer.Mux, path string, remote netip.AddrPort, res *auth.Result, limit map[perm.Feature]bool) (*Session, error) {
 	sess := &Session{Auth: res, Remote: remote, Started: time.Now(), host: h, tokenID: res.TokenID, grant: res.Grant, limit: limit,
-		used: map[perm.Feature]bool{}, path: h.pathOf(remote, wsdgram.IsBridge(q.LocalAddr()))}
+		used: map[perm.Feature]bool{}, path: path}
 	if a := authorizerFor(res.Scope); a != nil {
 		// Admitted by an authorizer: the session stands on the grant it
 		// gives this key, checked again below and at every use.
@@ -1276,7 +1335,7 @@ func (h *Host) admit(q *quic.Conn, remote netip.AddrPort, res *auth.Result, limi
 	if res.TokenName != "" {
 		label = res.TokenName
 	}
-	conn := peer.New(peer.QUICMux(q), peer.Options{Role: peer.RoleHost, RemoteID: label, Services: h.cfg.Services, Authorize: sess.authorize})
+	conn := peer.New(m, peer.Options{Role: peer.RoleHost, RemoteID: label, Services: h.cfg.Services, Authorize: sess.authorize})
 	sess.conn = conn
 	conn.SetValue(sessionKey{}, sess)
 	if sess.grant != "" {
@@ -1487,35 +1546,46 @@ func LoginRefusal(err error) *auth.Error {
 // and returns the session it admitted (see admit), set up but not started.
 //
 // src is the address the login counts as for the limits (loginSource).
-func (h *Host) authenticate(ctx context.Context, q *quic.Conn, remote netip.AddrPort, src netip.Addr, slot *pending) (*Session, error) {
+func (h *Host) authenticate(ctx context.Context, q *quic.Conn, remote netip.AddrPort, src netip.Addr, slot *pending) (*Session, *frontRelay, error) {
 	hctx, cancel := context.WithTimeout(ctx, helloTimeout)
 	defer cancel()
 	st, err := q.AcceptStream(hctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer st.Close()
 	st.SetDeadline(time.Now().Add(helloTimeout))
 	hello, err := h.auth.ReadHello(st)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !h.gate.promote(slot, hello.Kind()) {
 		busy := &auth.Error{Code: auth.CodeBusy}
 		auth.Reject(st, busy)
-		return nil, busy
+		return nil, nil, busy
 	}
 
 	binding, err := auth.HostBinding(q.ConnectionState().TLS, h.identity.Public())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	lctx, cancel := context.WithTimeout(ctx, loginTimeout)
 	defer cancel()
 	st.SetDeadline(time.Now().Add(loginTimeout))
 	var sess *Session
+	var relay *frontRelay
 	var limit map[perm.Feature]bool
 	approve := func(res *auth.Result, announce func() error) error {
+		if res.Guest != 0 {
+			// The front end's password: its client, to ask about and
+			// to serve (front.go). Like a client that waits for
+			// approval, it has proven a credential and leaves the
+			// login gate.
+			h.gate.leave(slot)
+			var err error
+			relay, err = h.handOver(ctx, q, st, remote, res, announce)
+			return err
+		}
 		if res.Grant != "" {
 			if err := h.grantLogin(res); err != nil {
 				h.log.Info("grant login refused", "from", remote, "grant", res.Grant, "reason", err)
@@ -1544,7 +1614,7 @@ func (h *Host) authenticate(ctx context.Context, q *quic.Conn, remote netip.Addr
 			}
 		}
 		var err error
-		sess, err = h.admit(q, remote, res, limit)
+		sess, err = h.admit(peer.QUICMux(q), h.pathOf(remote, wsdgram.IsBridge(q.LocalAddr())), remote, res, limit)
 		return err
 	}
 	res, err := h.auth.Complete(lctx, st, hello, binding, src, approve)
@@ -1553,12 +1623,18 @@ func (h *Host) authenticate(ctx context.Context, q *quic.Conn, remote netip.Addr
 			// Admitted, but the client never heard: it is not in.
 			h.dropSession(sess)
 		}
-		return nil, err
+		if relay != nil {
+			h.dropRelay(relay)
+		}
+		return nil, nil, err
+	}
+	if relay != nil {
+		return nil, relay, nil
 	}
 	if sess == nil || sess.Auth != res {
-		return nil, errors.New("login completed without admission")
+		return nil, nil, errors.New("login completed without admission")
 	}
-	return sess, nil
+	return sess, nil, nil
 }
 
 // revocationLoop ends sessions whose pairing token has been revoked.
