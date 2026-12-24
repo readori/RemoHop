@@ -82,6 +82,13 @@ func (f *fakeDesktop) serve(ctx context.Context, c *peer.Conn, s peer.Stream, re
 		switch ctl.Type {
 		case desktop.InputMove, desktop.InputMoveBy, desktop.InputButton, desktop.InputKey, desktop.InputWheel, desktop.InputReleaseAll:
 			f.input <- ctl
+		case "type":
+			// Typed text, in its place among the input.
+			f.input <- ctl
+			b, _ := json.Marshal(desktop.Reply{ID: ctl.ID, Type: ctl.Type})
+			if err := wire.WriteFrame(s, 'R', b); err != nil {
+				return err
+			}
 		case "config", "roi":
 			f.ctl <- ctl
 		case "privacy":
@@ -425,6 +432,34 @@ func TestDesktopBridgePointerAndRelative(t *testing.T) {
 	sendTerm(t, ws, map[string]any{"type": "view_only", "on": false})
 	sendTerm(t, ws, map[string]any{"type": "move_by", "dx": 7, "dy": 0})
 	f.want(t, "move_by after view only", func(c desktop.Control) bool { return c.Type == "move_by" && c.DX == 7 })
+}
+
+// Text and keys reach the host in the order the page sent them. A phone's
+// keyboard sends Backspaces, then the text that replaces what they took
+// away, then more keys: text that came after the keys that followed it
+// left sentences doubled and overwritten.
+func TestDesktopBridgeTextOrder(t *testing.T) {
+	f, reg := newFakeDesktop(t, desktop.Hello{Input: true})
+	r := newRigServing(t, peertest.Options{}, reg)
+	ws := openDesk(t, r)
+	readControl(t, ws, "hello")
+	for round := 0; round < 5; round++ {
+		const n = 30
+		for i := 0; i < n; i++ {
+			sendTerm(t, ws, map[string]any{"type": "text", "text": fmt.Sprintf("t%d.%d", round, i)})
+			sendTerm(t, ws, map[string]any{"type": "key", "code": fmt.Sprintf("K%d.%d", round, i), "down": true})
+		}
+		for i := 0; i < n; i++ {
+			text, code := fmt.Sprintf("t%d.%d", round, i), fmt.Sprintf("K%d.%d", round, i)
+			f.want(t, "text "+text, func(c desktop.Control) bool { return c.Type == "type" && c.Text == text })
+			f.want(t, "key "+code, func(c desktop.Control) bool { return c.Type == "key" && c.Code == code })
+		}
+	}
+	// View only: nothing is typed.
+	sendTerm(t, ws, map[string]any{"type": "view_only", "on": true})
+	f.want(t, "view only", func(c desktop.Control) bool { return c.Type == "release_all" })
+	sendTerm(t, ws, map[string]any{"type": "text", "text": "x"})
+	f.none(t, "text while view only")
 }
 
 // A region the page asks for reaches a host that takes regions

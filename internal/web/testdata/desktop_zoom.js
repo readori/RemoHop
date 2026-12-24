@@ -57,6 +57,29 @@ async function app(browser) {
   await sleep(200);
   const b = await page.evaluate(() => { const r = document.getElementById('d-canvas').getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; });
   const cdp = await ctx.newCDPSession(page);
+  // What the app's script sends to the host: this page's stand-in socket
+  // is not one it finds by itself.
+  await page.evaluate(({W, H}) => {
+    window.__app = [];
+    Object.assign(window.remohopMobile._desk, {sock: {readyState: 1, send: d => window.__app.push(JSON.parse(d))},
+      hello: {type: 'hello', input: true, width: W, height: H, screen_width: W, screen_height: H}});
+  }, {W, H});
+  // A swipe of 200 px up: the pointer goes under the finger, then the
+  // wheel follows the finger by the host's pixels it passed.
+  const swipe = async () => {
+    await page.evaluate(() => { window.__app.length = 0; });
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: b.x, y: b.y + 60, id: 0}]});
+    for (let i = 1; i <= 10; i++) { await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: b.x, y: b.y + 60 - i * 20, id: 0}]}); await sleep(16); }
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await sleep(100);
+    return page.evaluate(() => {
+      const m = window.__app.splice(0), v = window.remohopDesktop.view();
+      return {first: m.length ? m[0].type : '', buttons: m.filter(e => e.type === 'button').length, dx: m.filter(e => e.type === 'wheel').reduce((a, e) => a + e.dx, 0),
+        dy: m.filter(e => e.type === 'wheel').reduce((a, e) => a + e.dy, 0), zoom: v.zoom, x: v.rect.x, y: v.rect.y,
+        hostPxPerCssPx: (window.devicePixelRatio || 1) / v.devicePixelsPerStreamPixel};
+    });
+  };
+  const fittedSwipe = await swipe();
   const tp = d => [{x: b.x - d, y: b.y, id: 0}, {x: b.x + d, y: b.y, id: 1}];
   await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: tp(20)});
   for (let i = 1; i <= 10; i++) { await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: tp(20 + i * 10)}); await sleep(16); }
@@ -65,6 +88,9 @@ async function app(browser) {
   const out = await page.evaluate(() => ({app: document.documentElement.classList.contains('app'), zoom: window.remohopDesktop.view().zoom,
     mobileZoom: window.remohopMobile && window.remohopMobile._zoom.s, transform: document.getElementById('d-canvas').style.transform,
     pageScale: visualViewport.scale}));
+  out.fittedSwipe = fittedSwipe;
+  out.zoomedBefore = await page.evaluate(() => { const v = window.remohopDesktop.view(); return {x: v.rect.x, y: v.rect.y}; });
+  out.zoomedSwipe = await swipe();
   out.errors = errors;
   await ctx.close();
   return out;

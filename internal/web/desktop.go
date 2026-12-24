@@ -393,11 +393,22 @@ func (s *Server) bridgeDesktop(conn *peer.Conn, c *wsConn, opts desktop.Options)
 				if viewOnly.Load() || m.Text == "" {
 					continue
 				}
-				text := m.Text
+				// Sent from this loop, as keys are, so the host gets text
+				// and keys in the order the page typed them: a phone sends
+				// Backspaces, then the text that replaces what they took
+				// away, then more keys. Sent from a goroutine of its own,
+				// as before, the text could come after the keys that
+				// followed it. Only the wait for the host's answer is left
+				// to a goroutine.
+				wait, err := sess.StartTypeText(m.Text)
+				if err != nil {
+					s.log.Debug("web: desktop text input failed", "err", err)
+					continue
+				}
 				go func() {
 					tctx, tcancel := context.WithTimeout(ctx, 30*time.Second)
 					defer tcancel()
-					if err := sess.TypeText(tctx, text); err != nil {
+					if err := wait(tctx); err != nil {
 						s.log.Debug("web: desktop text input failed", "err", err)
 					}
 				}()
