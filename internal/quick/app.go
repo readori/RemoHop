@@ -483,8 +483,12 @@ func (a *App) State() State {
 	} else {
 		st.Waited = int(now.Sub(started) / time.Second)
 	}
-	for _, p := range h.Pending() {
-		st.Requests = append(st.Requests, requestOf(p, a.cfg.AskTimeout, now))
+	// The time after the list, not now: a request that came in between
+	// would show more time left than it was given.
+	pending := h.Pending()
+	listed := time.Now()
+	for _, p := range pending {
+		st.Requests = append(st.Requests, requestOf(p, a.cfg.AskTimeout, listed))
 	}
 	for _, s := range h.Sessions() {
 		st.Sessions = append(st.Sessions, SessionInfo{ID: s.ID(), Name: clean(s.Auth.TokenName), Device: clean(s.Auth.ClientName),
