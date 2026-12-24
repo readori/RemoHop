@@ -94,6 +94,7 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 			Chat:      sh.chat,
 			Talk:      sh.talk,
 			Recording: sh.recording,
+			Connected: sh.connected,
 			Lang:      func(string) { ui.Dispatch(sh.refreshTray) },
 		})
 		log.Info("window open", "engine", info.Engine, "version", info.Version, "tray", sh.tray)
@@ -288,6 +289,18 @@ func (sh *nativeShell) recording(name string) {
 		return
 	}
 	text := recordingNote(sh.app, name)
+	sh.ui.Dispatch(func() { n.Notify("RemoHop", text) })
+}
+
+// connected says from the tray that a device connected through the
+// unattended-access service: the service asks nobody, so this and the
+// banner are what the person at the computer sees of it.
+func (sh *nativeShell) connected(name string) {
+	n, ok := sh.ui.(nativeui.Notifier)
+	if !ok || !sh.tray {
+		return
+	}
+	text := connectedNote(sh.app, name)
 	sh.ui.Dispatch(func() { n.Notify("RemoHop", text) })
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -72,17 +73,51 @@ func TestPublishStatus(t *testing.T) {
 	fail = 2
 	mu.Unlock()
 	status(os.Getpid(), "", false)
-	if g := wait(1); g[0] != (unattended.Public{Signal: "nas.local", Pin: "KEY"}) {
+	if g := wait(1); !g[0].Equal(unattended.Public{Signal: "nas.local", Pin: "KEY"}) {
 		t.Errorf("first: %+v", g[0])
 	}
 	status(os.Getpid(), "123456789", true)
 	g := wait(2)
-	if g[1] != (unattended.Public{ID: "123456789", Online: true, Signal: "nas.local", Pin: "KEY"}) {
+	if !g[1].Equal(unattended.Public{ID: "123456789", Online: true, Signal: "nas.local", Pin: "KEY"}) {
 		t.Errorf("registered: %+v", g[1])
 	}
 	time.Sleep(50 * time.Millisecond)
 	if g := wait(2); len(g) != 2 {
 		t.Errorf("published again without a change: %+v", g)
+	}
+
+	// A device connects: it is published by name, at once and once; when
+	// it leaves, so is that. Names come from the other side: they are
+	// made one plain line, and only so many are listed.
+	clients := func(list string) {
+		body := fmt.Sprintf(`{"pid":%d,"id":"123456789","online":true,"signal":"nas.local","signal_pin":"KEY","clients":[%s]}`, os.Getpid(), list)
+		if err := os.WriteFile(filepath.Join(dir, hostStatusFile), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clients(`{"peer":"key ab12:cd34","device":"Ann's\tlaptop\u001b[2J\n","identity":"ab12:cd34","since":"2026-12-24T10:00:00Z","from":"203.0.113.9:1"}`)
+	g = wait(3)
+	want := unattended.Public{ID: "123456789", Online: true, Signal: "nas.local", Pin: "KEY",
+		Sessions: []unattended.PublicSession{{Name: "Ann's laptop[2J", Identity: "ab12:cd34", Since: 1798106400}}}
+	if !g[2].Equal(want) {
+		t.Errorf("a device connected: %+v, want %+v", g[2], want)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if g := wait(3); len(g) != 3 {
+		t.Errorf("published again without a change: %+v", g)
+	}
+	var many []string
+	for i := 0; i < unattended.MaxPublicSessions+3; i++ {
+		many = append(many, fmt.Sprintf(`{"peer":"key k%d","identity":"k%d"}`, i, i))
+	}
+	clients(strings.Join(many, ","))
+	g = wait(4)
+	if len(g[3].Sessions) != unattended.MaxPublicSessions || g[3].More != 3 || g[3].Sessions[0].Name != "k0" {
+		t.Errorf("many devices: %+v", g[3])
+	}
+	clients("")
+	if g = wait(5); len(g[4].Sessions) != 0 || g[4].More != 0 {
+		t.Errorf("everyone left: %+v", g[4])
 	}
 
 	if err := os.WriteFile(public, []byte(`{}`), 0o644); err != nil {

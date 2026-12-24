@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 	"github.com/readori/RemoHop/internal/nativeui"
 	"github.com/readori/RemoHop/internal/perm"
 	"github.com/readori/RemoHop/internal/signal"
+	ua "github.com/readori/RemoHop/internal/unattended"
 	"github.com/readori/RemoHop/internal/update"
 	"github.com/readori/RemoHop/internal/web"
 )
@@ -114,6 +116,10 @@ type Hooks struct {
 	// screen (a grant that records; the shell says so from the tray);
 	// name is who views.
 	Recording func(name string)
+	// Connected: a device connected through the unattended-access
+	// service, which asks nobody and has no window of its own (the shell
+	// says so from the tray); name is who.
+	Connected func(name string)
 }
 
 // App is the desktop app's state and logic: this computer's host, the
@@ -146,6 +152,11 @@ type App struct {
 	// hidden (chat.go).
 	chatNoticed map[int]bool
 	lastNames   string
+	// elsewhereSessions' last reading.
+	elseMu   sync.Mutex
+	elseAt   time.Time
+	elseList []ServiceSession
+	elseMore int
 	// totpSetup is a two-step secret shown for setup, not yet confirmed
 	// (totp.go).
 	totpSetup *hostd.TOTPSetup
@@ -794,26 +805,95 @@ func (a *App) EditDevice(identity, name string, control, files bool) error {
 	return nil
 }
 
+// elsewhereSessions lists the devices connected to the other RemoHop host
+// that serves this computer from this user's settings folder (the
+// unattended-access service on macOS and Linux, or `remohop host` in a
+// terminal), from its status file; read at most once a second.
+func (a *App) elsewhereSessions(now time.Time) ([]ServiceSession, int) {
+	a.elseMu.Lock()
+	defer a.elseMu.Unlock()
+	if !a.elseAt.IsZero() && now.Sub(a.elseAt) < time.Second && !now.Before(a.elseAt) {
+		return a.elseList, a.elseMore
+	}
+	a.elseAt, a.elseList, a.elseMore = now, nil, 0
+	hs, _ := hostd.ReadStatus(a.dir)
+	if hs == nil || hs.PID == os.Getpid() {
+		return nil, 0
+	}
+	for _, c := range hs.Clients {
+		if len(a.elseList) == ua.MaxPublicSessions {
+			a.elseMore++
+			continue
+		}
+		label := clean(c.Device)
+		if label == "" {
+			label = clean(strings.TrimPrefix(c.Peer, "key "))
+		}
+		if label == "" {
+			label = c.Identity
+		}
+		secs := 0
+		if !c.Since.IsZero() {
+			secs = max(int(now.Sub(c.Since)/time.Second), 0)
+		}
+		a.elseList = append(a.elseList, ServiceSession{ID: fmt.Sprintf("svc:%s:%d", c.Identity, c.Since.Unix()), Label: label, Seconds: secs})
+	}
+	return a.elseList, a.elseMore
+}
+
 // watchSessions tells the shell whenever who is connected changes.
 func (a *App) watchSessions() {
 	ch, cancel := a.Subscribe()
 	defer cancel()
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
+	// The service's connections told so far (ServiceSession.ID).
+	told := map[string]bool{}
 	for {
 		st := a.State()
 		var names []string
 		for _, s := range st.Incoming.Sessions {
 			names = append(names, s.Label)
 		}
+		// The unattended-access service's connections count too: it
+		// serves this computer in place of the app's own host, and only
+		// the app can tell the person at the computer.
+		var fresh []string
+		here := map[string]bool{}
+		for _, s := range st.Incoming.ServiceSessions {
+			names = append(names, s.Label)
+			here[s.ID] = true
+			if !told[s.ID] {
+				told[s.ID] = true
+				fresh = append(fresh, s.Label)
+			}
+		}
+		for id := range told {
+			if !here[id] {
+				delete(told, id)
+			}
+		}
+		for i := 0; i < st.Incoming.ServiceMore; i++ {
+			names = append(names, "…")
+		}
 		key := strings.Join(names, "\x00")
 		a.mu.Lock()
 		changed := key != a.lastNames
 		a.lastNames = key
-		hook := a.hooks.Sessions
+		hook, connected := a.hooks.Sessions, a.hooks.Connected
 		a.mu.Unlock()
 		if changed && hook != nil {
 			hook(names)
+		}
+		for _, name := range fresh {
+			a.log.Info("a device connected through the unattended-access service", "name", name)
+			if connected != nil {
+				connected(name)
+			}
+		}
+		if changed && len(st.Incoming.ServiceSessions)+st.Incoming.ServiceMore > 0 || len(fresh) > 0 {
+			// The pages (the banner's among them) follow the state.
+			a.wake()
 		}
 		select {
 		case <-a.ctx.Done():
@@ -1042,6 +1122,22 @@ type Incoming struct {
 	Device    string    `json:"device,omitempty"`
 	Requests  []Request `json:"requests"`
 	Sessions  []Session `json:"sessions"`
+	// ServiceSessions: the devices connected to the Windows
+	// unattended-access service, which serves this computer
+	// (PhaseElsewhere), as it publishes them (unattended.Public), and
+	// ServiceMore how many more it did not name. The service has no
+	// window: the banner and the tray say from these that the computer is
+	// being viewed or controlled.
+	ServiceSessions []ServiceSession `json:"service_sessions,omitempty"`
+	ServiceMore     int              `json:"service_more,omitempty"`
+}
+
+// ServiceSession is a device connected to the unattended-access service.
+type ServiceSession struct {
+	// ID tells this connection from another of the same device.
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Seconds int    `json:"seconds"`
 }
 
 // State is everything the page shows.
@@ -1136,7 +1232,25 @@ func (a *App) State() State {
 				in.OtherID = signal.FormatID(p.ID)
 			}
 			in.OtherOffline = !p.Online && p.Signal != ""
+			now := a.cfg.Now()
+			for _, x := range p.Sessions {
+				label := clean(x.Name)
+				if label == "" {
+					continue
+				}
+				secs := 0
+				if x.Since > 0 {
+					secs = max(int(now.Unix()-x.Since), 0)
+				}
+				in.ServiceSessions = append(in.ServiceSessions, ServiceSession{ID: fmt.Sprintf("svc:%s:%d", x.Identity, x.Since), Label: label, Seconds: secs})
+			}
+			in.ServiceMore = p.More
 		}
+	} else if in.Phase == PhaseElsewhere {
+		// macOS and Linux: the service (or a host in a terminal) is this
+		// user's own and uses the same settings folder, so its status
+		// file says who is connected.
+		in.ServiceSessions, in.ServiceMore = a.elsewhereSessions(a.cfg.Now())
 	}
 	if h != nil {
 		now := a.cfg.Now()

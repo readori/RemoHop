@@ -22,7 +22,7 @@
     zh: {one: '正连接到这台电脑', many: '正连接到这台电脑', devices: '{c} 台设备', stop: '断开',
       fold: '立即收起为小图标（几秒后也会自动收起；拖动横幅可移到其他角落）', unfold: 'RemoHop：{n} 已连接。点击展开，拖动可移到其他角落'}
   };
-  let csrf = '', w = W.en, who = '';
+  let csrf = '', w = W.en, who = '', own = false, svc = false;
   // Where the app put it (shell_native.go setBanner).
   const q = new URLSearchParams(location.search);
   let mini = q.get('mini') === '1', corner = q.get('corner') || 'br';
@@ -54,7 +54,12 @@
     w = W[lang];
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
     if (s.theme) document.documentElement.dataset.theme = s.theme; else delete document.documentElement.dataset.theme;
-    const ss = s.incoming.sessions, n = document.getElementById('ov-n');
+    // The app's own connections, and those of the unattended-access
+    // service when it serves this computer (it has no window of its own).
+    own = s.incoming.sessions.length > 0;
+    svc = (s.incoming.service_sessions || []).length + (s.incoming.service_more || 0) > 0;
+    const ss = s.incoming.sessions.concat(s.incoming.service_sessions || []), n = document.getElementById('ov-n');
+    for (let i = 0; i < (s.incoming.service_more || 0); i++) ss.push({id: 'svc-more-' + i, label: '…'});
     who = ss.length === 1 ? ss[0].label : w.devices.replace('{c}', ss.length);
     n.textContent = who;
     n.title = ss.length === 1 ? ss[0].label : ss.map(x => x.label).join('\n');
@@ -77,7 +82,12 @@
     post('api/banner', {mode: c, on: m});
     autoFold();
   }
-  document.getElementById('ov-stop').addEventListener('click', () => post('api/disconnect', {id: 0}));
+  // Disconnect ends them all; the service's take an administrator step on
+  // Windows (its state is the administrators' only).
+  document.getElementById('ov-stop').addEventListener('click', () => {
+    if (own || !svc) post('api/disconnect', {id: 0});
+    if (svc) post('api/unattended/disconnect', {id: 0});
+  });
   fold.addEventListener('click', () => place(corner, true));
   // The screen corner nearest a point (screen coordinates, CSS pixels).
   function cornerAt(x, y) {

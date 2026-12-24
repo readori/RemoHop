@@ -1670,7 +1670,7 @@
   function sampleActivity() {
     if (!S || !S.incoming) return;
     const now = Math.floor(Date.now() / 60000);
-    const ss = S.incoming.sessions || [];
+    const ss = (S.incoming.sessions || []).concat(S.incoming.service_sessions || []);
     act.set(now, Math.max(act.get(now) || 0, ss.length));
     for (const x of ss) {
       const from = Math.max(now - ACT_MIN + 1, Math.floor((Date.now() - (x.seconds || 0) * 1000) / 60000));
