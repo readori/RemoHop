@@ -69,7 +69,6 @@ package account
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -182,13 +181,6 @@ func (o Options) dir() (string, error) {
 		return o.Dir, nil
 	}
 	return config.Dir()
-}
-
-func (o Options) logger() *slog.Logger {
-	if o.Logger != nil {
-		return o.Logger
-	}
-	return slog.New(slog.DiscardHandler)
 }
 
 // Load returns this device's account state, or ErrNotLoggedIn.
@@ -420,5 +412,3 @@ func call(ctx context.Context, opts Options, dir string, st *State, op string, a
 	}
 	return r, err
 }
-
-func encodeKey(k []byte) string { return auth.EncodeKey(ed25519.PublicKey(k)) }

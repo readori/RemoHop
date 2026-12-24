@@ -2,11 +2,7 @@
 
 package serial
 
-import (
-	"unsafe"
-
-	"golang.org/x/sys/unix"
-)
+import "golang.org/x/sys/unix"
 
 type tflag = uint64
 
@@ -38,10 +34,5 @@ func setSpeedAndStore(fd int, t *unix.Termios, baud int) error {
 	if err := ttySet(fd, t); err != nil {
 		return err
 	}
-	speed := uint32(baud)
-	_, _, e := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), iossiospeed, uintptr(unsafe.Pointer(&speed)))
-	if e != 0 {
-		return e
-	}
-	return nil
+	return unix.IoctlSetPointerInt(fd, iossiospeed, baud)
 }

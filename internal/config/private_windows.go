@@ -582,16 +582,6 @@ func buildACL(entries []windows.EXPLICIT_ACCESS) (*windows.ACL, error) {
 	return windows.ACLFromEntries(entries, nil)
 }
 
-// grantsTo reports whether aces allow sid anything.
-func grantsTo(aces []ace, sid *windows.SID) bool {
-	for _, a := range aces {
-		if a.Type == windows.ACCESS_ALLOWED_ACE_TYPE && a.SID != nil && a.SID.Equals(sid) {
-			return true
-		}
-	}
-	return false
-}
-
 // hasPrivateACL reports whether the access list of the object h is open
 // on is protected and is privateEntries(sids) in any order (an icacls
 // /grant appends, and lists written by other tools may be ordered

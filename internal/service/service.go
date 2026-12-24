@@ -311,5 +311,3 @@ func invokedAs(exe, a0 string) string {
 	}
 	return p
 }
-
-func isRoot() bool { return os.Geteuid() == 0 }

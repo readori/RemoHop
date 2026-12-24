@@ -3,7 +3,6 @@ package web
 import (
 	"cmp"
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -496,5 +495,3 @@ func (s *Server) reapLoop(ctx context.Context) {
 		}
 	}
 }
-
-var errClosed = errors.New("web: gateway is shutting down")

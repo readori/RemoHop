@@ -194,7 +194,6 @@ type winApp struct {
 	windows map[uintptr]*winWindow
 	tray    *Tray
 	trayOn  bool
-	trayTip string
 	taskbar uint32 // "TaskbarCreated": Explorer restarted, add the icon again
 	webErr  error  // WebView2 failed in a way that rules out more windows
 }
