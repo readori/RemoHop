@@ -528,6 +528,9 @@ func (p *Session) Close() {
 		delete(p.sock.sessions, p.tag)
 		p.sock.mu.Unlock()
 		p.closeSpares()
+		// A spray notices the close only between its batches: give its
+		// place back now, so the next punch can have it.
+		p.endHard()
 	})
 }
 
