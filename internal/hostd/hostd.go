@@ -1217,6 +1217,10 @@ func (h *Host) serveConn(ctx context.Context, q *quic.Conn) {
 		loginFields = append(loginFields, "totp", "yes")
 	}
 	h.audit.add("login", sess.fields(loginFields...)...)
+	// Who is connected is part of the status (Status.Clients): the status
+	// file follows it, and so does whoever shows it (the desktop app says
+	// from it that this computer is being controlled).
+	h.notify()
 	if testHookSessionBuilt != nil {
 		testHookSessionBuilt()
 	}
@@ -1228,6 +1232,7 @@ func (h *Host) serveConn(ctx context.Context, q *quic.Conn) {
 	<-conn.Done()
 
 	h.dropSession(sess)
+	h.notify()
 	h.log.Info("session closed", "client", label, "from", remote, "duration", time.Since(sess.Started).Round(time.Second))
 	h.audit.add("session-end", sess.fields("duration", time.Since(sess.Started).Round(time.Second).String())...)
 	// Handlers undo what they set up once the session is gone (a USB

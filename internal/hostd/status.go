@@ -96,7 +96,8 @@ type SessionStatus struct {
 }
 
 // OnChange registers fn to be called (from other goroutines) whenever the
-// host's registration state or password changes.
+// host's registration state or password changes, or a session opens or
+// closes.
 func (h *Host) OnChange(fn func()) {
 	h.mu.Lock()
 	h.onChange = fn

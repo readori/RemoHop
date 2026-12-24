@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/readori/RemoHop/internal/dial"
 	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/perm"
 )
@@ -49,6 +51,60 @@ func TestStartExclusive(t *testing.T) {
 	release()
 	if _, err := os.Stat(status); !os.IsNotExist(err) {
 		t.Fatalf("status file left behind: %v", err)
+	}
+}
+
+// The status file says who is connected: it is rewritten when a session
+// opens and when it closes, also for a login that changes nothing else (a
+// fixed password, as unattended access uses; a one-time password is
+// replaced by its login, which rewrote the file by chance). The desktop
+// app shows from this file that a device is connected through the
+// background service; without the rewrite it showed nothing.
+func TestStatusFileFollowsSessions(t *testing.T) {
+	dir := t.TempDir()
+	h, release, err := hostd.StartExclusive(hostd.Config{Dir: dir, Listen: "127.0.0.1:0", Locals: noLocals, Password: "a-fixed-password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var changes atomic.Int32
+	h.OnChange(func() { changes.Add(1) })
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- h.Run(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("host: %v", err)
+		}
+		release()
+	}()
+	clients := func() []hostd.SessionStatus {
+		st, err := hostd.ReadStatus(dir)
+		if err != nil || st == nil {
+			return nil
+		}
+		return st.Clients
+	}
+	if c := clients(); len(c) != 0 {
+		t.Fatalf("clients before anyone connects: %+v", c)
+	}
+	before := changes.Load()
+	conn, err := dial.Dial(testCtx(t), h.Addr().String(), dial.Options{Dir: t.TempDir(), Password: "a-fixed-password", Locals: noLocals})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the status file lists the session", 5*time.Second, func() bool { return len(clients()) == 1 })
+	if c := clients()[0]; c.Identity == "" || c.Since.IsZero() || c.Auth != "password" {
+		t.Errorf("client: %+v", c)
+	}
+	if changes.Load() == before {
+		t.Error("OnChange was not called when the session opened")
+	}
+	before = changes.Load()
+	conn.Close()
+	waitUntil(t, "the status file drops the session", 5*time.Second, func() bool { return len(clients()) == 0 })
+	if changes.Load() == before {
+		t.Error("OnChange was not called when the session closed")
 	}
 }
 
