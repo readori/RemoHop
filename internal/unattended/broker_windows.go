@@ -590,6 +590,39 @@ func Lock(ctx context.Context) error {
 	return err
 }
 
+// DisplayRequired tells Windows that the display and the PC are in use, as
+// a program that shows a video does: a display that Windows turned off for
+// want of input comes back on, and the times until Windows turns it off
+// and puts the PC to sleep start again. It lasts for one such time: a
+// remote desktop session repeats it. The service asks through its helper,
+// in the console session, where the display is; any other process asks
+// for itself. Nothing is typed or moved for it, and a PC that is asleep
+// does not wake.
+func DisplayRequired(ctx context.Context) error {
+	b := current.Load()
+	if b == nil {
+		return displayRequired()
+	}
+	_, err := b.call(request{Op: opAwake})
+	return err
+}
+
+const (
+	esSystemRequired  = 0x00000001
+	esDisplayRequired = 0x00000002
+)
+
+var procSetThreadExecutionState = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadExecutionState")
+
+// displayRequired resets the display's and the system's idle timers once
+// (without ES_CONTINUOUS the call leaves no state on the thread).
+func displayRequired() error {
+	if r, _, err := procSetThreadExecutionState.Call(esSystemRequired | esDisplayRequired); r == 0 {
+		return fmt.Errorf("SetThreadExecutionState: %v", err)
+	}
+	return nil
+}
+
 // InputDesktop names the desktop that receives input in the console session
 // ("Default", "Winlogon", ...), as the helper last saw it.
 func InputDesktop() (string, error) {

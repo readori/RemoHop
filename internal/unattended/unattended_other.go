@@ -24,6 +24,9 @@ func Enable(io.Writer) (func(), error) { return nil, errWindowsOnly }
 // RunHelper is only available on Windows.
 func RunHelper(context.Context, io.Reader, io.Writer) error { return errWindowsOnly }
 
+// DisplayRequired is only available on Windows.
+func DisplayRequired(context.Context) error { return errWindowsOnly }
+
 // SASAvailable reports that Ctrl+Alt+Del cannot be raised here.
 func SASAvailable() (bool, string) { return false, errWindowsOnly.Error() }
 

@@ -249,6 +249,8 @@ func (h *helper) serveRPC(c *pipeConn) {
 				if r, _, err := procLockWorkStation.Call(); r == 0 {
 					return fmt.Errorf("LockWorkStation: %v", err)
 				}
+			case opAwake:
+				return displayRequired()
 			case opPointer:
 				r, err := wincursor.Read()
 				rep.X, rep.Y, rep.Visible, rep.Handle = r.X, r.Y, r.Visible, uint64(r.Handle)
