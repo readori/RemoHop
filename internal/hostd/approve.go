@@ -20,6 +20,15 @@ const (
 	DefaultAskTimeout = 30 * time.Second
 	// maxApprovals bounds logins waiting for an answer.
 	maxApprovals = 16
+	// maxSessionApprovals bounds the requests of one connected session
+	// that wait at a time (actions of a grant that asks, a request for
+	// more access), and maxSessionsApprovals those of all sessions
+	// together, so that logins always have room. Without them one session
+	// whose grant asks each time filled every place with commands, and
+	// every login that needed an answer was refused at once (audit,
+	// 2026-12).
+	maxSessionApprovals  = 4
+	maxSessionsApprovals = maxApprovals - 4
 )
 
 // Approval is a login that has presented a valid credential and is waiting
@@ -51,6 +60,8 @@ type Approval struct {
 
 	decide chan decision
 	extend chan struct{}
+	// sess is the connected session that asks; nil for a login.
+	sess *Session
 }
 
 // decision is the owner's answer to an Approval. With limited set, an
@@ -209,7 +220,7 @@ func (h *Host) ask(ctx context.Context, done <-chan struct{}, res *auth.Result, 
 // an explicit yes refuses it.
 func (h *Host) askAction(ctx context.Context, s *Session, action string) error {
 	a := &Approval{From: s.Remote, Identity: auth.Fingerprint(s.Auth.ClientKey), Name: s.Auth.TokenName, Device: s.Auth.ClientName,
-		Auth: s.Auth.Kind, Grant: s.grant, Action: action, Since: time.Now(), decide: make(chan decision, 1)}
+		Auth: s.Auth.Kind, Grant: s.grant, Action: action, Since: time.Now(), decide: make(chan decision, 1), sess: s}
 	decision, d, err := h.wait(ctx, s.conn.Done(), a)
 	fields := s.fields("decision", decision, "action", action)
 	if d.by != "" {
@@ -240,6 +251,21 @@ func (h *Host) wait(ctx context.Context, done <-chan struct{}, a *Approval) (out
 	if len(h.approvals) >= maxApprovals {
 		h.mu.Unlock()
 		return "busy", d, errors.New("too many connections waiting for approval")
+	}
+	if a.sess != nil {
+		mine, sessions := 0, 0
+		for _, x := range h.approvals {
+			if x.sess == a.sess {
+				mine++
+			}
+			if x.sess != nil {
+				sessions++
+			}
+		}
+		if mine >= maxSessionApprovals || sessions >= maxSessionsApprovals {
+			h.mu.Unlock()
+			return "busy", d, errors.New("too many requests of connected sessions are waiting for approval")
+		}
 	}
 	h.nextApproval++
 	a.N = h.nextApproval

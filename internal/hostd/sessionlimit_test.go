@@ -154,3 +154,43 @@ func TestControlSessions(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// TestLimitedSessionDoesNotPair: a client its owner let do part of what
+// the host offers, this once, gets no pairing of either kind. A pairing
+// logs in later without the password, and on a host that asks only about
+// password logins it would come back with no limit at all. An unlimited
+// session on the same host pairs as before.
+func TestLimitedSessionDoesNotPair(t *testing.T) {
+	asked := make(chan hostd.Approval, 2)
+	h, _ := ownedHost(t, hostd.Config{Restarter: newFakeRestarter(), RestartDelay: time.Millisecond,
+		OnApproval: func(a hostd.Approval) { asked <- a }})
+	set(t, hostd.SettingAsk, "on")
+
+	go func() { h.DecideWith((<-asked).N, true, []perm.Feature{perm.Screen, perm.Input}) }()
+	limited, err := dialHost(t, h, h.Password())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer limited.Close()
+	if p, err := hostd.Pair(testCtx(t), limited, hostd.PairRequest{Name: "watcher"}); err == nil {
+		t.Fatalf("a limited session got pairing %s", p.TokenID)
+	} else if !strings.Contains(err.Error(), "limited") {
+		t.Fatalf("refusal does not say why: %v", err)
+	}
+	if in, err := hostd.QueryRestart(testCtx(t), limited); err != nil || in.Pairable {
+		t.Fatalf("a limited session is offered a restart pairing: %+v, %v", in, err)
+	}
+	if p, err := hostd.PairForRestart(testCtx(t), limited); err == nil {
+		t.Fatalf("a limited session got restart pairing %s", p.TokenID)
+	}
+
+	go func() { h.Decide((<-asked).N, true) }()
+	whole, err := dialHost(t, h, h.Password())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer whole.Close()
+	if _, err := hostd.Pair(testCtx(t), whole, hostd.PairRequest{Name: "laptop"}); err != nil {
+		t.Fatalf("an unlimited session cannot pair: %v", err)
+	}
+}

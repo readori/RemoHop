@@ -24,6 +24,13 @@ const (
 	maxActivePasswords          = 96
 	maxActivePasswordsPerSource = 32
 	maxActiveTokens             = 64
+	// One source's share of the token logins. Without it, a device that
+	// held a token (or knew a token's ID) and never finished its logins
+	// kept all of them busy from one address, and every paired device
+	// was told the host was busy (audit, 2026-12). A token login takes a
+	// round trip or two, so a source with many honest devices behind it
+	// has few of them open at a time.
+	maxActiveTokensPerSource = 16
 )
 
 // gate accounts for unauthenticated connections.
@@ -48,6 +55,7 @@ type gate struct {
 	passwords int
 	tokens    int
 	pwBy      map[netip.Addr]int
+	tkBy      map[netip.Addr]int
 }
 
 type pendingState int
@@ -66,7 +74,7 @@ type pending struct {
 	kind   auth.Kind
 }
 
-func newGate() *gate { return &gate{pwBy: map[netip.Addr]int{}} }
+func newGate() *gate { return &gate{pwBy: map[netip.Addr]int{}, tkBy: map[netip.Addr]int{}} }
 
 // sourceOf reduces a client address to the units the bounds apply to, the
 // same grouping auth.Limiter uses for sources.
@@ -145,6 +153,9 @@ func (g *gate) remove(p *pending) {
 	case stateActive:
 		if p.kind == auth.KindToken {
 			g.tokens--
+			if g.tkBy[p.source]--; g.tkBy[p.source] <= 0 {
+				delete(g.tkBy, p.source)
+			}
 		} else {
 			g.passwords--
 			if g.pwBy[p.source]--; g.pwBy[p.source] <= 0 {
@@ -165,7 +176,7 @@ func (g *gate) promote(p *pending, kind auth.Kind) bool {
 		return false
 	}
 	if kind == auth.KindToken {
-		if g.tokens >= maxActiveTokens {
+		if g.tokens >= maxActiveTokens || g.tkBy[p.source] >= maxActiveTokensPerSource {
 			return false
 		}
 	} else if g.passwords >= maxActivePasswords || g.pwBy[p.source] >= maxActivePasswordsPerSource {
@@ -175,6 +186,7 @@ func (g *gate) promote(p *pending, kind auth.Kind) bool {
 	p.state, p.kind = stateActive, kind
 	if kind == auth.KindToken {
 		g.tokens++
+		g.tkBy[p.source]++
 	} else {
 		g.passwords++
 		g.pwBy[p.source]++

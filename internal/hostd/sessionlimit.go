@@ -81,6 +81,14 @@ func (s *Session) limited(f perm.Feature) bool {
 	return s.limitedLocked(f)
 }
 
+// hasLimit reports whether the host's owner limited the session to part
+// of what the host offers.
+func (s *Session) hasLimit() bool {
+	s.host.mu.Lock()
+	defer s.host.mu.Unlock()
+	return s.limit != nil
+}
+
 // Features reports the session's limit: all is true when it has none,
 // else allowed lists the features it may use (the host's policy still
 // applies on top).
@@ -191,7 +199,7 @@ func (h *Host) askAccess(ctx context.Context, s *Session, want []perm.Feature) e
 		h.mu.Unlock()
 	}()
 	a := &Approval{From: s.Remote, Identity: auth.Fingerprint(s.Auth.ClientKey), Name: s.Auth.TokenName, Device: s.Auth.ClientName,
-		Auth: s.Auth.Kind, Action: "access: " + featureList(want), Access: want, Session: s.id, Since: time.Now(), decide: make(chan decision, 1)}
+		Auth: s.Auth.Kind, Action: "access: " + featureList(want), Access: want, Session: s.id, Since: time.Now(), decide: make(chan decision, 1), sess: s}
 	outcome, _, err := h.wait(ctx, s.conn.Done(), a)
 	h.audit.add("approval", s.fields("decision", outcome, "access", featureList(want))...)
 	h.log.Info("access request "+outcome, "n", a.N, "session", s.id, "features", featureList(want))

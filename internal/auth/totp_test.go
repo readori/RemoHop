@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -486,5 +487,34 @@ func TestHandshakeTOTPHangUpNotCounted(t *testing.T) {
 	})
 	if cerr != nil {
 		t.Fatalf("login after hang-ups: %v", cerr)
+	}
+}
+
+// TestNoCodeLeavesTheBudget: a login that proved the password and then
+// gave no code costs the global budget nothing. Its charge used to stay
+// spent: one address that had the password could use the budget up, and
+// keep every address the host had not seen before locked out, without
+// ever being locked out itself.
+func TestNoCodeLeavesTheBudget(t *testing.T) {
+	clock := newClock()
+	st, secret := newTOTPStore(t, clock)
+	srv := totpServer(st, clock)
+	cb, hb := testBinding(t)
+	login := func(src netip.Addr, opts ClientOptions) error {
+		_, _, cerr := exchange(t, srv, hb, src, func(rw io.ReadWriter) error {
+			return ClientHandshakeWith(rw, cb, PasswordCredential("abcdefgh"), "", opts)
+		})
+		return cerr
+	}
+	// More logins than the whole budget holds, with no time passing.
+	for i := 0; i < 30; i++ {
+		if err := login(testSrc, ClientOptions{}); CodeOf(err) != CodeTOTPRequired {
+			t.Fatalf("login %d without a code: %v", i+1, err)
+		}
+	}
+	// An address the host has never seen still gets its turn.
+	code := TOTPCode(secret, clock.now())
+	if err := login(netip.MustParseAddr("198.51.100.7"), ClientOptions{TOTP: func() (string, error) { return code, nil }}); err != nil {
+		t.Fatalf("a first login from another address, after those: %v", err)
 	}
 }

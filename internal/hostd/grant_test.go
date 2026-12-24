@@ -757,3 +757,53 @@ func TestGrantSeesOnlyItsOwnJobs(t *testing.T) {
 		t.Fatalf("jobs seen with full access: %+v %v", js, err)
 	}
 }
+
+// TestGrantNotDroppedOnAStrangersWord: a grant that was redeemed and not
+// used yet is not thrown away because whoever answers at the host's
+// address says it does not know it. No key of the host is pinned yet, so
+// that answer can come from anyone. From the host whose key is pinned,
+// the same answer does remove a grant that was revoked there.
+func TestGrantNotDroppedOnAStrangersWord(t *testing.T) {
+	h, dir := ownedHost(t, hostd.Config{})
+	_, code, err := hostd.IssueGrant(dir, hostd.GrantRequest{Name: "temp", For: time.Hour, Allow: []string{"shell:run-only"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := func(clientDir, target string) bool {
+		t.Helper()
+		store, err := dial.OpenStore(clientDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, ok, err := store.Get(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok && p.Paired()
+	}
+
+	// Another host answers where the client looks for this one.
+	other := startHost(t, hostd.Config{})
+	if _, clientDir, err := redeemAs(t, other, t.TempDir(), code); err == nil {
+		t.Fatal("logged in to a host that never issued the grant")
+	} else if !saved(clientDir, other.Addr().String()) {
+		t.Fatalf("the grant was thrown away on the word of a host whose key is not pinned (%v)", err)
+	}
+
+	// The host that issued it: the grant works and the host's key is
+	// pinned. Revoked there, the grant is forgotten at the next login.
+	conn, clientDir, err := redeemAs(t, h, t.TempDir(), code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	if code, out, errOut := runCmd("host", "", "revoke", "temp"); code != cli.ExitOK {
+		t.Fatalf("remohop host revoke: %d %q %q", code, out, errOut)
+	}
+	if _, err := relogin(t, h, clientDir); err == nil {
+		t.Fatal("login after revocation")
+	}
+	if saved(clientDir, h.Addr().String()) {
+		t.Fatal("a grant the pinned host no longer knows stays saved")
+	}
+}

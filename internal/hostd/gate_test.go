@@ -145,6 +145,49 @@ func TestGateSharesByCredentialKind(t *testing.T) {
 	}
 }
 
+// TestGateTokenLoginsPerSource: one address cannot keep every token login
+// busy. A device with a token, or with nothing but a token's ID, that
+// began logins and never finished them held all of them, and every paired
+// device was told the host was busy.
+func TestGateTokenLoginsPerSource(t *testing.T) {
+	g, evicted := newGate(), map[*pending]bool{}
+	src := netip.MustParseAddr("192.0.2.1")
+	var held []*pending
+	for i := 0; i < maxActiveTokens; i++ {
+		p := enterN(g, src, 1, evicted)[0]
+		if g.promote(p, auth.KindToken) {
+			held = append(held, p)
+		}
+	}
+	if len(held) != maxActiveTokensPerSource {
+		t.Fatalf("one source has %d token logins in progress, want its share of %d", len(held), maxActiveTokensPerSource)
+	}
+	// Another address logs in with its token all the same.
+	other := enterN(g, netip.MustParseAddr("198.51.100.7"), 1, evicted)[0]
+	if !g.promote(other, auth.KindToken) {
+		t.Fatal("a token login from another address is refused while one address fills its share")
+	}
+	// Leaving frees the share, and the count of the source goes with it.
+	for _, p := range held {
+		g.leave(p)
+	}
+	g.leave(other)
+	if g.tokens != 0 || len(g.tkBy) != 0 {
+		t.Fatalf("accounting off: %d token logins, %d sources", g.tokens, len(g.tkBy))
+	}
+	// All sources together are bounded as before.
+	admitted := 0
+	for i := 0; i < 2*maxActiveTokens; i++ {
+		p := enterN(g, netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)}), 1, evicted)[0]
+		if g.promote(p, auth.KindToken) {
+			admitted++
+		}
+	}
+	if admitted != maxActiveTokens {
+		t.Fatalf("%d token logins in progress, want at most %d", admitted, maxActiveTokens)
+	}
+}
+
 // A rendezvous server cannot park a host: whatever wait it names, the host
 // is back within signal.MaxRetryAfter (plus jitter).
 func TestRetryWaitIsBounded(t *testing.T) {
