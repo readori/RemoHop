@@ -78,7 +78,7 @@ async function launch() {
   return {call, listeners, close};
 }
 
-async function newPhonePage(b, preload) {
+async function newPhonePage(b, preload, lang) {
   const {targetId} = await b.call('Target.createTarget', {url: 'about:blank'});
   const {sessionId} = await b.call('Target.attachToTarget', {targetId, flatten: true});
   const s = (m, p) => b.call(m, p, sessionId);
@@ -91,7 +91,9 @@ async function newPhonePage(b, preload) {
   // A phone: 390x844 CSS px at 3x, touch only, a mobile user agent.
   await s('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 3, mobile: true});
   await s('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 5});
-  await s('Emulation.setUserAgentOverride', {userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0 Mobile Safari/537.36'});
+  // lang: the phone's language (navigator.languages), when it is not the browser's.
+  await s('Emulation.setUserAgentOverride', {userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0 Mobile Safari/537.36',
+    ...(lang ? {acceptLanguage: lang} : {})});
   for (const src of preload) await s('Page.addScriptToEvaluateOnNewDocument', {source: src});
   const page = {
     s, errors,
@@ -218,31 +220,87 @@ async function harnessTests(b) {
   check(m.some(e => e.type === 'button' && e.button === 2 && e.down) && m.some(e => e.type === 'button' && e.button === 2 && !e.down) &&
     !m.some(e => e.type === 'button' && e.button === 0), 'two-finger tap is a right click', m);
 
-  // Long press = right click (and a haptic tick).
+  // A press held for a moment ticks, and let go where it was it is a right
+  // click.
   await p.eval('window.__native.length = 0');
-  await p.touch('touchStart', [at(0.25, 0.75)]); await sleep(750); await p.touch('touchEnd', []);
+  await p.touch('touchStart', [at(0.25, 0.75)]); await sleep(750);
+  m = await sent();
+  check(m.length === 0 && await p.eval('window.__native.some(n => n.method === "haptic")'), 'a press that is held ticks, and sends nothing yet', m);
+  await p.touch('touchEnd', []);
   m = await sent();
   check(m.filter(e => e.type === 'button').map(e => e.button + (e.down ? 'd' : 'u')).join() === '2d,2u' && near(m[1].x, 0.25) && near(m[1].y, 0.75),
-    'long press is a right click', m);
-  check(await p.eval('window.__native.some(n => n.method === "haptic")'), 'long press asks for haptic feedback');
+    'a press held and let go is a right click', m);
 
-  // Drag = move with the left button held.
-  await p.touch('touchStart', [at(0.2, 0.2)]);
+  // A swipe scrolls what is under the finger, as on a touch screen: the
+  // host's pointer goes there first (the wheel turns what is under it),
+  // then the wheel follows the finger (up: wheel down). No button: before,
+  // a moving finger dragged with the left button, and nothing but two
+  // fingers on an unzoomed picture scrolled.
+  const wheelSum = (list, k) => list.filter(e => e.type === 'wheel').reduce((a, e) => a + e[k], 0);
+  await p.touch('touchStart', [at(0.2, 0.9)]);
+  for (let i = 1; i <= 10; i++) { const [x, y] = at(0.2, 0.9); await p.touch('touchMove', [[x, y - i * 20]]); await sleep(10); }
+  await p.touch('touchEnd', []);
+  m = await sent();
+  // 390 px show 1600 of the host's: 100 of its pixels, one notch, are
+  // 24.4 px of the finger's way, and the first 20 px tell a swipe from a tap.
+  check(m.length > 2 && m[0].type === 'move' && near(m[0].x, 0.2) && near(m[0].y, 0.9) && m.slice(1).every(e => e.type === 'wheel' && e.dx === 0) &&
+    wheelSum(m, 'dy') > 6.5 && wheelSum(m, 'dy') < 8.5, 'a swipe scrolls under the finger (180 px up = 7.4 notches down), no button', m);
+  check(await p.eval('[...document.querySelectorAll("[role=status]")].some(e => !e.hidden && e.textContent.includes("press and hold"))'), 'the first swipe says how to drag now');
+  // Sideways, the horizontal wheel alone.
+  await p.touch('touchStart', [at(0.8, 0.5)]);
+  for (let i = 1; i <= 8; i++) { const [x, y] = at(0.8, 0.5); await p.touch('touchMove', [[x - i * 15, y + i * 2]]); await sleep(10); }
+  await p.touch('touchEnd', []);
+  m = await sent();
+  check(m[0].type === 'move' && m.slice(1).every(e => e.type === 'wheel' && e.dy === 0) && wheelSum(m, 'dx') > 3.5 && wheelSum(m, 'dx') < 5,
+    'a swipe to the left scrolls right, along that axis only', m);
+
+  // Held first, a moving finger drags with the left button.
+  await p.touch('touchStart', [at(0.2, 0.2)]); await sleep(650);
   for (let i = 1; i <= 5; i++) { await p.touch('touchMove', [at(0.2 + i * 0.1, 0.2 + i * 0.05)]); await sleep(10); }
   await p.touch('touchEnd', []);
   m = await sent();
   const btn = m.filter(e => e.type === 'button');
-  check(btn.length === 2 && btn[0].down && near(btn[0].x, 0.2) && !btn[1].down && near(btn[1].x, 0.7) && near(btn[1].y, 0.45) &&
-    m.filter(e => e.type === 'move').length >= 4, 'drag presses at the start, moves, releases at the end', m);
+  check(btn.length === 2 && btn[0].button === 0 && btn[0].down && near(btn[0].x, 0.2) && !btn[1].down && near(btn[1].x, 0.7) && near(btn[1].y, 0.45) &&
+    m.filter(e => e.type === 'move').length >= 4 && !m.some(e => e.type === 'wheel'), 'a press held, then moved, drags: pressed at the start, released at the end', m);
 
-  // Two-finger drag = scroll; fingers moving up scroll down (dy > 0).
+  // A host that is a touch screen itself (a phone) keeps the finger as it
+  // was: a moving finger drags at once (the phone's own swipe), and a
+  // press that is held is a right click (Back) without waiting for the
+  // finger to lift.
+  check(await p.eval('remohopMobile._desk.os') === 'linux', 'the script asks which system the host runs', await p.eval('remohopMobile._desk.os'));
+  await p.eval('remohopMobile._desk.os = "android"');
+  await p.touch('touchStart', [at(0.5, 0.8)]);
+  for (let i = 1; i <= 5; i++) { await p.touch('touchMove', [at(0.5, 0.8 - i * 0.1)]); await sleep(10); }
+  await p.touch('touchEnd', []);
+  m = await sent();
+  check(m.filter(e => e.type === 'button').map(e => e.button + (e.down ? 'd' : 'u')).join() === '0d,0u' && near(m[1].y, 0.8) && !m.some(e => e.type === 'wheel'),
+    'on a phone host, a moving finger drags (its own swipe)', m);
+  await p.touch('touchStart', [at(0.3, 0.3)]); await sleep(750);
+  m = await sent();
+  check(m.filter(e => e.type === 'button').map(e => e.button + (e.down ? 'd' : 'u')).join() === '2d,2u', 'on a phone host, a held press is a right click at once', m);
+  await p.touch('touchEnd', []);
+  check((await sent()).length === 0, 'and nothing more when it lifts');
+  await p.eval('remohopMobile._desk.os = "linux"');
+
+  // Two-finger drag = scroll, where the fingers are; fingers moving up
+  // scroll down (dy > 0).
   const [sx, sy] = at(0.4, 0.95);
   await p.touch('touchStart', [[sx, sy, 0], [sx + 80, sy, 1]]);
   for (let i = 1; i <= 10; i++) { await p.touch('touchMove', [[sx, sy - i * 20, 0], [sx + 80, sy - i * 20, 1]]); await sleep(10); }
   await p.touch('touchEnd', []);
   m = await sent();
-  const dy = m.filter(e => e.type === 'wheel').reduce((a, e) => a + e.dy, 0);
-  check(dy > 4 && dy < 6 && !m.some(e => e.type === 'button'), 'two-finger drag scrolls (200 px up = 5 notches down)', {dy, m});
+  check(m[0].type === 'move' && near(m[0].x, (sx + 40 - r.x) / r.w) && near(m[0].y, 0.95) && wheelSum(m, 'dy') > 6.5 && wheelSum(m, 'dy') < 8.5 &&
+    !m.some(e => e.type === 'button'), 'two-finger drag scrolls where the fingers are (180 px up = 7.4 notches down)', m);
+  // A fast drag of two fingers along the line between them: each finger's
+  // move arrives on its own, and after the first one the two looked like a
+  // pinch, which zoomed instead of scrolling.
+  const [hx, hy] = at(0.15, 0.5);
+  await p.touch('touchStart', [[hx, hy, 0], [hx + 60, hy, 1]]);
+  for (let i = 1; i <= 6; i++) { await p.touch('touchMove', [[hx + i * 40, hy, 0], [hx + 60 + i * 40, hy, 1]]); await sleep(10); }
+  await p.touch('touchEnd', []);
+  m = await sent();
+  check(wheelSum(m, 'dx') < -7 && wheelSum(m, 'dx') > -9.5 && await p.eval('remohopMobile._zoom.s') === 1,
+    'a fast two-finger drag along the line between the fingers scrolls, and does not zoom', {m, zoom: await p.eval('remohopMobile._zoom.s')});
 
   // Pinch = zoom the view, nothing sent to the host.
   const [px, py] = at(0.5, 0.5);
@@ -268,6 +326,16 @@ async function harnessTests(b) {
   m = await sent();
   const z1 = await p.eval('({...remohopMobile._zoom})');
   check(m.length === 0 && Math.abs(z1.s - z0.s) < 0.01 && (z1.tx !== z0.tx || z1.ty !== z0.ty), 'zoomed in, a two-finger drag pans the view', {z0, z1, m});
+  // Zoomed in, a swipe still scrolls the host (nothing did before), and
+  // by less: the picture shows the host's pixels five times larger, and
+  // what scrolls keeps up with the finger. The view stays where it is.
+  await p.touch('touchStart', [[px, py + 60]]);
+  for (let i = 1; i <= 10; i++) { await p.touch('touchMove', [[px, py + 60 - i * 20]]); await sleep(10); }
+  await p.touch('touchEnd', []);
+  m = await sent();
+  const z2 = await p.eval('({...remohopMobile._zoom})');
+  check(m[0].type === 'move' && wheelSum(m, 'dy') > 1 && wheelSum(m, 'dy') < 2.2 && !m.some(e => e.type === 'button') && z2.s === z1.s && z2.tx === z1.tx && z2.ty === z1.ty,
+    'zoomed in, a swipe scrolls the host and leaves the view', {m, z1, z2});
   check(await p.eval('remohopMobile.back()') === 'handled' && await p.eval('remohopMobile._zoom.s') === 1, 'back resets the zoom first');
   await p.shot('harness-desktop');
 
@@ -276,26 +344,104 @@ async function harnessTests(b) {
   check(await p.eval('document.activeElement && document.activeElement.id') === 'sdm-input', 'keyboard button focuses the input');
   check(await p.eval('window.__native.some(n => n.method === "keyboard" && n.args.show)'), 'keyboard button asks the app to show the IME');
   await sent();
+  // Typed text goes to the host as text, which it types whatever its
+  // keyboard layout and input method are; Space, Enter and Tab stay keys.
+  const typedAs = list => list.filter(e => e.type === 'text' || (e.type === 'key' && e.down)).map(e => e.type === 'text' ? 'text:' + e.text : e.code).join(' ');
   await p.s('Input.insertText', {text: 'Hi!'});
   m = await sent();
-  const keys = m.filter(e => e.type === 'key').map(e => e.code + (e.down ? '+' : '-')).join(' ');
-  check(keys === 'ShiftLeft+ KeyH+ KeyH- ShiftLeft- KeyI+ KeyI- ShiftLeft+ Digit1+ Digit1- ShiftLeft-', 'typed text becomes key presses', keys);
+  check(m.length === 1 && m[0].type === 'text' && m[0].text === 'Hi!', 'typed text goes to the host as text', m);
+  await p.s('Input.insertText', {text: 'a b'});
+  m = await sent();
+  check(typedAs(m) === 'text:a Space text:b', 'a space between words is the Space key', m);
   await p.s('Input.dispatchKeyEvent', {type: 'rawKeyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8});
   await p.s('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8});
   m = await sent();
   check(m.map(e => e.code + (e.down ? '+' : '-')).join(' ') === 'Backspace+ Backspace-', 'backspace on the soft keyboard', m);
-  // An IME composition that is replaced by autocorrect: diffed.
+  // One character of two code units is deleted with one Backspace.
+  await p.s('Input.insertText', {text: '\u{1F600}'});
+  await sent();
+  await p.eval('document.execCommand("delete")');
+  m = await sent();
+  check(typedAs(m) === 'Backspace', 'an emoji is taken back with one Backspace', m);
+  // A keyboard that completes words composes the word itself: sent as it
+  // is typed, and corrected when autocorrect replaces it.
   await p.s('Input.imeSetComposition', {text: 'teh', selectionStart: 3, selectionEnd: 3});
   await p.s('Input.insertText', {text: 'the'});
   m = await sent();
-  const typed = m.filter(e => e.down).map(e => e.code).join(' ');
-  check(typed === 'KeyT KeyE KeyH Backspace Backspace KeyH KeyE', 'composition updates are diffed into keys', typed);
-  // Sticky Ctrl from the bar applies to the next key only.
+  check(typedAs(m) === 'text:teh Backspace Backspace text:he', 'a word being completed is sent as typed, and corrected', typedAs(m));
+  // An input method that converts (pinyin): its unfinished text stays on
+  // the phone, shown above the key bar, and only the characters chosen
+  // are sent. This phone has not been seen to convert yet (and is set to
+  // English), so the first syllable went as typed; from its space on
+  // nothing more does, and the choice takes the syllable back.
+  const tip = () => p.eval('(() => { const e = document.getElementById("sdm-compose"); return e.hidden ? "" : e.textContent; })()');
+  await p.s('Input.imeSetComposition', {text: 'ni', selectionStart: 2, selectionEnd: 2});
+  await p.s('Input.imeSetComposition', {text: 'ni hao', selectionStart: 6, selectionEnd: 6});
+  m = await sent();
+  check(typedAs(m) === 'text:ni' && await tip() === 'ni hao', 'pinyin with a second syllable waits, and shows above the key bar', {m, tip: await tip()});
+  await p.s('Input.insertText', {text: '你好'});
+  m = await sent();
+  check(typedAs(m) === 'Backspace Backspace text:你好' && await tip() === '', 'the characters chosen replace what went before them', typedAs(m));
+  // Seen to convert: now nothing of a composition is sent before it is
+  // final, a single syllable included. Sent letter by letter and taken
+  // back with Backspaces, as before, it came out doubled and overwritten
+  // on a host with an input method of its own.
+  await p.s('Input.imeSetComposition', {text: 'w', selectionStart: 1, selectionEnd: 1});
+  await p.s('Input.imeSetComposition', {text: 'wo', selectionStart: 2, selectionEnd: 2});
+  m = await sent();
+  check(m.length === 0 && await tip() === 'wo', 'unfinished pinyin is not sent, and shows above the key bar', {m, tip: await tip()});
+  await p.s('Input.insertText', {text: '我'});
+  m = await sent();
+  check(m.length === 1 && m[0].type === 'text' && m[0].text === '我' && await tip() === '', 'only the character chosen is sent, once', m);
+  // Unfinished pinyin stays with the keyboard through a tap on the
+  // screen, and goes where the remote's focus is once it is chosen.
+  await p.s('Input.imeSetComposition', {text: 'ni', selectionStart: 2, selectionEnd: 2});
+  await sleep(600);
+  await p.touch('touchStart', [at(0.5, 0.5)]); await p.touch('touchEnd', []);
+  m = await sent();
+  check(m.length === 3 && m.every(e => e.type !== 'text' && e.type !== 'key') && await tip() === 'ni', 'a tap leaves unfinished pinyin with the keyboard', {m, tip: await tip()});
+  await p.s('Input.insertText', {text: '你'});
+  m = await sent();
+  check(m.length === 1 && m[0].type === 'text' && m[0].text === '你', 'and the character chosen after the tap is all that is sent', m);
+  // A Latin word that follows one sent as typed is a word of a keyboard
+  // that completes them: still composing when the screen is tapped, it
+  // is sent before the click (a name typed into one field, then a tap on
+  // the next), and the rest of it as it is typed.
+  await p.s('Input.imeSetComposition', {text: 'ok', selectionStart: 2, selectionEnd: 2});
+  m = await sent();
+  check(m.length === 0, 'a Latin word waits while the keyboard converts', m);
+  await p.s('Input.insertText', {text: 'ok'});
+  m = await sent();
+  check(typedAs(m) === 'text:ok', 'and is sent when it is final', typedAs(m));
+  await p.s('Input.imeSetComposition', {text: 'admin', selectionStart: 5, selectionEnd: 5});
+  await sleep(600);
+  await p.touch('touchStart', [at(0.5, 0.5)]); await p.touch('touchEnd', []);
+  m = await sent();
+  check(m.length === 4 && m[0].type === 'text' && m[0].text === 'admin' && m[1].type === 'move' && m[2].type === 'button' && m[2].down,
+    'after a word sent as typed, a tap sends the word being composed first, then clicks', m);
+  await p.s('Input.imeSetComposition', {text: 'admins', selectionStart: 6, selectionEnd: 6});
+  await p.s('Input.insertText', {text: 'admins'});
+  m = await sent();
+  check(typedAs(m) === 'text:s', 'and the rest of the word goes as it is typed', typedAs(m));
+  // Two words running that stayed as typed: the keyboard completes words
+  // (the user changed keyboards), and they are sent as typed again.
+  await p.s('Input.imeSetComposition', {text: 'go', selectionStart: 2, selectionEnd: 2});
+  m = await sent();
+  check(typedAs(m) === 'text:go', 'words are sent as typed again once the keyboard completes them', typedAs(m));
+  await p.s('Input.insertText', {text: 'go'});
+  await sent();
+  // Sticky Ctrl from the bar applies to the next key only, and that one
+  // is pressed as a key.
   await p.eval('[...document.querySelectorAll("#sdm-bar button")].find(b => b.textContent === "Ctrl").click()');
   await p.s('Input.insertText', {text: 'cv'});
   m = await sent();
-  check(m.map(e => e.code + (e.down ? '+' : '-')).join(' ') === 'ControlLeft+ KeyC+ KeyC- ControlLeft- KeyV+ KeyV-', 'sticky Ctrl applies to one key', m);
+  check(m.map(e => e.type === 'text' ? 'text:' + e.text : e.code + (e.down ? '+' : '-')).join(' ') === 'ControlLeft+ KeyC+ KeyC- ControlLeft- text:v', 'sticky Ctrl applies to one key', m);
   check(await p.eval('document.activeElement.id') === 'sdm-input', 'bar buttons keep the keyboard up');
+  // A host that cannot type text gets the keys of a US keyboard.
+  await p.eval('remohopMobile._desk.hello.unsupported = {type: "not supported on this host\'s operating system"}');
+  await p.s('Input.insertText', {text: 'aB'});
+  m = await sent();
+  check(m.map(e => e.code + (e.down ? '+' : '-')).join(' ') === 'KeyA+ KeyA- ShiftLeft+ KeyB+ KeyB- ShiftLeft-', 'a host that cannot type text gets key presses', m);
   // Ctrl+Alt+Del from the bar on a host that cannot raise it: the host's
   // reason shows, and nothing is sent; on one that can, the keys go.
   const bar = label => `[...document.querySelectorAll("#sdm-bar button")].find(b => b.textContent === "${label}").click()`;
@@ -372,6 +518,23 @@ async function harnessTests(b) {
   check(await p.eval('remohopMobile.back()') === 'handled' && !(await p.eval('document.getElementById("dlg").open')), 'back closes a dialog');
   check(await p.eval('remohopMobile.back()') === 'handled', 'back from the workspace goes to the connect screen');
   check(p.errors.length === 0, 'no script errors in the harness', p.errors.map(e => e.exception && e.exception.description));
+
+  // A phone set to Chinese: its keyboard is taken to convert from the
+  // start, so not even the first syllable typed is sent before it is final.
+  const pz = await newPhonePage(b, [fakeSocket, fakeNative, script], 'zh-CN');
+  await pz.goto('http://127.0.0.1:' + srv.address().port + '/');
+  await pz.waitFor('window.remohopMobile && remohopMobile._desk.hello');
+  await pz.eval('remohopMobile._toggleKeyboard()');
+  const sentZ = async () => { const v = await pz.eval('JSON.stringify(window.__sent)'); await pz.eval('window.__sent.length = 0'); return JSON.parse(v); };
+  await sentZ();
+  await pz.s('Input.imeSetComposition', {text: 'n', selectionStart: 1, selectionEnd: 1});
+  await pz.s('Input.imeSetComposition', {text: 'ni', selectionStart: 2, selectionEnd: 2});
+  const early = await sentZ();
+  await pz.s('Input.insertText', {text: '你'});
+  m = await sentZ();
+  check(await pz.eval('navigator.languages[0]') === 'zh-CN' && early.length === 0 && m.length === 1 && m[0].type === 'text' && m[0].text === '你',
+    'on a phone set to Chinese, pinyin is not sent before it is final, from the first word', {langs: await pz.eval('navigator.languages.join()'), early, m});
+  check(pz.errors.length === 0, 'no script errors on the phone set to Chinese', pz.errors.map(e => e.exception && e.exception.description));
   srv.close();
 }
 
@@ -632,6 +795,9 @@ async function gatewayTests(b) {
   check(await p.waitFor('!document.getElementById("sdm-bar").hidden'), 'key bar appears on the desktop tab');
   await sleep(1500);
   check(await p.eval('document.documentElement.scrollWidth <= innerWidth'), 'desktop tab fits the phone width');
+  // The gestures depend on what the host is (a computer or a phone).
+  await p.waitFor('remohopMobile._desk.os', 5000);
+  check(['linux', 'darwin', 'windows'].includes(await p.eval('remohopMobile._desk.os')), 'gateway page: the script knows which system the host runs', await p.eval('remohopMobile._desk.os'));
   await p.shot('gateway-desktop');
   // Full screen on the real page: the toolbar button enters it, the page's
   // floating exit button is on top and leaves it, the layout comes back.

@@ -3,12 +3,15 @@
 // addDocumentStartJavaScript, iOS: WKUserScript). The page's own assets are
 // unchanged; this script adds what a phone needs on top of them:
 //
-//   - touch gestures on the remote desktop: tap = click, two-finger tap and
-//     long press = right click, drag = move with the left button held,
-//     two-finger drag = scroll (zoomed in: pan the local view), pinch =
-//     zoom (and pan) the local view;
-//   - a soft keyboard for the desktop with a bar of special keys and sticky
-//     modifiers, clipboard buttons, zoom reset and full screen;
+//   - touch gestures on the remote desktop: tap = click, swipe = scroll
+//     what is under the finger, press and hold then move = drag with the
+//     left button, press and hold = right click (two-finger tap too),
+//     pinch = zoom the local view, two fingers together = move the zoomed
+//     view (not zoomed: scroll);
+//   - a soft keyboard for the desktop, whose text reaches the host as
+//     text once the phone's input method has finished it, with a bar of
+//     special keys and sticky modifiers, clipboard buttons, zoom reset and
+//     full screen;
 //   - native clipboard, downloads, keep-screen-on, full screen, back button
 //     and settings through the app's bridge;
 //   - native dialogs: the page's confirmations, text prompts and action
@@ -120,7 +123,9 @@
   // ---- the desktop WebSocket ----
   // desktop.js keeps its socket in a closure; wrapping the constructor is
   // how input reaches it without touching the gateway's assets.
-  const desk = {sock: null, hello: null};
+  // os: the operating system of the host of the newest desktop socket
+  // (the nth), "" until it is known or when the host does not say.
+  const desk = {sock: null, hello: null, os: '', n: 0};
   const NativeWS = window.WebSocket;
   if (NativeWS) {
     window.WebSocket = class extends NativeWS {
@@ -131,10 +136,18 @@
     };
   }
   function trackDesktop(s) {
-    desk.sock = s; desk.hello = null;
+    desk.sock = s; desk.hello = null; desk.os = '';
+    const n = ++desk.n;
+    const learnOS = () => {
+      try {
+        const c = window.SD && window.SD.cur && window.SD.cur();
+        if (c) remoteOS(c).then(os => { if (desk.n === n && os) desk.os = os; });
+      } catch (e) { /* unknown */ }
+    };
+    learnOS();
     s.addEventListener('message', e => {
       if (typeof e.data !== 'string' || e.data.indexOf('"hello"') < 0) return;
-      try { const m = JSON.parse(e.data); if (m.type === 'hello') desk.hello = m; } catch (er) { /* ignore */ }
+      try { const m = JSON.parse(e.data); if (m.type === 'hello') { desk.hello = m; if (!desk.os) learnOS(); } } catch (er) { /* ignore */ }
     });
     s.addEventListener('open', state);
     s.addEventListener('close', () => { if (desk.sock === s) { desk.sock = null; desk.hello = null; } state(); });
@@ -203,6 +216,9 @@
       'm.help.pass': 'The password set on the host. Leave it empty for a host this device is paired with. It is used for this login only and not stored.',
       'm.help.pair.h': 'Remember this computer',
       'm.help.pair': 'On by default: after you log in with the password, this device is paired with the computer, so next time it connects without one. Some computers (quick support) ask for approval every time and cannot be remembered. Remove one in Settings → Saved hosts.',
+      'm.help.touch.h': 'On the remote desktop',
+      'm.help.touch': 'Tap to click and swipe to scroll, as on a touch screen. Press and hold, then move, to drag; let go without moving for a right click (a tap with two fingers is one too). Pinch to zoom; zoomed in, move two fingers together to move the picture.',
+      'm.tip.swipe': 'A swipe scrolls. To drag, press and hold first, then move.',
       'm.help.sec.h': 'Security',
       'm.help.sec': 'The session runs directly between this device and the host and is end-to-end encrypted; a relay, if one is used, cannot read it. RemoHop collects no data.',
       'm.help.privacy': 'Privacy and about',
@@ -279,6 +295,9 @@
       'm.help.pass': '被控端上设置的密码。已与本设备配对的被控端可以留空。密码只用于这次登录，不会保存。',
       'm.help.pair.h': '记住这台电脑',
       'm.help.pair': '默认开启：用密码登录后，本设备会与这台电脑配对，下次连接无需密码。有些电脑（快速协助）每次都需要批准，无法记住。可在“设置 → 已保存的被控端”中移除。',
+      'm.help.touch.h': '在远程桌面上',
+      'm.help.touch': '像触摸屏一样操作：轻点即点击，滑动即滚动。按住不放再移动是拖动；按住后原地松开是右键（双指轻点也是右键）。双指捏合可缩放；放大后，双指一起移动可移动画面。',
+      'm.tip.swipe': '滑动即滚动。要拖动，请先按住不放，再移动手指。',
       'm.help.sec.h': '安全',
       'm.help.sec': '会话直接在本设备与被控端之间建立，并且端到端加密；即使经过中继，中继也无法读取内容。RemoHop 不收集任何数据。',
       'm.help.privacy': '隐私与关于',
@@ -369,8 +388,8 @@
   patchClipboard();
 
   // ---- keys ----
-  // US layout: character -> [code, shift]. The host presses physical keys,
-  // so other characters need the gateway's text input (see sendText).
+  // US layout: character -> [code, shift], for the characters that are
+  // pressed as keys (see sendText).
   const keymap = (() => {
     const m = {' ': ['Space', false], '\n': ['Enter', false], '\t': ['Tab', false]};
     for (let i = 0; i < 26; i++) {
@@ -388,6 +407,7 @@
   const sticky = new Set(); // ControlLeft, AltLeft, ShiftLeft, MetaLeft
   const key = (code, down) => send({type: 'key', code, down});
   function press(code, extra) {
+    settleInput();
     const mods = [...sticky, ...(extra || [])];
     // Ctrl+Alt+Del on a host that cannot raise it (a Windows computer
     // whose policy does not let the service send it, a host outside the
@@ -407,14 +427,27 @@
     for (const m of mods.reverse()) key(m, false);
     if (sticky.size) { sticky.clear(); renderSticky(); }
   }
+  // sendText sends what the soft keyboard typed. It goes to the host as
+  // text, which the host types through its Unicode input whatever its
+  // keyboard layout and input method are. Pressed as the keys of a US
+  // keyboard, as before, letters went through the host's own input method
+  // (a Windows machine set up for Chinese began a pinyin composition of
+  // its own with them, which the next Space committed and the next
+  // Backspace half deleted) and came out as other characters under
+  // another layout. Keys are still pressed for what is a key more than a
+  // character (Enter, Tab and Space, which also works a button or a
+  // player), for a character typed with a sticky modifier (Ctrl+C), and
+  // for everything on a host that cannot type text.
   function sendText(text) {
+    const typed = !(desk.hello && (desk.hello.unsupported || {}).type);
     let other = '';
     const flush = () => { if (other) { send({type: 'text', text: other}); other = ''; } };
     for (const ch of text) {
       const k = keymap[ch];
-      if (!k) { other += ch; continue; }
-      flush();
-      press(k[0], k[1] && !sticky.has('ShiftLeft') ? ['ShiftLeft'] : []);
+      if (k && (!typed || sticky.size || ch === ' ' || ch === '\n' || ch === '\t')) {
+        flush();
+        press(k[0], k[1] && !sticky.has('ShiftLeft') ? ['ShiftLeft'] : []);
+      } else other += ch;
     }
     flush();
   }
@@ -440,6 +473,8 @@
   }
 
   let canvas = null, stage = null, bar = null, input = null, kbdBtn = null, renderSticky = () => {};
+  // settleInput: set by the keyboard (setupKeyboard); see there.
+  let settleInput = () => {};
   const zoom = {s: 1, tx: 0, ty: 0};
 
   onReady(() => {
@@ -505,10 +540,28 @@
   }
 
   // ---- gestures ----
-  const SLOP = 10, LONG_MS = 550, TAP2_MS = 350, WHEEL_PX = 40, DOUBLE_MS = 500, DOUBLE_PX = 24;
+  // One finger works the remote machine as it works a touch screen: a tap
+  // clicks, a swipe scrolls what is under the finger, and a press held for
+  // a moment drags with the left button once it moves (let go where it
+  // was, it is a right click). Two fingers work the view: a pinch zooms
+  // it, and two fingers moving together move the zoomed picture (not
+  // zoomed, they scroll, as one finger does).
+  //
+  // Before, a finger that moved always dragged with the left button, and
+  // only two fingers scrolled; zoomed in, they moved the view instead. On
+  // a phone the picture is zoomed most of the time, so nothing scrolled the
+  // remote application, and the swipe that scrolls everything else on the
+  // phone selected text there (owner's report, 2026-12-24).
+  //
+  // A host that is a touch screen itself (a phone) keeps the finger as it
+  // was: its drag is the phone's own swipe, which scrolls there, turns
+  // pages and pulls the shade down, and a press that is held is a right
+  // click at once (Back, on a phone).
+  const touchHost = () => desk.os === 'android' || desk.os === 'ios';
+  const SLOP = 10, LONG_MS = 500, TAP2_MS = 350, WHEEL_PX = 40, NOTCH_HOST_PX = 100, DOUBLE_MS = 500, DOUBLE_PX = 24;
   function setupGestures() {
     const touches = new Map();
-    let mode = 'idle', longTimer = 0, start = null, last = null, two = null, wheelAcc = {x: 0, y: 0};
+    let mode = 'idle', longTimer = 0, start = null, last = null, two = null, wheel = null;
     const norm = (cx, cy) => {
       if (pageZoom()) return pageZoom().toPicture(cx, cy);
       const r = canvas.getBoundingClientRect();
@@ -524,6 +577,7 @@
     // double-click rectangle.
     let lastTap = null;
     const click = (p, button) => {
+      settleInput();
       const now = performance.now();
       let n = norm(p.x, p.y);
       if (button === 0 && lastTap && now - lastTap.t < DOUBLE_MS && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < DOUBLE_PX) n = lastTap.n;
@@ -534,60 +588,122 @@
     };
     const stopLong = () => { clearTimeout(longTimer); longTimer = 0; };
 
+    // notchPx is how far the fingers travel for one notch of the wheel, so
+    // that what scrolls keeps up with them at any zoom: a notch moves a
+    // page about NOTCH_HOST_PX of the host's pixels (a browser's 100; three
+    // lines elsewhere), which the picture shows at its scale.
+    const notchPx = () => {
+      const h = desk.hello || {}, d = pageZoom();
+      let k = 0; // CSS pixels for one pixel of the host's screen
+      if (d) { const v = d.view(); k = v.devicePixelsPerStreamPixel / (window.devicePixelRatio || 1) * v.stream.w / (h.screen_width || v.stream.w); }
+      else if (h.width) k = canvas.getBoundingClientRect().width / (h.screen_width || h.width);
+      return k > 0 && isFinite(k) ? Math.min(160, Math.max(16, NOTCH_HOST_PX * k)) : WHEEL_PX;
+    };
+    // scrollStart begins a scroll for fingers at x, y that set off by vx,
+    // vy. It puts the host's pointer under them first: the wheel turns
+    // what is under the pointer, and that was wherever the last tap left
+    // it, over another window perhaps, so nothing seemed to scroll. One
+    // gesture scrolls along one axis, the one it set off along: a finger
+    // never moves quite straight, and a page that scrolls both ways would
+    // wander sideways.
+    const scrollStart = (x, y, vx, vy) => {
+      wheel = {acc: 0, vertical: Math.abs(vy) >= Math.abs(vx), px: notchPx()};
+      send({type: 'move', ...norm(x, y)});
+    };
+    // scrollBy turns the wheel for fingers that moved by dx, dy: what
+    // scrolls follows them (fingers up, wheel down).
+    const scrollBy = (dx, dy) => {
+      wheel.acc += -(wheel.vertical ? dy : dx) / wheel.px;
+      if (Math.abs(wheel.acc) < 0.25) return;
+      const n = +wheel.acc.toFixed(3);
+      send(wheel.vertical ? {type: 'wheel', dx: 0, dy: n} : {type: 'wheel', dx: n, dy: 0});
+      wheel.acc = 0;
+    };
+
     function down(e) {
       touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
       if (touches.size === 1 && (mode === 'idle' || mode === 'done')) {
-        mode = 'pending1'; start = {x: e.clientX, y: e.clientY, t: performance.now()}; last = start;
+        mode = 'pending1'; start = {x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId}; last = start;
         stopLong();
         longTimer = setTimeout(() => {
           if (mode !== 'pending1') return;
-          mode = 'done';
-          click(start, 2);
+          // Held: what the finger does next says what it was (move, up).
+          if (touchHost()) { mode = 'done'; click(start, 2); } else mode = 'hold';
           native.post('haptic');
         }, LONG_MS);
-      } else if (touches.size === 2 && mode === 'pending1') {
+      } else if (touches.size === 2 && (mode === 'pending1' || mode === 'hold' || (mode === 'swipe' && performance.now() - start.t < 250))) {
+        // (A swipe that has only just begun was the first of two fingers
+        // that did not land together.)
         stopLong();
         mode = 'pending2';
-        const c = centroid();
-        two = {c0: c, cLast: c, d0: Math.max(1, dist()), t: performance.now(), moved: false, s0: zoom.s, base: baseRect()};
+        const c = centroid(), p = pts();
+        two = {c0: c, cLast: c, d0: Math.max(1, dist()), o: [{x: p[0].x, y: p[0].y}, {x: p[1].x, y: p[1].y}], fresh: new Set(), lone: 0, solo: false, soloId: 0,
+          t: performance.now(), s0: zoom.s, base: baseRect()};
         two.p = {x: (c.x - two.base.left - zoom.tx) / zoom.s, y: (c.y - two.base.top - zoom.ty) / zoom.s};
         if (pageZoom()) { two.pic = pageZoom().toPicture(c.x, c.y, true); two.s0 = pageZoom().view().zoom; }
-        wheelAcc = {x: 0, y: 0};
       }
     }
     function move(e) {
       const t = touches.get(e.pointerId);
       if (!t) return;
       t.x = e.clientX; t.y = e.clientY;
-      if (mode === 'pending1' && Math.hypot(t.x - start.x, t.y - start.y) > SLOP) {
+      if (mode === 'pending1' || mode === 'hold') {
+        if (e.pointerId !== start.id || Math.hypot(t.x - start.x, t.y - start.y) <= SLOP) return;
         stopLong();
+        if (mode === 'pending1' && !touchHost()) {
+          mode = 'swipe';
+          scrollStart(start.x, start.y, t.x - start.x, t.y - start.y);
+          last = {x: t.x, y: t.y};
+          swipeTip();
+          return;
+        }
+        // Held first (or a phone's screen under the finger): a drag with
+        // the left button, from where the finger went down.
         mode = 'drag';
+        settleInput();
         const n0 = norm(start.x, start.y);
         send({type: 'move', ...n0});
         send({type: 'button', button: 0, down: true, ...n0});
       }
-      if (mode === 'drag') { last = {x: t.x, y: t.y}; send({type: 'move', ...norm(t.x, t.y)}); return; }
+      if (mode === 'drag' || mode === 'swipe') {
+        if (e.pointerId !== start.id) return;
+        if (mode === 'drag') send({type: 'move', ...norm(t.x, t.y)}); else scrollBy(t.x - last.x, t.y - last.y);
+        last = {x: t.x, y: t.y};
+        return;
+      }
       if (touches.size < 2 || !two) return;
+      // Each finger's move arrives on its own. After the first of a pair,
+      // two fingers moving together look like one moving away from the
+      // other: a fast drag along the line between them was taken for a
+      // pinch, and a pan changed the zoom. So a move waits for the other
+      // finger's, unless that finger stays where it is.
+      const now = performance.now();
+      if (two.solo && e.pointerId !== two.soloId) two.solo = false;
+      two.fresh.add(e.pointerId);
+      if (two.fresh.size < 2 && !two.solo) {
+        if (!two.lone) two.lone = now;
+        if (now - two.lone < 40) return;
+        two.solo = true; two.soloId = e.pointerId;
+      }
+      two.fresh.clear(); two.lone = 0;
       const c = centroid(), d = dist();
       if (mode === 'pending2') {
-        if (Math.abs(d - two.d0) > 24 || Math.abs(d / two.d0 - 1) > 0.15) mode = 'pinch';
-        // Zoomed in, two fingers moving together pan the view: before,
-        // they always scrolled the host, and a zoomed view could only move
-        // inside a pinch, so it seemed stuck on one part of the screen
-        // (owner's report, 2026-11-29). Unzoomed they scroll, as before.
-        else if (Math.hypot(c.x - two.c0.x, c.y - two.c0.y) > SLOP) {
+        // Together (they travel further than they move apart): a drag of
+        // two fingers. Apart: a pinch.
+        const p = pts(), ax = p[0].x - two.o[0].x, ay = p[0].y - two.o[0].y, bx = p[1].x - two.o[1].x, by = p[1].y - two.o[1].y;
+        const together = Math.hypot(ax + bx, ay + by) / 2, apart = Math.hypot(ax - bx, ay - by);
+        if (together > SLOP && apart < together) {
+          // Zoomed in, two fingers moving together pan the view: before,
+          // they always scrolled the host, and a zoomed view could only move
+          // inside a pinch, so it seemed stuck on one part of the screen
+          // (owner's report, 2026-11-29). Unzoomed they scroll, as before.
           if (two.s0 > 1.01) mode = 'pan';
-          else { mode = 'scroll'; two.cLast = c; }
-        }
+          else { mode = 'scroll'; scrollStart(two.c0.x, two.c0.y, c.x - two.c0.x, c.y - two.c0.y); two.cLast = c; }
+        } else if (apart >= together && apart > Math.max(8, Math.min(2 * SLOP, 0.15 * two.d0))) mode = 'pinch';
       }
       if (mode === 'scroll') {
-        wheelAcc.x += -(c.x - two.cLast.x) / WHEEL_PX;
-        wheelAcc.y += -(c.y - two.cLast.y) / WHEEL_PX;
+        scrollBy(c.x - two.cLast.x, c.y - two.cLast.y);
         two.cLast = c;
-        if (Math.abs(wheelAcc.x) >= 0.25 || Math.abs(wheelAcc.y) >= 0.25) {
-          send({type: 'wheel', dx: +wheelAcc.x.toFixed(3), dy: +wheelAcc.y.toFixed(3)});
-          wheelAcc = {x: 0, y: 0};
-        }
       } else if (mode === 'pinch' || mode === 'pan') {
         // A pan keeps the zoom (fingers never stay exactly apart) until
         // they clearly pinch, and then zooms too.
@@ -609,12 +725,16 @@
     function up(e) {
       if (!touches.has(e.pointerId)) return;
       const cancel = e.type === 'pointercancel';
-      if (mode === 'pending1' && touches.size === 1) {
+      if ((mode === 'pending1' || mode === 'hold') && touches.size === 1) {
         stopLong();
-        if (!cancel) click(start, 0);
+        // A tap clicks; a press held and let go where it was is a right
+        // click.
+        if (!cancel) click(start, mode === 'hold' ? 2 : 0);
         mode = 'done';
-      } else if (mode === 'drag' && touches.size === 1) {
+      } else if (mode === 'drag' && e.pointerId === start.id) {
         send({type: 'button', button: 0, down: false, ...norm(last.x, last.y)});
+        mode = 'done';
+      } else if (mode === 'swipe' && e.pointerId === start.id) {
         mode = 'done';
       } else if (mode === 'pending2') {
         if (!cancel && performance.now() - two.t < TAP2_MS) click(two.c0, 2);
@@ -644,6 +764,14 @@
     const fit = $('d-fit');
     if (fit) fit.addEventListener('click', () => setTimeout(resetZoom, 0));
   }
+  // The first swipe of a run of the app says how to drag now: a swipe
+  // dragged before.
+  let swipeTipShown = false;
+  function swipeTip() {
+    if (swipeTipShown || !inputOK()) return;
+    swipeTipShown = true;
+    toast(tr('m.tip.swipe'), 6000);
+  }
 
   // ---- soft keyboard and key bar ----
   const SENTINEL = '________________________________';
@@ -656,23 +784,109 @@
     css(input, {position: 'fixed', left: '0', bottom: '0', width: '2px', height: '2px', opacity: '0', fontSize: '16px',
       border: '0', padding: '0', resize: 'none', zIndex: '-1', caretColor: 'transparent'});
     document.body.appendChild(input);
-    let lastVal = SENTINEL, composing = false;
+    // lastVal is the field's text as the remote machine has it: sync sends
+    // what the field has that the remote does not, as Backspaces and text.
+    let lastVal = SENTINEL, composing = false, compText = '', sawLatin = false, forced = false, sameRun = 0;
     const reset = () => { input.value = SENTINEL; lastVal = SENTINEL; try { input.setSelectionRange(SENTINEL.length, SENTINEL.length); } catch (e) { /* ignore */ } };
     reset();
-    input.addEventListener('focus', () => { reset(); updateBar(); });
-    input.addEventListener('blur', () => { updateBar(); });
-    input.addEventListener('compositionstart', () => { composing = true; });
-    input.addEventListener('compositionend', () => { composing = false; setTimeout(onInput, 0); });
-    function onInput() {
-      const cur = input.value;
+    // An input method that turns what is typed into other text (pinyin
+    // into Chinese, kana into kanji) keeps its unfinished text in the
+    // field while it works: "ni", "ni hao", then the characters chosen.
+    // That text must not reach the remote machine: sent as it changed and
+    // taken back with Backspaces, as before, the letters went into the
+    // host's own input method or completed there, the Backspaces took
+    // other text away, and sentences came out doubled and overwritten
+    // (owner's report, 2026-12-24). It is sent once, when it is final, and
+    // shown above the key bar until then.
+    //
+    // A keyboard that completes words composes as well, with the word
+    // itself, and that is sent while it is typed, as before. Nothing says
+    // which kind a composition is, so: text of the scripts that are typed
+    // through a conversion, or with a space in it (pinyin's syllables, a
+    // phrase being dictated), waits; Latin letters wait on iOS, which only
+    // composes to convert, and on a phone that has been seen to convert
+    // (or is set to Chinese or Japanese), until it is seen to complete
+    // plain words again.
+    const ios = document.documentElement.classList.contains('platform-ios');
+    let converts = ios || (navigator.languages || [navigator.language || '']).some(l => /^(zh|ja)\b/i.test(l));
+    const converting = s => /[\u2e80-\u312f\u31a0-\u31bf\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]|\s/.test(s);
+    const latin = s => /^[\x21-\x7e]+$/.test(s);
+    const cjk = /[\u2e80-\u312f\u31a0-\u31bf\u3400-\u9fff\uf900-\ufaff]/;
+    const tip = css(document.createElement('div'), {position: 'fixed', left: '8px', maxWidth: 'calc(100vw - 16px)', boxSizing: 'border-box', padding: '6px 10px',
+      borderRadius: '8px', background: 'rgba(24,24,28,.96)', border: '1px solid #555', color: '#fff', font: '17px system-ui, sans-serif',
+      zIndex: '2147483001', pointerEvents: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'});
+    tip.id = 'sdm-compose';
+    tip.setAttribute('aria-hidden', 'true'); // the keyboard speaks its own composition
+    tip.hidden = true;
+    document.body.appendChild(tip);
+    // diff: where the field's text leaves what the remote has, never
+    // inside a character (the remote deletes and takes whole ones).
+    const diff = () => {
+      const cur = input.value, n = Math.min(cur.length, lastVal.length);
       let p = 0;
-      while (p < cur.length && p < lastVal.length && cur[p] === lastVal[p]) p++;
-      const del = lastVal.length - p, ins = cur.slice(p);
-      for (let i = 0; i < del; i++) press('Backspace');
-      if (ins) sendText(ins);
-      lastVal = cur;
-      if (!composing && (cur.length < SENTINEL.length / 2 || cur.length > SENTINEL.length + 64 || cur.indexOf('\n') >= 0)) reset();
+      while (p < n && cur[p] === lastVal[p]) p++;
+      const lead = c => c >= 0xd800 && c <= 0xdbff;
+      if (p > 0 && lead(cur.charCodeAt(p - 1)) && (p < cur.length || p < lastVal.length)) p--;
+      return {cur, del: [...lastVal.slice(p)].length, ins: cur.slice(p)};
+    };
+    // comp: the composition's text; what the field has beyond the remote's
+    // text stands in for it until the keyboard says it.
+    const comp = () => composing ? compText || diff().ins : '';
+    const waits = () => { const t = comp(); return composing && !forced && (converting(t) || (converts && latin(t))); };
+    const showTip = () => {
+      const t = waits() ? comp() : '';
+      tip.hidden = !t;
+      if (!t) return;
+      tip.textContent = t.length > 60 ? '\u2026' + t.slice(-60) : t;
+      const top = bar && !bar.hidden ? bar.getBoundingClientRect().top : window.innerHeight;
+      tip.style.top = Math.max(0, top - tip.offsetHeight - 6) + 'px';
+    };
+    // sync sends what the field has that the remote does not. The field
+    // starts over once it is far from the sentinel, but not from within
+    // the keyboard's own end of a composition (tidy false): the keyboard
+    // is told of a text that changes under it, and is in the middle of
+    // saying its own.
+    function sync(tidy) {
+      const d = diff();
+      for (let i = 0; i < d.del; i++) press('Backspace');
+      if (d.ins) sendText(d.ins);
+      lastVal = d.cur;
+      if (tidy !== false && !composing && (d.cur.length < SENTINEL.length / 2 || d.cur.length > SENTINEL.length + 64 || d.cur.indexOf('\n') >= 0)) reset();
+      showTip();
     }
+    const onInput = () => { if (waits()) showTip(); else sync(); };
+    // settleInput runs before a click, a drag or a key from the bar.
+    // Unfinished text stays with the keyboard through them, and goes
+    // where the remote's focus is once it is final: pinyin typed, the
+    // field tapped, then the characters chosen. Only a Latin word that
+    // follows one sent as it was typed is sent first, and the rest of it
+    // as it is typed: that is a word of a keyboard that completes them,
+    // typed into one field before a tap on the next (a name, then its
+    // password), which would otherwise run on into the next field.
+    settleInput = () => { if (!ios && sameRun > 0 && waits() && latin(comp())) { forced = true; sync(); } };
+    input.addEventListener('focus', () => { reset(); composing = false; showTip(); updateBar(); });
+    input.addEventListener('blur', () => { updateBar(); });
+    input.addEventListener('compositionstart', () => { composing = true; compText = ''; sawLatin = false; forced = false; });
+    input.addEventListener('compositionupdate', e => {
+      compText = e.data || '';
+      if (/^[\x20-\x7e]*[A-Za-z][\x20-\x7e]*$/.test(compText)) sawLatin = true;
+    });
+    input.addEventListener('compositionend', e => {
+      const was = compText, fin = e.data || '';
+      // Latin letters that became Chinese or Japanese: this keyboard
+      // converts. Two Latin words running that stayed as typed: it
+      // completes words (or is another keyboard by now).
+      if (sawLatin && cjk.test(fin)) { converts = true; sameRun = 0; }
+      else if (converts && !ios && latin(was) && fin === was) { if (++sameRun >= 2) { converts = false; sameRun = 0; } }
+      else sameRun = 0;
+      composing = false; compText = ''; forced = false;
+      // The field has the final text by now (Chromium and WebKit change
+      // nothing after this event). Where it does not end in it yet, the
+      // text is still to come: the input event that brings it, or the
+      // moment after this one, sends it.
+      if (input.value.endsWith(fin)) sync(false); else showTip();
+      setTimeout(() => { if (!composing) sync(); }, 0);
+    });
     input.addEventListener('input', onInput);
     // Keys that produce no text (and hardware keyboards' shortcuts).
     const special = new Set(['Backspace', 'Enter', 'Tab', 'Escape', 'Delete', 'Insert', 'Home', 'End', 'PageUp', 'PageDown',
@@ -784,7 +998,7 @@
     if (osCache.has(c)) return osCache.get(c);
     let os = '';
     try { os = ((await window.SD.json('GET', 'info', undefined, {c})).info || {}).os || ''; } catch (e) { /* unknown */ }
-    osCache.set(c, os);
+    if (os) osCache.set(c, os); // a question that failed is asked again
     return os;
   }
   async function pasteToRemote() {
@@ -1205,7 +1419,7 @@
   function showHelp() {
     const el = (tag, k) => { const e = document.createElement(tag); e.textContent = tr(k); return e; };
     const body = [];
-    for (const k of ['target', 'pass', 'pair', 'sec']) body.push(el('h3', 'm.help.' + k + '.h'), el('p', 'm.help.' + k));
+    for (const k of ['target', 'pass', 'pair', 'touch', 'sec']) body.push(el('h3', 'm.help.' + k + '.h'), el('p', 'm.help.' + k));
     sheet({title: tr('m.help.title'), body,
       actions: native.available() ? [{label: tr('m.help.privacy'), run: () => native.post('openSettings', {page: 'privacy'})}] : []});
   }

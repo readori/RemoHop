@@ -416,6 +416,16 @@ func runDesktopScript(t *testing.T, script string) string {
 	return j
 }
 
+// appSwipe is what remohop-mobile.js sent for a swipe of 200 px up, and
+// the page's view after it.
+type appSwipe struct {
+	First          string // the first message's type
+	Buttons        int
+	DX, DY         float64
+	Zoom, X, Y     float64
+	HostPxPerCSSPx float64 `json:"hostPxPerCssPx"`
+}
+
 // pagePointer is window.remohopDesktop.cursor().
 type pagePointer struct {
 	On      bool
@@ -603,6 +613,10 @@ func testDesktopTabZoom(t *testing.T) {
 			Transform        string
 			PageScale        float64
 			Errors           []string
+			// A swipe of 200 px on the fitted picture and on the zoomed
+			// one: what the app's script sent, and the view after it.
+			FittedSwipe, ZoomedSwipe appSwipe
+			ZoomedBefore             struct{ X, Y float64 }
 		}
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
@@ -672,6 +686,20 @@ func testDesktopTabZoom(t *testing.T) {
 	}
 	if a := res.App; !a.App || a.Zoom < 2 || a.MobileZoom != a.Zoom || a.Transform != "" || a.PageScale != 1 || len(a.Errors) > 0 {
 		t.Errorf("pinch in the phone apps (remohop-mobile.js): %+v", a)
+	}
+	// In the phone apps a swipe scrolls the host, zoomed in or not (zoomed
+	// in, nothing did), under the finger, and what scrolls keeps up with
+	// the finger: a notch of the wheel for each 100 of the host's pixels
+	// that the finger passed, after the 20 px that tell a swipe from a tap.
+	for name, sw := range map[string]appSwipe{"fitted": res.App.FittedSwipe, "zoomed": res.App.ZoomedSwipe} {
+		want := 180 * sw.HostPxPerCSSPx / 100
+		if sw.First != "move" || sw.Buttons != 0 || sw.DX != 0 || math.Abs(sw.DY-want) > 0.3 || want < 0.5 {
+			t.Errorf("a swipe on the %s picture in the phone apps: %+v, want the pointer moved, no button and %.2f notches down", name, sw, want)
+		}
+	}
+	if a, sw := res.App, res.App.ZoomedSwipe; sw.Zoom != a.Zoom || sw.X != a.ZoomedBefore.X || sw.Y != a.ZoomedBefore.Y || a.FittedSwipe.DY < 2*sw.DY {
+		t.Errorf("a swipe on the zoomed picture moved the view, or scrolled as far as on the fitted one: %+v (zoom %v, view before %+v, fitted %+v)",
+			sw, a.Zoom, a.ZoomedBefore, a.FittedSwipe)
 	}
 	if tp := res.Desktop.Trackpad; tp == nil || tp.Zoom < 1.5 || tp.Sent > 0 {
 		t.Errorf("trackpad pinch: %+v", tp)

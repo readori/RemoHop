@@ -363,10 +363,30 @@ func (s *Session) SetDisplay(ctx context.Context, display int) error {
 // TypeText types text on the host as if on its keyboard. Any Unicode text
 // works, whatever the host's keyboard layout.
 func (s *Session) TypeText(ctx context.Context, text string) error {
-	if len(text) > maxTypeText {
-		return fmt.Errorf("desktop: text to type is limited to %d bytes", maxTypeText)
+	wait, err := s.StartTypeText(text)
+	if err != nil {
+		return err
 	}
-	return s.hostControl(ctx, Control{Type: ctlType, Text: text})
+	return wait(ctx)
+}
+
+// StartTypeText sends text for the host to type, as TypeText does, and
+// returns once it is on its way: the host types it after the input sent
+// before this call and before the input sent after it. wait waits for the
+// host to have typed it, and must be called.
+//
+// A caller that forwards keys and text as they arrive (the web gateway)
+// sends both from the one goroutine that reads them. With TypeText in a
+// goroutine of its own, text could reach the host after the keys typed
+// after it.
+func (s *Session) StartTypeText(text string) (wait func(context.Context) error, err error) {
+	if len(text) > maxTypeText {
+		return nil, fmt.Errorf("desktop: text to type is limited to %d bytes", maxTypeText)
+	}
+	if s.ViewOnly() {
+		return nil, ErrViewOnly
+	}
+	return s.start(Control{Type: ctlType, Text: text})
 }
 
 // Lock locks the host's screen.
@@ -446,6 +466,16 @@ func (s *Session) hostControl(ctx context.Context, c Control) error {
 
 // call sends a control and waits for the host's Reply.
 func (s *Session) call(ctx context.Context, c Control) error {
+	wait, err := s.start(c)
+	if err != nil {
+		return err
+	}
+	return wait(ctx)
+}
+
+// start sends a control. The function it returns waits for the host's
+// Reply; it must be called, once.
+func (s *Session) start(c Control) (func(context.Context) error, error) {
 	ch := make(chan Reply, 1)
 	s.mu.Lock()
 	s.nextID++
@@ -455,25 +485,29 @@ func (s *Session) call(ctx context.Context, c Control) error {
 	c.ID = s.nextID
 	s.waiting[c.ID] = ch
 	s.mu.Unlock()
-	defer func() {
+	forget := func() {
 		s.mu.Lock()
 		delete(s.waiting, c.ID)
 		s.mu.Unlock()
-	}()
+	}
 	if err := s.send(c); err != nil {
-		return err
+		forget()
+		return nil, err
 	}
-	select {
-	case r := <-ch:
-		if r.Error != "" {
-			return fmt.Errorf("desktop: host: %s", sanitize(r.Error, 600))
+	return func(ctx context.Context) error {
+		defer forget()
+		select {
+		case r := <-ch:
+			if r.Error != "" {
+				return fmt.Errorf("desktop: host: %s", sanitize(r.Error, 600))
+			}
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.done:
+			return s.Err()
 		}
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-s.done:
-		return s.Err()
-	}
+	}, nil
 }
 
 // SetViewOnly switches input off or back on at run time. It cannot switch
