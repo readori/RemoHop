@@ -451,6 +451,13 @@ type ClientOptions struct {
 	// is where the caller extends its deadlines. Nil means nobody can be
 	// asked.
 	TOTP func() (string, error)
+	// OnProven is called once the host has proven that it knows the
+	// password or token (its confirmation checked out), just before this
+	// side sends its own. From then on a refusal for a failed
+	// confirmation (CodeAuthFailed) is no verdict on the credential: the
+	// host can only have missed this side's confirmation, or given up
+	// waiting for it on a slow or lossy link.
+	OnProven func()
 }
 
 // ClientHandshakeWith is ClientHandshake with options.
@@ -511,6 +518,9 @@ func ClientHandshakeWith(rw io.ReadWriter, b Binding, cred Credential, target st
 			// Stop here: sending a confirm would hand an impostor the
 			// means to test one password guess.
 			return &Error{Code: CodeAuthFailed}
+		}
+		if opts.OnProven != nil {
+			opts.OnProven()
 		}
 	}
 	if err := writeMsg(rw, fin); err != nil {

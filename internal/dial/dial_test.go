@@ -1815,3 +1815,58 @@ func TestSavedPassword(t *testing.T) {
 		t.Fatal("a dial saved a password by itself")
 	}
 }
+
+// A login whose last message is lost after the host has proven it knows
+// the password is tried again, and is never called a wrong password: the
+// saved password stays.
+func TestLostConfirmation(t *testing.T) {
+	ctx := testCtx(t)
+	h := startHost(t, hostd.Config{})
+	addr := h.Addr().String()
+	clientDir := t.TempDir()
+	conn, err := Dial(ctx, addr, Options{Dir: clientDir, Password: h.Password(), Locals: noLocals})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	st := mustStore(t, clientDir)
+	if err := st.SetPassword(addr, h.Password()); err != nil {
+		t.Fatal(err)
+	}
+
+	var lost atomic.Int32
+	lose := func(n int32) {
+		lost.Store(0)
+		testHookProven = func(s *quic.Stream) {
+			if lost.Add(1) <= n {
+				// As if the link swallowed it: the host never gets our
+				// confirmation.
+				s.CancelWrite(0)
+			}
+		}
+	}
+	t.Cleanup(func() { testHookProven = nil })
+
+	lose(1)
+	conn, err = Dial(ctx, addr, Options{Dir: clientDir, Locals: noLocals})
+	if err != nil {
+		t.Fatalf("one lost confirmation: %v", err)
+	}
+	conn.Close()
+	if got := lost.Load(); got != 2 {
+		t.Errorf("%d logins, want 2", got)
+	}
+
+	lose(100)
+	_, err = Dial(ctx, addr, Options{Dir: clientDir, Locals: noLocals})
+	if err == nil || auth.CodeOf(err) == auth.CodeAuthFailed || strings.Contains(err.Error(), "wrong password") ||
+		!strings.Contains(err.Error(), "did not complete") {
+		t.Fatalf("every confirmation lost: %v", err)
+	}
+	if got := lost.Load(); got != 1+maxLateRetries {
+		t.Errorf("%d logins, want %d", got, 1+maxLateRetries)
+	}
+	if p, _, _ := st.Get(addr); p.Password == "" {
+		t.Fatal("the saved password was forgotten although the host accepted it")
+	}
+}

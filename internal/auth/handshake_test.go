@@ -101,6 +101,24 @@ func TestWrongPassword(t *testing.T) {
 	}
 }
 
+// OnProven says the host knows the password: only after its confirmation
+// checked out, never for a wrong password.
+func TestOnProven(t *testing.T) {
+	for _, c := range []struct {
+		pw     string
+		proven bool
+	}{{"abcdefgh", true}, {"abcdefgx", false}} {
+		cb, hb := testBinding(t)
+		proven := false
+		_, _, cerr := exchange(t, passwordServer("abcdefgh"), hb, testSrc, func(rw io.ReadWriter) error {
+			return ClientHandshakeWith(rw, cb, PasswordCredential(c.pw), "", ClientOptions{OnProven: func() { proven = true }})
+		})
+		if proven != c.proven || (cerr == nil) != c.proven {
+			t.Errorf("password %q: proven=%v, err=%v", c.pw, proven, cerr)
+		}
+	}
+}
+
 // relay copies handshake messages between two legs without touching them,
 // as a man in the middle that terminated TLS on both sides would.
 func relay(a, b net.Conn) {
