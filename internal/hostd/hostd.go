@@ -246,10 +246,14 @@ type Host struct {
 	onChange func()
 	record   func() // set by StartExclusive: rewrites the status file
 	// The front end (front.go): desk is the serving host's side;
-	// frontState and frontWake are a front end's own.
+	// frontState, frontWake and offered are a front end's own. offered
+	// names the password it offered last (gen, never 0 once it offered
+	// one) and that password's own generation (passGen: 0 for a fixed
+	// password); both guarded by mu.
 	desk        frontDesk
 	frontState  FrontState
 	frontWake   chan struct{}
+	offered     struct{ gen, passGen uint64 }
 	nextSession int
 	// Grants (see grants.go).
 	grants        grantCache
@@ -367,6 +371,9 @@ func New(cfg Config) (*Host, error) {
 		// through nothing else.
 		cfg.Signal, cfg.Listen, cfg.Control, cfg.Front = "", "", false, false
 		cfg.PacketConn = newNoSocket()
+		// Nor does it pair: a pairing is redeemed where the client
+		// logs in, at the serving host, which would not know it.
+		cfg.NoPairing = true
 	}
 	h := &Host{
 		cfg:        cfg,

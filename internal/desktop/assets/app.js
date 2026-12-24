@@ -63,7 +63,8 @@
       'in.off': 'Off: nobody can connect', 'in.starting': 'Connecting to the server…', 'in.ready': 'Ready: every connection asks you',
       'in.offline': 'Offline: trying again…', 'in.noserver': 'No server: reachable by address on this network',
       'in.unreach': "Can't reach {s}. Check the address in Settings › Rendezvous server.", 'in.official': 'the official server', 'in.fix': 'Rendezvous server settings',
-      'in.elsewhere': 'Served by the RemoHop service (ID {id})', 'in.elsewhere.off': 'Served by the RemoHop service (ID {id}), not connected to its server', 'in.error': 'Could not start',
+      'in.elsewhere': 'Served by the RemoHop service (ID {id})', 'in.elsewhere.off': 'Served by the RemoHop service (ID {id}), not connected to its server',
+      'in.front': 'Ready. The RemoHop service keeps this computer on its ID.', 'in.front.off': 'The RemoHop service keeps this ID, and it is not connected to its server', 'in.error': 'Could not start',
       'in.addr': 'Address: {a}', 'in.sessions': 'Connected now', 'in.discall': 'Disconnect everyone',
       'ff.missing': 'Screen sharing needs ffmpeg, which is not installed on this computer. Whoever connects can still use files and commands.',
       'ff.install': 'Install screen sharing component (ffmpeg, about {mb} MB)', 'ff.from': 'ffmpeg {v} from {s}. RemoHop checks the download against a fingerprint built into it before using it.',
@@ -199,7 +200,8 @@
       'in.off': '已关闭：谁都连不上', 'in.starting': '正在连接服务器…', 'in.ready': '已就绪：每次连接都会先问你',
       'in.offline': '离线：正在重试…', 'in.noserver': '没有服务器：同一网络内可按地址连接',
       'in.unreach': '无法连接 {s}。请在 设置 › 汇合服务器 中检查地址。', 'in.official': '官方服务器', 'in.fix': '汇合服务器设置',
-      'in.elsewhere': '由 RemoHop 服务提供（ID {id}）', 'in.elsewhere.off': '由 RemoHop 服务提供（ID {id}），服务未连上汇合服务器', 'in.error': '无法启动',
+      'in.elsewhere': '由 RemoHop 服务提供（ID {id}）', 'in.elsewhere.off': '由 RemoHop 服务提供（ID {id}），服务未连上汇合服务器',
+      'in.front': '可以连接。本机的 ID 由 RemoHop 服务保持在线。', 'in.front.off': '本机的 ID 由 RemoHop 服务保持，但服务未连上汇合服务器', 'in.error': '无法启动',
       'in.addr': '地址：{a}', 'in.sessions': '当前连接', 'in.discall': '全部断开',
       'ff.missing': '屏幕共享需要 ffmpeg，但这台电脑上没有安装。连接进来的人仍然可以使用文件和命令。',
       'ff.install': '安装屏幕共享组件（ffmpeg，约 {mb} MB）', 'ff.from': 'ffmpeg {v}，来自 {s}。RemoHop 使用前会用内置的指纹校验下载的文件。',
@@ -1287,13 +1289,19 @@
   function renderComputer(s) {
     const i = s.incoming;
     $('incoming').checked = i.on;
+    // Another host (the RemoHop service) serves this computer, and it
+    // accepts the app's password on its ID: the ID and the password are
+    // shown as when the app serves the computer itself.
+    const front = i.on && i.phase === 'elsewhere' && !!i.front;
+    const myID = front ? i.other_id : i.id;
     let cls = '', txt = '';
     switch (i.phase) {
       case 'off': txt = t('in.off'); break;
       case 'starting': cls = 'wait'; txt = t('in.starting'); break;
       case 'ready': cls = i.online ? 'ok' : 'wait'; txt = t(i.online ? 'in.ready' : 'in.offline'); break;
       case 'no_server': cls = 'ok'; txt = t('in.noserver'); break;
-      case 'elsewhere': cls = i.other_offline ? 'wait' : 'ok'; txt = t(i.other_offline ? 'in.elsewhere.off' : 'in.elsewhere', {id: i.other_id || '?'}); break;
+      case 'elsewhere': cls = i.other_offline ? 'wait' : 'ok';
+        txt = front ? t(i.other_offline ? 'in.front.off' : 'in.front') : t(i.other_offline ? 'in.elsewhere.off' : 'in.elsewhere', {id: i.other_id || '?'}); break;
       case 'error': cls = 'bad'; txt = t('in.error'); break;
     }
     // A server that does not answer within about 10 s is likely a wrong
@@ -1302,16 +1310,16 @@
     if (unreach) { cls = 'bad'; txt = t('in.unreach', {s: s.server.mode === 'custom' ? s.server.addr : t('in.official')}); }
     $('in-fix').hidden = !unreach;
     $('in-status').className = 'status ' + cls; $('in-status-t').textContent = txt;
-    const showCreds = i.on && (i.phase === 'ready' || i.phase === 'starting' || i.phase === 'no_server');
+    const showCreds = i.on && (i.phase === 'ready' || i.phase === 'starting' || i.phase === 'no_server' || front);
     $('creds').hidden = !showCreds;
     $('in-offnote').hidden = i.on;
     // The sidebar's foot: this computer, reachable or not, and its ID.
     $('me-pres').className = 'pres' + (cls === 'ok' ? ' online' : cls === 'wait' ? ' wait' : cls === 'bad' ? ' bad' : '');
     // Served by the service: its ID (on Windows another than the app's).
-    $('me-s').textContent = showCreds && i.id ? i.id : i.on && i.phase === 'elsewhere' && i.other_id ? i.other_id : t(i.on && cls !== 'bad' ? 'me.on' : 'me.off');
+    $('me-s').textContent = showCreds && myID ? myID : i.on && i.phase === 'elsewhere' && i.other_id ? i.other_id : t(i.on && cls !== 'bad' ? 'me.on' : 'me.off');
     $('me').title = t('me.title') + ' · ' + txt;
     const id = $('in-id');
-    id.textContent = i.id || (i.phase === 'no_server' ? '—' : '…'); id.classList.toggle('pending', !i.id);
+    id.textContent = myID || (i.phase === 'no_server' ? '—' : '…'); id.classList.toggle('pending', !myID);
     const fixed = i.password_mode === 'fixed';
     $('in-pw-l').textContent = t(fixed ? 'in.pwfixed' : 'in.pw');
     $('in-pw').dataset.value = i.password || '';

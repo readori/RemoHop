@@ -142,6 +142,10 @@ type App struct {
 	errText   string
 	otherID   string
 	svcServes bool // the Windows unattended-access service serves this computer (startHost)
+	// front: host is the front end of the host that serves this computer
+	// (startFront): it has no ID of its own, and adds the app's password
+	// and its question to the serving host's ID.
+	front     bool
 	host      *hostd.Host
 	hostStop  context.CancelFunc
 	hostDone  chan struct{}
@@ -449,23 +453,11 @@ func (a *App) startHost() {
 		a.mu.Unlock()
 		a.log.Info("the unattended-access service serves this computer")
 		a.wake()
+		a.startFront(serviceDir())
 		return
 	}
 
-	hc := hostd.Config{
-		Dir:        a.cfg.Dir,
-		AskTimeout: a.cfg.AskTimeout,
-		NoPairing:  true,
-		Control:    true,
-		Logger:     a.log,
-		OnApproval: a.onApproval,
-		OnRestart:  a.onRestart,
-		OnNotice:   a.onNotice,
-		Overrides:  &hostd.Overrides{AskAll: true, TempPasswordOnly: true},
-	}
-	a.mu.Lock()
-	hc.Password = a.settings.OwnPassword
-	a.mu.Unlock()
+	hc := a.hostConfig()
 	if !a.cfg.NoSignal {
 		addr, opts, err := signal.Resolve(a.cfg.Signal)
 		switch {
@@ -497,6 +489,9 @@ func (a *App) startHost() {
 			a.mu.Unlock()
 			a.log.Info("another RemoHop host serves this computer", "id", e.Status.ID)
 			a.wake()
+			// It runs on this user's settings folder (the service on
+			// macOS and Linux, or `remohop host` in a terminal).
+			a.startFront(a.dir)
 			return
 		}
 		a.fail("start_failed", err)
@@ -529,6 +524,76 @@ func (a *App) startHost() {
 	a.wake()
 }
 
+// hostConfig is what the app's host is in every case: the host of someone
+// sitting at the computer, who is asked about every connection.
+func (a *App) hostConfig() hostd.Config {
+	hc := hostd.Config{
+		Dir:        a.cfg.Dir,
+		AskTimeout: a.cfg.AskTimeout,
+		NoPairing:  true,
+		Control:    true,
+		Logger:     a.log,
+		OnApproval: a.onApproval,
+		OnRestart:  a.onRestart,
+		OnNotice:   a.onNotice,
+		Overrides:  &hostd.Overrides{AskAll: true, TempPasswordOnly: true},
+	}
+	a.mu.Lock()
+	hc.Password = a.settings.OwnPassword
+	a.mu.Unlock()
+	return hc
+}
+
+// startFront runs the app's host as the front end of the host that serves
+// this computer from the settings folder serving (hostd, front.go). That
+// host keeps the computer's one ID. The app adds what it always offered the
+// person at the computer: a password to read out, and a question on the
+// screen before anyone gets in with it. A connection made with that
+// password is served by the app, as this user; the serving host's own
+// password goes on working as before.
+//
+// The phase stays PhaseElsewhere. Without a front end (a serving host from
+// before there was one, or one that cannot lend its ID) the page says, as
+// it did, that the other host serves the computer.
+func (a *App) startFront(serving string) {
+	hc := a.hostConfig()
+	hc.FrontOf = serving
+	if a.cfg.Host != nil {
+		a.cfg.Host(&hc)
+	}
+	h, err := hostd.New(hc)
+	if err != nil {
+		a.log.Warn("the app could not add its password to the ID of the host that serves this computer", "err", err)
+		return
+	}
+	h.OnChange(a.wake)
+	ctx, stop := context.WithCancel(a.ctx)
+	done := make(chan struct{})
+	a.mu.Lock()
+	if a.host != nil || a.phase != PhaseElsewhere {
+		// Switched off, or started again, meanwhile.
+		a.mu.Unlock()
+		stop()
+		go h.Run(ctx) // a host is closed by running it to its end
+		return
+	}
+	a.host, a.hostStop, a.hostDone, a.started, a.server, a.front = h, stop, done, a.cfg.Now(), "", true
+	a.mu.Unlock()
+	go func() {
+		defer close(done)
+		if err := h.Run(ctx); err != nil {
+			a.log.Warn("the app's front end stopped", "err", err)
+		}
+		a.mu.Lock()
+		if a.host == h {
+			a.host, a.front = nil, false
+		}
+		a.mu.Unlock()
+		a.wake()
+	}()
+	a.wake()
+}
+
 func (a *App) fail(code string, err error) {
 	a.mu.Lock()
 	a.phase, a.errCode, a.errText = PhaseError, code, err.Error()
@@ -540,7 +605,7 @@ func (a *App) fail(code string, err error) {
 func (a *App) stopHost() {
 	a.mu.Lock()
 	stop, done := a.hostStop, a.hostDone
-	a.host, a.hostStop, a.hostDone = nil, nil, nil
+	a.host, a.hostStop, a.hostDone, a.front = nil, nil, nil, false
 	a.phase, a.errCode, a.errText, a.otherID, a.svcServes = PhaseOff, "", "", "", false
 	a.mu.Unlock()
 	if stop != nil {
@@ -1107,8 +1172,12 @@ type Incoming struct {
 	// OtherOffline: the Windows unattended-access service, which serves
 	// this computer (PhaseElsewhere), says it is not connected to its
 	// rendezvous server.
-	OtherOffline bool   `json:"other_offline,omitempty"`
-	Password     string `json:"password,omitempty"`
+	OtherOffline bool `json:"other_offline,omitempty"`
+	// Front: the host that serves this computer (PhaseElsewhere) accepts
+	// the app's Password on its ID (OtherID), and the app asks about and
+	// serves the connections made with it (startFront).
+	Front    bool   `json:"front,omitempty"`
+	Password string `json:"password,omitempty"`
 	// PasswordMode: "temporary" (new at every start, "New" replaces it)
 	// or "fixed" (the user's own, SetOwnPassword).
 	PasswordMode string `json:"password_mode"`
@@ -1219,7 +1288,7 @@ func (a *App) State() State {
 	if own != "" {
 		in.PasswordMode = "fixed"
 	}
-	h, started, server, svcServes := a.host, a.started, a.server, a.svcServes
+	h, started, server, svcServes, front := a.host, a.started, a.server, a.svcServes, a.front
 	trusted := map[string]bool{}
 	for _, t := range a.settings.Trusted {
 		trusted[t.Identity] = true
@@ -1255,12 +1324,24 @@ func (a *App) State() State {
 	if h != nil {
 		now := a.cfg.Now()
 		hs := h.Status()
-		in.Device, in.Online, in.Transport = clean(hs.Name), hs.Online, hs.Transport
+		in.Device = clean(hs.Name)
 		in.Password = hs.Password
 		if own != "" {
 			in.Password = own
 		}
 		switch {
+		case front:
+			// The serving host has the ID (OtherID) and the network:
+			// the phase stays PhaseElsewhere. The app's password
+			// counts only while that host accepts it.
+			fs := h.Front()
+			in.Front = fs.Attached
+			if fs.ID != "" {
+				in.OtherID = signal.FormatID(fs.ID)
+			}
+			if !in.Front {
+				in.Password = ""
+			}
 		case hs.ID != "":
 			in.Phase, in.ID = PhaseReady, signal.FormatID(hs.ID)
 		case server == "" || a.cfg.NoSignal:
@@ -1269,8 +1350,11 @@ func (a *App) State() State {
 			in.Phase = PhaseStarting
 			in.Waited = int(now.Sub(started) / time.Second)
 		}
-		if in.Phase == PhaseNoServer || !in.Online {
-			in.Addresses = append(in.Addresses, hs.Direct...)
+		if !front {
+			in.Online, in.Transport = hs.Online, hs.Transport
+			if in.Phase == PhaseNoServer || !in.Online {
+				in.Addresses = append(in.Addresses, hs.Direct...)
+			}
 		}
 		for _, p := range h.Pending() {
 			in.Requests = append(in.Requests, a.requestOf(p, now))

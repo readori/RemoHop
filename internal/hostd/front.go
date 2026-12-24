@@ -865,22 +865,27 @@ func (h *Host) frontAttach(ctx context.Context) error {
 	return err
 }
 
-// frontOffers keeps the serving host's copy of this host's temporary
-// password current: it offers the password when attached and again whenever
-// it, or the two-step check, changes.
+// frontOffers keeps the serving host's copy of this host's password
+// current: it offers the password when attached and again whenever it, or
+// the two-step check, changes. It is the password a client would log in
+// with here (the temporary one, or the one the owner set for this run).
 func (h *Host) frontOffers(link *frontLink) {
 	var last frontOffer
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
 	for {
 		pw, gen := h.primaryPassword()
-		o := frontOffer{Password: pw, Gen: gen, TOTP: h.auth.TOTP != nil && h.auth.TOTP.Required(),
+		o := frontOffer{Password: pw, Gen: last.Gen, TOTP: h.auth.TOTP != nil && h.auth.TOTP.Required(),
 			Wait: int((askTimeout(h.cfg) + DefaultAskTimeout) / time.Second)}
-		if gen == 0 {
-			// A fixed password is this user's own secret, not one to
-			// lend to another host.
-			o.Password = ""
+		h.mu.Lock()
+		if h.offered.gen == 0 || pw != last.Password || gen != h.offered.passGen {
+			// Another password: another number, by which a client
+			// handed over later is known to have proven this one.
+			h.offered.gen++
+			h.offered.passGen = gen
 		}
+		o.Gen = h.offered.gen
+		h.mu.Unlock()
 		if o != last {
 			if link.send(frontMsg{Offer: &o}) != nil {
 				return
@@ -914,8 +919,7 @@ func (h *Host) serveHandedOver(ctx context.Context, q *quic.Conn) {
 	}
 	s.SetReadDeadline(time.Time{})
 	remote, _ := netip.ParseAddrPort(m.From)
-	res := &auth.Result{Kind: auth.KindPassword, ClientKey: ed25519.PublicKey(m.Key), ClientName: auth.CleanText(m.Name, 4*auth.MaxTokenName),
-		PasswordGen: m.Gen, TOTP: m.TOTP}
+	res := &auth.Result{Kind: auth.KindPassword, ClientKey: ed25519.PublicKey(m.Key), ClientName: auth.CleanText(m.Name, 4*auth.MaxTokenName), TOTP: m.TOTP}
 	refuse := func(err error) {
 		code := auth.CodeDenied
 		if e, ok := errors.AsType[*auth.Error](err); ok {
@@ -931,10 +935,16 @@ func (h *Host) serveHandedOver(ctx context.Context, q *quic.Conn) {
 		case <-time.After(2 * time.Second):
 		}
 	}
-	if m.Gen == 0 {
+	// The password the client proved is the one offered last, or it is
+	// none any more. admit checks once more that it is still in force.
+	h.mu.Lock()
+	offered := h.offered
+	h.mu.Unlock()
+	if m.Gen == 0 || m.Gen != offered.gen {
 		refuse(&auth.Error{Code: auth.CodeAuthFailed})
 		return
 	}
+	res.PasswordGen = offered.passGen
 	var limit map[perm.Feature]bool
 	if h.policy().needsApproval(res) {
 		d, err := h.ask(ctx, q.Context().Done(), res, remote)
