@@ -814,15 +814,6 @@ func (z *zmtpConn) handshake() error {
 	return nil
 }
 
-// request sends one message and returns the reply.
-func (z *zmtpConn) request(msg string, timeout time.Duration) (string, error) {
-	r, err := z.batch([]string{msg}, timeout)
-	if err != nil {
-		return "", err
-	}
-	return r[0], nil
-}
-
 // batch sends messages in one write and returns their replies, in order.
 func (z *zmtpConn) batch(msgs []string, timeout time.Duration) ([]string, error) {
 	z.c.SetDeadline(time.Now().Add(timeout))

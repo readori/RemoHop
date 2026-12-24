@@ -347,16 +347,6 @@ func (l loc) statFS() (*StatFS, error) {
 	return fstatFS(f)
 }
 
-// join is the entry name in directory l.
-func (l loc) join(name string) loc {
-	j := l
-	j.pl.Path = filepath.Join(l.pl.Path, name)
-	if l.confined() {
-		j.pl.Rel = filepath.Join(l.pl.Rel, name)
-	}
-	return j
-}
-
 // openDir opens the directory that holds l as an os.Root, for writing a
 // file there by name: temporary and partial files are created, checked
 // and renamed into place through it, never by path. It returns l's base

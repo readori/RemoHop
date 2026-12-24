@@ -52,7 +52,6 @@ func openBrowser(env *cli.Env, url string) (cleanup func()) {
 	}
 	timer := time.AfterFunc(handoffLife, remove)
 	removeNow := func() { timer.Stop(); remove() }
-	cleanup = removeNow
 
 	cmd := browserCommand(path)
 	if err := cmd.Start(); err != nil {
