@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -679,6 +680,19 @@ func TestInput(t *testing.T) {
 	}
 	if msg := h.fail("remohop_key", map[string]any{"keys": []string{}}); !strings.Contains(msg, "empty") {
 		t.Errorf("no keys: %s", msg)
+	}
+	// Numbers that wrap around when they are multiplied or negated are
+	// refused as too large, not let through as small ones.
+	if msg := h.fail("remohop_key", map[string]any{"keys": []string{"a", "b"}, "repeat": math.MaxInt/2 + 1}); !strings.Contains(msg, "key presses per call") {
+		t.Errorf("repeat that wraps around: %s", msg)
+	}
+	if msg := h.fail("remohop_key", map[string]any{"keys": []string{"a", "b", "c", "d"}, "repeat": math.MaxInt/4 + 1}); !strings.Contains(msg, "key presses per call") {
+		t.Errorf("repeat that wraps around to nothing: %s", msg)
+	}
+	for _, axis := range []string{"dx", "dy"} {
+		if msg := h.fail("remohop_scroll", map[string]any{axis: math.MinInt}); !strings.Contains(msg, "notches per call") {
+			t.Errorf("scroll %s by the smallest integer: %s", axis, msg)
+		}
 	}
 	if msg := h.fail("remohop_type", map[string]any{"text": ""}); !strings.Contains(msg, "empty") {
 		t.Errorf("empty text: %s", msg)

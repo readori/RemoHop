@@ -84,6 +84,30 @@ func guardLocal(arg string) (string, error) {
 	return p, nil
 }
 
+// within reports whether p is the directory dir or lies under it, judged
+// by what the files are and not by how the path is spelled. Names alone
+// do not say it: a file system that ignores case (the default on macOS
+// and Windows) opens the configuration directory under any capitalization
+// of its name, Windows also under a short name (REMOHO~1) or a network
+// path to the same disk, and resolving links changes none of those. dir
+// must exist; p, or its last parts, need not (a file about to be made).
+func within(p, dir string) bool {
+	di, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for {
+		if fi, err := os.Stat(p); err == nil && os.SameFile(fi, di) {
+			return true
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return false
+		}
+		p = parent
+	}
+}
+
 // DefaultDownloadDir is where the MCP tools write when `remohop mcp` is not
 // given --download-dir: a remohop folder in the user's Downloads.
 func DefaultDownloadDir() (string, error) {

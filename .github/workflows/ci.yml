@@ -236,6 +236,15 @@ jobs:
           REMOHOP_SYSPROXY_E2E: "1"
         run: go test -count=1 -v ./internal/sysproxy/ ./internal/ntlm/ ./internal/wsdgram/
 
+      # The MCP server keeps a model away from RemoHop's own configuration
+      # directory (identity key, pairing tokens). These file systems ignore
+      # case, so the directory has to be known by what it is: by name alone,
+      # another capitalization of its path opened the same files.
+      - name: MCP guard of the configuration directory
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: go test -count=1 -v -run 'GuardLocalConfigDir|Within' ./internal/mcp/
+
       # Drawing on the host's screen, on the runner's real desktop: the overlay
       # shows a known drawing over a test window, a screenshot finds it there and
       # nowhere else, a click on it reaches the window under it, and it is gone
