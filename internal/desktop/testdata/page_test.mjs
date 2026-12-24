@@ -652,7 +652,7 @@ try {
   // screen corner nearest the pointer; its fold button makes it an icon,
   // which a click (not a drag) unfolds. The app keeps both.
   const o = await newPage(b, 412, 64);
-  await o.goto(new URL('overlay.html?corner=br', url).href);
+  await o.goto(new URL('overlay.html?corner=br&autofold=0', url).href);
   const placed = () => o.eval(`fetch('api/hello', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).then(r => r.json()).then(j => j.state.banner)`);
   const mouse = (type, x, y) => o.s('Input.dispatchMouseEvent', {type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1});
   check(await o.eval(`getComputedStyle(document.getElementById('ov-fold')).display !== 'none' && !document.body.classList.contains('mini')`), 'the banner shows its fold button');
@@ -673,6 +673,28 @@ try {
   await sleep(300);
   bp = await placed();
   check(bp && bp.corner === 'tl' && !bp.mini && !await o.eval(`document.body.classList.contains('mini')`), 'a click on the icon unfolds the banner', bp);
+  // Left alone, it folds itself after a while (1.5 s here), but not while
+  // the pointer is over it; once the pointer leaves, it folds again.
+  await o.s('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 600, y: 300});
+  await o.goto(new URL('overlay.html?corner=tl&autofold=1500', url).href);
+  await sleep(100);
+  check(!await o.eval(`document.body.classList.contains('mini')`), 'the banner opens unfolded', null);
+  await sleep(1800);
+  bp = await placed();
+  check(bp && bp.mini && await o.eval(`document.body.classList.contains('mini')`), 'left alone, the banner folds itself into the icon', bp);
+  await mouse('mouseMoved', 20, 20);
+  await o.click('#ov');
+  await sleep(1800);
+  bp = await placed();
+  check(bp && !bp.mini && !await o.eval(`document.body.classList.contains('mini')`), 'it stays open while the pointer is over it', bp);
+  await o.s('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 600, y: 300});
+  await o.eval(`document.getElementById('ov').dispatchEvent(new PointerEvent('pointerleave'))`);
+  await sleep(1800);
+  bp = await placed();
+  check(bp && bp.mini, 'once the pointer leaves, it folds again', bp);
+  await o.goto(new URL('overlay.html?corner=tl&autofold=0', url).href);
+  await o.click('#ov');
+  await sleep(300);
   check(o.errors.length === 0, 'no script errors in the banner', o.errors.map(e => e.text + ' ' + (e.exception && e.exception.description)));
 } catch (e) {
   failures++; console.log('FAIL exception: ' + redact(e.stack || e));
