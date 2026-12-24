@@ -204,11 +204,7 @@ func (h *hostSession) roiCommand(now time.Time) bool {
 	if p == nil || !p.roiCmd || h.roiCmdOff || h.next != nil || !h.restartAt.IsZero() || p.bitrate != h.bitrate || !h.canForce() {
 		return false
 	}
-	if h.forceAsked.IsZero() {
-		h.forceAsked = now
-	}
-	h.forcedKeys++
-	h.forceSeq = p.kf.requestRegion(h.roiTarget)
+	h.forced(now, p.kf.requestRegion(h.roiTarget))
 	return true
 }
 

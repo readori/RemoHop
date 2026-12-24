@@ -288,6 +288,39 @@ func TestRateProbeVerdict(t *testing.T) {
 	}
 }
 
+// The test's rate and span for a capture's rate: the filter passes half
+// the capture's frames at most, and as many frames are counted at every
+// rate, so that the verdict's counts mean the same.
+func TestRateProbePlan(t *testing.T) {
+	for _, c := range []struct {
+		fps  int
+		rate float64
+		span time.Duration
+	}{
+		{60, 10, time.Second}, {30, 10, time.Second}, {20, 10, time.Second},
+		{15, 7.5, 4 * time.Second / 3}, {12, 6, 5 * time.Second / 3},
+		{10, 5, 2 * time.Second}, // where a PC that cannot keep up stays
+		{5, 2.5, 4 * time.Second}, {1, 1, 10 * time.Second},
+	} {
+		rate, span := rateProbePlan(c.fps)
+		if rate != c.rate || (span-c.span).Abs() > time.Millisecond {
+			t.Errorf("a capture at %d fps: the filter at %v fps for %v, want %v for %v", c.fps, rate, span, c.rate, c.span)
+		}
+		// What comes out where the filter works and the capture keeps up
+		// passes, and what comes out where the filter drops nothing does
+		// not.
+		low, all := int(rate*span.Seconds()+0.5), int(float64(c.fps)*span.Seconds()+0.5)
+		if c.fps >= 2 {
+			if err := rateProbeVerdict(low, all); err != nil {
+				t.Errorf("a capture at %d fps, %d frames with the filter and %d without: %v", c.fps, low, all, err)
+			}
+		}
+		if err := rateProbeVerdict(all, all); err == nil {
+			t.Errorf("a capture at %d fps, %d frames with the filter and without: passed", c.fps, all)
+		}
+	}
+}
+
 // pathLink is a link for the path's control to run against: it carries
 // capacity bits a second, and what is sent beyond that queues.
 type pathLink struct {
