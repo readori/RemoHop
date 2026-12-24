@@ -78,7 +78,7 @@ func guardLocal(arg string) (string, error) {
 		}
 		return "", err
 	}
-	if real == cfgReal || strings.HasPrefix(real, cfgReal+string(filepath.Separator)) {
+	if real == cfgReal || strings.HasPrefix(real, cfgReal+string(filepath.Separator)) || within(real, cfgReal) {
 		return "", fmt.Errorf("%s is inside RemoHop's configuration directory, which holds credentials; the MCP tools never read or write there", p)
 	}
 	return p, nil

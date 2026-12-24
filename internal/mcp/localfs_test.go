@@ -71,6 +71,13 @@ func TestGuardLocalConfigDir(t *testing.T) {
 		return
 	}
 	swapped := filepath.Join(base, swapCase("RemoHop Config"))
+	// For the record, what comparing names made of it (the check as it
+	// was): on macOS the resolved path keeps the capitalization it was
+	// given, so the names differ.
+	if real, err := resolve(filepath.Join(swapped, "IDENTITY.KEY")); err == nil {
+		cfgReal, _ := filepath.EvalSymlinks(cfg)
+		t.Logf("by its name alone, %q is inside %q: %v", real, cfgReal, strings.HasPrefix(real, cfgReal+string(filepath.Separator)))
+	}
 	refused("the directory, capitalized differently", swapped)
 	refused("a file in it, capitalized differently", filepath.Join(swapped, "IDENTITY.KEY"))
 	refused("a file to be made in it, capitalized differently", filepath.Join(swapped, "NEW.TXT"))
