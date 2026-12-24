@@ -19,8 +19,11 @@ test:
 	$(GO) test ./...
 
 # The race detector needs cgo; everything else stays CGO-free.
+# internal/svc/desktop runs its real-encoder tests one after the other
+# and takes 7 to 9 minutes under the race detector, close to go test's
+# default limit of 10: a slower runner would time it out.
 race:
-	CGO_ENABLED=1 $(GO) test -race ./...
+	CGO_ENABLED=1 $(GO) test -race -timeout 20m ./...
 
 # Every OS the release ships: build tags make each one compile different files.
 vet:
