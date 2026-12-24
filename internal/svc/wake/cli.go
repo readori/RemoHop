@@ -146,7 +146,7 @@ func printResult(env *cli.Env, res *Result, asJSON bool, how string) {
 		return
 	}
 	fmt.Fprintf(env.Stdout, "sent magic packet for %s to %s (udp/%d)%s\n",
-		res.MAC, cli.Sanitize(strings.Join(res.Targets, ", ")), res.Port, how)
+		cli.Sanitize(res.MAC), cli.Sanitize(strings.Join(res.Targets, ", ")), res.Port, how)
 }
 
 func runWake(ctx context.Context, env *cli.Env, args []string) int {

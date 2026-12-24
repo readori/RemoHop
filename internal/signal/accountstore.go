@@ -220,7 +220,7 @@ func (s *accountStore) writeLine(jl journalLine, sync bool) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.f.Write(append(b, '\n')); err != nil {
+	if err := appendWhole(s.f, append(b, '\n')); err != nil {
 		return err
 	}
 	s.lines++
@@ -260,7 +260,7 @@ func (s *accountStore) compact() error {
 		s.f = nil
 	}
 	werr := config.WriteFileAtomic(s.path, buf.Bytes(), 0o600)
-	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := reopenJournal(s.path)
 	if err != nil {
 		return errors.Join(werr, err)
 	}

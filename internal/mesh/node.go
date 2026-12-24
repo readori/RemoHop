@@ -752,7 +752,7 @@ func (n *Node) offerPolicy(from *link, sp *SignedPolicy) {
 func (n *Node) adoptPolicy(sp *SignedPolicy, p *Policy) {
 	old := n.currentView()
 	nv := *old
-	nv.setPolicy(sp)
+	nv.setPolicy(sp, false)
 	pfx, _ := ParsePrefix4(p.Prefix4)
 	if pfx != old.prefix4 {
 		// Every address changes: the interface has to be set up anew.
@@ -839,6 +839,10 @@ func (n *Node) refresh() {
 		n.restart.Store(true)
 	}
 	n.view.Store(nv)
+	if nv.signerLeft() && !old.signerLeft() {
+		n.log.Warn("net: the device that signed the policy has left the account; the policy stays in force here, "+
+			"set it again from a member so that devices that join take it", "signer", auth.Fingerprint(nv.signed.Signer))
+	}
 	n.setNames(nv)
 	n.mu.Lock()
 	n.devices = devs
@@ -920,6 +924,7 @@ func (n *Node) snapshot(errText string) Status {
 	if v.policy != nil {
 		st.PolicyRules = len(v.policy.Rules)
 		st.PolicySigner = auth.Fingerprint(v.signed.Signer)
+		st.PolicySignerLeft = v.signerLeft()
 	}
 	for _, r := range n.cfg.routes {
 		st.Routes = append(st.Routes, r.String())

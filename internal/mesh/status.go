@@ -44,6 +44,10 @@ type Status struct {
 	PolicyVersion int64  `json:"policy_version"`
 	PolicyRules   int    `json:"policy_rules"`
 	PolicySigner  string `json:"policy_signer,omitempty"`
+	// PolicySignerLeft: the device that signed the policy is no longer a
+	// member of the account. The policy stays in force on the devices that
+	// have it; one that joins now takes it only once a member sets it again.
+	PolicySignerLeft bool `json:"policy_signer_left,omitempty"`
 
 	Notes []string     `json:"notes,omitempty"`
 	Peers []PeerStatus `json:"peers,omitempty"`
