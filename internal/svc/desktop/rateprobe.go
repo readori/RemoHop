@@ -32,7 +32,13 @@ import (
 // filter at rateProbeFPS, run beside the session once its encoder has
 // delivered: frames must come out, fewer than the capture gives, the
 // command for every frame must be taken, and more must come out after
-// it. It runs once per ffmpeg, encoder, capture and kind of chain
+// it. Where the capture runs at less than twice rateProbeFPS the filter
+// is set to half the capture's rate instead, for as long as it takes to
+// count as many frames (rateProbePlan): a session at 10 frames a second,
+// where a PC that cannot keep up stays, could tell nothing with the filter
+// at 10 too, ran the test again every two minutes beside an encoder that
+// was short of the PC's time already, and kept a restart for every change
+// of rate. It runs once per ffmpeg, encoder, capture and kind of chain
 // (rateChain) for as long as the host runs; the session that ran it uses
 // the result from its next encoder on, later sessions from their first.
 // A failed test is logged once with its reason and tried again after
@@ -58,11 +64,24 @@ func (c rateChain) String() string {
 }
 
 // rateProbeFPS is the frame rate the filter is set to at the start of the
-// test, and rateProbeSpan how long frames are counted for at each rate.
+// test, and rateProbeSpan how long frames are counted for at each rate,
+// where the capture gives twice rateProbeFPS or more (rateProbePlan).
 const (
 	rateProbeFPS  = 10
 	rateProbeSpan = time.Second
 )
+
+// rateProbePlan is the test for a capture at fps frames a second: the
+// rate the filter is set to at its start, and how long frames are counted
+// for at each rate. The filter passes half the capture's frames at most,
+// and the count lasts until rateProbeFPS frames a second for rateProbeSpan
+// would have come at that rate, so that rateProbeVerdict's counts mean the
+// same at every rate: 5 frames a second for two seconds at a capture of
+// 10.
+func rateProbePlan(fps int) (rate float64, span time.Duration) {
+	rate = min(rateProbeFPS, max(float64(fps)/2, 1))
+	return rate, time.Duration(float64(rateProbeSpan) * rateProbeFPS / rate)
+}
 
 // rateProbe is what is known of a chain: the test's result (running: it
 // is under way, and nothing is known yet).
@@ -145,19 +164,25 @@ type rateProbeJob struct {
 	fps    int
 	cursor bool // the pointer is in the picture (captureSpec.attach)
 	flv    bool
+	// rate is what the filter is set to at the start, and span how long
+	// frames are counted for at each rate (rateProbePlan).
+	rate float64
+	span time.Duration
 }
 
-// rateProbeVerdict judges a test's counts: low frames came out over
-// rateProbeSpan with the filter at rateProbeFPS, all with every frame
-// passed. nil if the filter dropped frames.
+// rateProbeVerdict judges a test's counts: low frames came out with the
+// filter at the test's rate, all with every frame passed, each counted
+// for the test's span: rateProbeFPS frames are to come at the first, and
+// twice that or more at the second (rateProbePlan). nil if the filter
+// dropped frames.
 func rateProbeVerdict(low, all int) error {
 	switch {
 	case low == 0 && all == 0:
 		return errors.New("no frames came out")
 	case all < rateProbeFPS*12/10:
-		return fmt.Errorf("the capture gave %d frames a second, too few to tell whether any were dropped", all)
+		return fmt.Errorf("the capture gave %d frames where %d or more were to come, too few to tell whether any were dropped", all, 2*rateProbeFPS)
 	case low*4 > all*3:
-		return fmt.Errorf("the filter dropped no frames: %d a second came out at %d fps, %d with every frame", low, rateProbeFPS, all)
+		return fmt.Errorf("the filter dropped no frames: %d came out with it, %d with every frame", low, all)
 	}
 	return nil
 }
@@ -267,7 +292,7 @@ func (j rateProbeJob) run(ctx context.Context) (detail string, err error) {
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
-	low, err := count(rateProbeSpan)
+	low, err := count(j.span)
 	if err != nil {
 		return "", err
 	}
@@ -291,11 +316,11 @@ func (j rateProbeJob) run(ctx context.Context) (detail string, err error) {
 	if _, err := count(200 * time.Millisecond); err != nil { // what was under way
 		return "", err
 	}
-	all, err := count(rateProbeSpan)
+	all, err := count(j.span)
 	if err != nil {
 		return "", err
 	}
-	detail = fmt.Sprintf("%d frames a second at %d fps, %d with every frame", low, rateProbeFPS, all)
+	detail = fmt.Sprintf("%d frames in %v at %.3g fps, %d with every frame", low, j.span.Round(10*time.Millisecond), j.rate, all)
 	return detail, rateProbeJudge(low, all)
 }
 
@@ -330,7 +355,8 @@ func (h *hostSession) rateProbeTick(now time.Time) {
 		rateProbeForget(chain)
 		return
 	}
-	k.withRate, k.rate0, k.quiet = true, rateProbeFPS, true
+	rate, span := rateProbePlan(h.fps)
+	k.withRate, k.rate0, k.quiet = true, rate, true
 	// The command line of the encoder that runs, with the filter. argsFor
 	// notes what it built for startEncoder; that stays as it was.
 	cursorArgs, gpuChain, roiArgs, tenBitArgs := h.cursorArgs, h.gpuChain, h.roiArgs, h.tenBitArgs
@@ -338,7 +364,7 @@ func (h *hostSession) rateProbeTick(now time.Time) {
 	args := h.argsFor(h.spec)
 	same := h.gpuChain == p.gpu
 	h.kfArgs, h.argBitrate = nil, 0
-	j := rateProbeJob{chain: chain, ffmpeg: h.ffmpeg, env: h.spec.env, spec: h.spec, args: args, k: k, fps: h.fps, cursor: !h.cursorArgs, flv: p.flv}
+	j := rateProbeJob{chain: chain, ffmpeg: h.ffmpeg, env: h.spec.env, spec: h.spec, args: args, k: k, fps: h.fps, cursor: !h.cursorArgs, flv: p.flv, rate: rate, span: span}
 	h.cursorArgs, h.gpuChain, h.roiArgs, h.tenBitArgs = cursorArgs, gpuChain, roiArgs, tenBitArgs
 	if !same {
 		// The session's settings moved on since the encoder started: the

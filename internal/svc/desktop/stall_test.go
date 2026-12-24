@@ -335,6 +335,81 @@ func TestForcedKeyLateBehind(t *testing.T) {
 	}
 }
 
+// served has the session's first forced key frame come out, as a real one
+// does: the filter took the command, the key frame was read, and frames
+// went on coming for a while.
+func served(h *hostSession, k *keyForcer, asked time.Time) {
+	k.appliedSeq.Store(h.forceSeq)
+	k.appliedAt.Store(asked.Add(20 * time.Millisecond).UnixNano())
+	h.checkForced(asked.Add(30 * time.Millisecond)) // sees the command applied
+	h.forceAsked, h.lastKey = time.Time{}, asked.Add(60*time.Millisecond)
+	h.encOut += 500
+}
+
+// A key frame asked of the running encoder while a replacement starts is
+// judged by the frames coded after that request, not by those since an
+// earlier forced key frame of the session. On a PC whose encoder was
+// behind (Quick Sync at 10 frames a second behind Desktop Duplication,
+// with a second encoder starting beside it) the old count was past the
+// limit at once: half a second after the command the encoder was recorded
+// as ignoring forced key frames, and that session and every later one of
+// the host restarted its encoder for each key frame.
+func TestForcedKeyWhileReplacingLateBehind(t *testing.T) {
+	first := time.Now()
+	h, k := forcedSession(t, first)
+	defer kfRefused.Delete(kfRefusedKey(h.ffmpeg, h.enc.name))
+	served(h, k, first)
+
+	asked := first.Add(20 * time.Second)
+	h.next = &encProc{gen: 2, started: asked.Add(-2 * nextKeyWait)}
+	h.requestKeyframe(asked)
+	if h.forcedKeys != 2 || h.forceAsked != asked {
+		t.Fatalf("forced %d key frames, asked at %v, want the running encoder asked", h.forcedKeys, h.forceAsked)
+	}
+	k.appliedSeq.Store(h.forceSeq)
+	k.appliedAt.Store(asked.Add(20 * time.Millisecond).UnixNano())
+	h.encOut += 3
+	h.checkForced(asked.Add(700 * time.Millisecond))
+	if h.kfOff || k.broken.Load() {
+		t.Fatalf("3 frames after the command: kfOff %v, broken %v", h.kfOff, k.broken.Load())
+	}
+	if _, refused := kfRefused.Load(kfRefusedKey(h.ffmpeg, h.enc.name)); refused {
+		t.Fatal("an encoder that was behind is recorded as ignoring forced key frames")
+	}
+	// The frames count from when the filter took this command: one that
+	// does code that many past it without the key frame is still found.
+	h.encOut += kfIgnoredFrames(h.fps)
+	h.checkForced(asked.Add(900 * time.Millisecond))
+	if !h.kfOff || !k.broken.Load() {
+		t.Errorf("%d frames after the command: kfOff %v, broken %v", 3+kfIgnoredFrames(h.fps), h.kfOff, k.broken.Load())
+	}
+}
+
+// The same for a key frame that comes with a change of region.
+func TestForcedKeyWithRegionLateBehind(t *testing.T) {
+	first := time.Now()
+	h, k := forcedSession(t, first)
+	defer kfRefused.Delete(kfRefusedKey(h.ffmpeg, h.enc.name))
+	served(h, k, first)
+
+	asked := first.Add(20 * time.Second)
+	h.proc.roiCmd = true
+	h.roiTarget = Region{X: 0, Y: 0, W: 640, H: 360}
+	if !h.roiCommand(asked) {
+		t.Fatal("the region did not go by command")
+	}
+	k.appliedSeq.Store(h.forceSeq)
+	k.appliedAt.Store(asked.Add(20 * time.Millisecond).UnixNano())
+	h.encOut += 3
+	h.checkForced(asked.Add(700 * time.Millisecond))
+	if h.kfOff || k.broken.Load() {
+		t.Fatalf("3 frames after the command: kfOff %v, broken %v", h.kfOff, k.broken.Load())
+	}
+	if _, refused := kfRefused.Load(kfRefusedKey(h.ffmpeg, h.enc.name)); refused {
+		t.Fatal("an encoder that was behind is recorded as ignoring forced key frames")
+	}
+}
+
 // One that codes frame after frame past the command without the key
 // frame ignores forced key frames.
 func TestForcedKeyIgnored(t *testing.T) {

@@ -244,9 +244,7 @@ func (h *hostSession) keyWhileReplacing(now time.Time) {
 	if h.next == nil || now.Sub(h.next.started) < nextKeyWait || !h.canForce() || !h.forceAsked.IsZero() {
 		return
 	}
-	h.forceAsked = now
-	h.forcedKeys++
-	h.forceSeq = h.proc.kf.request()
+	h.forced(now, h.proc.kf.request())
 }
 
 // onNextExit handles the replacement encoder ending before it took over:

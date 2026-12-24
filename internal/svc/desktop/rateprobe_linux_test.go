@@ -27,6 +27,23 @@ func TestRateProbeXvfb(t *testing.T) {
 	}
 }
 
+// A session that runs at 10 frames a second, the least a session goes
+// to and where a PC that cannot keep up stays, still finds out whether its
+// chain takes frame rates in place. The test used to set the filter to 10
+// frames a second whatever the capture's rate: at a capture of 10 it could
+// tell nothing ("too few to tell whether any were dropped"), ran again
+// every two minutes beside a session that was short of the PC's time
+// already, and every change of rate stayed a restart of the encoder.
+func TestRateProbeLowRateXvfb(t *testing.T) {
+	const w, h = 640, 360
+	x := startXvfb(t, w, h)
+	animate(t, x, w, h)
+	res := rateProbeSession(t, Options{FPS: 10, Codec: codecH264}, nil)
+	if !res.ok {
+		t.Errorf("the frame rate in place is not found to work at 10 fps with %s: %v", res.chain, res.why)
+	}
+}
+
 // Where the test of the chain fails, the session stays as it was before
 // there was a frame rate in place: no filter, key frames on demand from
 // the running encoder (rateProbeSession checks both), and nothing is

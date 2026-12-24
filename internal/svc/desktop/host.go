@@ -1384,7 +1384,7 @@ func (h *hostSession) setSpec(spec captureSpec) {
 // adopt makes p the session's encoder.
 func (h *hostSession) adopt(p *encProc) {
 	h.proc, h.gen = p, p.gen
-	h.forceAsked = time.Time{} // the new encoder starts with a key frame
+	h.forceAsked, h.forceApplied = time.Time{}, false // the new encoder starts with a key frame
 	h.encWinStart, h.encWinFrames, h.encWinPipe, h.encWinPipeN, h.slowSince = time.Now(), 0, 0, 0, time.Time{}
 }
 
@@ -2359,10 +2359,7 @@ func (h *hostSession) requestKeyframe(now time.Time) {
 		case !h.lastKey.IsZero() && sinceKey > gop-soon && sinceKey < gop+soon:
 			// The encoder's own is due.
 		default:
-			h.forceAsked = now
-			h.forcedKeys++
-			h.forceSeq = h.proc.kf.request()
-			h.forceAskOut, h.forceApplied = h.encOut, false
+			h.forced(now, h.proc.kf.request())
 		}
 		return
 	}
@@ -2373,6 +2370,25 @@ func (h *hostSession) requestKeyframe(now time.Time) {
 		return
 	}
 	h.keyRestart(now, sameRate, keyRestartWhy+h.noForceWhy(sameRate))
+}
+
+// forced notes that the running encoder's filter was sent command seq for
+// a key frame. checkForced judges the encoder by the frames it codes from
+// here on, and from when the filter takes this command: every place that
+// asks for a key frame goes through here, so that the counts of an earlier
+// one are never taken for this one's. (They were, for a key frame asked
+// while a replacement encoder started and for a change of region: the
+// frames coded since an earlier forced key frame counted as coded after
+// this one, and an encoder that was merely behind, at 10 frames a second
+// on a busy PC, was taken to ignore forced key frames half a second after
+// the command. From then on every key frame was a restart, in that session
+// and every later one of the host.)
+func (h *hostSession) forced(now time.Time, seq int64) {
+	if h.forceAsked.IsZero() {
+		h.forceAsked, h.forceAskOut = now, h.encOut
+	}
+	h.forcedKeys++
+	h.forceSeq, h.forceApplied = seq, false
 }
 
 // noForceWhy says, for a restart's reason, why a key frame takes a restart
