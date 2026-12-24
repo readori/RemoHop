@@ -43,8 +43,14 @@ type davFS struct {
 	client   func() *rfs.Client
 	readOnly bool
 
-	shadow     webdav.FileSystem
-	shadowUsed atomic.Int64
+	shadow webdav.FileSystem
+	// shadowUsed is what the shadow's files take, or more: what a removal,
+	// a rename over a file or a rewrite gave back is taken off only when
+	// the limit is reached (shadowFreed says there is something to take
+	// off). shadowMu guards it, and makes one write of the other.
+	shadowMu    sync.Mutex
+	shadowUsed  int64
+	shadowFreed atomic.Bool
 
 	mu    sync.Mutex
 	attrs map[string]davAttr
@@ -206,6 +212,7 @@ func (d *davFS) RemoveAll(ctx context.Context, name string) error {
 	}
 	// Whatever shadow metadata sits at or below the name goes with it.
 	d.shadow.RemoveAll(ctx, name)
+	d.shadowFreed.Store(true)
 	if isShadowName(name) {
 		return nil
 	}
@@ -230,7 +237,9 @@ func (d *davFS) Rename(ctx context.Context, oldName, newName string) error {
 	switch {
 	case so && sn:
 		d.shadowParent(ctx, newName)
-		return d.shadow.Rename(ctx, oldName, newName)
+		err := d.shadow.Rename(ctx, oldName, newName)
+		d.shadowFreed.Store(true) // what was at the new name is gone
+		return err
 	case so != sn:
 		// Metadata does not turn into a real file or back (editors that
 		// save through a temporary name do not use these names).
@@ -253,6 +262,7 @@ func (d *davFS) Rename(ctx context.Context, oldName, newName string) error {
 	// Shadow metadata below a renamed directory follows it, best effort.
 	d.shadowParent(ctx, newName+"/x")
 	d.shadow.Rename(ctx, oldName, newName)
+	d.shadowFreed.Store(true)
 	return nil
 }
 
@@ -285,6 +295,9 @@ func (d *davFS) OpenFile(ctx context.Context, name string, flag int, perm os.Fil
 		f, err := d.shadow.OpenFile(ctx, name, flag, perm)
 		if err != nil {
 			return nil, err
+		}
+		if flag&os.O_TRUNC != 0 {
+			d.shadowFreed.Store(true) // what the file held is gone
 		}
 		return &shadowFile{File: f, d: d}, nil
 	}
@@ -577,10 +590,51 @@ type shadowFile struct {
 	d *davFS
 }
 
+// Write counts what the write makes the file grow by, and refuses one
+// that would take the shadow over its limit. The count used to go up by
+// every write and never down: a .DS_Store written again and again, and
+// files that came and went, used the 64 MiB up, and from then on a mount
+// that had been up for long refused all desktop metadata (audit, 2026-12).
 func (s *shadowFile) Write(b []byte) (int, error) {
-	if s.d.shadowUsed.Add(int64(len(b))) > shadowMax {
-		s.d.shadowUsed.Add(-int64(len(b)))
+	d := s.d
+	d.shadowMu.Lock()
+	defer d.shadowMu.Unlock()
+	size := func() int64 {
+		if fi, err := s.File.Stat(); err == nil {
+			return fi.Size()
+		}
+		return 0
+	}
+	before := size()
+	grow := int64(len(b))
+	if pos, err := s.File.Seek(0, io.SeekCurrent); err == nil {
+		grow = max(pos+int64(len(b))-before, 0)
+	}
+	if d.shadowUsed+grow > shadowMax && d.shadowFreed.Swap(false) {
+		d.shadowUsed = shadowSize(d.shadow, "/")
+	}
+	if d.shadowUsed+grow > shadowMax {
 		return 0, syscall.ENOSPC
 	}
-	return s.File.Write(b)
+	n, err := s.File.Write(b)
+	d.shadowUsed += size() - before
+	return n, err
+}
+
+// shadowSize adds up the files at and below a directory of the shadow.
+func shadowSize(fsys webdav.FileSystem, dir string) (n int64) {
+	f, err := fsys.OpenFile(context.Background(), dir, os.O_RDONLY, 0)
+	if err != nil {
+		return 0
+	}
+	list, _ := f.Readdir(-1)
+	f.Close()
+	for _, fi := range list {
+		if fi.IsDir() {
+			n += shadowSize(fsys, path.Join(dir, fi.Name()))
+		} else {
+			n += fi.Size()
+		}
+	}
+	return n
 }

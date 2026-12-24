@@ -373,6 +373,10 @@ func printStatus(w io.Writer, st *Status) {
 		fmt.Fprintln(w, "  policy:   none: every device may reach every port of every other")
 	default:
 		fmt.Fprintf(w, "  policy:   version %d, %d rule(s), signed by %s\n", st.PolicyVersion, st.PolicyRules, st.PolicySigner)
+		if st.PolicySignerLeft {
+			fmt.Fprintln(w, "            that device has left the account: the policy stays in force here, but a device that joins")
+			fmt.Fprintln(w, "            now does not take it. Set it again from a member (`remohop net policy set`).")
+		}
 	}
 	if st.Exit {
 		fmt.Fprintln(w, "  offers:   exit node")

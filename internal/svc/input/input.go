@@ -282,6 +282,8 @@ func do(ctx context.Context, conn *peer.Conn, req request) (*Result, error) {
 	// Host-supplied text that callers print.
 	r.Display.Name = cli.Sanitize(r.Display.Name)
 	r.Warning = cli.Sanitize(r.Warning)
+	r.Action = cli.Sanitize(r.Action)
+	r.Button = cli.Sanitize(r.Button)
 	if len(r.Keys) > MaxCombos {
 		r.Keys = r.Keys[:MaxCombos]
 	}

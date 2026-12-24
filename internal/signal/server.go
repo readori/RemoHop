@@ -969,6 +969,13 @@ func (s *Server) handleRegister(c *serverConn, st *quic.Stream, req *request, fa
 	}
 
 	s.mu.Lock()
+	if c.q.Context().Err() != nil {
+		// The connection ended while this was being worked out, and its
+		// clean-up may have run already: an entry made now would stay
+		// "online" for good, with nobody behind it.
+		s.mu.Unlock()
+		return
+	}
 	old := s.online[id]
 	if wait := s.cloneCheck(id, c, old, time.Now()); wait > 0 {
 		s.mu.Unlock()
@@ -977,8 +984,12 @@ func (s *Server) handleRegister(c *serverConn, st *quic.Stream, req *request, fa
 		return
 	}
 	s.online[id] = c
-	s.mu.Unlock()
+	// Under the lock, with the entry: the connection's clean-up, which
+	// takes the same lock, then finds the ID it has to remove. Stored
+	// after the lock was given up, a clean-up that ran in between saw no
+	// ID, and left the entry.
 	c.id.Store(&id)
+	s.mu.Unlock()
 	if old != nil && old != c {
 		// The same key registered again (the host restarted or changed
 		// network before we noticed the old connection die).

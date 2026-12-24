@@ -72,8 +72,9 @@ func accountMembers(st *account.State) (all []Member, current *ledger.State, err
 }
 
 // buildView makes the view of a member of an account. devices (may be nil)
-// adds IDs and presence; sp is the policy to apply if it is valid for the
-// account.
+// adds IDs and presence; sp is the policy this device has adopted (stored,
+// or in force in the view this one replaces), which stays in force if it
+// is the account's and its signature holds.
 func buildView(self ed25519.PublicKey, st *account.State, devices []account.Device, sp *SignedPolicy) (*view, error) {
 	if st == nil || st.Status != account.StatusMember {
 		return nil, errNoAccount
@@ -93,7 +94,7 @@ func buildView(self ed25519.PublicKey, st *account.State, devices []account.Devi
 	for _, m := range ls.Members {
 		v.members[string(m.Key)] = true
 	}
-	v.setPolicy(sp)
+	v.setPolicy(sp, true)
 	v.prefix4 = DefaultPrefix4
 	if v.policy != nil {
 		if v.prefix4, err = ParsePrefix4(v.policy.Prefix4); err != nil {
@@ -132,13 +133,23 @@ func buildView(self ed25519.PublicKey, st *account.State, devices []account.Devi
 
 // setPolicy applies sp if it verifies for the view's account; otherwise the
 // open default.
-func (v *view) setPolicy(sp *SignedPolicy) {
+//
+// adopted says that this device took sp before, when its signer was a
+// member: it then stays in force whoever the members are now. A policy is
+// checked against the members when it is adopted (verifyPolicy), not each
+// time the view is built anew. Checked each time, the policy was dropped
+// the moment the device that had signed it was removed from the account,
+// which is what happens to an old laptop: every device went back to the
+// open default without a word, and with the version forgotten took an
+// older policy from any peer (audit, 2026-12). It is replaced as ever, by
+// a newer one that a member signs.
+func (v *view) setPolicy(sp *SignedPolicy, adopted bool) {
 	v.signed, v.policy, v.version = nil, nil, 0
 	v.rules, _ = compile(nil)
 	if sp == nil {
 		return
 	}
-	p, err := sp.Verify(v.account, func(k ed25519.PublicKey) bool { return v.members[string(k)] })
+	p, err := sp.Verify(v.account, func(k ed25519.PublicKey) bool { return adopted || v.members[string(k)] })
 	if err != nil {
 		return
 	}
@@ -147,6 +158,13 @@ func (v *view) setPolicy(sp *SignedPolicy) {
 		return
 	}
 	v.signed, v.policy, v.rules, v.version = sp, p, c, p.Version
+}
+
+// signerLeft reports that the policy in force was signed by a device that
+// is no longer a member. It stays in force here, but a device that joins
+// now does not take it from its peers: a member has to set it again.
+func (v *view) signerLeft() bool {
+	return v.signed != nil && !v.members[string(v.signed.Signer)]
 }
 
 // verifyPolicy checks a policy received from a peer against this view.

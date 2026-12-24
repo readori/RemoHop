@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"os"
 	"strconv"
@@ -101,6 +102,43 @@ func openStore(path string, max int, expiry time.Duration) (*idStore, error) {
 		}
 	}
 	return s, nil
+}
+
+// journalWrite is (*os.File).Write. (A test makes it fail part way.)
+var journalWrite = (*os.File).Write
+
+// appendWhole writes b, complete lines, at the end of a journal: all of it
+// or nothing. A write that fails part way (a full disk) leaves a piece of a
+// line. Left there, the next line written would be glued to it, and the
+// next start of the server would stop at "corrupt journal" (audit,
+// 2026-12): only a piece at the very end is forgiven. So the piece is cut
+// off again.
+func appendWhole(f *os.File, b []byte) error {
+	n, err := journalWrite(f, b)
+	if err == nil {
+		return nil
+	}
+	if n > 0 {
+		if end, serr := f.Seek(0, io.SeekEnd); serr == nil && f.Truncate(end-int64(n)) == nil {
+			f.Seek(end-int64(n), io.SeekStart)
+		}
+	}
+	return err
+}
+
+// reopenJournal opens a journal that was just replaced, ready for the next
+// line. Not for append only: a file opened so cannot be cut back on
+// Windows, which appendWhole has to do.
+func reopenJournal(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := f.Seek(0, io.SeekEnd); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
 }
 
 // load replays the journal and returns the offset just past the last
@@ -214,7 +252,7 @@ func (s *idStore) expire(online func(id string) bool) (dropped int) {
 	}
 	if dropped > 0 {
 		// Not synced: a drop that is lost is simply made again.
-		if _, err := s.f.Write(journal.Bytes()); err == nil {
+		if err := appendWhole(s.f, journal.Bytes()); err == nil {
 			s.lines += dropped
 		}
 	}
@@ -237,7 +275,7 @@ func (s *idStore) compact() error {
 	werr := config.WriteFileAtomic(s.path, buf.Bytes(), 0o600)
 	// Reopen whichever file is there now, the new one or, if the
 	// replacement failed, the old one, which is still complete.
-	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := reopenJournal(s.path)
 	if err != nil {
 		return errors.Join(werr, err)
 	}
@@ -276,7 +314,7 @@ func (s *idStore) touch(e *idEntry) {
 	if now-e.persisted < int64(seenEvery/time.Second) {
 		return
 	}
-	if _, err := fmt.Fprintf(s.f, "seen %s %d\n", e.id, now); err == nil {
+	if err := appendWhole(s.f, fmt.Appendf(nil, "seen %s %d\n", e.id, now)); err == nil {
 		e.persisted = now
 		s.lines++
 	}
@@ -321,7 +359,7 @@ func (s *idStore) assign(key ed25519.PublicKey, online func(id string) bool) (id
 	}
 	now := s.now().Unix()
 	e := &idEntry{key: k, id: id, created: now, seen: now, persisted: now}
-	if _, err := s.f.WriteString(e.line()); err != nil {
+	if err := appendWhole(s.f, []byte(e.line())); err != nil {
 		return "", false, err
 	}
 	if err := s.f.Sync(); err != nil {

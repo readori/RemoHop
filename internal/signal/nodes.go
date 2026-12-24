@@ -1024,12 +1024,18 @@ func (s *Server) endNodeSession(sess *nodeSession, why string) {
 
 // countLocked takes a node's word that sess relayed total bytes so far,
 // and returns how many of them are new. A node is held to what the
-// session's rate allows since its last report, twice over, and a
+// session's rate allows since the session began, twice over, and a
 // megabyte: a node that miscounts cannot run the budget out. s.mu must be
 // held.
+//
+// The bound is on the session's whole count. It used to be on each
+// report, and a megabyte was allowed every time: a report may name the
+// same session many times, so a node could have a session count for a
+// hundred megabytes a report, and the month's budget was gone in minutes
+// (audit, 2026-12).
 func (sess *nodeSession) countLocked(total int64, now time.Time) int64 {
-	allowed := int64(sess.rate)*2*(now.Sub(sess.heard).Milliseconds()+1000)/1000 + 1<<20
-	delta := min(max(total-sess.bytes, 0), allowed)
+	allowed := int64(sess.rate)*2*(now.Sub(sess.start).Milliseconds()+1000)/1000 + 1<<20
+	delta := min(max(total-sess.bytes, 0), max(allowed-sess.bytes, 0))
 	sess.bytes += delta
 	sess.heard = now
 	return delta
