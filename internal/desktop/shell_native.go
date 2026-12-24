@@ -94,6 +94,7 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 			Chat:      sh.chat,
 			Talk:      sh.talk,
 			Recording: sh.recording,
+			Connected: sh.connected,
 			Lang:      func(string) { ui.Dispatch(sh.refreshTray) },
 		})
 		log.Info("window open", "engine", info.Engine, "version", info.Version, "tray", sh.tray)
@@ -201,10 +202,12 @@ func (sh *nativeShell) setBanner(names []string) {
 	})
 }
 
-// The banner's sizes, full and folded into an icon (overlay.html).
+// The banner's sizes, full and folded into a tab on the screen's edge
+// (overlay.html; a tab is at most nativeui.OverlayTabWidth wide, which is
+// what puts it on the edge).
 const (
 	bannerWidth, bannerHeight = 412, 64
-	bannerMini                = 56
+	bannerTabW, bannerTabH    = 24, 64
 )
 
 // bannerPlace is where the banner goes and how big it is, from the
@@ -213,7 +216,7 @@ func (sh *nativeShell) bannerPlace() (c nativeui.Corner, mini bool, width, heigh
 	s := sh.app.Settings()
 	c, _ = nativeui.ParseCorner(s.BannerCorner)
 	if s.BannerMini {
-		return c, true, bannerMini, bannerMini
+		return c, true, bannerTabW, bannerTabH
 	}
 	return c, false, bannerWidth, bannerHeight
 }
@@ -288,6 +291,18 @@ func (sh *nativeShell) recording(name string) {
 		return
 	}
 	text := recordingNote(sh.app, name)
+	sh.ui.Dispatch(func() { n.Notify("RemoHop", text) })
+}
+
+// connected says from the tray that a device connected through the
+// unattended-access service: the service asks nobody, so this and the
+// banner are what the person at the computer sees of it.
+func (sh *nativeShell) connected(name string) {
+	n, ok := sh.ui.(nativeui.Notifier)
+	if !ok || !sh.tray {
+		return
+	}
+	text := connectedNote(sh.app, name)
 	sh.ui.Dispatch(func() { n.Notify("RemoHop", text) })
 }
 

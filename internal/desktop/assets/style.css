@@ -575,9 +575,17 @@ body.overlay.dragging .ov { opacity: .7; }
   background: transparent; color: var(--text-2); }
 .ov-fold:hover { background: var(--line-2); color: var(--text); }
 .ov-fold svg.i { width: 16px; height: 16px; }
-/* Folded into an icon: a click unfolds it, a drag moves it. */
+/* Folded into a tab on the screen's edge, marked « (» on the left edge)
+   with the red dot that says someone is connected: a click unfolds it, a
+   drag moves it. */
+.ov-tab { display: none; }
 body.overlay.mini .ov { justify-content: center; padding: 0; gap: 0; cursor: pointer; }
-body.overlay.mini .ov-tx, body.overlay.mini .ov .btn, body.overlay.mini .ov-fold { display: none; }
+body.overlay.mini .ov-tx, body.overlay.mini .ov .btn, body.overlay.mini .ov-fold, body.overlay.mini .ov-ic { display: none; }
+body.overlay.mini .ov-tab { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--bad); }
+body.overlay.mini .ov-tab .ov-dot { position: static; }
+body.overlay.mini .ov-tab svg.i { width: 18px; height: 18px; stroke-width: 2.25; }
+body.overlay.mini.left .ov-tab svg.i { transform: scaleX(-1); }
+body.overlay.mini .ov:hover { background: var(--bad-soft); }
 
 /* Windows' high-contrast mode keeps its own colours; marks stay visible. */
 @media (forced-colors: active) {

@@ -1,0 +1,130 @@
+package desktop
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/readori/RemoHop/internal/hostd"
+	ua "github.com/readori/RemoHop/internal/unattended"
+)
+
+// sessionHooks records what the shell is told about who is connected.
+type sessionHooks struct {
+	mu        sync.Mutex
+	names     [][]string
+	connected []string
+}
+
+func (h *sessionHooks) set(a *App) {
+	a.SetHooks(Hooks{
+		Sessions:  func(n []string) { h.mu.Lock(); h.names = append(h.names, slices.Clone(n)); h.mu.Unlock() },
+		Connected: func(n string) { h.mu.Lock(); h.connected = append(h.connected, n); h.mu.Unlock() },
+	})
+}
+
+func (h *sessionHooks) last() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.names) == 0 {
+		return nil
+	}
+	return h.names[len(h.names)-1]
+}
+
+func (h *sessionHooks) told() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.connected)
+}
+
+// With unattended access on (Windows), the service serves the computer and
+// asks nobody: it used to connect a device without a word to the person at
+// the computer, as the banner and the tray followed only the app's own
+// host, which is off then. The app now says who connected through the
+// service (once each), keeps the "being controlled" banner up while they
+// are, and takes it down when they leave.
+func TestServiceSessionsAreTold(t *testing.T) {
+	publish, set := fakeWindowsService(t)
+	set(true, true)
+	publish(&ua.Public{ID: "123456789", Online: true})
+	a, _ := startApp(t, "")
+	var h sessionHooks
+	h.set(a)
+	if err := a.SetIncoming(true); err != nil {
+		t.Fatal(err)
+	}
+	if in := a.State().Incoming; in.Phase != PhaseElsewhere || len(in.ServiceSessions) != 0 {
+		t.Fatalf("before anyone connects: %+v", in)
+	}
+
+	since := time.Now().Add(-5 * time.Second).Unix()
+	publish(&ua.Public{ID: "123456789", Online: true, Sessions: []ua.PublicSession{{Name: "Ann's laptop", Identity: "ab12:cd34", Since: since}}})
+	waitFor(t, "the device that connected through the service is told", func() bool { return len(h.told()) == 1 })
+	if got := h.told(); got[0] != "Ann's laptop" {
+		t.Errorf("told %q", got)
+	}
+	waitFor(t, "the banner's names", func() bool { return slices.Equal(h.last(), []string{"Ann's laptop"}) })
+	in := a.State().Incoming
+	if len(in.ServiceSessions) != 1 || in.ServiceSessions[0].Label != "Ann's laptop" || in.ServiceSessions[0].Seconds < 5 || in.ServiceSessions[0].ID == "" {
+		t.Errorf("state: %+v", in.ServiceSessions)
+	}
+	if len(in.Sessions) != 0 {
+		t.Errorf("listed as a session of the app's own host: %+v", in.Sessions)
+	}
+
+	// A second device, and some the service did not name: told once each.
+	publish(&ua.Public{ID: "123456789", Online: true, More: 2, Sessions: []ua.PublicSession{
+		{Name: "Ann's laptop", Identity: "ab12:cd34", Since: since}, {Name: "Bob", Identity: "ef56", Since: since + 3}}})
+	waitFor(t, "the second device", func() bool { return len(h.told()) == 2 })
+	waitFor(t, "four names", func() bool { return len(h.last()) == 4 })
+	time.Sleep(1500 * time.Millisecond)
+	if got := h.told(); len(got) != 2 || got[1] != "Bob" {
+		t.Errorf("told %q, want each device once", got)
+	}
+
+	// Everyone left: the banner goes. The same device again is told again.
+	publish(&ua.Public{ID: "123456789", Online: true})
+	waitFor(t, "nobody connected", func() bool { return len(h.last()) == 0 && len(a.State().Incoming.ServiceSessions) == 0 })
+	publish(&ua.Public{ID: "123456789", Online: true, Sessions: []ua.PublicSession{{Name: "Ann's laptop", Identity: "ab12:cd34", Since: time.Now().Unix()}}})
+	waitFor(t, "the device that came back", func() bool { return len(h.told()) == 3 })
+}
+
+// macOS and Linux: the service (or `remohop host` in a terminal) is the
+// user's own and uses the app's settings folder; the app reads who is
+// connected from its status file.
+func TestElsewhereSessionsAreTold(t *testing.T) {
+	a, _ := startApp(t, "")
+	var h sessionHooks
+	h.set(a)
+	write := func(clients ...hostd.SessionStatus) {
+		t.Helper()
+		// Another live process's host: the test's parent stands in.
+		b, err := json.Marshal(hostd.Status{PID: os.Getppid(), ID: "555666777", Online: true, Clients: clients})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(a.dir, "host.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	if err := a.SetIncoming(true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "served elsewhere", func() bool { return a.State().Incoming.Phase == PhaseElsewhere })
+
+	write(hostd.SessionStatus{Peer: "key ab12:cd34", Device: "Bob's Mac", Identity: "ab12:cd34", Since: time.Now().Add(-3 * time.Second)},
+		hostd.SessionStatus{Peer: "key ef56:0000", Identity: "ef56:0000", Since: time.Now()})
+	waitFor(t, "both devices told", func() bool { return len(h.told()) == 2 })
+	if got := h.told(); !slices.Contains(got, "Bob's Mac") || !slices.Contains(got, "ef56:0000") {
+		t.Errorf("told %q", got)
+	}
+	waitFor(t, "the banner's names", func() bool { return len(h.last()) == 2 })
+	write()
+	waitFor(t, "nobody connected", func() bool { return len(h.last()) == 0 })
+}

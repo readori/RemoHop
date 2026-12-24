@@ -26,11 +26,20 @@ func TestReadPublic(t *testing.T) {
 		{`{"id":"123456789","signal":"a b"}`, Public{}, false},
 		{`{"id":"123456789","signal":"a\u001b[2J"}`, Public{}, false},
 		{`not json`, Public{}, false},
+		// Who is connected to the service.
+		{`{"id":"123456789","online":true,"sessions":[{"name":"Ann's laptop","identity":"ab12:cd34","since":1700000000}],"more_sessions":2}`,
+			Public{ID: "123456789", Online: true, Sessions: []PublicSession{{Name: "Ann's laptop", Identity: "ab12:cd34", Since: 1700000000}}, More: 2}, true},
+		{`{"id":"123456789","sessions":[{"name":"a\nb"}]}`, Public{}, false},
+		{`{"id":"123456789","sessions":[{"name":"a\u001b[2J"}]}`, Public{}, false},
+		{`{"id":"123456789","sessions":[{"name":""}]}`, Public{}, false},
+		{`{"id":"123456789","sessions":[{"name":" padded "}]}`, Public{}, false},
+		{`{"id":"123456789","sessions":[{"name":"x","identity":"a b"}]}`, Public{}, false},
+		{`{"id":"123456789","sessions":[{"name":"1"},{"name":"2"},{"name":"3"},{"name":"4"},{"name":"5"},{"name":"6"},{"name":"7"},{"name":"8"},{"name":"9"}]}`, Public{}, false},
 	} {
 		if err := os.WriteFile(filepath.Join(dir, PublicFile), []byte(c.body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if got, ok := ReadPublic(dir); ok != c.ok || got != c.want {
+		if got, ok := ReadPublic(dir); ok != c.ok || !got.Equal(c.want) {
 			t.Errorf("%s: %+v, %v; want %+v, %v", c.body, got, ok, c.want, c.ok)
 		}
 	}

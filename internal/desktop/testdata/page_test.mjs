@@ -649,7 +649,8 @@ try {
   check(p.errors.length === 0, 'no script errors', p.errors.map(e => e.text + ' ' + (e.exception && e.exception.description)));
 
   // The "being controlled" banner (overlay.html): dragged, it goes to the
-  // screen corner nearest the pointer; its fold button makes it an icon,
+  // screen corner nearest the pointer; its fold button makes it a tab on the
+  // screen's edge,
   // which a click (not a drag) unfolds. The app keeps both.
   const o = await newPage(b, 412, 64);
   await o.goto(new URL('overlay.html?corner=br&autofold=0', url).href);
@@ -667,12 +668,17 @@ try {
   await o.click('#ov-fold');
   await sleep(300);
   bp = await placed();
-  await o.size(56, 56); await o.shot('banner-mini'); await o.size(412, 64);
-  check(bp && bp.corner === 'tl' && bp.mini && await o.eval(`document.body.classList.contains('mini')`), 'the fold button makes the banner an icon in its corner', bp);
+  await o.size(24, 64); await o.shot('banner-mini');
+  // Folded: a tab on the screen's edge with the « mark (pointing into the
+  // screen: mirrored on the left edge) and the red dot, nothing else.
+  check(await o.eval(`(() => { const v = q => getComputedStyle(document.querySelector(q)).display !== 'none'; const m = getComputedStyle(document.querySelector('.ov-tab svg')).transform; return v('.ov-tab') && v('.ov-tab .ov-dot') && !v('.ov-tx') && !v('#ov-stop') && !v('.ov-ic') && document.body.classList.contains('left') && m.startsWith('matrix(-1'); })()`), 'folded, the banner is a tab with its mark and the dot', null);
+  await o.size(412, 64);
+  check(bp && bp.corner === 'tl' && bp.mini && await o.eval(`document.body.classList.contains('mini')`), 'the fold button makes the banner a tab on the edge', bp);
+  check(await o.eval(`getComputedStyle(document.querySelector('.ov-tab')).display`) !== 'none', 'the tab shows while folded', null);
   await o.click('#ov');
   await sleep(300);
   bp = await placed();
-  check(bp && bp.corner === 'tl' && !bp.mini && !await o.eval(`document.body.classList.contains('mini')`), 'a click on the icon unfolds the banner', bp);
+  check(bp && bp.corner === 'tl' && !bp.mini && !await o.eval(`document.body.classList.contains('mini')`), 'a click on the tab unfolds the banner', bp);
   // Left alone, it folds itself after a while (1.5 s here), but not while
   // the pointer is over it; once the pointer leaves, it folds again.
   await o.s('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 600, y: 300});
@@ -681,7 +687,7 @@ try {
   check(!await o.eval(`document.body.classList.contains('mini')`), 'the banner opens unfolded', null);
   await sleep(1800);
   bp = await placed();
-  check(bp && bp.mini && await o.eval(`document.body.classList.contains('mini')`), 'left alone, the banner folds itself into the icon', bp);
+  check(bp && bp.mini && await o.eval(`document.body.classList.contains('mini')`), 'left alone, the banner folds itself into the tab', bp);
   await mouse('mouseMoved', 20, 20);
   await o.click('#ov');
   await sleep(1800);
