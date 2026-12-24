@@ -14,11 +14,27 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// openAsOther tries to open the pipe as someone who is not this user: with
-// this process's token, less the user's own SID and the Administrators'
-// (they only deny from then on), on this thread. Such a token still opens
-// what Everyone may open.
+// openAsOther tries to open the pipe as someone who is not this user
+// (asOther).
 func openAsOther(name string) error {
+	return asOther(func() error {
+		p, err := windows.UTF16PtrFromString(name)
+		if err != nil {
+			return err
+		}
+		h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, 0, 0)
+		if err == nil {
+			windows.CloseHandle(h)
+		}
+		return err
+	})
+}
+
+// asOther runs fn as someone who is not this user: with this process's
+// token, less the user's own SID and the Administrators' (they only deny
+// from then on), on this thread. Such a token still opens what Everyone may
+// open.
+func asOther(fn func() error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	var token windows.Token
@@ -49,15 +65,7 @@ func openAsOther(name string) error {
 		return fmt.Errorf("ImpersonateLoggedOnUser: %w", e)
 	}
 	defer windows.RevertToSelf()
-	p, err := windows.UTF16PtrFromString(name)
-	if err != nil {
-		return err
-	}
-	h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, 0, 0)
-	if err == nil {
-		windows.CloseHandle(h)
-	}
-	return err
+	return fn()
 }
 
 // The control pipe admits the host's user and SYSTEM and nobody else, a

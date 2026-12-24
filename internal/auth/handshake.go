@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
@@ -822,10 +823,15 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 		if secret == "" {
 			return reject(&Error{Code: CodeNoPassword})
 		}
-		if altSecret == secret {
-			// One password is the host's own: nobody's guest.
-			altSecret, guest = "", nil
+		if altSecret == secret && guest == nil {
+			altSecret = ""
 		}
+		// A guest's password that is also the host's own stays on offer
+		// as the second one, and a login with it is the guest's (below).
+		// Whoever offers the guest's password could otherwise find out
+		// the host's by offering guesses: the reply would hold one
+		// password instead of two, and the host itself would serve the
+		// client, with no failed login to count.
 		needTOTP = s.TOTP != nil && s.TOTP.Required()
 		guestTOTP = guest != nil && guest.TOTP != nil && guest.TOTP.Required()
 		if (needTOTP || guestTOTP) && !h.TOTP {
@@ -894,7 +900,7 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 		return nil, &Error{Code: CodeAuthFailed}
 	}
 	totp := s.TOTP
-	if guest != nil && (guestFirst || res.AltPassword) {
+	if guest != nil && (guestFirst || res.AltPassword || subtle.ConstantTimeCompare([]byte(guest.Password), []byte(secret)) == 1) {
 		// The guest's password: its owner's two-step check, not the
 		// host's.
 		res.Guest, res.PasswordGen = guest.Gen, 0
@@ -911,7 +917,15 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 		}
 		res.TOTP = true
 	}
-	if attempt != nil {
+	switch {
+	case attempt == nil:
+	case res.Guest != 0:
+		// Not a login with the host's password: it clears none of the
+		// source's failed guesses and earns it no trust. Whoever offers
+		// the guest's password could otherwise guess at the host's
+		// without end, with a login of its own between the guesses.
+		attempt.Abandon()
+	default:
 		attempt.Success()
 	}
 	if bind {

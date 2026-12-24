@@ -58,10 +58,19 @@ func frontPipeName(dir string) string {
 	return `\\.\pipe\remohop-front-` + hex.EncodeToString(sum[:16])
 }
 
-// frontPipeAccess is what an interactive user may do with the pipe of a
+// frontPipeRights is what an interactive user may do with the pipe of a
 // SYSTEM host: read and write it (FILE_GENERIC_READ and FILE_GENERIC_WRITE)
-// without FILE_CREATE_PIPE_INSTANCE, which would let it serve the name.
-const frontPipeAccess = "0x12019b"
+// without FILE_CREATE_PIPE_INSTANCE, which would let it serve the name. It
+// is also what a front end asks for when it opens the pipe. Windows counts
+// that right into GENERIC_WRITE (it is FILE_APPEND_DATA under another
+// name), so a front end that asked for GENERIC_WRITE would ask for the one
+// thing it may not have.
+const frontPipeRights = 0x12019b
+
+// frontPipeSystemSDDL is the access list of the pipe of a SYSTEM host:
+// SYSTEM and the Administrators as on its control channel, and interactive
+// users with frontPipeRights. Protected from inheritance.
+var frontPipeSystemSDDL = fmt.Sprintf("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x%x;;;IU)", frontPipeRights)
 
 // frontPipeSDDL is the pipe's access list and whether the host is SYSTEM.
 func frontPipeSDDL() (sddl string, system bool, err error) {
@@ -70,7 +79,7 @@ func frontPipeSDDL() (sddl string, system bool, err error) {
 		return "", false, err
 	}
 	if user.User.Sid.IsWellKnown(windows.WinLocalSystemSid) {
-		return "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;" + frontPipeAccess + ";;;IU)", true, nil
+		return frontPipeSystemSDDL, true, nil
 	}
 	return "D:P(A;;GA;;;" + user.User.Sid.String() + ")(A;;GA;;;SY)", false, nil
 }
@@ -188,8 +197,9 @@ func threadUser() (*windows.SID, uint32, error) {
 }
 
 // dialFront connects to the front channel of the host that runs on dir.
-func dialFront(dir string) (net.Conn, error) {
-	name := frontPipeName(dir)
+func dialFront(dir string) (net.Conn, error) { return dialFrontPipe(frontPipeName(dir)) }
+
+func dialFrontPipe(name string) (net.Conn, error) {
 	p, err := windows.UTF16PtrFromString(name)
 	if err != nil {
 		return nil, err
@@ -198,7 +208,7 @@ func dialFront(dir string) (net.Conn, error) {
 	var h windows.Handle
 	for {
 		// The host may learn who this is, not act as it.
-		h, err = windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING,
+		h, err = windows.CreateFile(p, frontPipeRights, 0, nil, windows.OPEN_EXISTING,
 			windows.FILE_FLAG_OVERLAPPED|windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
 		if err == nil {
 			break
