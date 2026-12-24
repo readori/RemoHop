@@ -18,7 +18,10 @@ import (
 // temporary password, as it does alone. A connection made with that password
 // is asked about in the app and is the app's session; the service's own
 // password connects unasked, as before.
-func TestAppAddsItsPasswordToTheServiceID(t *testing.T) {
+//
+// (A short name: the front channel is a Unix socket in the test's settings
+// folder, whose path has a small limit on macOS.)
+func TestAppIsFrontEnd(t *testing.T) {
 	sig := testSignal(t)
 	a, _ := startApp(t, sig)
 	dir := os.Getenv("REMOHOP_CONFIG_DIR")
@@ -174,5 +177,13 @@ func TestAppAddsItsPasswordToTheServiceID(t *testing.T) {
 	waitFor(t, "no password without the service", func() bool {
 		in := a.State().Incoming
 		return !in.Front && in.Password == ""
+	})
+
+	// Nobody serves the computer now: the app does again, with an ID of
+	// its own.
+	a.recheckService()
+	waitFor(t, "the app's own host", func() bool {
+		in := a.State().Incoming
+		return ownHost(a) && in.Phase == PhaseReady && in.ID != "" && in.Password != ""
 	})
 }

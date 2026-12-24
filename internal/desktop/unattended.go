@@ -254,6 +254,7 @@ func (a *App) serviceRuns() bool {
 // stops the service for a moment).
 func (a *App) recheckService() {
 	if !ownServiceIdentity {
+		a.recheckElsewhere()
 		return
 	}
 	unattended.mu.Lock()
@@ -266,6 +267,26 @@ func (a *App) recheckService() {
 		a.log.Info("the unattended-access service started or stopped; looking again at who serves this computer", "was_service", serves)
 		a.restartHost()
 	}
+}
+
+// recheckElsewhere gives this computer back to the app's own host when the
+// other host that served it from this user's settings folder is gone (the
+// service on macOS and Linux stopped by other means than the app, a
+// `remohop host` in a terminal that ended): the page would go on saying
+// that the other host serves the computer, which nobody does.
+func (a *App) recheckElsewhere() {
+	a.mu.Lock()
+	elsewhere := a.settings.Incoming && a.phase == PhaseElsewhere && !a.svcServes
+	h, front := a.host, a.front
+	a.mu.Unlock()
+	if !elsewhere || (front && h != nil && h.Front().Attached) {
+		return
+	}
+	if hs, _ := hostd.ReadStatus(a.dir); hs != nil {
+		return // it runs
+	}
+	a.log.Info("the host that served this computer is gone; the app serves it again")
+	a.restartHost()
 }
 
 // serviceServerChanged runs when the user chose another rendezvous server

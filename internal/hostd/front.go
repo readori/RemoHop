@@ -710,6 +710,14 @@ func relayStreams(from, to *quic.Conn, wg *sync.WaitGroup) {
 // relayHalf copies one direction of a stream, and passes on how it ends: a
 // clean end as one, a reset or a refusal to read with its code.
 func relayHalf(dst, src *quic.Stream) {
+	// The reader beyond dst gave the stream up: the writer beyond src
+	// learns it now, not at its next write. A handler that only waits to
+	// hear that its client is gone would wait for good.
+	defer context.AfterFunc(dst.Context(), func() {
+		if e, ok := errors.AsType[*quic.StreamError](context.Cause(dst.Context())); ok && e.Remote {
+			src.CancelRead(e.ErrorCode)
+		}
+	})()
 	buf := make([]byte, 32<<10)
 	for {
 		n, rerr := src.Read(buf)
@@ -875,7 +883,7 @@ func (h *Host) frontOffers(link *frontLink) {
 	defer t.Stop()
 	for {
 		pw, gen := h.primaryPassword()
-		o := frontOffer{Password: pw, Gen: last.Gen, TOTP: h.auth.TOTP != nil && h.auth.TOTP.Required(),
+		o := frontOffer{Password: pw, TOTP: h.auth.TOTP != nil && h.auth.TOTP.Required(),
 			Wait: int((askTimeout(h.cfg) + DefaultAskTimeout) / time.Second)}
 		h.mu.Lock()
 		if h.offered.gen == 0 || pw != last.Password || gen != h.offered.passGen {
@@ -945,6 +953,13 @@ func (h *Host) serveHandedOver(ctx context.Context, q *quic.Conn) {
 		return
 	}
 	res.PasswordGen = offered.passGen
+	if !m.TOTP && h.auth.TOTP != nil && h.auth.TOTP.Required() {
+		// The two-step check was switched on a moment ago, and the
+		// serving host has not heard yet: it asked this client for no
+		// code. The client's next try is asked.
+		refuse(&auth.Error{Code: auth.CodeAuthFailed})
+		return
+	}
 	var limit map[perm.Feature]bool
 	if h.policy().needsApproval(res) {
 		d, err := h.ask(ctx, q.Context().Done(), res, remote)
