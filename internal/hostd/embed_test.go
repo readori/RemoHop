@@ -2,6 +2,7 @@ package hostd_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -96,6 +97,20 @@ func TestStatusFileFollowsSessions(t *testing.T) {
 	waitUntil(t, "the status file lists the session", 5*time.Second, func() bool { return len(clients()) == 1 })
 	if c := clients()[0]; c.Identity == "" || c.Since.IsZero() || c.Auth != "password" {
 		t.Errorf("client: %+v", c)
+	}
+	// The Windows service reads these names from the file to publish who
+	// is connected (internal/service hostPublic, whose test writes the
+	// file by hand): they must stay what the host writes.
+	var raw struct {
+		Clients []map[string]any `json:"clients"`
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "host.json")); err != nil || json.Unmarshal(b, &raw) != nil || len(raw.Clients) != 1 {
+		t.Fatalf("host.json: %v %s", err, b)
+	}
+	for _, k := range []string{"peer", "identity", "since"} {
+		if v, _ := raw.Clients[0][k].(string); v == "" {
+			t.Errorf("host.json: a client has no %q: %v", k, raw.Clients[0])
+		}
 	}
 	if changes.Load() == before {
 		t.Error("OnChange was not called when the session opened")

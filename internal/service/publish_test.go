@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/readori/RemoHop/internal/dial"
-	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/unattended"
 )
 
@@ -131,67 +128,4 @@ func TestPublishStatus(t *testing.T) {
 	if _, err := os.Stat(public); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the public file is still there after the service stopped: %v", err)
 	}
-}
-
-// From a real login to the public file: a device that logs in to the
-// service's host with its fixed password (unattended access) is published
-// by name, and is gone from the file when it leaves. TestPublishStatus
-// writes the host's status file itself; on a real computer the host did
-// not rewrite that file when a session opened, and nothing was published.
-func TestPublishStatusOfRealSession(t *testing.T) {
-	dir := t.TempDir()
-	h, release, err := hostd.StartExclusive(hostd.Config{Dir: dir, Listen: "127.0.0.1:0", Password: "a-fixed-password",
-		Locals: func() []netip.Addr { return nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	hostDone := make(chan error, 1)
-	go func() { hostDone <- h.Run(ctx) }()
-	var mu sync.Mutex
-	var last unattended.Public
-	pubDone := make(chan struct{})
-	go func() {
-		defer close(pubDone)
-		publishStatus(ctx, dir, 10*time.Millisecond, func(p unattended.Public) error {
-			mu.Lock()
-			last = p
-			mu.Unlock()
-			return nil
-		})
-	}()
-	defer func() {
-		cancel()
-		<-pubDone
-		if err := <-hostDone; err != nil {
-			t.Errorf("host: %v", err)
-		}
-		release()
-	}()
-	sessions := func() []unattended.PublicSession {
-		mu.Lock()
-		defer mu.Unlock()
-		return last.Sessions
-	}
-	wait := func(what string, cond func() bool) {
-		t.Helper()
-		for deadline := time.Now().Add(10 * time.Second); !cond(); time.Sleep(10 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatalf("timed out waiting for %s: %+v", what, sessions())
-			}
-		}
-	}
-	dctx, dcancel := context.WithTimeout(ctx, 20*time.Second)
-	defer dcancel()
-	conn, err := dial.Dial(dctx, h.Addr().String(), dial.Options{Dir: t.TempDir(), Password: "a-fixed-password",
-		Locals: func() []netip.Addr { return nil }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	wait("the session to be published", func() bool { return len(sessions()) == 1 })
-	if s := sessions()[0]; s.Name == "" || s.Identity == "" || s.Since == 0 {
-		t.Errorf("published session: %+v", s)
-	}
-	conn.Close()
-	wait("the session to leave the public file", func() bool { return len(sessions()) == 0 })
 }
