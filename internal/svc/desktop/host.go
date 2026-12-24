@@ -130,8 +130,8 @@ func serveDesktop(ctx context.Context, c *peer.Conn, s peer.Stream, raw json.Raw
 	if opts.Probe {
 		return serveProbe(ctx, s, opts, hostOff)
 	}
-	// The displays stay on while the session runs (macOS; a no-op
-	// elsewhere), and wake for it if they slept.
+	// The displays stay on while the session runs (macOS and Windows; a
+	// no-op elsewhere), and wake for it if they slept.
 	defer keepDisplayOn()()
 	h, err := newHostSession(ctx, s, opts, hostOff, pathSpeedOf(c))
 	if err != nil {

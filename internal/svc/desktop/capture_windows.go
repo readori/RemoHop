@@ -265,9 +265,13 @@ func ddagrabProblem(ffmpeg string, idx int) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	out, err := probeOutput(ctx, ffmpeg, []string{"-hide_banner", "-nostdin", "-loglevel", "error",
-		"-f", "lavfi", "-i", fmt.Sprintf("ddagrab=output_idx=%d:framerate=10", idx),
-		"-frames:v", "1", "-vf", "hwdownload,format=bgra", "-f", "null", "-"})
+	// A display that the session has just asked Windows to turn back on
+	// (keepDisplayOn) may not be there yet: the test is run again.
+	out, err := afterWake(func() ([]byte, error) {
+		return probeOutput(ctx, ffmpeg, []string{"-hide_banner", "-nostdin", "-loglevel", "error",
+			"-f", "lavfi", "-i", fmt.Sprintf("ddagrab=output_idx=%d:framerate=10", idx),
+			"-frames:v", "1", "-vf", "hwdownload,format=bgra", "-f", "null", "-"})
+	}, func() bool { return displayAwake.justAsked(ddaWakeFor) }, ddaWakeTries, ddaWakeWait)
 	p := ddaProbe{at: time.Now()}
 	if err != nil {
 		p.problem = ddaReason(string(out), err)

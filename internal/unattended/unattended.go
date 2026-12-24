@@ -185,6 +185,9 @@ const (
 	opInput   = "input"
 	opLock    = "lock"
 	opDesktop = "desktop"
+	// The display and the PC are in use: SetThreadExecutionState
+	// (DisplayRequired).
+	opAwake = "awake"
 	// The pointer (wincursor): where it is, whether it shows and its
 	// handle; the image of a handle.
 	opPointer      = "pointer"
