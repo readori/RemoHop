@@ -76,7 +76,7 @@ type Settings struct {
 	OwnPassword string `json:"own_password,omitempty"`
 	// BannerCorner is the screen corner the "being controlled" banner
 	// was dragged to ("bl", "tr", "tl"; empty: the bottom right), and
-	// BannerMini that it was folded into a small icon. Both are kept so
+	// BannerMini that it was folded into a tab on the screen's edge. Both are kept so
 	// that it does not come back over the host's tray area at each session.
 	BannerCorner string `json:"banner_corner,omitempty"`
 	BannerMini   bool   `json:"banner_mini,omitempty"`

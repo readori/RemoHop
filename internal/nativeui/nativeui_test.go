@@ -93,6 +93,16 @@ func TestOverlayOffset(t *testing.T) {
 	if _, ok := ParseCorner("middle"); ok {
 		t.Error("a corner that is none accepted")
 	}
+	// A tab (the banner folded): on the left or right edge itself, the
+	// same distance from the top or bottom as the banner.
+	for _, c := range []struct {
+		in     Corner
+		dx, dy int
+	}{{BottomRight, 976, 524}, {BottomLeft, 0, 524}, {TopRight, 976, 12}, {TopLeft, 0, 12}} {
+		if dx, dy := OverlayOffset(c.in, 1000, 600, 24, 64, 12); dx != c.dx || dy != c.dy {
+			t.Errorf("tab at %q: %d,%d, want %d,%d", c.in, dx, dy, c.dx, c.dy)
+		}
+	}
 	// Larger than the area: kept at its top-left edge, never off screen.
 	if dx, dy := OverlayOffset(BottomRight, 300, 50, 412, 64, 12); dx != 0 || dy != 0 {
 		t.Errorf("too large: %d,%d", dx, dy)

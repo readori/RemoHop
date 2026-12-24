@@ -182,14 +182,25 @@ func (c Corner) String() string {
 	return string(c)
 }
 
+// OverlayTabWidth is the widest Overlay window, in logical pixels, that
+// counts as a tab on the screen's edge (see OverlayOffset).
+const OverlayTabWidth = 28
+
 // OverlayOffset is where an Overlay window of width x height goes in an
 // area of aw x ah (the work area), from the area's top-left corner, in the
 // same units, margin away from the area's edges. A window larger than the
 // area is kept at its top-left edge.
+//
+// A window no wider than OverlayTabWidth is a tab: it sits on the area's
+// left or right edge itself, with no margin on that side.
 func OverlayOffset(c Corner, aw, ah, width, height, margin int) (dx, dy int) {
-	dx, dy = aw-width-margin, ah-height-margin
+	side := margin
+	if width <= OverlayTabWidth {
+		side = 0
+	}
+	dx, dy = aw-width-side, ah-height-margin
 	if c == BottomLeft || c == TopLeft {
-		dx = margin
+		dx = side
 	}
 	if c == TopRight || c == TopLeft {
 		dy = margin

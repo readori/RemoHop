@@ -202,10 +202,12 @@ func (sh *nativeShell) setBanner(names []string) {
 	})
 }
 
-// The banner's sizes, full and folded into an icon (overlay.html).
+// The banner's sizes, full and folded into a tab on the screen's edge
+// (overlay.html; a tab is at most nativeui.OverlayTabWidth wide, which is
+// what puts it on the edge).
 const (
 	bannerWidth, bannerHeight = 412, 64
-	bannerMini                = 56
+	bannerTabW, bannerTabH    = 24, 64
 )
 
 // bannerPlace is where the banner goes and how big it is, from the
@@ -214,7 +216,7 @@ func (sh *nativeShell) bannerPlace() (c nativeui.Corner, mini bool, width, heigh
 	s := sh.app.Settings()
 	c, _ = nativeui.ParseCorner(s.BannerCorner)
 	if s.BannerMini {
-		return c, true, bannerMini, bannerMini
+		return c, true, bannerTabW, bannerTabH
 	}
 	return c, false, bannerWidth, bannerHeight
 }

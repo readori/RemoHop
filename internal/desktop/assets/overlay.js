@@ -4,13 +4,14 @@
 // It starts in the bottom-right corner of the screen, over the host's tray
 // area, which a controller may need: dragging it (anywhere but its buttons)
 // and letting go moves it to the screen corner nearest the pointer, and the
-// fold button turns it into a small icon there, which a click unfolds. The
+// fold button turns it into a narrow tab on the screen's edge there, marked
+// « (» on the left edge), which a click unfolds. The
 // app keeps both for the next session (App.SetBanner). The window itself
 // does not follow the pointer: the page sees it outside the window only
 // while the button is down (pointer capture), which is enough to pick a
 // corner.
 //
-// It folds itself into that icon a few seconds after it opens or is
+// It folds itself into that tab a few seconds after it opens or is
 // unfolded, once the pointer is not over it, so it does not stay in the
 // way; a device that was not connected before unfolds it again, to say who.
 (function () {
@@ -18,9 +19,9 @@
   const base = location.pathname.replace(/[^/]*$/, '');
   const W = {
     en: {one: 'is connected to this computer', many: 'are connected to this computer', devices: '{c} devices', stop: 'Disconnect',
-      fold: 'Fold into an icon now (it folds by itself after a few seconds; drag the banner to move it to another corner)', unfold: 'RemoHop: {n} connected. Click to show, drag to move'},
+      fold: 'Fold to the edge of the screen now (it folds by itself after a few seconds; drag the banner to move it to another corner)', unfold: 'RemoHop: {n} connected. Click to show, drag to move'},
     zh: {one: '正连接到这台电脑', many: '正连接到这台电脑', devices: '{c} 台设备', stop: '断开',
-      fold: '立即收起为小图标（几秒后也会自动收起；拖动横幅可移到其他角落）', unfold: 'RemoHop：{n} 已连接。点击展开，拖动可移到其他角落'}
+      fold: '立即收到屏幕边缘（几秒后也会自动收起；拖动横幅可移到其他角落）', unfold: 'RemoHop：{n} 已连接。点击展开，拖动可移到其他角落'}
   };
   let csrf = '', w = W.en, who = '', own = false, svc = false;
   // Where the app put it (shell_native.go setBanner).
@@ -47,6 +48,8 @@
     fold.setAttribute('aria-label', w.fold);
     ov.title = mini ? w.unfold.replace('{n}', who) : '';
     document.body.classList.toggle('mini', mini);
+    // On the left edge the tab's mark points the other way.
+    document.body.classList.toggle('left', corner.endsWith('l'));
   }
   // Who on the first line, what on the second, like a session in the app.
   function render(s) {

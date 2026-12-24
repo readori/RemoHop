@@ -1049,7 +1049,7 @@ type BannerPlace struct {
 
 // SetBanner keeps where the "being controlled" banner sits: a corner of
 // the screen ("br", "bl", "tr", "tl") and whether it is folded into a
-// small icon. The window shell moves it (Server, PlaceBanner).
+// tab on the screen's edge. The window shell moves it (Server, PlaceBanner).
 func (a *App) SetBanner(corner string, mini bool) error {
 	c, ok := nativeui.ParseCorner(corner)
 	if !ok {
