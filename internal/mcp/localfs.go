@@ -86,11 +86,12 @@ func guardLocal(arg string) (string, error) {
 
 // within reports whether p is the directory dir or lies under it, judged
 // by what the files are and not by how the path is spelled. Names alone
-// do not say it: a file system that ignores case (the default on macOS
-// and Windows) opens the configuration directory under any capitalization
-// of its name, Windows also under a short name (REMOHO~1) or a network
-// path to the same disk, and resolving links changes none of those. dir
-// must exist; p, or its last parts, need not (a file about to be made).
+// do not say it: a file system that ignores case (the default on macOS)
+// opens the configuration directory under any capitalization of its name,
+// and resolving links keeps the capitalization it was given. (On Windows
+// resolving a path gives the names as they are stored, but a network path
+// to the same disk still names the same files.) dir must exist; p, or
+// its last parts, need not (a file about to be made).
 func within(p, dir string) bool {
 	di, err := os.Stat(dir)
 	if err != nil {
