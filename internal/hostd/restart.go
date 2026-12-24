@@ -420,11 +420,12 @@ func serveRestart(sctx context.Context, c *peer.Conn, s peer.Stream, raw json.Ra
 // restartPairable reports whether the session may get a restart pairing:
 // it logged in with the temporary or one-time password (anything else
 // logs in again as it is), on a host that pairs, without a grant or an
-// authorizer's scope (whose limits a pairing would not carry), and not
-// with a restart pairing itself (one return per restart asked for).
+// authorizer's scope or a limit its owner chose for it (none of which a
+// pairing would carry), and not with a restart pairing itself (one return
+// per restart asked for).
 func (s *Session) restartPairable() bool {
 	return s.Auth.Kind == auth.KindPassword && s.Auth.PasswordGen != 0 && !s.restartPairing &&
-		!s.host.cfg.NoPairing && s.grant == "" && s.Auth.Scope == ""
+		!s.host.cfg.NoPairing && s.grant == "" && s.Auth.Scope == "" && !s.hasLimit()
 }
 
 // restartPairingReply is the answer to a "pair" request.

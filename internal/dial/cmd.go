@@ -838,6 +838,14 @@ func runConfig(ctx context.Context, env *cli.Env, args []string) int {
 			return cli.ExitError
 		}
 		if *asJSON {
+			// A secret is not shown here either, as in the table below:
+			// what lists the configuration ends up in bug reports and
+			// logs. (remohop config get KEY prints the one asked for.)
+			for _, s := range config.Settings() {
+				if s.Secret && values[s.Key] != "" {
+					values[s.Key] = "(set)"
+				}
+			}
 			printJSON(env, values)
 			return cli.ExitOK
 		}

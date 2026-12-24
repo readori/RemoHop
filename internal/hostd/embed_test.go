@@ -112,15 +112,13 @@ func TestStatusFileFollowsSessions(t *testing.T) {
 			t.Errorf("host.json: a client has no %q: %v", k, raw.Clients[0])
 		}
 	}
-	if changes.Load() == before {
-		t.Error("OnChange was not called when the session opened")
-	}
+	// The host writes the file and then calls OnChange: the file can be
+	// seen a moment before the call is made.
+	waitUntil(t, "OnChange is called when the session opened", 5*time.Second, func() bool { return changes.Load() != before })
 	before = changes.Load()
 	conn.Close()
 	waitUntil(t, "the status file drops the session", 5*time.Second, func() bool { return len(clients()) == 0 })
-	if changes.Load() == before {
-		t.Error("OnChange was not called when the session closed")
-	}
+	waitUntil(t, "OnChange is called when the session closed", 5*time.Second, func() bool { return changes.Load() != before })
 }
 
 // Overrides tighten what the config file says and can only take away.

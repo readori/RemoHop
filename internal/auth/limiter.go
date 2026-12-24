@@ -304,8 +304,14 @@ func (a *Attempt) Fail() { a.finish(false) }
 
 // Abandon ends the attempt without counting it either way: the client
 // proved the password but could not go on (it had nobody to ask for a
-// two-step code). The source's failures are neither reset nor increased;
-// a charge to the global budget stays spent.
+// two-step code). The source's failures are neither reset nor increased,
+// and a charge to the global budget is given back: the budget bounds
+// guesses at the password, and this was not one. (The charge used to stay
+// spent, so one address that knew the password and never sent a code
+// could use the whole budget up, and keep every address the host had not
+// seen before locked out, without ever being locked out itself: audit,
+// 2026-12.) The source is not remembered as known, which takes a login
+// that went all the way.
 func (a *Attempt) Abandon() {
 	l := a.l
 	l.mu.Lock()
@@ -316,6 +322,9 @@ func (a *Attempt) Abandon() {
 	a.done = true
 	close(l.changed)
 	l.changed = make(chan struct{})
+	if a.charged {
+		l.tokens = min(float64(l.cfg.GlobalBurst), l.tokens+1)
+	}
 	if s := l.sources[a.key]; s != nil {
 		s.pending--
 		s.last = l.cfg.Now()

@@ -70,6 +70,13 @@ func servePair(_ context.Context, c *peer.Conn, s peer.Stream, req json.RawMessa
 		// lasting access.
 		return refuse("pairing is not allowed on a login with a restart pairing")
 	}
+	if sess.hasLimit() {
+		// The host's owner let this client do part of what the host
+		// offers, this once. A pairing would come back without that
+		// choice. (The front ends that limit sessions do not pair at
+		// all; this holds for any other that does.)
+		return refuse("pairing is not allowed on a session the host's owner limited")
+	}
 	var r PairRequest
 	if err := peer.DecodeReq(req, &r); err != nil {
 		return refuse("malformed request")

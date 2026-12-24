@@ -865,10 +865,15 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 			creds.reason = "the pairing held for this session is no longer accepted"
 		case cred.Kind == auth.KindToken && (code == auth.CodeUnknownToken || code == auth.CodeAuthFailed):
 			d.log.Debug("saved pairing rejected", "target", t.canonical, "code", code)
-			if code == auth.CodeUnknownToken {
+			if code == auth.CodeUnknownToken && t.saved.HostKey != "" {
 				// Revoked on the host: the token is dead weight. (A
 				// failed confirmation is left alone; it may be an
 				// interception attempt rather than a stale token.)
+				// Only a host whose key is pinned is taken at its word.
+				// A grant that was redeemed and not used yet has no
+				// pinned key, and whoever answered at the host's
+				// address could make this machine throw the grant away
+				// by saying it did not know it (audit, 2026-12).
 				d.dropToken(t)
 			}
 			creds.reason = "the saved pairing is no longer accepted"
