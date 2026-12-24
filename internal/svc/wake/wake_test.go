@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -116,12 +117,28 @@ func TestInterfaceBroadcastsAreDirected(t *testing.T) {
 	}
 }
 
-func stubSend(t *testing.T) *[]Options {
+// sent is what the stub was asked to send. The host's handler appends
+// from its own goroutine, and the only order between it and the test is
+// the reply over the connection, which the race detector cannot see.
+type sent struct {
+	mu sync.Mutex
+	o  []Options
+}
+
+func (s *sent) all() []Options {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Options(nil), s.o...)
+}
+
+func stubSend(t *testing.T) *sent {
 	t.Helper()
-	var got []Options
+	got := &sent{}
 	old := sendFn
 	sendFn = func(_ context.Context, mac string, o Options) (*Result, error) {
-		got = append(got, o)
+		got.mu.Lock()
+		got.o = append(got.o, o)
+		got.mu.Unlock()
 		hw, err := ParseMAC(mac)
 		if err != nil {
 			return nil, err
@@ -133,7 +150,7 @@ func stubSend(t *testing.T) *[]Options {
 	limiter.Lock()
 	limiter.n = 0
 	limiter.Unlock()
-	return &got
+	return got
 }
 
 func TestRemote(t *testing.T) {
@@ -146,8 +163,8 @@ func TestRemote(t *testing.T) {
 	if res.MAC != "aa:bb:cc:dd:ee:01" || res.Port != 7 || res.Targets[0] != "192.168.7.255" {
 		t.Errorf("result = %+v", res)
 	}
-	if len(*got) != 1 || (*got)[0].Broadcast != "" || (*got)[0].Port != 7 {
-		t.Errorf("host saw %+v: a peer must not choose the destination", *got)
+	if o := got.all(); len(o) != 1 || o[0].Broadcast != "" || o[0].Port != 7 {
+		t.Errorf("host saw %+v: a peer must not choose the destination", o)
 	}
 }
 
