@@ -75,7 +75,7 @@ and <a href="/zh/docs/#more">zh/</a>; this page is for people reading the code.<
 <tr><td>Router port mapping</td><td><code>internal/portmap</code></td><td>PCP, NAT-PMP and UPnP IGD: the host's UDP port forwarded by its router, offered as a candidate</td></tr>
 <tr><td>Websocket bridge</td><td><code>internal/wsdgram</code></td><td>UDP datagrams over a WebSocket (HTTPS proxy aware), for networks without UDP</td></tr>
 <tr><td>Authentication</td><td><code>internal/auth</code></td><td>identity keys, password PAKE bound to the TLS channel, pairing</td></tr>
-<tr><td>Host daemon</td><td><code>internal/hostd</code></td><td><code>remohop host</code>: registers, accepts sessions, serves <code>peer.HostServices</code></td></tr>
+<tr><td>Host daemon</td><td><code>internal/hostd</code></td><td><code>remohop host</code>: registers, accepts sessions, serves <code>peer.HostServices</code>; lends its ID to the desktop app of the person at the computer (<code>front.go</code>: the app's password next to the host's own, its clients relayed to the app)</td></tr>
 <tr><td>Dialling</td><td><code>internal/dial</code></td><td><code>remohop &lt;ID&gt; ...</code>: resolve, punch, connect, authenticate → <code>*peer.Conn</code></td></tr>
 <tr><td>Services</td><td><code>internal/svc/*</code></td><td>one package per feature, owning host handler + client API + CLI</td></tr>
 <tr><td>X11 discovery</td><td><code>internal/x11disp</code></td><td>which display a daemon should use, and its Xauthority cookie</td></tr>

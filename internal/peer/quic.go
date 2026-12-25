@@ -67,6 +67,15 @@ func QUICClientMux(q *quic.Conn) Mux {
 	return &quicMux{q: q, local: q.LocalAddr(), remote: q.RemoteAddr()}
 }
 
+// QUICStreamMux adapts a QUIC connection that is not the path to the peer:
+// a local hop to whoever relays the session (hostd's front end). The session
+// has its streams and nothing else of it: QUICConn answers nil, so no feature
+// takes the hop's round trip and losses for the path's, and there are no
+// datagrams (features fall back to a stream).
+func QUICStreamMux(q *quic.Conn) Mux { return streamMux{&quicMux{q: q}} }
+
+type streamMux struct{ *quicMux }
+
 // QUICConn returns the QUIC connection underneath c, or nil if c does not run
 // directly on QUIC. It is for features that need datagrams or path stats.
 func QUICConn(c *Conn) *quic.Conn {

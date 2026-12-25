@@ -119,6 +119,10 @@ It runs as a background service from start-up. The switch is green while it is o
 
 On Windows each of these steps asks for an administrator, because the service belongs to the administrators.
 
+**One ID, two passwords.** While unattended access is on and **Allow incoming connections** is on too, Home still shows this computer's ID with a **temporary password**. Someone who connects with the temporary password is asked about here first and gets only what you allow. Someone with the unattended password connects without asking. A connection you let in with the temporary password works as you do on this computer: it does not show the sign-in screen or Windows' administrator prompts, which only an unattended connection does. If you make the two passwords the same, connections with it are asked about here while the app is open.
+
+If Home says *Served by the RemoHop service* and shows no temporary password, the service is from an earlier version: on Windows click **Update the service** in the note Home shows there (one administrator prompt); on macOS and Linux the app restarts the service itself once nobody is connected through it.
+
 ## Remote desktop {#desktop}
 
 An open computer has the tabs **Desktop**, **Terminal**, **Files**, **Clipboard** and **Info**.

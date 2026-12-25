@@ -245,6 +245,29 @@ jobs:
         shell: bash
         run: go test -count=1 -v -run 'GuardLocalConfigDir|Within' ./internal/mcp/
 
+      # One ID, two passwords. The desktop app adds its temporary password to
+      # the ID of the host that serves the computer, over a local channel: a
+      # Unix socket, on Windows a named pipe. The Windows service is SYSTEM
+      # and takes only the app of the user at the console, whose client the
+      # app then serves, with the user's rights. On Windows the test runs the
+      # serving host as SYSTEM (a scheduled task) and the front end as the
+      # runner's user (TestFrontSystemE2E); a skip is not a pass there.
+      - name: The front channel
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOHOP_FRONT_SYSTEM_E2E: ${{ runner.os == 'Windows' && '1' || '' }}
+        run: |
+          set -o pipefail
+          cd internal/hostd
+          go test -c -o hostd.test${{ runner.os == 'Windows' && '.exe' || '' }} .
+          ./hostd.test${{ runner.os == 'Windows' && '.exe' || '' }} -test.run 'Front|ControlPipe' -test.v -test.count=1 -test.timeout 10m 2>&1 | tee "$RUNNER_TEMP/front.log"
+          if [ "$RUNNER_OS" = Windows ]; then
+            grep -q 'RESULT front-system PASS' "$RUNNER_TEMP/front.log" || { echo '::error::the SYSTEM host test did not pass'; exit 1; }
+          fi
+          cd ../desktop
+          go test -count=1 -v -run 'TestAppIsFrontEnd' .
+
       # Drawing on the host's screen, on the runner's real desktop: the overlay
       # shows a known drawing over a test window, a screenshot finds it there and
       # nowhere else, a click on it reaches the window under it, and it is gone

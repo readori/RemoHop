@@ -1,6 +1,11 @@
 package hostd
 
-import "github.com/readori/RemoHop/internal/cli"
+import (
+	"time"
+
+	"github.com/readori/RemoHop/internal/cli"
+	"github.com/readori/RemoHop/internal/peer"
+)
 
 // Test hooks for the external test package.
 
@@ -31,3 +36,14 @@ func SetTOTPSetupHooks(secret []byte, stdoutTerminal bool) (restore func()) {
 	toTerminal = func(*cli.Env) bool { return stdoutTerminal }
 	return func() { newTOTPSecret, interactive, toTerminal = oldSecret, oldInteractive, oldTerminal }
 }
+
+// SetFrontRetry sets how long a front end waits before it attaches again,
+// and returns a function that puts the old wait back.
+func SetFrontRetry(d time.Duration) (restore func()) {
+	old := frontRetry
+	frontRetry = d
+	return func() { frontRetry = old }
+}
+
+// ConnOf returns the connection of a host-side session.
+func ConnOf(s *Session) *peer.Conn { return s.conn }

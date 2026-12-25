@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
@@ -581,6 +582,21 @@ type Server struct {
 	// AltPassword, if set and returning a non-empty password different
 	// from Password's, is accepted as well (see "Two passwords" above).
 	AltPassword func() string
+	// Guest, if set, is asked at each password login for a password that
+	// someone else on this computer has the host accept on its ID (hostd's
+	// front end: the desktop app's temporary password while the service
+	// serves the computer). It takes AltPassword's place when that gives
+	// none: a host has room for two passwords. A login that proves it
+	// reports the generation in Result.Guest, and the host hands the
+	// client to whoever owns the password instead of serving it.
+	//
+	// The owner of that password is trusted less than the host, and
+	// learns nothing of the host's own password through it: a guest's
+	// password that is also the host's is the guest's (the reply and the
+	// outcome are those of any guest's password), and a login with the
+	// guest's password is no credit with the limiter, which guards the
+	// host's.
+	Guest func() *GuestPassword
 	// Tokens holds the pairing tokens and authorised keys; nil disables
 	// token and key logins.
 	Tokens *TokenStore
@@ -604,6 +620,19 @@ type Server struct {
 	ScopedKey func(key ed25519.PublicKey) (name, scope string, ok bool)
 
 	limiterOnce sync.Once
+}
+
+// GuestPassword is what Server.Guest returns: a password the host accepts
+// for someone else.
+type GuestPassword struct {
+	// Password is the password, normalised; "" offers none.
+	Password string
+	// Gen names this password to its owner; never 0.
+	Gen uint64
+	// TOTP, if set and Required, is the two-step check of a login with
+	// this password, in the place of the host's own: the check belongs to
+	// the password's owner.
+	TOTP TOTPVerifier
 }
 
 // TOTPVerifier is the host's two-step check; *TOTPStore is one.
@@ -630,6 +659,9 @@ type Result struct {
 	// proved, as Server.PasswordGen gave it; 0 for AltPassword and for
 	// other kinds of login.
 	PasswordGen uint64
+	// Guest is not 0 when the login proved the password of Server.Guest:
+	// its GuestPassword.Gen.
+	Guest uint64
 	// ClientName is the name the client gave itself, cleaned; empty if
 	// it gave none.
 	ClientName string
@@ -742,6 +774,10 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 	var secret, altSecret string
 	var attempt *Attempt
 	bind, needTOTP := false, false
+	// guest is the password of Server.Guest while it is on offer in this
+	// login; guestFirst: it is the only password there is.
+	var guest *GuestPassword
+	guestFirst, guestTOTP := false, false
 	switch h.Kind {
 	case KindKey:
 		// No shared secret: the TLS handshake proved the client holds
@@ -781,18 +817,33 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 		if s.AltPassword != nil {
 			altSecret = s.AltPassword()
 		}
+		if altSecret == "" && s.Guest != nil {
+			if g := s.Guest(); g != nil && g.Password != "" && g.Gen != 0 {
+				guest, altSecret = g, g.Password
+			}
+		}
 		if secret == "" {
 			secret, altSecret, gen = altSecret, "", 0
+			guestFirst = guest != nil
 		}
 		res.PasswordGen = gen
 		if secret == "" {
 			return reject(&Error{Code: CodeNoPassword})
 		}
-		if altSecret == secret {
+		if altSecret == secret && guest == nil {
 			altSecret = ""
 		}
-		if needTOTP = s.TOTP != nil && s.TOTP.Required(); needTOTP && !h.TOTP {
-			// Before any guess is taken: this client could not finish.
+		// A guest's password that is also the host's own stays on offer
+		// as the second one, and a login with it is the guest's (below).
+		// Whoever offers the guest's password could otherwise find out
+		// the host's by offering guesses: the reply would hold one
+		// password instead of two, and the host itself would serve the
+		// client, with no failed login to count.
+		needTOTP = s.TOTP != nil && s.TOTP.Required()
+		guestTOTP = guest != nil && guest.TOTP != nil && guest.TOTP.Required()
+		if (needTOTP || guestTOTP) && !h.TOTP {
+			// Before any guess is taken: this client could not finish
+			// (which password it has is not known yet).
 			return reject(&Error{Code: CodeBadVersion, Detail: totpOldClient})
 		}
 		var err error
@@ -855,10 +906,17 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 	if !hmac.Equal(fin.Confirm, confirmTag(key, "client", ad, h.MsgA, msgB)) {
 		return nil, &Error{Code: CodeAuthFailed}
 	}
+	totp := s.TOTP
+	if guest != nil && (guestFirst || res.AltPassword || samePassword(guest.Password, secret)) {
+		// The guest's password: its owner's two-step check, not the
+		// host's.
+		res.Guest, res.PasswordGen = guest.Gen, 0
+		needTOTP, totp = guestTOTP, guest.TOTP
+	}
 	if needTOTP {
 		// The attempt stays counted as failed until the code is right
 		// too: a wrong code is a failed guess like a wrong password.
-		if err := s.askTOTP(rw, attempt); err != nil {
+		if err := s.askTOTP(rw, attempt, totp); err != nil {
 			if e, ok := errors.AsType[*Error](err); ok {
 				Reject(rw, e)
 			}
@@ -866,7 +924,15 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 		}
 		res.TOTP = true
 	}
-	if attempt != nil {
+	switch {
+	case attempt == nil:
+	case res.Guest != 0:
+		// Not a login with the host's password: it clears none of the
+		// source's failed guesses and earns it no trust. Whoever offers
+		// the guest's password could otherwise guess at the host's
+		// without end, with a login of its own between the guesses.
+		attempt.Abandon()
+	default:
 		attempt.Success()
 	}
 	if bind {
@@ -880,10 +946,17 @@ func (s *Server) Complete(ctx context.Context, rw io.ReadWriter, hello *Hello, b
 	return s.welcome(rw, res, approve)
 }
 
+// samePassword reports whether a and b are the same, in a time that does
+// not tell how alike they are or whether they are as long.
+func samePassword(a, b string) bool {
+	x, y := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
+	return subtle.ConstantTimeCompare(x[:], y[:]) == 1
+}
+
 // askTOTP asks a client whose password checked out for its two-step code
 // and checks it. A client with nobody to ask ends attempt without counting
 // it either way: it proved the password and made no guess at the code.
-func (s *Server) askTOTP(rw io.ReadWriter, attempt *Attempt) error {
+func (s *Server) askTOTP(rw io.ReadWriter, attempt *Attempt, totp TOTPVerifier) error {
 	if d, ok := rw.(interface{ SetDeadline(time.Time) error }); ok {
 		wait := s.TOTPWait
 		if wait <= 0 {
@@ -914,7 +987,7 @@ func (s *Server) askTOTP(rw io.ReadWriter, attempt *Attempt) error {
 		}
 		return &Error{Code: CodeTOTPRequired}
 	}
-	if !s.TOTP.Check(ans.Code) {
+	if !totp.Check(ans.Code) {
 		return &Error{Code: CodeTOTPFailed}
 	}
 	return nil

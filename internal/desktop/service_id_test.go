@@ -90,8 +90,13 @@ func TestWindowsServiceServes(t *testing.T) {
 	if in.Phase != PhaseElsewhere || in.OtherID != "123 456 789" || in.OtherOffline {
 		t.Fatalf("with the service running: %+v", in)
 	}
-	if _, err := a.running(); err == nil {
+	if ownHost(a) {
 		t.Fatal("the app runs a host of its own beside the service")
+	}
+	// This service has no front channel (one from before there was one):
+	// the app shows no password that would not work.
+	if in.Front || in.Password != "" {
+		t.Fatalf("a password is shown that the service does not accept: %+v", in)
 	}
 	if u := a.UnattendedState(); u.ID != "123 456 789" || !u.Online || u.ServerChanged {
 		t.Errorf("unattended access: %+v", u)
@@ -108,7 +113,7 @@ func TestWindowsServiceServes(t *testing.T) {
 
 	set(true, false)
 	a.recheckService()
-	waitFor(t, "the app's own host", func() bool { _, err := a.running(); return err == nil })
+	waitFor(t, "the app's own host", func() bool { return ownHost(a) })
 	if in := a.State().Incoming; in.Phase == PhaseElsewhere {
 		t.Errorf("still served by a service that stopped: %+v", in)
 	}
@@ -118,9 +123,17 @@ func TestWindowsServiceServes(t *testing.T) {
 	if in := a.State().Incoming; in.Phase != PhaseElsewhere {
 		t.Errorf("the service started again, but: %+v", in)
 	}
-	if _, err := a.running(); err == nil {
+	if ownHost(a) {
 		t.Error("the app's host still runs beside the service")
 	}
+}
+
+// ownHost reports whether the app runs a host with an ID of its own (not
+// the front end of the host that serves the computer, which has none).
+func ownHost(a *App) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.host != nil && !a.front
 }
 
 // A service from before it published its ID: the ID an administrator step

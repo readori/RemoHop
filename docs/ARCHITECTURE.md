@@ -29,7 +29,7 @@ and [zh/](zh/README.md); this page is for people reading the code.
 | Router port mapping | `internal/portmap` | PCP, NAT-PMP and UPnP IGD: the host's UDP port forwarded by its router, offered as a candidate |
 | Websocket bridge | `internal/wsdgram` | UDP datagrams over a WebSocket (HTTPS proxy aware), for networks without UDP |
 | Authentication | `internal/auth` | identity keys, password PAKE bound to the TLS channel, pairing |
-| Host daemon | `internal/hostd` | `remohop host`: registers, accepts sessions, serves `peer.HostServices` |
+| Host daemon | `internal/hostd` | `remohop host`: registers, accepts sessions, serves `peer.HostServices`; lends its ID to the desktop app of the person at the computer (`front.go`: the app's password next to the host's own, its clients relayed to the app) |
 | Dialling | `internal/dial` | `remohop <ID> ...`: resolve, punch, connect, authenticate → `*peer.Conn` |
 | Services | `internal/svc/*` | one package per feature, owning host handler + client API + CLI |
 | X11 discovery | `internal/x11disp` | which display a daemon should use, and its Xauthority cookie |

@@ -251,21 +251,44 @@ func (a *App) serviceRuns() bool {
 // service when the service started by other means than the app, and back
 // when it stopped: the app restarts its host when it turns the service on
 // or off itself. Not while an administrator step is under way (an update
-// stops the service for a moment).
+// stops the service for a moment). It also takes the computer back from a
+// host on this user's own settings folder that is gone (recheckElsewhere).
 func (a *App) recheckService() {
-	if !ownServiceIdentity {
+	if ownServiceIdentity {
+		unattended.mu.Lock()
+		busy := unattended.busy
+		unattended.mu.Unlock()
+		a.mu.Lock()
+		on, serves := a.settings.Incoming, a.svcServes
+		a.mu.Unlock()
+		if on && !busy && a.serviceRuns() != serves {
+			a.log.Info("the unattended-access service started or stopped; looking again at who serves this computer", "was_service", serves)
+			a.restartHost()
+			return
+		}
+	}
+	// On every system: a host on this user's own settings folder.
+	a.recheckElsewhere()
+}
+
+// recheckElsewhere gives this computer back to the app's own host when the
+// other host that served it from this user's settings folder is gone (the
+// service on macOS and Linux stopped by other means than the app, on any
+// system a `remohop host` in a terminal that ended): the page would go on
+// saying that the other host serves the computer, which nobody does.
+func (a *App) recheckElsewhere() {
+	a.mu.Lock()
+	elsewhere := a.settings.Incoming && a.phase == PhaseElsewhere && !a.svcServes
+	h, front := a.host, a.front
+	a.mu.Unlock()
+	if !elsewhere || (front && h != nil && h.Front().Attached) {
 		return
 	}
-	unattended.mu.Lock()
-	busy := unattended.busy
-	unattended.mu.Unlock()
-	a.mu.Lock()
-	on, serves := a.settings.Incoming, a.svcServes
-	a.mu.Unlock()
-	if on && !busy && a.serviceRuns() != serves {
-		a.log.Info("the unattended-access service started or stopped; looking again at who serves this computer", "was_service", serves)
-		a.restartHost()
+	if hs, _ := hostd.ReadStatus(a.dir); hs != nil {
+		return // it runs
 	}
+	a.log.Info("the host that served this computer is gone; the app serves it again")
+	a.restartHost()
 }
 
 // serviceServerChanged runs when the user chose another rendezvous server
