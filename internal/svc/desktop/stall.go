@@ -405,6 +405,9 @@ func (h *hostSession) recoverNothing(now time.Time, e encExit) bool {
 		if e.shared {
 			return false
 		}
+		// If its test run would fail now too, what the host knows about
+		// it is out of date, and later sessions need not try it.
+		retestEncoder(h.ffmpeg, failed)
 		if e.stalled && e.fed > 0 && h.enc.hw {
 			// Fed and silent: the GPU encoder hangs here (as QSV can in
 			// a Windows service's session 0), and its siblings on the

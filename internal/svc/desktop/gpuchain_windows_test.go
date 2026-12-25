@@ -69,6 +69,66 @@ func TestDDAGrabGPUChainFallback(t *testing.T) {
 	}
 }
 
+// The GPU chain that worked is kept for the host's next start, which makes
+// no test run for it; another output is tested, and so is a chain that a
+// session found failing.
+func TestDDAGrabGPUChainKept(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REMOHOP_FFMPEG", exe)
+	t.Setenv("REMOHOP_WIN_GPU_CHAIN", "")
+	keepProbesIn(t, t.TempDir(), "system A")
+	var tried []string
+	old := probeGPUChain
+	probeGPUChain = func(_ string, _ int, _ *encoder, chain string) string {
+		tried = append(tried, chain)
+		if chain == qsvDirectChain {
+			return ""
+		}
+		return "Could not create the texture (80070057)"
+	}
+	// host: a host that starts knows what the file says, and no more.
+	host := func() {
+		gpuMu.Lock()
+		clear(gpuCache)
+		gpuMu.Unlock()
+		restart()
+		tried = nil
+	}
+	t.Cleanup(func() {
+		probeGPUChain = old
+		gpuMu.Lock()
+		clear(gpuCache)
+		gpuMu.Unlock()
+	})
+	qsv := lookupEncoder("h264_qsv")
+
+	host()
+	if c, ok := ddagrabGPUChain(0, qsv, 0, 0, Region{}); !ok || c != qsvDirectChain || len(tried) != 2 {
+		t.Fatalf("first host: %q %v (tried %q)", c, ok, tried)
+	}
+	host()
+	if c, ok := ddagrabGPUChain(0, qsv, 0, 0, Region{}); !ok || c != qsvDirectChain || len(tried) != 0 {
+		t.Fatalf("second host: %q %v (tried %q), want the kept chain and no test run", c, ok, tried)
+	}
+	if _, ok := ddagrabGPUChain(1, qsv, 0, 0, Region{}); !ok || len(tried) != 2 {
+		t.Fatalf("another output: %v (tried %q), want its own test runs", ok, tried)
+	}
+
+	// A session's encoder failed on the chain: this host leaves it out,
+	// and the next one tests it again.
+	forgetGPUChain(0, qsv)
+	if _, ok := ddagrabGPUChain(0, qsv, 0, 0, Region{}); ok {
+		t.Fatal("the chain that failed in a session is still used")
+	}
+	host()
+	if c, ok := ddagrabGPUChain(0, qsv, 0, 0, Region{}); !ok || c != qsvDirectChain || len(tried) != 2 {
+		t.Fatalf("the host after a failure: %q %v (tried %q), want test runs", c, ok, tried)
+	}
+}
+
 // At the host's start a failed test run of Desktop Duplication is not kept
 // (the screen may be off or locked then, and a session wakes it first): a
 // session runs the test itself. A success is kept, and so is a session's
