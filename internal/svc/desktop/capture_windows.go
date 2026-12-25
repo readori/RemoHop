@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -453,13 +454,33 @@ func ddagrabGPUChain(idx int, e *encoder, w, h int, crop Region) (string, bool) 
 	k := gpuKey{ffmpeg, e.name, idx, probeWhere()}
 	p, ok := gpuCache[k]
 	if !ok || (p.problem != "" && time.Since(p.at) >= failedProbeLife) {
+		// What an earlier host found to work is taken without a test
+		// run (probestore.go), the first time this one asks: in this
+		// session of Windows only, and only a chain this version still
+		// offers.
+		bin := stampOf(ffmpeg)
+		kept, isKept := "", false
+		if !ok && k.where == -1 {
+			var run string
+			kept, run, isKept = storedGPUChain(ffmpeg, bin, e.name, idx)
+			isKept = isKept && slices.Contains(chains, kept) && run == runOf(gpuChainArgs(idx, e, kept))
+		}
 		p = gpuProbe{at: time.Now()}
+		if isKept {
+			p.chain = kept
+		}
 		for _, chain := range chains {
+			if isKept {
+				break
+			}
 			start := time.Now()
 			problem := probeGPUChain(ffmpeg, idx, e, chain)
 			testRan(fmt.Sprintf("%s fed the GPU's frames of output %d (%s)", e.name, idx, gpuChainName(chain)), start, problem)
 			if problem == "" {
 				p.chain, p.problem = chain, ""
+				if k.where == -1 {
+					keepGPUChain(ffmpeg, bin, e.name, idx, chain, runOf(gpuChainArgs(idx, e, chain)))
+				}
 				break
 			}
 			slog.Debug("desktop: GPU chain does not work here", "encoder", e.name, "chain", chain, "problem", problem)
@@ -491,6 +512,16 @@ func gpuChainName(chain string) string {
 var probeGPUChain = func(ffmpeg string, idx int, e *encoder, chain string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	out, err := probeOutput(ctx, ffmpeg, gpuChainArgs(idx, e, chain))
+	if err != nil {
+		return lastLine(string(out), err.Error())
+	}
+	return ""
+}
+
+// gpuChainArgs is the command line of probeGPUChain's run of ffmpeg. A
+// chain that worked is kept for these arguments (probestore.go).
+func gpuChainArgs(idx int, e *encoder, chain string) []string {
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error",
 		"-f", "lavfi", "-i", fmt.Sprintf("ddagrab=output_idx=%d:framerate=10", idx), "-frames:v", "3"}
 	if chain != "" {
@@ -498,12 +529,7 @@ var probeGPUChain = func(ffmpeg string, idx int, e *encoder, chain string) strin
 	}
 	args = append(args, e.args(encParams{fps: 10, bitrate: 2_000_000, gop: 20})...)
 	args = append(args, gpuColor(e, chain).encArgs()...)
-	args = append(args, "-f", "null", "-")
-	out, err := probeOutput(ctx, ffmpeg, args)
-	if err != nil {
-		return lastLine(string(out), err.Error())
-	}
-	return ""
+	return append(args, "-f", "null", "-")
 }
 
 // forgetGPUChain records that a session's encoder failed on the GPU chain,
@@ -516,4 +542,5 @@ func forgetGPUChain(idx int, e *encoder) {
 	gpuMu.Lock()
 	gpuCache[gpuKey{ffmpeg, e.name, idx, probeWhere()}] = gpuProbe{problem: "failed in a session", at: time.Now()}
 	gpuMu.Unlock()
+	forgetStoredGPUChain(ffmpeg, e.name, idx)
 }

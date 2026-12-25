@@ -841,9 +841,14 @@ func probe(ctx context.Context, ffmpeg string, bin binStamp, e *encoder) probed 
 	if p, ok := probeCache[key]; ok && p.bin.current(bin, p.at, failedProbeLife) {
 		return p
 	}
+	if p, ok := storedProbe(ffmpeg, bin, e, e.name); ok {
+		probeCache[key] = p
+		return p
+	}
 	p := runProbe(ctx, ffmpeg, bin, e)
 	if ctx.Err() == nil {
 		probeCache[key] = p
+		keepProbe(ffmpeg, bin, e, e.name, p)
 	}
 	return p
 }
@@ -923,11 +928,71 @@ func refreshProbes(ffmpeg string) {
 			probeMu.Lock()
 			probeCache[probeKey{ffmpeg, name}] = p
 			probeMu.Unlock()
+			keepProbe(ffmpeg, bin, e, name, p)
 			if p.err == nil {
 				slog.Debug("desktop: an encoder that failed before works now", "encoder", name)
 			}
 		}
 		refreshKeyForce(ctx, ffmpeg, bin)
+	}()
+}
+
+// retested are the GPU encoders tested again, or being tested again, after
+// a session found that they produced nothing, by ffmpeg and name. Guarded
+// by probeMu.
+var retested = map[probeKey]bool{}
+
+// retestEncoder tests the GPU encoder name again, in the background, after
+// a session found that it produced nothing although its test run had
+// passed. Where the test passes again the session's size or its capture
+// was the reason, and nothing changes: the encoder is not tested again
+// while the host runs. Where it fails, the earlier result was out of date
+// (it may be one that an earlier start of the host kept, see
+// probestore.go, or the GPU or its driver went away meanwhile): the
+// failure replaces it, here and in the file, and sessions from then on
+// leave the encoder out without trying it first.
+func retestEncoder(ffmpeg, name string) {
+	e := lookupEncoder(name)
+	if ffmpeg == "" || e == nil || !e.hw || e.vt {
+		return
+	}
+	k, deepKey := probeKey{ffmpeg, name}, probeKey{ffmpeg, name + tenBitSuffix}
+	probeMu.Lock()
+	p, ok := probeCache[k]
+	if retested[k] || !ok || p.err != nil {
+		probeMu.Unlock()
+		return
+	}
+	retested[k] = true
+	deep, hasDeep := probeCache[deepKey]
+	probeMu.Unlock()
+	go func() {
+		time.Sleep(time.Duration(refreshDelay.Load())) // the session is starting its next encoder now
+		ctx := context.Background()
+		bin := stampOf(ffmpeg)
+		store := func(k probeKey, p probed) {
+			probeMu.Lock()
+			probeCache[k] = p
+			delete(retested, k) // found out of date: test again the next time it fails after working
+			probeMu.Unlock()
+			keepProbe(ffmpeg, bin, e, k.name, p)
+			slog.Info("desktop: an encoder whose test run had passed does not work any more; sessions leave it out",
+				"encoder", k.name, "err", p.err)
+		}
+		if p := runProbe(ctx, ffmpeg, bin, e); p.err != nil {
+			store(k, p)
+			if hasDeep && deep.err == nil {
+				store(deepKey, probed{enc: e, err: p.err, at: p.at, bin: bin})
+			}
+			return
+		}
+		if hasDeep && deep.err == nil {
+			start := time.Now()
+			if _, err := testEncode(ctx, ffmpeg, e, true); err != nil {
+				testRan("encoder "+e.name+" at 10 bits", start, problemOf(err))
+				store(deepKey, probed{enc: e, err: err, at: time.Now(), bin: bin})
+			}
+		}
 	}()
 }
 
@@ -994,6 +1059,12 @@ func warmEncoders(ctx context.Context) {
 	if len(encs) > 0 {
 		slog.Info("desktop: the host's test runs are done; sessions start without them",
 			"encoder", encs[0].name, "took", time.Since(start).Round(time.Millisecond).String())
+	}
+	if keptFailure.Load() {
+		// Failures that an earlier start of the host kept: tried again
+		// now, in the background, as the first session would have them
+		// tried (probestore.go).
+		refreshProbes(ffmpeg)
 	}
 }
 
@@ -1118,6 +1189,26 @@ func testEncode(ctx context.Context, ffmpeg string, e *encoder, tenBit bool) (st
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	cmd := nowindow.Set(exec.CommandContext(ctx, ffmpeg, testEncodeArgs(e, tenBit)...))
+	// SVT-AV1 prints its version banner at its own "info" level; make sure
+	// an inherited SVT_LOG does not silence it.
+	cmd.Env = append(os.Environ(), "SVT_LOG=3")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", errors.New(lastLine(stderr.String(), err.Error()))
+	}
+	return stderr.String(), nil
+}
+
+// testEncodeArgs is the command line of testEncode's run of ffmpeg for e.
+// A result is kept for these arguments (probestore.go): where a later
+// version of this program tests the encoder in another way, it tests
+// again.
+func testEncodeArgs(e *encoder, tenBit bool) []string {
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
 	if e.preInput != nil {
 		args = append(args, e.preInput()...)
@@ -1133,23 +1224,9 @@ func testEncode(ctx context.Context, ffmpeg string, e *encoder, tenBit bool) (st
 	args = append(args, e.args(p)...)
 	args = append(args, color.encArgs()...)
 	if e.codec == codecHEVC {
-		args = append(args, "-flvflags", "no_duration_filesize", "-f", "flv", "pipe:1")
-	} else {
-		args = append(args, "-f", "null", "-")
+		return append(args, "-flvflags", "no_duration_filesize", "-f", "flv", "pipe:1")
 	}
-	cmd := nowindow.Set(exec.CommandContext(ctx, ffmpeg, args...))
-	// SVT-AV1 prints its version banner at its own "info" level; make sure
-	// an inherited SVT_LOG does not silence it.
-	cmd.Env = append(os.Environ(), "SVT_LOG=3")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return "", errors.New(lastLine(stderr.String(), err.Error()))
-	}
-	return stderr.String(), nil
+	return append(args, "-f", "null", "-")
 }
 
 // probeTenBit reports whether e encodes 10-bit video on this machine,
@@ -1166,11 +1243,17 @@ func probeTenBit(ctx context.Context, ffmpeg string, e *encoder) error {
 	if p, ok := probeCache[key]; ok && p.bin.current(bin, p.at, failedProbeLife) {
 		return p.err
 	}
+	if p, ok := storedProbe(ffmpeg, bin, e, key.name); ok {
+		probeCache[key] = p
+		return p.err
+	}
 	start := time.Now()
 	_, err := testEncode(ctx, ffmpeg, e, true)
 	if ctx.Err() == nil {
 		testRan("encoder "+e.name+" at 10 bits", start, problemOf(err))
-		probeCache[key] = probed{enc: e, err: err, at: time.Now(), bin: bin}
+		p := probed{enc: e, err: err, at: time.Now(), bin: bin}
+		probeCache[key] = p
+		keepProbe(ffmpeg, bin, e, key.name, p)
 	}
 	return err
 }
