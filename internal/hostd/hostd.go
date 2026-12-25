@@ -1761,6 +1761,15 @@ func LoginRefusal(err error) *auth.Error {
 // within the waits (loginWaits).
 const loginLateReason = "the login did not arrive in time (is the network losing packets?)"
 
+// LoginLate reports whether err, which a client got on a connection, is
+// the host closing it because the login did not arrive within the host's
+// waits: the host was there, and the login's messages or its answers were
+// lost on the way. Nothing was decided about the credential.
+func LoginLate(err error) bool {
+	ae, ok := errors.AsType[*quic.ApplicationError](err)
+	return ok && ae.Remote && ae.ErrorCode == closeNormal && ae.ErrorMessage == loginLateReason
+}
+
 // loginWaits is how long a connection whose round trip is rtt has to send
 // its login hello, and then to finish the login.
 //
@@ -1781,9 +1790,22 @@ const loginLateReason = "the login did not arrive in time (is the network losing
 // when a bound is reached, however long that one might still have had.
 func loginWaits(rtt time.Duration) (hello, login time.Duration) {
 	rtt = max(rtt, 0)
-	hello = min(max(helloTimeout, helloRounds*rtt), helloTimeoutMax)
+	hello = min(max(time.Duration(helloFloor.Load()), helloRounds*rtt), helloTimeoutMax)
 	login = min(max(loginTimeout, loginRounds*rtt), loginTimeoutMax)
 	return hello, login
+}
+
+// helloFloor is helloTimeout, in nanoseconds so that a test can change it.
+var helloFloor atomic.Int64
+
+func init() { helloFloor.Store(int64(helloTimeout)) }
+
+// SetHelloTimeoutForTest sets the wait for a login's hello on a near path
+// (helloTimeout), for tests of a client whose login is lost on the way;
+// restore sets it back.
+func SetHelloTimeoutForTest(d time.Duration) (restore func()) {
+	old := helloFloor.Swap(int64(d))
+	return func() { helloFloor.Store(old) }
 }
 
 // authenticate runs the login handshake on the connection's first stream
