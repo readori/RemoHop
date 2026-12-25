@@ -174,8 +174,13 @@ func (a *App) restartOldService() {
 	if hs.Sessions > 0 || hs.Pending > 0 {
 		return // the next minute
 	}
-	si, _ := serviceInfo(a.ctx)
+	si, _ := askService(a.ctx)
 	if !si.Installed || !si.Running || !sameProgram(si.Exe, executable()) {
+		a.svcRestarted = true
+		return
+	}
+	if _, other := a.otherService(si); other {
+		// The old host on this app's settings is not that service.
 		a.svcRestarted = true
 		return
 	}

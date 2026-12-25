@@ -12,11 +12,11 @@ import (
 func Dir() (string, error) {
 	d := os.Getenv("REMOHOP_CONFIG_DIR")
 	if d == "" {
-		base, err := os.UserConfigDir()
+		def, err := DefaultDir()
 		if err != nil {
 			return "", err
 		}
-		d = filepath.Join(base, "remohop")
+		d = def
 	}
 	if err := os.MkdirAll(d, 0o700); err != nil {
 		return "", err
@@ -26,6 +26,16 @@ func Dir() (string, error) {
 	// identity re-checks and refuses to create a key in a readable place.
 	MakePrivate(d)
 	return d, nil
+}
+
+// DefaultDir is where Dir is when REMOHOP_CONFIG_DIR is not set: "remohop"
+// under the user's config directory. It creates nothing.
+func DefaultDir() (string, error) {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "remohop"), nil
 }
 
 // SubDir returns (and creates, mode 0700) a named directory under Dir, for
