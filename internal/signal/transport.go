@@ -43,6 +43,25 @@ var FallbackAfter = 4 * time.Second
 // three round trips or more, the UDP handshake one). The bridge is only
 // second best, since a session through it is relayed for its whole life,
 // so UDP keeps the benefit of the doubt for that long and no longer.
+//
+// # A path that is slow is not a path that is blocked
+//
+// The grace is a guess at how long UDP can take where it works, and a path
+// that loses packets beats it. The handshake's first flight is two packets
+// that both have to arrive, sent again after 0.2, 0.6, 1.4 and 3 s; each
+// sending needs a round trip to be answered, and with the first two or
+// three lost the grace is over. Such a dial went to the bridge and stayed
+// there: a client for the minutes it remembers that UDP did not work
+// (wshint.go), a host for as long as its registration lasted, and every
+// session meanwhile was relayed over TCP. So the grace ends UDP's wait
+// only where UDP has shown nothing at all. The NAT measurement that runs
+// beside the handshake asks the server with small packets, seven times in
+// the first second (nat.Socket, reflectSent). One answer says that UDP
+// gets there and back, and the handshake then keeps all of FallbackAfter.
+// On a network that blocks UDP no answer comes and nothing changes; on one
+// that lets small packets through and stops the handshake, the first dial
+// takes FallbackAfter, and the ones after it go by what that one found.
+//
 // Variables for tests.
 var (
 	BridgeHeadStart = 300 * time.Millisecond
@@ -258,6 +277,7 @@ func DialOrBridge(ctx context.Context, sock *nat.Socket, addr string, opts Optio
 		err error
 	}
 	start := time.Now()
+	answered := sock.ReflectAnswers()
 	udpCh := make(chan dialed, 1)
 	go func() {
 		c, err := Dial(uctx, sock, addr, opts)
@@ -328,8 +348,18 @@ func DialOrBridge(ctx context.Context, sock *nat.Socket, addr string, opts Optio
 			defer t.Stop()
 			grace = t.C
 		case <-grace:
-			// The bridge answers and UDP does not: stop waiting for it.
 			grace = nil
+			if sock.ReflectAnswers() != answered {
+				// The server has answered over UDP: the NAT measurement
+				// that runs beside the handshake got through and back.
+				// UDP is not blocked here, the handshake is slow or lost
+				// its packets, and it keeps the time it has (see
+				// "A path that is slow is not a path that is blocked").
+				debug("the rendezvous server answers over UDP, though the handshake has not finished; still waiting for it and not going to the websocket bridge",
+					"after", time.Since(start).Round(time.Millisecond).String())
+				continue
+			}
+			// The bridge answers and UDP does not: stop waiting for it.
 			ucancel()
 		case r := <-udpCh:
 			if r.err == nil {

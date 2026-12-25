@@ -47,3 +47,21 @@ func SetFrontRetry(d time.Duration) (restore func()) {
 
 // ConnOf returns the connection of a host-side session.
 func ConnOf(s *Session) *peer.Conn { return s.conn }
+
+// LoginWaits is how long a connection with this round trip has for its
+// hello and for the rest of its login.
+func LoginWaits(rtt time.Duration) (hello, login time.Duration) { return loginWaits(rtt) }
+
+// SetUDPAgainTiming sets how soon and how often a host that is registered
+// through the websocket bridge looks whether UDP works, and how long the
+// bridge must have been quiet for it to move; it returns a function that
+// puts the old values back.
+func SetUDPAgainTiming(first, most, quiet time.Duration) (restore func()) {
+	of, om, oq := udpAgainFirst, udpAgainMax, udpAgainQuiet
+	udpAgainFirst, udpAgainMax, udpAgainQuiet = first, most, quiet
+	return func() { udpAgainFirst, udpAgainMax, udpAgainQuiet = of, om, oq }
+}
+
+// BridgeConnected reports whether the websocket of the host's bridge is
+// open.
+func BridgeConnected(h *Host) bool { return h.wc != nil && h.wc.Connected() }

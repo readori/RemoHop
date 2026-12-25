@@ -23,11 +23,28 @@ import (
 // Distances for the timing report: one way, between the client's network,
 // the host's and the rendezvous server (which also relays). A relay node,
 // where a pair has one, is nodeNear from each peer.
-const (
-	timingClientServer = 20 * time.Millisecond
-	timingHostServer   = 30 * time.Millisecond
-	timingClientHost   = 25 * time.Millisecond
+var (
+	timingClientServer = benchDuration("REMOHOP_BENCH_CS", 20*time.Millisecond)
+	timingHostServer   = benchDuration("REMOHOP_BENCH_HS", 30*time.Millisecond)
+	timingClientHost   = benchDuration("REMOHOP_BENCH_CH", 25*time.Millisecond)
+	// timingLoss is the share of the packets lost on every path between
+	// public addresses (REMOHOP_BENCH_LOSS, such as 0.05).
+	timingLoss = benchFloat("REMOHOP_BENCH_LOSS", 0)
 )
+
+func benchDuration(name string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(name)); err == nil && d >= 0 {
+		return d
+	}
+	return def
+}
+
+func benchFloat(name string, def float64) float64 {
+	if v, err := strconv.ParseFloat(os.Getenv(name), 64); err == nil && v >= 0 {
+		return v
+	}
+	return def
+}
 
 // timingPair is one pair of networks in the timing report.
 type timingPair struct {
@@ -119,22 +136,39 @@ func TestConnectTiming(t *testing.T) {
 		}
 		t.Run(p.name, func(t *testing.T) {
 			var all []timingRun
+			failed := 0
 			for range runs {
-				r := timeOneDial(t, p)
+				r, err := timeOneDial(t, p)
+				if err != nil {
+					// On a lossy network a dial may fail: the report counts it.
+					if timingLoss == 0 {
+						t.Fatalf("dial: %v", err)
+					}
+					t.Logf("failed after %s: %v", r.total.Round(time.Millisecond), err)
+					failed++
+					continue
+				}
 				t.Logf("%s: punch %s, connect %s, total %s, relay started %v", r.path, r.punch, r.connect, r.total, r.relayStarted)
 				all = append(all, r)
 			}
-			rows = append(rows, timingRow(p.name, all))
+			row := timingRow(p.name, all)
+			if failed > 0 {
+				row += fmt.Sprintf(" %d of %d dials failed |", failed, runs)
+			}
+			rows = append(rows, row)
 		})
 	}
-	t.Logf("one way: client-server %s, host-server %s, client-host %s; medians of %d dials\n%s\n%s",
-		timingClientServer, timingHostServer, timingClientHost, runs, timingHeader, strings.Join(rows, "\n"))
+	t.Logf("one way: client-server %s, host-server %s, client-host %s, loss %.0f%%; medians of %d dials\n%s\n%s",
+		timingClientServer, timingHostServer, timingClientHost, 100*timingLoss, runs, timingHeader, strings.Join(rows, "\n"))
 }
 
 const timingHeader = "| pair | path | rendezvous | nat | intro (answer) | punch | connect | login | command | total |\n" +
 	"|---|---|---|---|---|---|---|---|---|---|"
 
 func timingRow(name string, runs []timingRun) string {
+	if len(runs) == 0 {
+		return fmt.Sprintf("| %s | none |", name)
+	}
 	med := func(f func(timingRun) time.Duration) string {
 		v := make([]time.Duration, 0, len(runs))
 		for _, r := range runs {
@@ -208,8 +242,9 @@ func (a *answerLog) last() time.Duration {
 	return a.took[len(a.took)-1]
 }
 
-// timeOneDial sets up a fresh world for p, dials once and measures.
-func timeOneDial(t *testing.T, p timingPair) timingRun {
+// timeOneDial sets up a fresh world for p, dials once and measures. For a
+// dial that failed it returns the error and how long the dial took.
+func timeOneDial(t *testing.T, p timingPair) (timingRun, error) {
 	t.Helper()
 	const server, clientIP, hostIP = "198.51.100.1", "203.0.113.10", "203.0.113.20"
 	var w *vnetWorld
@@ -221,6 +256,7 @@ func timeOneDial(t *testing.T, p timingPair) timingRun {
 	w.net.SetPathLatency(clientIP, server, timingClientServer)
 	w.net.SetPathLatency(hostIP, server, timingHostServer)
 	w.net.SetPathLatency(clientIP, hostIP, timingClientHost)
+	w.net.SetLoss(timingLoss)
 	box := func(ip string, kind vnet.NATKind, setup func(*vnet.NAT)) *vnet.NAT {
 		b := w.net.NAT(ip, kind)
 		if setup != nil {
@@ -277,7 +313,7 @@ func timeOneDial(t *testing.T, p timingPair) timingRun {
 	start := time.Now()
 	conn, err := Dial(testCtx(t), host.ID(), opts)
 	if err != nil {
-		t.Fatalf("dial: %v", err)
+		return timingRun{total: time.Since(start)}, err
 	}
 	defer conn.Close()
 	dialled := time.Since(start)
@@ -316,5 +352,5 @@ func timeOneDial(t *testing.T, p timingPair) timingRun {
 		r.punch = path - intro
 		r.connect = quic - path
 	}
-	return r
+	return r, nil
 }

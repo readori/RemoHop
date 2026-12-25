@@ -30,7 +30,8 @@
 // that do the same. A packet whose TTL runs out is dropped silently.
 //
 // It is test support: delivery is immediate (plus optional latency, the
-// same everywhere or per pair of public addresses, and loss), there is no
+// same everywhere or per pair of public addresses, and loss, of a random
+// share of the packets or of the ones a test chooses), there is no
 // MTU unless SetMTU sets one (then larger packets are
 // dropped silently, as on a path whose ICMP is filtered), and mappings
 // never expire unless NAT.Rebind drops them.
@@ -89,6 +90,7 @@ type Net struct {
 	hops    int
 	mtu     int
 	tap     func(src, dst netip.AddrPort, data []byte)
+	drop    func(src, dst netip.AddrPort, data []byte) bool
 }
 
 // New returns an empty network whose public internet is three routers wide.
@@ -209,6 +211,16 @@ func (n *Net) SetTap(f func(src, dst netip.AddrPort, data []byte)) {
 	n.mu.Unlock()
 }
 
+// SetDrop makes the public internet lose every packet that f reports true
+// for, so that a test can lose the packets it chooses instead of a random
+// share of all of them. f is asked after the tap, for packets that TTL and
+// MTU let through; it must not block, and nil removes it.
+func (n *Net) SetDrop(f func(src, dst netip.AddrPort, data []byte) bool) {
+	n.mu.Lock()
+	n.drop = f
+	n.mu.Unlock()
+}
+
 // Host attaches a machine with a public address.
 func (n *Net) Host(ip string) *Host {
 	h := &Host{net: n, ip: netip.MustParseAddr(ip), conns: map[uint16]*Conn{}}
@@ -241,7 +253,7 @@ func (n *Net) NAT(publicIP string, kind NATKind) *NAT {
 func (n *Net) route(src, dst netip.AddrPort, data []byte, ttl int) {
 	n.mu.Lock()
 	host, box := n.hosts[dst.Addr()], n.nats[dst.Addr()]
-	latency, loss, hops, mtu, tap := n.latency, n.loss, n.hops, n.mtu, n.tap
+	latency, loss, hops, mtu, tap, drop := n.latency, n.loss, n.hops, n.mtu, n.tap, n.drop
 	if d, ok := n.paths[pathKeyOf(src.Addr(), dst.Addr())]; ok {
 		latency = d
 	}
@@ -265,6 +277,9 @@ func (n *Net) route(src, dst netip.AddrPort, data []byte, ttl int) {
 	}
 	// Each router on the way needs the packet to arrive with TTL >= 2.
 	if ttl <= hops {
+		return
+	}
+	if drop != nil && drop(src, dst, data) {
 		return
 	}
 	if loss > 0 && rand.Float64() < loss {

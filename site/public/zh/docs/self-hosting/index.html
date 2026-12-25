@@ -91,7 +91,7 @@ ingress:
 <pre tabindex="0"><code class="language-bash">remohop config set signal relay.example.com:21116        # 和以前一样，用于 UDP
 remohop config set signal-ws wss://relay.example.com/remohop/v1/udp</code></pre>
 <ul>
-<li>UDP 汇合没有应答时，<code>remohop</code> 和 <code>remohop host</code> 会改走这个桥，而且不必先把 UDP 等到超时：0.3&nbsp;秒没有应答就同时去连桥，桥连上之后 UDP 最多再等到开始后约 1&nbsp;秒（网络慢时更久，最长 4&nbsp;秒），所以在没有 UDP 的网络里第一次连接大约只要 1&nbsp;秒。UDP 可用的网络里根本不会碰桥。<code>REMOHOP_TRANSPORT=ws</code>（或 <code>remohop config set signal-transport ws</code>）直接跳过 UDP 尝试；<code>REMOHOP_TRANSPORT=udp</code> 从不使用桥。<code>REMOHOP_SIGNAL_WS</code> 覆盖 URL。只配置了 <code>signal-ws</code> 的机器只用桥。</li>
+<li>UDP 汇合没有应答时，<code>remohop</code> 和 <code>remohop host</code> 会改走这个桥，而且不必先把 UDP 等到超时：0.3&nbsp;秒没有应答就同时去连桥，桥连上之后 UDP 最多再等到开始后约 1&nbsp;秒（网络慢时更久，最长 4&nbsp;秒），所以在没有 UDP 的网络里第一次连接大约只要 1&nbsp;秒。UDP 可用的网络里根本不会碰桥。UDP 只是慢或者丢包的网络不会被当成封了 UDP：只要服务器通过 UDP 回过任何一个包，握手就保留完整的 4&nbsp;秒。已经通过桥注册的主机会在 30&nbsp;秒后再试一次 UDP，之后间隔逐渐拉长到最多 10&nbsp;分钟；UDP 可用且没有人正通过桥连接时，它不下线就把注册换回 UDP。<code>REMOHOP_TRANSPORT=ws</code>（或 <code>remohop config set signal-transport ws</code>）直接跳过 UDP 尝试；<code>REMOHOP_TRANSPORT=udp</code> 从不使用桥。<code>REMOHOP_SIGNAL_WS</code> 覆盖 URL。只配置了 <code>signal-ws</code> 的机器只用桥。</li>
 <li><strong>机器会自己找到桥。</strong> 满足下面任意一条就不需要设置 <code>signal-ws</code>；桌面应用和快速协助只设置服务器地址，靠的就是这两条：
 <ul>
 <li>桥位于 <code>wss://NAME/remohop/v1/udp</code>（443 端口），<code>NAME</code> 是机器所知道的服务器名字（<code>signal</code>）。没有配置桥的机器会到这里找。用 IP 地址配置的服务器没有这样的位置。</li>
