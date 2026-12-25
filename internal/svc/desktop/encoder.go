@@ -813,7 +813,11 @@ func listEncodersOf(ctx context.Context, ffmpeg string, bin binStamp) (map[strin
 	if l, ok := listCache[ffmpeg]; ok && l.bin.current(bin, l.at, listingLife) {
 		return l.names, nil
 	}
+	start := time.Now()
 	out, err := nowindow.Set(exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-encoders")).Output()
+	if ctx.Err() == nil {
+		testRan("ffmpeg's list of encoders", start, problemOf(err))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("running %s -encoders: %v. %s", ffmpeg, err, installHint())
 	}
@@ -846,7 +850,11 @@ func probe(ctx context.Context, ffmpeg string, bin binStamp, e *encoder) probed 
 
 // runProbe is probe without the cache.
 func runProbe(ctx context.Context, ffmpeg string, bin binStamp, e *encoder) probed {
+	start := time.Now()
 	stderr, err := testEncode(ctx, ffmpeg, e, false)
+	if ctx.Err() == nil {
+		testRan("encoder "+e.name, start, problemOf(err))
+	}
 	p := probed{enc: e, err: err, at: time.Now(), bin: bin}
 	if err == nil && e.name == "libsvtav1" {
 		v, text, known := parseSVTVersion(stderr)
@@ -905,7 +913,9 @@ func refreshProbes(ffmpeg string) {
 			}
 			var p probed
 			if tenBit {
+				start := time.Now()
 				_, err := testEncode(ctx, ffmpeg, e, true)
+				testRan("encoder "+e.name+" at 10 bits", start, problemOf(err))
 				p = probed{enc: e, err: err, at: time.Now(), bin: bin}
 			} else {
 				p = runProbe(ctx, ffmpeg, bin, e)
@@ -924,8 +934,24 @@ func refreshProbes(ffmpeg string) {
 // warming is set once warmEncoders has started.
 var warming atomic.Bool
 
-// warmEncoders runs encoder detection once, in the background when the
-// host starts, so that the first session finds it done.
+// warmRequests are the codecs that viewers decode, as far as the choice of
+// encoder goes: a current viewer decodes all three, a browser without a
+// hardware HEVC decoder not that one, a phone or an older viewer no AV1,
+// and some only H.264. The encoder for each is found at the host's start.
+var warmRequests = [][]string{
+	{codecAV1, codecHEVC, codecH264},
+	{codecHEVC, codecH264},
+	{codecAV1, codecH264},
+	{codecH264},
+}
+
+// warmEncoders makes, in the background when the host starts, the test
+// runs that a session's start would otherwise wait for (newHostSession):
+// the encoder for what each kind of viewer decodes, its 10-bit mode, key
+// frames on demand, the encoder's timing lines, and what the capture needs
+// tested on this system (warmCapture: on Windows, Desktop Duplication and
+// each encoder's GPU chain behind it). The first session then finds them
+// done. Each test run is logged with the time it took (testRan).
 func warmEncoders(ctx context.Context) {
 	if !warming.CompareAndSwap(false, true) {
 		return
@@ -937,23 +963,37 @@ func warmEncoders(ctx context.Context) {
 		return
 	}
 	start := time.Now()
-	// What a current viewer would allow: every codec.
-	e, err := selectEncoder(ctx, ffmpeg, encRequest{decode: []string{codecAV1, codecHEVC, codecH264}})
+	var reqs []encRequest
+	var encs []*encoder
+	for i, decode := range warmRequests {
+		req := encRequest{decode: decode}
+		e, err := selectEncoder(ctx, ffmpeg, req)
+		if ctx.Err() != nil {
+			warming.Store(false) // the host stopped first: the next one tries again
+			return
+		}
+		if err == nil {
+			reqs, encs = append(reqs, req), append(encs, e)
+			if e.hw && e.pixFmt10 != "" {
+				probeTenBit(ctx, ffmpeg, e)
+			}
+		}
+		if i == 0 && (err != nil || !e.vt) {
+			// An encoder in this process forces its own key frames;
+			// ffmpeg's way only matters to a session that falls back
+			// to ffmpeg, which probes it then.
+			keyForceWorks(ctx, ffmpeg)
+		}
+	}
+	encStatsWorks(ctx, ffmpeg)
+	warmCapture(ctx, ffmpeg, reqs, encs)
 	if ctx.Err() != nil {
-		warming.Store(false) // the host stopped first: the next one tries again
+		warming.Store(false)
 		return
 	}
-	if err == nil && e.hw && e.pixFmt10 != "" {
-		probeTenBit(ctx, ffmpeg, e)
-	}
-	if err != nil || !e.vt {
-		// An encoder in this process forces its own key frames; ffmpeg's
-		// way only matters to a session that falls back to ffmpeg, which
-		// probes it then.
-		keyForceWorks(ctx, ffmpeg)
-	}
-	if err == nil {
-		slog.Debug("desktop: encoders probed", "encoder", e.name, "took", time.Since(start).Round(time.Millisecond).String())
+	if len(encs) > 0 {
+		slog.Info("desktop: the host's test runs are done; sessions start without them",
+			"encoder", encs[0].name, "took", time.Since(start).Round(time.Millisecond).String())
 	}
 }
 
@@ -1126,8 +1166,10 @@ func probeTenBit(ctx context.Context, ffmpeg string, e *encoder) error {
 	if p, ok := probeCache[key]; ok && p.bin.current(bin, p.at, failedProbeLife) {
 		return p.err
 	}
+	start := time.Now()
 	_, err := testEncode(ctx, ffmpeg, e, true)
 	if ctx.Err() == nil {
+		testRan("encoder "+e.name+" at 10 bits", start, problemOf(err))
 		probeCache[key] = probed{enc: e, err: err, at: time.Now(), bin: bin}
 	}
 	return err

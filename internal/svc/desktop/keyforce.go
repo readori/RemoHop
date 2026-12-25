@@ -900,10 +900,12 @@ func keyForceWorks(ctx context.Context, ffmpeg string) bool {
 	if p, ok := kfProbeCache[ffmpeg]; ok && p.bin.current(bin, p.at, failedProbeLife) {
 		return p.err == nil
 	}
+	start := time.Now()
 	kind, err := kfProbeAny(ctx, ffmpeg)
 	if ctx.Err() != nil {
 		return false
 	}
+	testRan("key frames on demand", start, problemOf(err))
 	if err != nil {
 		// Where the encoders in this process are offered (macOS:
 		// VideoToolbox), sessions use ffmpeg's encoders only as a
