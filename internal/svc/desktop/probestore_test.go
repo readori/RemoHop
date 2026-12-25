@@ -16,15 +16,37 @@ import (
 func keepProbesIn(t *testing.T, dir, system string) string {
 	t.Helper()
 	file := filepath.Join(dir, "encoder-tests.json")
-	oldFile, oldKey := probeStoreFile, systemKey
-	probeStoreFile = func() string { return file }
-	systemKey = func() string { return system }
-	restart()
-	t.Cleanup(func() {
-		probeStoreFile, systemKey = oldFile, oldKey
+	// A session of an earlier test may still be trying its failed
+	// encoders again in the background (refreshProbes), and reads both
+	// variables when it keeps what it found: wait for it, and change them
+	// under the lock it reads them under (loadStore).
+	set := func(file func() string, key func() string) (oldFile func() string, oldKey func() string) {
+		t.Helper()
+		waitRefreshed(t)
+		storeMu.Lock()
+		oldFile, oldKey = probeStoreFile, systemKey
+		probeStoreFile, systemKey = file, key
+		storeMu.Unlock()
 		restart()
-	})
+		return oldFile, oldKey
+	}
+	oldFile, oldKey := set(func() string { return file }, func() string { return system })
+	t.Cleanup(func() { set(oldFile, oldKey) })
 	return file
+}
+
+// waitRefreshed waits until no encoders are being tried again in the
+// background. That starts five seconds after a session did, unless a test
+// has set refreshDelay.
+func waitRefreshed(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for refreshing.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("encoders are still being tried again in the background")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // restart forgets what this process knows about encoders, as a host that
