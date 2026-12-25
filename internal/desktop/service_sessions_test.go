@@ -128,3 +128,45 @@ func TestElsewhereSessionsAreTold(t *testing.T) {
 	write()
 	waitFor(t, "nobody connected", func() bool { return len(h.last()) == 0 })
 }
+
+// The host that serves this computer had not registered yet when the app
+// found it (the app and the service start together at login, or the
+// network was not up): its status file has no ID. A host from before the
+// app could add its password to it says nothing more to the app, so the
+// app reads the ID from the file once it is there, and the pages follow.
+func TestElsewhereIDComesLater(t *testing.T) {
+	a, _ := startApp(t, "")
+	write := func(id string) {
+		t.Helper()
+		// Another live process's host: the test's parent stands in.
+		b, err := json.Marshal(hostd.Status{PID: os.Getppid(), ID: id, Online: id != ""})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(a.dir, "host.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("")
+	if err := a.SetIncoming(true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "served elsewhere", func() bool { return a.State().Incoming.Phase == PhaseElsewhere })
+	if in := a.State().Incoming; in.OtherID != "" {
+		t.Fatalf("OtherID = %q of a host that has not registered", in.OtherID)
+	}
+	// What the app has to tell from before settles; then the ID arrives.
+	time.Sleep(1200 * time.Millisecond)
+	ch, cancel := a.Subscribe()
+	defer cancel()
+	for len(ch) > 0 {
+		<-ch
+	}
+	write("555666777")
+	waitFor(t, "the other host's ID", func() bool { return a.State().Incoming.OtherID == "555 666 777" })
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pages were not told that the other host has an ID now")
+	}
+}

@@ -161,6 +161,7 @@ type App struct {
 	elseAt   time.Time
 	elseList []ServiceSession
 	elseMore int
+	elseID   string
 	// totpSetup is a two-step secret shown for setup, not yet confirmed
 	// (totp.go).
 	totpSetup *hostd.TOTPSetup
@@ -873,18 +874,21 @@ func (a *App) EditDevice(identity, name string, control, files bool) error {
 // elsewhereSessions lists the devices connected to the other RemoHop host
 // that serves this computer from this user's settings folder (the
 // unattended-access service on macOS and Linux, or `remohop host` in a
-// terminal), from its status file; read at most once a second.
-func (a *App) elsewhereSessions(now time.Time) ([]ServiceSession, int) {
+// terminal), from its status file; read at most once a second. id is that
+// host's ID as the file has it now: a host that had not registered when
+// the app found it gets its ID a moment later, or when it comes online.
+func (a *App) elsewhereSessions(now time.Time) (list []ServiceSession, more int, id string) {
 	a.elseMu.Lock()
 	defer a.elseMu.Unlock()
 	if !a.elseAt.IsZero() && now.Sub(a.elseAt) < time.Second && !now.Before(a.elseAt) {
-		return a.elseList, a.elseMore
+		return a.elseList, a.elseMore, a.elseID
 	}
-	a.elseAt, a.elseList, a.elseMore = now, nil, 0
+	a.elseAt, a.elseList, a.elseMore, a.elseID = now, nil, 0, ""
 	hs, _ := hostd.ReadStatus(a.dir)
 	if hs == nil || hs.PID == os.Getpid() {
-		return nil, 0
+		return nil, 0, ""
 	}
+	a.elseID = hs.ID
 	for _, c := range hs.Clients {
 		if len(a.elseList) == ua.MaxPublicSessions {
 			a.elseMore++
@@ -903,7 +907,7 @@ func (a *App) elsewhereSessions(now time.Time) ([]ServiceSession, int) {
 		}
 		a.elseList = append(a.elseList, ServiceSession{ID: fmt.Sprintf("svc:%s:%d", c.Identity, c.Since.Unix()), Label: label, Seconds: secs})
 	}
-	return a.elseList, a.elseMore
+	return a.elseList, a.elseMore, a.elseID
 }
 
 // watchSessions tells the shell whenever who is connected changes.
@@ -914,8 +918,19 @@ func (a *App) watchSessions() {
 	defer t.Stop()
 	// The service's connections told so far (ServiceSession.ID).
 	told := map[string]bool{}
+	// noID: the host that serves this computer had no ID when last looked
+	// at (it had not registered yet).
+	noID := false
 	for {
 		st := a.State()
+		if in := st.Incoming; in.Phase == PhaseElsewhere {
+			if noID && in.OtherID != "" {
+				a.wake() // the pages show its ID now
+			}
+			noID = in.OtherID == ""
+		} else {
+			noID = false
+		}
 		var names []string
 		for _, s := range st.Incoming.Sessions {
 			names = append(names, s.Label)
@@ -1319,7 +1334,12 @@ func (a *App) State() State {
 		// macOS and Linux: the service (or a host in a terminal) is this
 		// user's own and uses the same settings folder, so its status
 		// file says who is connected.
-		in.ServiceSessions, in.ServiceMore = a.elsewhereSessions(a.cfg.Now())
+		var id string
+		in.ServiceSessions, in.ServiceMore, id = a.elsewhereSessions(a.cfg.Now())
+		if in.OtherID == "" && id != "" {
+			// That host had not registered when the app found it.
+			in.OtherID = signal.FormatID(id)
+		}
 	}
 	if h != nil {
 		now := a.cfg.Now()

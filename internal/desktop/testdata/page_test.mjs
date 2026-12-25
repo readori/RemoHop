@@ -697,7 +697,8 @@ try {
   const ownID = await control('/front/off');
   check(await p.waitFor(`!document.getElementById('creds').hidden && document.getElementById('in-id').textContent === ${JSON.stringify(ownID)} && document.getElementById('in-status-t').textContent.startsWith('Ready')`, 15000), 'the service gone: the app serves this computer itself', await shown());
   const oldID = await control('/front/on?old=1');
-  await p.waitFor(`document.getElementById('in-status-t').textContent.includes('Served by the RemoHop service')`);
+  // (With its ID: the page may have drawn the line before that host had registered.)
+  await p.waitFor(`document.getElementById('in-status-t').textContent === ${JSON.stringify('Served by the RemoHop service (ID ' + oldID + ')')}`);
   fr = await shown();
   check(!fr.creds && fr.status === 'Served by the RemoHop service (ID ' + oldID + ')' && fr.foot === oldID, 'a service that cannot take the app\'s password: its line, and no password', fr);
   // It is older than the app (Windows, until the service is updated too):
