@@ -17,7 +17,7 @@ func TestKeyFiltersAfterRetimingChain(t *testing.T) {
 	}
 	defer k.close()
 	gpu := func(e *encoder, w, h int, _ Region) (string, bool) {
-		return map[string]string{"h264_qsv": qsvVPPChainForTest, "hevc_qsv": qsvDirectChain, "h264_nvenc": ""}[e.name], true
+		return map[string]string{"h264_qsv": qsvVPPChain, "hevc_qsv": qsvDirectChain, "h264_nvenc": ""}[e.name], true
 	}
 	for _, c := range []struct {
 		enc   string

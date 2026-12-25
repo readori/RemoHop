@@ -94,6 +94,19 @@ func (e *encoder) cpuColor(pixels, fps int) colorMode {
 // cpuColor). A variable so tests can choose.
 var fullRangeRate = 1920 * 1080 * 30
 
+// qsvVPPChain hands Quick Sync's encoder the captured textures mapped into
+// its device and converted to NV12 by its video processor.
+//
+// async_depth=0: the video processor hands every frame on as soon as it is
+// converted. Left to its default (4 in ffmpeg 8.0) it keeps four frames
+// back: libavfilter/qsvvpp.c passes a frame on once more than async_depth
+// of them wait. That is 67 ms of latency at 60 frames a second and 133 ms
+// at 30, on every frame, for a throughput that a screen does not need. A
+// host whose ffmpeg does not take the option fails the chain's test run
+// and uses the next chain, as it does where the processor cannot make
+// NV12.
+const qsvVPPChain = "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv:async_depth=0"
+
 // qsvDirectChain hands Quick Sync's encoder the captured BGRA textures
 // mapped into its device, unconverted: the encoder converts them itself.
 const qsvDirectChain = "hwmap=derive_device=qsv,format=qsv"

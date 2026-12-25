@@ -18,7 +18,7 @@ func TestArgsColor(t *testing.T) {
 			return "", false
 		}
 		if c, ok := map[string]string{"h264_nvenc": "", "h264_amf": "",
-			"h264_qsv": qsvVPPChainForTest, "hevc_qsv": qsvDirectChain}[e.name]; ok {
+			"h264_qsv": qsvVPPChain, "hevc_qsv": qsvDirectChain}[e.name]; ok {
 			return c, true
 		}
 		return "", false
@@ -85,8 +85,6 @@ func TestArgsColor(t *testing.T) {
 	}
 }
 
-const qsvVPPChainForTest = "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv"
-
 // Quick Sync's BGRA chain has no video processor: it cannot scale or crop.
 func TestScaleQSVDirectChain(t *testing.T) {
 	if c, ok := scaleGPUChain(qsvDirectChain, 0, 0, Region{}); !ok || c != qsvDirectChain {
@@ -103,8 +101,8 @@ func TestScaleQSVDirectChain(t *testing.T) {
 // A scaled picture keeps Quick Sync's GPU chain (its video processor
 // scales); NVENC's and AMF's chains cannot scale and say so.
 func TestScaleGPUChain(t *testing.T) {
-	qsv := "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv"
-	if c, ok := scaleGPUChain(qsv, 1920, 1080, Region{}); !ok || c != "hwmap=derive_device=qsv,format=qsv,vpp_qsv=w=1920:h=1080:format=nv12:out_color_matrix=bt709:out_range=tv" {
+	qsv := qsvVPPChain
+	if c, ok := scaleGPUChain(qsv, 1920, 1080, Region{}); !ok || c != "hwmap=derive_device=qsv,format=qsv,vpp_qsv=w=1920:h=1080:format=nv12:out_color_matrix=bt709:out_range=tv:async_depth=0" {
 		t.Errorf("qsv scaled: %q %v", c, ok)
 	}
 	if c, ok := scaleGPUChain(qsv, 0, 0, Region{}); !ok || c != qsv {

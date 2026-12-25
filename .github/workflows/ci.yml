@@ -283,6 +283,20 @@ jobs:
           go test -count=1 -v -timeout 10m -run 'AnnotOverlayE2E|AnnotPlatform|UIThread' ./internal/svc/desktop/ 2>&1 | tee "$RUNNER_TEMP/annotate.log"
           grep -qE -- '--- PASS: Test(Win|Mac)AnnotOverlayE2E ' "$RUNNER_TEMP/annotate.log" || { echo '::error::the drawing test did not pass'; exit 1; }
 
+      # The capture's test runs on Windows, with ffmpeg stood in for: Quick
+      # Sync's chains are tried in order, and the host's start keeps a
+      # success of Desktop Duplication and forgets a failure
+      # (TestDDAGrabGPUChainFallback, TestWarmDDAGrabKeepsOnlyASuccess). No
+      # other job runs these: the tests of this package that are for Windows
+      # alone are compiled by go vet and run here.
+      - name: Windows capture test runs
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -count=1 -v -run 'DDAGrab' ./internal/svc/desktop/ 2>&1 | tee "$RUNNER_TEMP/ddagrab.log"
+          grep -qE -- '--- PASS: TestWarmDDAGrabKeepsOnlyASuccess ' "$RUNNER_TEMP/ddagrab.log" || { echo '::error::the test of the host start did not pass'; exit 1; }
+
       # Remote printing from a Windows host, on the runner's real print
       # spooler: `remohop host printer install` adds the RemoHop printer, a
       # document printed on it with no window reaches the host's queue as a

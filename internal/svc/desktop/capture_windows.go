@@ -263,18 +263,8 @@ func ddagrabProblem(ffmpeg string, idx int) string {
 	if p, ok := ddaCache[k]; ok && (p.problem == "" || time.Since(p.at) < failedProbeLife) {
 		return p.problem
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	// A display that the session has just asked Windows to turn back on
-	// (keepDisplayOn) may not be there yet: the test is run again.
-	out, err := afterWake(func() ([]byte, error) {
-		return probeOutput(ctx, ffmpeg, []string{"-hide_banner", "-nostdin", "-loglevel", "error",
-			"-f", "lavfi", "-i", fmt.Sprintf("ddagrab=output_idx=%d:framerate=10", idx),
-			"-frames:v", "1", "-vf", "hwdownload,format=bgra", "-f", "null", "-"})
-	}, func() bool { return displayAwake.justAsked(ddaWakeFor) }, ddaWakeTries, ddaWakeWait)
-	p := ddaProbe{at: time.Now()}
-	if err != nil {
-		p.problem = ddaReason(string(out), err)
+	p := ddaProbe{problem: runDDAProbe(ffmpeg, idx, true), at: time.Now()}
+	if p.problem != "" {
 		// Once per probe (the result is cached for the sessions
 		// that follow): say why the host captures with GDI.
 		slog.Info("desktop: Desktop Duplication (ddagrab) failed its start-up probe; capturing with GDI (gdigrab)",
@@ -282,6 +272,56 @@ func ddagrabProblem(ffmpeg string, idx int) string {
 	}
 	ddaCache[k] = p
 	return p.problem
+}
+
+// warmDDAGrab is ddagrabProblem at the host's start (warmCapture), and
+// reports whether Desktop Duplication is known to work. The test is run
+// once, without waiting for a screen that is coming back on (nothing asked
+// for it to), and only a success is kept: a host starts with the PC, when
+// the screen may be off or locked, and a failure kept from then would put
+// a session that comes within failedProbeLife on GDI, although it wakes
+// the screen first and Desktop Duplication would work for it.
+func warmDDAGrab(ffmpeg string, idx int) bool {
+	ddaMu.Lock()
+	defer ddaMu.Unlock()
+	k := ddaKey{ffmpeg, idx, probeWhere()}
+	if p, ok := ddaCache[k]; ok {
+		return p.problem == ""
+	}
+	if runDDAProbe(ffmpeg, idx, false) != "" {
+		return false
+	}
+	ddaCache[k] = ddaProbe{at: time.Now()}
+	return true
+}
+
+// runDDAProbe is the test run of ddagrab itself: one frame, downloaded.
+// wake: a display that the session has just asked Windows to turn back on
+// (keepDisplayOn) may not be there yet, and the test is run again.
+func runDDAProbe(ffmpeg string, idx int, wake bool) string {
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	run := func() ([]byte, error) {
+		return probeOutput(ctx, ffmpeg, []string{"-hide_banner", "-nostdin", "-loglevel", "error",
+			"-f", "lavfi", "-i", fmt.Sprintf("ddagrab=output_idx=%d:framerate=10", idx),
+			"-frames:v", "1", "-vf", "hwdownload,format=bgra", "-f", "null", "-"})
+	}
+	var out []byte
+	var err error
+	name := fmt.Sprintf("Desktop Duplication of output %d", idx)
+	if wake {
+		out, err = afterWake(run, func() bool { return displayAwake.justAsked(ddaWakeFor) }, ddaWakeTries, ddaWakeWait)
+	} else {
+		name += ", at the host's start"
+		out, err = run()
+	}
+	problem := ""
+	if err != nil {
+		problem = ddaReason(string(out), err)
+	}
+	testRan(name, start, problem)
+	return problem
 }
 
 // forgetDDAGrab records that ddagrab did not work on monitor idx in a
@@ -344,8 +384,6 @@ var ddagrabGPU = map[string][]string{
 	"av1_qsv":    {qsvVPPChain, qsvDirectChain},
 }
 
-const qsvVPPChain = "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_color_matrix=bt709:out_range=tv"
-
 type gpuKey struct {
 	ffmpeg, enc string
 	idx         int
@@ -385,7 +423,9 @@ func ddagrabGPUChain(idx int, e *encoder, w, h int, crop Region) (string, bool) 
 	if !ok || (p.problem != "" && time.Since(p.at) >= failedProbeLife) {
 		p = gpuProbe{at: time.Now()}
 		for _, chain := range chains {
+			start := time.Now()
 			problem := probeGPUChain(ffmpeg, idx, e, chain)
+			testRan(fmt.Sprintf("%s fed the GPU's frames of output %d (%s)", e.name, idx, gpuChainName(chain)), start, problem)
 			if problem == "" {
 				p.chain, p.problem = chain, ""
 				break
@@ -401,6 +441,17 @@ func ddagrabGPUChain(idx int, e *encoder, w, h int, crop Region) (string, bool) 
 		return "", false
 	}
 	return scaleGPUChain(p.chain, w, h, crop)
+}
+
+// gpuChainName says what a GPU chain does, for the log.
+func gpuChainName(chain string) string {
+	switch {
+	case chain == "":
+		return "as they are"
+	case strings.Contains(chain, "vpp_qsv"):
+		return "converted by Quick Sync's video processor"
+	}
+	return "mapped into the encoder's device"
 }
 
 // probeGPUChain test-runs ddagrab through chain into e and returns why it

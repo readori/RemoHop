@@ -125,10 +125,12 @@ func encStatsWorks(ctx context.Context, ffmpeg string) bool {
 	if p, ok := encStatsCache[ffmpeg]; ok && p.bin.current(bin, p.at, failedProbeLife) {
 		return p.err == nil
 	}
+	start := time.Now()
 	err := encStatsProbe(ctx, ffmpeg)
 	if ctx.Err() != nil {
 		return false
 	}
+	testRan("the time each frame reaches the encoder", start, problemOf(err))
 	if err != nil {
 		// Once per ffmpeg program (the answer is kept): without it the
 		// HUD shows capture and encoding as one number ("采集+编码"), and

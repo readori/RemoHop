@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"context"
+	"errors"
 	"os"
 	"testing"
 )
@@ -64,5 +66,56 @@ func TestDDAGrabGPUChainFallback(t *testing.T) {
 	clear(works)
 	if _, ok := ddagrabGPUChain(0, qsv, 0, 0, Region{}); ok {
 		t.Error("neither works: ok")
+	}
+}
+
+// At the host's start a failed test run of Desktop Duplication is not kept
+// (the screen may be off or locked then, and a session wakes it first): a
+// session runs the test itself. A success is kept, and so is a session's
+// own failure, which the host's start does not test again.
+func TestWarmDDAGrabKeepsOnlyASuccess(t *testing.T) {
+	runs, fail := 0, true
+	old := probeOutput
+	probeOutput = func(context.Context, string, []string) ([]byte, error) {
+		runs++
+		if fail {
+			return []byte("[Parsed_ddagrab_0 @ 0000] Failed to duplicate output\n"), errors.New("exit status 1")
+		}
+		return nil, nil
+	}
+	reset := func() {
+		ddaMu.Lock()
+		clear(ddaCache)
+		ddaMu.Unlock()
+	}
+	t.Cleanup(func() {
+		probeOutput = old
+		reset()
+	})
+	reset()
+	const ffmpeg = "ffmpeg-for-the-test"
+
+	if warmDDAGrab(ffmpeg, 0) || warmDDAGrab(ffmpeg, 0) {
+		t.Fatal("a failed test run counts as working")
+	}
+	if runs != 2 {
+		t.Errorf("%d runs, want 2: the failure must not be kept", runs)
+	}
+	fail = false
+	if p := ddagrabProblem(ffmpeg, 0); p != "" || runs != 3 {
+		t.Errorf("a session after a failed start: problem %q after %d runs, want its own run and no problem", p, runs)
+	}
+	if !warmDDAGrab(ffmpeg, 0) || runs != 3 {
+		t.Errorf("the success was not kept (%d runs)", runs)
+	}
+
+	reset()
+	fail = true
+	if p := ddagrabProblem(ffmpeg, 0); p == "" {
+		t.Fatal("a session's failed test run: no problem")
+	}
+	n := runs
+	if warmDDAGrab(ffmpeg, 0) || runs != n {
+		t.Errorf("the host's start tested again after a session's failure (%d more runs)", runs-n)
 	}
 }
