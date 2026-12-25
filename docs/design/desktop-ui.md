@@ -419,7 +419,12 @@ queue is where the others wait their turn. Each card has an empty state.
 The sidebar lists it under *Open computers* (initial, connection dot:
 amber connecting, green connected, grey closed; ⧉ pop out, × disconnect
 and close). The frame shows its console (`internal/web` in embed mode),
-which follows the app's theme.
+which follows the app's theme and takes the app's colours (`html.embed`
+in its style.css repeats the canvas, card, line and accent tokens above),
+so the frame and the window around it are one surface. The Desktop tab's
+toolbar is one row of the controls used most, each with an icon; **More**
+shows the rest on a row of its own and remembers the choice. An ID reads
+in groups of three there and in the sidebar, as on Home.
 
 ### Settings (`#v-settings`)
 

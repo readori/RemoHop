@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,10 @@ func desktopPage(t *testing.T) string {
 	return `<!doctype html><html class="fill"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><main><section id="workspace">` + panel + `</section></main>
 <script>
 window.__sent = []; window.__bin = []; window.__wss = [];
+// The toolbar's less-used controls are folded behind More at first. These tests click them, so the page starts
+// with More open, as it does for a user who opened it once ("?fold=1" leaves it as a first visit finds it:
+// testdata/desktop_more.js).
+if (!/[?&]fold=1/.test(location.search)) { try { localStorage.setItem('sd.more', '1'); } catch (e) { /* storage off */ } }
 window.WebSocket = class { constructor(url) { this.url = url; this.readyState = 1; this.bufferedAmount = 0; window.__wss.push(this); }
   send(d) { if (this !== window.__wss[window.__wss.length - 1]) return; if (typeof d === 'string') window.__sent.push(JSON.parse(d)); else window.__bin.push(Array.from(new Uint8Array(d.buffer || d, d.byteOffset || 0, d.byteLength))); } close() { this.readyState = 3; } };
 window.SD = {tabs: {}, t: k => k, ticket: async () => 'tk', errVar: e => String(e),
@@ -875,6 +880,93 @@ func TestDesktopTabConnect(t *testing.T) {
 	}
 	if len(res.Strings.Missing) > 0 || !res.Strings.Connecting {
 		t.Errorf("strings: %+v", res.Strings)
+	}
+}
+
+// The Desktop tab's toolbar in a real browser (Playwright,
+// testdata/desktop_more.js): the controls used less are folded behind More
+// at first, so the toolbar is one row; More opens them on a row of their
+// own and remembers the choice; one that is switched on stays in reach
+// while the rest is folded; and a phone app's page shows them all, without
+// More.
+func TestDesktopTabMore(t *testing.T) {
+	j := runDesktopScript(t, "desktop_more.js")
+	type look struct {
+		Expanded string
+		Shown    []string
+		Rows     int
+		MoreRow  bool
+		Stored   string
+	}
+	var res struct {
+		Fatal                                                       string
+		Errors                                                      []string
+		First, Open, StatsOn, StatsOff, Reloaded, FoldedReload, App look
+		Texts                                                       map[string][]string
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(j)), &res); err != nil {
+		t.Fatalf("result %s: %v", j, err)
+	}
+	if res.Fatal != "" || len(res.Errors) > 0 {
+		t.Fatalf("page: %s %q", res.Fatal, res.Errors)
+	}
+	t.Logf("%+v", res)
+	has := func(l look, id string) bool { return slices.Contains(l.Shown, id) }
+	often := []string{"d-viewonly", "d-fit", "d-fs", "d-quality", "d-audio", "d-more"}
+	less := []string{"d-key", "d-cad", "d-plock", "d-plauto", "d-fps", "d-stats"}
+	for _, id := range often {
+		if !has(res.First, id) || !has(res.Open, id) {
+			t.Errorf("%s does not show in the toolbar: first %v, open %v", id, res.First.Shown, res.Open.Shown)
+		}
+	}
+	// A first visit: folded, one row.
+	if res.First.Expanded != "false" || res.First.Rows != 1 {
+		t.Errorf("first visit: expanded %q, %d rows; want folded in one row", res.First.Expanded, res.First.Rows)
+	}
+	for _, id := range less {
+		if has(res.First, id) {
+			t.Errorf("first visit: %s shows though More is closed (%v)", id, res.First.Shown)
+		}
+		if !has(res.Open, id) {
+			t.Errorf("More open: %s does not show (%v)", id, res.Open.Shown)
+		}
+	}
+	// Open: on a row of their own, and remembered.
+	if res.Open.Expanded != "true" || !res.Open.MoreRow || res.Open.Stored != "1" {
+		t.Errorf("More open: expanded %q, own row %v, stored %q", res.Open.Expanded, res.Open.MoreRow, res.Open.Stored)
+	}
+	// Stats on, then folded: Stats stays, the rest goes; off, it goes too.
+	if !has(res.StatsOn, "d-stats") || has(res.StatsOn, "d-key") || has(res.StatsOn, "d-fps") || res.StatsOn.Expanded != "false" {
+		t.Errorf("folded with Stats on: %+v; want Stats alone of the folded controls", res.StatsOn)
+	}
+	if has(res.StatsOff, "d-stats") {
+		t.Errorf("folded with Stats off again: it still shows (%v)", res.StatsOff.Shown)
+	}
+	if res.StatsOff.Stored != "0" {
+		t.Errorf("folded: stored %q, want 0", res.StatsOff.Stored)
+	}
+	// The choice holds over a page load, both ways.
+	if res.Reloaded.Expanded != "true" || !has(res.Reloaded, "d-key") {
+		t.Errorf("a new page after More was opened: %+v", res.Reloaded)
+	}
+	if res.FoldedReload.Expanded != "false" || has(res.FoldedReload, "d-key") {
+		t.Errorf("a new page after More was closed: %+v", res.FoldedReload)
+	}
+	// The phone apps: every control in the row, and no More.
+	if has(res.App, "d-more") {
+		t.Errorf("a phone app's page shows More (%v)", res.App.Shown)
+	}
+	for _, id := range less {
+		if !has(res.App, id) {
+			t.Errorf("a phone app's page does not show %s (%v)", id, res.App.Shown)
+		}
+	}
+	// The button's words, in both languages.
+	if got := res.Texts["en"]; len(got) != 2 || got[0] != "More" || !strings.Contains(got[1], "Ctrl+Alt+Del") {
+		t.Errorf("English: %q", got)
+	}
+	if got := res.Texts["zh"]; len(got) != 2 || got[0] != "更多" || !strings.Contains(got[1], "Ctrl+Alt+Del") {
+		t.Errorf("Chinese: %q", got)
 	}
 }
 

@@ -27,6 +27,18 @@
   --i-logout: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpath d='M16 17l5-5-5-5'/%3E%3Cpath d='M21 12H9'/%3E%3C/svg%3E");
   --i-up: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5M5 12l7-7 7 7'/%3E%3C/svg%3E");
   --i-monitor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='3.5' width='19' height='13' rx='2'/%3E%3Cpath d='M8 20.5h8M12 16.5v4'/%3E%3C/svg%3E");
+  --i-refresh: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-2.64-6.36L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3C/svg%3E");
+  --i-fit: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2'/%3E%3Crect x='7' y='8' width='10' height='8' rx='1'/%3E%3C/svg%3E");
+  --i-expand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'/%3E%3C/svg%3E");
+  --i-chart: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3v18h18'/%3E%3Cpath d='M7 16v-5M12 16V7M17 16v-8'/%3E%3C/svg%3E");
+  --i-keyboard: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='5' width='20' height='14' rx='2'/%3E%3Cpath d='M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M8 16h8'/%3E%3C/svg%3E");
+  --i-sound: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 5L6 9H3v6h3l5 4z'/%3E%3Cpath d='M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13'/%3E%3C/svg%3E");
+  --i-soundoff: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 5L6 9H3v6h3l5 4z'/%3E%3Cpath d='M22 9l-6 6M16 9l6 6'/%3E%3C/svg%3E");
+  --i-mic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='2.5' width='6' height='11' rx='3'/%3E%3Cpath d='M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7'/%3E%3C/svg%3E");
+  --i-pen: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8.5 19z'/%3E%3Cpath d='M14.5 6l3 3'/%3E%3C/svg%3E");
+  --i-eyeoff: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3l18 18'/%3E%3Cpath d='M10.6 6.2A9.8 9.8 0 0 1 12 6c5 0 8.5 4 9.5 6a13 13 0 0 1-2.6 3.4M6.5 7.6A13.6 13.6 0 0 0 2.5 12c1 2 4.5 6 9.5 6a9.4 9.4 0 0 0 4-.9'/%3E%3Cpath d='M9.9 9.9a3 3 0 0 0 4.2 4.2'/%3E%3C/svg%3E");
+  --i-chat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-8.5l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z'/%3E%3C/svg%3E");
+  --i-mouse: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='7' y='3' width='10' height='18' rx='5'/%3E%3Cpath d='M12 7v4'/%3E%3C/svg%3E");
 }
 /* Dark: the system's choice, unless the desktop app forces a theme
    (html[data-theme], set from ?theme= and the app's messages; app.js). */
@@ -178,6 +190,33 @@ button.danger:hover:not(:disabled) { filter: brightness(1.08); border-color: var
    row like its buttons, without the spacing of a form's check boxes. */
 .toolbar label.check { margin: 0; align-items: center; min-height: 36px; }
 .toolbar label.check input { margin-top: 0; }
+/* The Desktop tab's controls that are used less sit behind More
+   (desktop.js): the toolbar is one row and the picture gets the room. One
+   that is switched on stays in the row while the rest is folded, so it
+   can be switched off where it shows. The phone apps keep them all, in
+   their row that scrolls sideways. */
+.toolbar .tmore { display: contents; }
+html:not(.app) .toolbar.more-open .tmore { display: flex; flex-wrap: wrap; align-items: center; gap: inherit; flex: 1 0 100%; }
+html:not(.app) .toolbar:not(.more-open) .tmore > :not(.tgroup):not([aria-pressed=true]),
+html:not(.app) .toolbar:not(.more-open) .tmore > .tgroup > :not([aria-pressed=true]) { display: none !important; }
+html:not(.app) .toolbar:not(.more-open) .tmore > .tgroup { display: contents; }
+#d-more[aria-expanded=true] { border-color: var(--accent); background: var(--accent-soft); }
+html.app #d-more { display: none; }
+html.app .toolbar .tmore > * { flex: none; }
+/* An icon before each of the Desktop tab's words (the phone apps have
+   their own). */
+html:not(.app) #panel-desktop #d-quality { max-width: 220px; }
+html:not(.app) #panel-desktop .toolbar button:is(#d-fit, #d-fs, #d-audio, #d-mute, #d-talk, #d-draw, #d-privacy, #d-chat, #d-more, #d-key, #d-cad, #d-restart, #d-plock, #d-stats, #d-reconnect) { display: inline-flex; align-items: center; gap: 7px; padding-left: 10px; }
+html:not(.app) #panel-desktop .toolbar button:is(#d-fit, #d-fs, #d-audio, #d-mute, #d-talk, #d-draw, #d-privacy, #d-chat, #d-more, #d-key, #d-cad, #d-restart, #d-plock, #d-stats, #d-reconnect)::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; opacity: .78;
+  -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
+html:not(.app) #d-fit { --ic: var(--i-fit); } html:not(.app) #d-fs { --ic: var(--i-expand); }
+html:not(.app) #d-audio { --ic: var(--i-sound); } html:not(.app) #d-mute { --ic: var(--i-soundoff); }
+html:not(.app) #d-talk { --ic: var(--i-mic); } html:not(.app) #d-draw { --ic: var(--i-pen); }
+html:not(.app) #d-privacy { --ic: var(--i-eyeoff); } html:not(.app) #d-chat { --ic: var(--i-chat); }
+html:not(.app) #d-more { --ic: var(--i-more); } html:not(.app) #d-stats { --ic: var(--i-chart); }
+html:not(.app) #d-key, html:not(.app) #d-reconnect { --ic: var(--i-refresh); }
+html:not(.app) #d-cad { --ic: var(--i-keyboard); } html:not(.app) #d-restart { --ic: var(--i-power); }
+html:not(.app) #d-plock { --ic: var(--i-mouse); }
 
 /* The Desktop and Terminal tabs fill the window (html.fill, set by app.js
    while one of them shows): the page is one screen high, and the picture
@@ -408,6 +447,9 @@ dialog h2 { margin-top: 0; }
   .tabs { width: auto; }
   .tabs button { padding: 7px 10px; font-size: .93rem; }
   .sessionbar { margin-bottom: 10px; }
+  /* A narrow page has no room to spare above the terminal and the picture:
+     the name and how it is reached say enough without "Connected to". */
+  .sesslabel { display: none; }
   .foot { padding: 10px 12px; }
 }
 /* Narrower windows: brand, language and Sign out on the first row, the
@@ -849,19 +891,14 @@ html.app.platform-android {
   --i-key: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='7.5' cy='15.5' r='4.5'/%3E%3Cpath d='M10.7 12.3L21 2M17 6l3 3M15 8l2 2'/%3E%3C/svg%3E");
   --i-x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 6L6 18M6 6l12 12'/%3E%3C/svg%3E");
   --i-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6L9 17l-5-5'/%3E%3C/svg%3E");
-  --i-refresh: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-2.64-6.36L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3C/svg%3E");
   --i-folderplus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z'/%3E%3Cpath d='M12 10v6M9 13h6'/%3E%3C/svg%3E");
   --i-upload: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpath d='M17 8l-5-5-5 5M12 3v12'/%3E%3C/svg%3E");
   --i-download: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpath d='M7 10l5 5 5-5M12 15V3'/%3E%3C/svg%3E");
-  --i-fit: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2'/%3E%3Crect x='7' y='8' width='10' height='8' rx='1'/%3E%3C/svg%3E");
-  --i-expand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7'/%3E%3C/svg%3E");
   --i-copy: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='13' height='13' rx='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E");
   --i-paste: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='8' y='2' width='8' height='4' rx='1'/%3E%3Cpath d='M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2'/%3E%3C/svg%3E");
   --i-plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E");
   --i-send: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 2L11 13M22 2l-7 20-4-9-9-4z'/%3E%3C/svg%3E");
   --i-camera: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z'/%3E%3Ccircle cx='12' cy='13' r='3'/%3E%3C/svg%3E");
-  --i-chart: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 3v18h18'/%3E%3Cpath d='M7 16v-5M12 16V7M17 16v-8'/%3E%3C/svg%3E");
-  --i-keyboard: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='5' width='20' height='14' rx='2'/%3E%3Cpath d='M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M8 16h8'/%3E%3C/svg%3E");
 }
 @media (prefers-color-scheme: dark) {
   html.app.platform-android {
@@ -973,3 +1010,14 @@ html.app.platform-android #sdm-bar button[aria-pressed=true] { background: var(-
    the host, so the page drops its header and host switcher. */
 html.embed .top { display: none; }
 html.embed #hostbar, html.embed #newconn, html.embed #peerrow, html.embed footer { display: none !important; }
+/* And it takes the app's colours (internal/desktop/assets/style.css: the
+   neutral canvas, cards and lines of docs/design/desktop-ui.md), so that a
+   computer's tab and the window around it are one surface. */
+html.embed { --bg: #f7f8fa; --panel: #ffffff; --panel2: #eef0f3; --fg: #101318; --muted: #4f5563;
+  --line: #e4e7ec; --field: #d0d5dd; --accent: #2546d8; --accent-soft: #eaeefd; --link: #2140c4; --shadow: 0 4px 12px #1018280f; }
+@media (prefers-color-scheme: dark) {
+  html.embed:not([data-theme="light"]) { --bg: #1b1f26; --panel: #15181d; --panel2: #20252c; --fg: #eceef2; --muted: #aab0bb;
+    --line: #2b313a; --field: #3a424e; --accent: #3f5ef0; --accent-soft: #1b2447; --link: #a3b4ff; --shadow: 0 4px 12px #0000004d; }
+}
+html.embed[data-theme="dark"] { --bg: #1b1f26; --panel: #15181d; --panel2: #20252c; --fg: #eceef2; --muted: #aab0bb;
+  --line: #2b313a; --field: #3a424e; --accent: #3f5ef0; --accent-soft: #1b2447; --link: #a3b4ff; --shadow: 0 4px 12px #0000004d; }

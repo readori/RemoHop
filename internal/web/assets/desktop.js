@@ -1532,6 +1532,25 @@
   }
 
   // ---- toolbar ----
+  // The controls that are used less (refresh, Ctrl+Alt+Del, restart, the
+  // mouse lock, the frame rate, statistics) are folded behind More: the
+  // toolbar is one row and the picture gets the room. The choice is
+  // remembered. One that is switched on stays in the row while the rest is
+  // folded (style.css), so it can be switched off where it shows. The
+  // phone apps show them all in their row that scrolls (html.app).
+  (() => {
+    const b = $('d-more'), bar = b && b.closest('.toolbar');
+    if (!bar) return;
+    let open = false;
+    try { open = localStorage.getItem('sd.more') === '1'; } catch (e) { /* storage off */ }
+    const show = () => { bar.classList.toggle('more-open', open); b.setAttribute('aria-expanded', String(open)); };
+    b.addEventListener('click', () => {
+      open = !open;
+      try { localStorage.setItem('sd.more', open ? '1' : '0'); } catch (e) { /* storage off */ }
+      show();
+    });
+    show();
+  })();
   $('d-viewonly').addEventListener('change', () => {
     viewOnly = $('d-viewonly').checked;
     // A session opened view-only has no input on the host: input needs a

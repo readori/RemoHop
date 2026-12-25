@@ -47,6 +47,9 @@
   // Text goes through i18n.js: SD.t for a string now, SD.say/SD.sayAttr for
   // text that follows a language switch, SD.plain for untranslated text.
   const I = SD.i18n = window.SDI18n;
+  // A 9-digit ID reads in groups of three, as the apps show their own
+  // (no-break spaces: a narrow page must not break it in the middle).
+  const idText = s => /^\d{9}$/.test(s || '') ? s.replace(/(\d{3})(?=\d)/g, '$1\u00a0') : (s || '');
   for (const id of ['hostpass', 'gwpass']) addEye($(id));
   SD.t = I.t; SD.say = I.say; SD.plain = I.plain; SD.sayAttr = I.sayAttr;
 
@@ -542,7 +545,7 @@
     const c = st.conns.find(x => x.key === st.cur);
     if (c) {
       const saved = (st.peers || []).find(q => q.target === c.target && q.alias);
-      if (saved) I.say($('sessname'), 'sess.alias', {alias: saved.alias, target: c.target}); else I.plain($('sessname'), c.target);
+      if (saved) I.say($('sessname'), 'sess.alias', {alias: saved.alias, target: idText(c.target)}); else I.plain($('sessname'), idText(c.target));
     }
   }
   // The phone apps' Settings rename and forget hosts too: they ask the page
@@ -953,7 +956,7 @@
     $('connect').hidden = true; $('workspace').hidden = false; $('hostbar').hidden = false;
     $('newconn').hidden = false;
     const saved = (st.peers || []).find(p => p.target === c.target && p.alias);
-    if (saved) I.say($('sessname'), 'sess.alias', {alias: saved.alias, target: c.target}); else I.plain($('sessname'), c.target);
+    if (saved) I.say($('sessname'), 'sess.alias', {alias: saved.alias, target: idText(c.target)}); else I.plain($('sessname'), idText(c.target));
     showPath(c);
     // The first-connection notice is news once, when the session opens: not
     // again each time the user comes back to it from the host list.
