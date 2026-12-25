@@ -1214,6 +1214,12 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		Logger:    d.log,
 		OnPath:    func() { d.steps.mark(stepPath) },
 	}
+	if eagerHandshake(natType, intro.Peer.NAT) && prefer == nil && !sameNAT {
+		// The QUIC handshake goes out with the first probe rather than
+		// after its answer (nat.ConnectConfig.Eager): a round trip less,
+		// which over a long way is most of what the punch takes.
+		cfg.Eager = intro.Peer.Reflexive
+	}
 	var q *quic.Conn
 	var win nat.Punched
 	if relayOK {
@@ -1291,6 +1297,17 @@ func (d *dialer) establish(ctx context.Context, sock *nat.Socket, t *target) (_ 
 		path = PathTailnet
 	}
 	return q, route{remote: remote, path: path, outcome: outcomePath(path, win, intro.Peer), win: win}, nil
+}
+
+// eagerHandshake reports whether the QUIC handshake is worth starting with
+// the first probe, to the host's address as the server saw it: between two
+// NATs that use that one mapping for every destination (or none at all),
+// where the plain punch works and the first probe that gets in is followed
+// in by the handshake. A symmetric NAT on either side answers from, or is
+// reached at, another port, which only the punch finds.
+func eagerHandshake(local, remote nat.Type) bool {
+	plain := func(t nat.Type) bool { return t == nat.TypeCone || t == nat.TypeNone }
+	return plain(local) && plain(remote)
 }
 
 // tailnetPunchTime is the least time a punch gets when the host offers a
