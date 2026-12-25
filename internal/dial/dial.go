@@ -86,8 +86,10 @@ const (
 	// maxBusyRetries is how often a login the host had no room for is
 	// tried again before giving up.
 	maxBusyRetries = 3
-	// maxLateRetries is how often a login whose credential the host
-	// accepted, but whose last messages were lost, is tried again.
+	// maxLateRetries is how often a login that was lost on the way is
+	// tried again: one whose credential the host accepted, but whose last
+	// messages were lost (errLateConfirm), or one that never got as far
+	// (errLoginLost).
 	maxLateRetries = 2
 )
 
@@ -336,6 +338,24 @@ func explain(err error, format string, args ...any) error {
 // testHookProven, if set, is called when the host's confirmation has
 // checked out, before ours is sent: a test can lose it there.
 var testHookProven func(st *quic.Stream)
+
+// testHookLogin, if set, is called before a login's first message is
+// sent: a test can hold it back there for as long as the host waits.
+var testHookLogin func()
+
+// errLoginLost is a login the host gave up waiting for before it had
+// answered anything we got: our first message, or the host's answer to
+// it, was lost on the way more often than the host's wait allows (a far
+// path that loses packets; QUIC sends a lost packet again only after a
+// few round trips, and then ever more slowly). The host was there to hang
+// up, and nothing was decided about the credential.
+type errLoginLost struct{ err error }
+
+func (e *errLoginLost) Error() string {
+	return "login was lost on the way: " + e.err.Error()
+}
+
+func (e *errLoginLost) Unwrap() error { return e.err }
 
 // errLateConfirm is a login that failed after the host had proven that
 // it knows our credential: the host missed our confirmation or gave up
@@ -833,16 +853,28 @@ func (d *dialer) dial(ctx context.Context, t *target) (_ *peer.Conn, err error) 
 		}
 		q.CloseWithError(0, "")
 
-		if late, isLate := errors.AsType[*errLateConfirm](err); isLate {
-			// The credential is right; the login's last messages were
-			// lost. Try it again on a new connection rather than call
-			// it wrong (and forget a saved password).
+		late, isLate := errors.AsType[*errLateConfirm](err)
+		lost, isLost := errors.AsType[*errLoginLost](err)
+		if isLate || isLost {
+			// The login's messages were lost: its last ones, after the
+			// host had accepted the credential, or all of them. Try it
+			// again on a new connection rather than call the credential
+			// wrong (and forget a saved password), or give up on a host
+			// that is there.
 			if lateRetries >= maxLateRetries {
+				if isLost {
+					return nil, explain(lost.err, "login to %s did not get through: the network lost it %d times running "+
+						"(the host answers, but the path to it is losing packets); try again", t.display, 1+maxLateRetries)
+				}
 				return nil, explain(late.err, "login to %s did not complete: the network lost its last messages "+
 					"(the password or pairing was accepted); try again", t.display)
 			}
 			lateRetries++
-			d.log.Debug("login confirmation lost; logging in again", "target", t.canonical, "err", late.err)
+			if isLost {
+				d.log.Debug("login lost on the way; logging in again", "target", t.canonical, "err", lost.err)
+			} else {
+				d.log.Debug("login confirmation lost; logging in again", "target", t.canonical, "err", late.err)
+			}
 			if q, err = d.redial(ctx, sock, t, &rt); err != nil {
 				return nil, err
 			}
@@ -1690,12 +1722,21 @@ func (d *dialer) login(ctx context.Context, q *quic.Conn, t *target, cred auth.C
 		defer func() { st.SetDeadline(time.Now().Add(authTimeout)) }()
 		return d.totpCode(ctx, t)
 	}}
+	if testHookLogin != nil {
+		testHookLogin()
+	}
 	if err := auth.ClientHandshakeWith(st, binding, cred, t.id, hopts); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		// The host hung up on a login it had waited for in vain. (The
+		// stream can report the close before the connection does.)
+		gaveUp := hostd.LoginLate(err) || hostd.LoginLate(context.Cause(q.Context()))
 		if auth.CodeOf(err) == "" {
 			err = connError(q, err)
+		}
+		if gaveUp && !proven && !asked && auth.CodeOf(err) == "" {
+			return nil, &errLoginLost{err: err}
 		}
 		if code := auth.CodeOf(err); proven && !asked && (code == "" || code == auth.CodeAuthFailed) {
 			// The host proved it knows our credential, then refused or

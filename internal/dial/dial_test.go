@@ -1816,6 +1816,67 @@ func TestSavedPassword(t *testing.T) {
 	}
 }
 
+// A login that does not reach the host for as long as the host waits (its
+// first message lost again and again, on a far path that loses packets)
+// ends with the host hanging up: "the login did not arrive in time". The
+// host is there and nothing was decided about the password, so the dial
+// logs in again on a new connection instead of failing, and when that is
+// lost every time it says what happened, not that the password is wrong.
+func TestLostLogin(t *testing.T) {
+	ctx := testCtx(t)
+	const wait = 300 * time.Millisecond
+	t.Cleanup(hostd.SetHelloTimeoutForTest(wait)) // put back after the host has stopped
+	h := startHost(t, hostd.Config{})
+	addr := h.Addr().String()
+	clientDir := t.TempDir()
+	conn, err := Dial(ctx, addr, Options{Dir: clientDir, Password: h.Password(), Locals: noLocals})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	st := mustStore(t, clientDir)
+	if err := st.SetPassword(addr, h.Password()); err != nil {
+		t.Fatal(err)
+	}
+
+	var tries atomic.Int32
+	lose := func(n int32) {
+		tries.Store(0)
+		testHookLogin = func() {
+			if tries.Add(1) <= n {
+				// As if the link swallowed the hello and every repeat
+				// of it: the host hears nothing for as long as it waits.
+				time.Sleep(wait + 400*time.Millisecond)
+			}
+		}
+	}
+	t.Cleanup(func() { testHookLogin = nil })
+
+	lose(1)
+	conn, err = Dial(ctx, addr, Options{Dir: clientDir, Locals: noLocals})
+	if err != nil {
+		t.Fatalf("one lost login: %v", err)
+	}
+	conn.Close()
+	if got := tries.Load(); got != 2 {
+		t.Errorf("%d logins, want 2", got)
+	}
+
+	lose(100)
+	_, err = Dial(ctx, addr, Options{Dir: clientDir, Locals: noLocals})
+	if err == nil || auth.CodeOf(err) == auth.CodeAuthFailed || strings.Contains(err.Error(), "wrong password") ||
+		!strings.Contains(err.Error(), "did not get through") {
+		t.Fatalf("every login lost: %v", err)
+	}
+	t.Logf("every login lost: %v", err)
+	if got := tries.Load(); got != 1+maxLateRetries {
+		t.Errorf("%d logins, want %d", got, 1+maxLateRetries)
+	}
+	if p, _, _ := st.Get(addr); p.Password == "" {
+		t.Fatal("the saved password was forgotten although the host never saw it")
+	}
+}
+
 // A login whose last message is lost after the host has proven it knows
 // the password is tried again, and is never called a wrong password: the
 // saved password stays.
