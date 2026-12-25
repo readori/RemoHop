@@ -1019,20 +1019,25 @@ func (a *App) SetServer(mode, addr string) error {
 	default:
 		return Errorf("bad_request", "unknown server choice")
 	}
-	if err := a.setConfig(signal.SettingAddr, addr); err != nil {
-		return err
-	}
 	// Quick support reads the same choice: "none" is remembered so that
 	// it does not ask again either.
 	none := ""
 	if mode == serverNone {
 		none = "on"
 	}
+	if err := a.setConfig(signal.SettingAddr, addr); err != nil {
+		return err
+	}
 	if err := a.setConfig(signal.SettingNone, none); err != nil {
 		return err
 	}
-	a.log.Info("rendezvous server changed", "mode", mode)
-	a.restartHost()
+	if a.onChosenServer() {
+		// Saved again as it was: nobody is cut off for that.
+		a.log.Info("rendezvous server chosen; it is in use already", "mode", mode)
+	} else {
+		a.log.Info("rendezvous server changed", "mode", mode)
+		a.restartHost()
+	}
 	a.serviceServerChanged()
 	a.peersMu.Lock()
 	a.peersAt = time.Time{}

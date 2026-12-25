@@ -287,7 +287,8 @@ func TestPageInBrowser(t *testing.T) {
 			// The page as with unattended access on (on=1), its
 			// service still an older version (outdated=v1.0.5), on
 			// Windows with Ctrl+Alt+Del allowed or not (cad=1, cad=0), as
-			// on a system that has it, switched off (on=off), or as it
+			// on a system that has it, switched off (on=off), beside a
+			// service on other settings (on=other&dir=/path), or as it
 			// is.
 			u := &unattended
 			u.mu.Lock()
@@ -299,6 +300,9 @@ func TestPageInBrowser(t *testing.T) {
 				u.at = time.Now().Add(time.Hour)
 			case "off":
 				u.st = UnattendedState{Available: true}
+				u.at = time.Now().Add(time.Hour)
+			case "other":
+				u.st = UnattendedState{Other: r.URL.Query().Get("dir")}
 				u.at = time.Now().Add(time.Hour)
 			default:
 				u.at = time.Time{}

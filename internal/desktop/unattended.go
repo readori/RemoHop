@@ -74,6 +74,11 @@ type UnattendedState struct {
 	// PinChanged: the server is the same, but the key pinned for it in
 	// the app (signal-pin) is not the one the service checks.
 	PinChanged bool `json:"pin_changed,omitempty"`
+	// Other: the background service installed here (macOS, Linux) is not
+	// this app's: it serves the settings folder Other, not the one this
+	// app uses. The app leaves it alone, so unattended access is not
+	// Available, and for this app it is not Installed (otherService).
+	Other string `json:"other,omitempty"`
 }
 
 // The unattended-access service as the app sees it; tests stand in for it.
@@ -83,6 +88,8 @@ var (
 	ownServiceIdentity = runtime.GOOS == "windows"
 	// askService is serviceInfo.
 	askService = serviceInfo
+	// runService is serviceCommand.
+	runService = serviceCommand
 )
 
 type unattendedCache struct {
@@ -129,6 +136,58 @@ type svcInfo struct {
 	Running   bool `json:"running"`
 	// Exe is the program the service runs.
 	Exe string `json:"exe"`
+	// ConfigDir is the settings folder the service was installed with
+	// (--config-dir, or the system service's own); "" for a user's service
+	// on the user's own folder.
+	ConfigDir string `json:"config_dir"`
+}
+
+// otherService reports whether the background service si (macOS, Linux) is
+// somebody else's rather than this app's: it serves another settings folder
+// (dir) than the one this app uses. The service is found by its name, and
+// there is one of that name: the user's own, which `remohop service install`
+// or the desktop app on the user's settings set up, a service on a folder of
+// its own (--config-dir), or the one of the whole computer. An app that was
+// started on another settings folder (REMOHOP_CONFIG_DIR: a second identity,
+// a test) has nothing to do with it: it did not set it up, its password and
+// its rendezvous server are not that service's, and restarting or removing
+// it would cut the sessions of whoever relies on it. Seen: such an app chose
+// its rendezvous server on its first-start page and restarted the user's
+// service under a session. Never on Windows, where the one service always
+// has a folder of its own and the app is made for that.
+func (a *App) otherService(si svcInfo) (dir string, other bool) {
+	if ownServiceIdentity || !si.Installed {
+		return "", false
+	}
+	dir = si.ConfigDir
+	if dir == "" {
+		// A user's service without a folder of its own uses the user's
+		// settings, whatever folder the program that installed it was on.
+		def, err := config.DefaultDir()
+		if err != nil {
+			return "", false
+		}
+		dir = def
+	}
+	if sameFolder(dir, a.dir) {
+		return "", false
+	}
+	return dir, true
+}
+
+// sameFolder reports whether a and b name the same directory.
+func sameFolder(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	fa, err1 := os.Stat(a)
+	fb, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && os.SameFile(fa, fb)
+}
+
+// errOtherService is why the app does not touch a service on dir.
+func errOtherService(dir string) error {
+	return Errorf("service_other", "the RemoHop background service on this computer uses other settings ("+dir+"); this app leaves it alone")
 }
 
 // serviceInfo reads the service's status, or says why it could not.
@@ -170,6 +229,12 @@ func (a *App) readUnattended() {
 	si, why := askService(a.ctx)
 	installed := si.Installed
 	u.st = UnattendedState{Available: unattendedAvailable(), Installed: installed, Running: si.Running, Admin: runtime.GOOS == "windows", StatusError: why}
+	if dir, other := a.otherService(si); other {
+		// Not this app's: nothing of it is shown as the app's, and the
+		// switch that would put a service of the app's in its place is off.
+		u.st.Available, u.st.Installed, u.st.Running, u.st.Other = false, false, false, dir
+		installed = false
+	}
 	if installed {
 		if ownServiceIdentity {
 			if u.winID == "" {
@@ -294,7 +359,9 @@ func (a *App) recheckElsewhere() {
 // serviceServerChanged runs when the user chose another rendezvous server
 // while unattended access is on. The user's own service (macOS, Linux)
 // reads the setting when it starts, and is restarted, which needs nobody's
-// permission (as the app's own host is). The Windows service was given its
+// permission (as the app's own host is), unless it uses that server already
+// or is on other settings than this app's (otherService): a restart ends
+// the sessions that go through it. The Windows service was given its
 // server on its command line by an administrator step: it is not changed
 // without one, and Unattended access says that it still uses the old server
 // and offers to update it (UnattendedState.ServerChanged).
@@ -306,11 +373,21 @@ func (a *App) serviceServerChanged() {
 		a.wake()
 		return
 	}
-	if si, _ := askService(a.ctx); si.Installed && si.Running {
-		a.log.Info("restarting the background service for the new rendezvous server")
-		if err := runService(a.ctx, "restart"); err != nil {
-			a.log.Warn("the background service could not be restarted; it uses the old rendezvous server until it restarts", "err", err)
-		}
+	if a.onChosenServer() {
+		return // the service, or the app's own host in its place
+	}
+	si, _ := askService(a.ctx)
+	if !si.Installed || !si.Running {
+		return
+	}
+	if _, other := a.otherService(si); other {
+		// It reads its own settings, which did not change.
+		a.log.Info("the background service on this computer uses other settings than this app; it is left alone")
+		return
+	}
+	a.log.Info("restarting the background service for the new rendezvous server")
+	if err := runService(a.ctx, "restart"); err != nil {
+		a.log.Warn("the background service could not be restarted; it uses the old rendezvous server until it restarts", "err", err)
 	}
 }
 
@@ -519,7 +596,12 @@ func (a *App) DisableUnattended(ctx context.Context) error {
 			a.restartHost() // the app's own host serves this computer again
 		}
 	} else {
-		err = runService(ctx, "uninstall")
+		si, _ := askService(ctx)
+		if dir, other := a.otherService(si); other {
+			err = errOtherService(dir)
+		} else {
+			err = runService(ctx, "uninstall")
+		}
 		if err == nil {
 			err = config.Set(hostd.SettingPassword, "")
 		}
@@ -531,7 +613,8 @@ func (a *App) DisableUnattended(ctx context.Context) error {
 	return err
 }
 
-func runService(ctx context.Context, args ...string) error {
+// serviceCommand runs `remohop service` with args in-process.
+func serviceCommand(ctx context.Context, args ...string) error {
 	c := cli.Lookup("service")
 	if c == nil {
 		return errors.New("this program cannot install services")
@@ -549,12 +632,30 @@ func runService(ctx context.Context, args ...string) error {
 
 // installUserService: macOS and Linux. The service takes over this
 // computer's identity, so the app's own host stops first.
+//
+// The service is for the settings folder this app uses. That is the user's
+// own unless the app was started on another (REMOHOP_CONFIG_DIR), and then
+// the service is told (--config-dir): it would serve the user's own
+// otherwise, with another identity and password than the ones shown here. A
+// service that is there already and serves other settings is not replaced.
 func (a *App) installUserService(ctx context.Context, password string) error {
+	si, _ := askService(ctx)
+	if dir, other := a.otherService(si); other {
+		return errOtherService(dir)
+	}
 	if err := config.Set(hostd.SettingPassword, auth.NormalizePassword(password)); err != nil {
 		return err
 	}
 	a.stopHost()
-	if err := runService(ctx, "install", "--user"); err != nil {
+	args := []string{"install", "--user"}
+	if def, err := config.DefaultDir(); err != nil || !sameFolder(def, a.dir) {
+		dir, err := filepath.Abs(a.dir) // the service starts somewhere else
+		if err != nil {
+			dir = a.dir
+		}
+		args = append(args, "--config-dir", dir)
+	}
+	if err := runService(ctx, args...); err != nil {
 		config.Set(hostd.SettingPassword, "")
 		a.restartHost()
 		return err
@@ -1095,6 +1196,19 @@ func serviceServer(all map[string]string) (addr, pin string) {
 func (a *App) chosenServer() (addr, pin string) {
 	all, _ := config.AllIn(a.dir)
 	return serviceServer(all)
+}
+
+// onChosenServer reports whether a host serves this app's settings folder
+// (the app's own; on macOS and Linux also the background service, or a
+// `remohop host` in a terminal) and already uses the rendezvous server and
+// key that are in the settings, so that it need not start again for them.
+func (a *App) onChosenServer() bool {
+	hs, _ := hostd.ReadStatus(a.dir)
+	if hs == nil {
+		return false
+	}
+	addr, pin := a.chosenServer()
+	return hs.Signal == addr && hs.SignalPin == pin
 }
 
 // waitServiceID waits for the newly started service to register and
