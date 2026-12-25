@@ -85,8 +85,9 @@ type Handler func(ctx context.Context, c *Conn, s Stream, req json.RawMessage) e
 
 // Registry is a set of named services.
 type Registry struct {
-	mu sync.RWMutex
-	m  map[string]Handler
+	mu     sync.RWMutex
+	m      map[string]Handler
+	limits map[string]int
 
 	// base and wrap, when set, make the registry a view of base (Wrapped).
 	base *Registry
@@ -111,6 +112,31 @@ func (r *Registry) Handle(name string, h Handler) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.m[name] = h
+}
+
+// Limit makes a connection refuse a stream of service name while it has n
+// of them open. It is for services whose every stream costs the host much
+// (a screen capture with an encoder of its own), so that one client cannot
+// start hundreds of them: a connection takes up to a thousand streams, and
+// no other count stood in the way. A service without a limit has none.
+func (r *Registry) Limit(name string, n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.limits == nil {
+		r.limits = map[string]int{}
+	}
+	r.limits[name] = n
+}
+
+// limit is the limit of service name (0: none), its own or its base's.
+func (r *Registry) limit(name string) int {
+	r.mu.RLock()
+	n := r.limits[name]
+	r.mu.RUnlock()
+	if n == 0 && r.base != nil {
+		n = r.base.limit(name)
+	}
+	return n
 }
 
 func (r *Registry) lookup(name string) Handler {
@@ -153,6 +179,10 @@ var HostServices = NewRegistry()
 // Handle registers a host service in HostServices.
 func Handle(name string, h Handler) { HostServices.Handle(name, h) }
 
+// Limit bounds the streams of a host service one connection has open at a
+// time (Registry.Limit).
+func Limit(name string, n int) { HostServices.Limit(name, n) }
+
 // Options configures NewConn.
 type Options struct {
 	Role Role
@@ -182,6 +212,9 @@ type Conn struct {
 
 	mu    sync.Mutex
 	local map[string]Handler
+	// open counts the inbound streams being served, by service, for the
+	// services that have a limit (Registry.Limit).
+	open map[string]int
 
 	values sync.Map
 	dgrams datagramMux
@@ -373,6 +406,34 @@ func (c *Conn) handler(name string) (Handler, string) {
 	return h, ""
 }
 
+// enter counts one more stream of service name on this connection, or
+// gives the reason to refuse it: the service has a limit (Registry.Limit)
+// and the connection has that many open. done takes the stream off the
+// count again.
+func (c *Conn) enter(name string) (done func(), refusal string) {
+	if c.opts.Services == nil {
+		return func() {}, ""
+	}
+	n := c.opts.Services.limit(name)
+	if n <= 0 {
+		return func() {}, ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.open[name] >= n {
+		return nil, fmt.Sprintf("this connection has %d streams of the %s service open, as many as the host takes at a time: close one first", n, name)
+	}
+	if c.open == nil {
+		c.open = map[string]int{}
+	}
+	c.open[name]++
+	return func() {
+		c.mu.Lock()
+		c.open[name]--
+		c.mu.Unlock()
+	}, ""
+}
+
 func (c *Conn) acceptLoop() {
 	ctx := c.mux.Context()
 	for {
@@ -442,6 +503,12 @@ func (c *Conn) serve(ctx context.Context, s Stream) {
 		wire.WriteJSON(s, streamReply{Error: refusal})
 		return
 	}
+	done, refusal := c.enter(hdr.Service)
+	if refusal != "" {
+		wire.WriteJSON(s, streamReply{Error: refusal})
+		return
+	}
+	defer done()
 	if err := wire.WriteJSON(s, streamReply{OK: true}); err != nil {
 		return
 	}

@@ -398,3 +398,92 @@ func TestSelectDisplay(t *testing.T) {
 		t.Fatalf("empty list: %v", err)
 	}
 }
+
+// stalledStream takes the first parts of what is written to it and then
+// nothing more, as a client that stopped reading: a write waits for its
+// deadline.
+type stalledStream struct {
+	peer.Stream
+	takes    int
+	taken    int
+	deadline time.Time
+}
+
+func (s *stalledStream) SetWriteDeadline(t time.Time) error { s.deadline = t; return nil }
+
+func (s *stalledStream) Write(p []byte) (int, error) {
+	if s.takes > 0 {
+		s.takes--
+		s.taken += len(p)
+		return len(p), nil
+	}
+	if s.deadline.IsZero() {
+		select {} // no deadline: the write never ends
+	}
+	time.Sleep(time.Until(s.deadline))
+	return 0, os.ErrDeadlineExceeded
+}
+
+// An image is sent in parts, and a client that takes none of them for
+// bodyStall ends the sending: its image does not stay in the host's
+// memory for as long as the connection lasts.
+func TestBodyToAClientThatStoppedReading(t *testing.T) {
+	old := bodyStall
+	bodyStall = 50 * time.Millisecond
+	t.Cleanup(func() { bodyStall = old })
+	s := &stalledStream{takes: 2}
+	done := make(chan error, 1)
+	go func() { done <- writeBody(s, make([]byte, 10*bodyChunk)) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("got %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the image is still being sent to a client that reads nothing")
+	}
+	if s.taken != 2*bodyChunk {
+		t.Fatalf("the client took %d bytes, in parts of %d", s.taken, bodyChunk)
+	}
+	// One that reads gets all of it, and the stream is left without a deadline.
+	s = &stalledStream{takes: 1000}
+	if err := writeBody(s, make([]byte, 10*bodyChunk+7)); err != nil || s.taken != 10*bodyChunk+7 || !s.deadline.IsZero() {
+		t.Fatalf("err %v, %d bytes taken, deadline %v", err, s.taken, s.deadline)
+	}
+}
+
+// One connection has at most maxCaptures captures under way: each grabs
+// the screen and encodes an image of its own.
+func TestCapturesAtATime(t *testing.T) {
+	held := make(chan struct{})
+	useGrabber(t, holdGrabber{held})
+	client, _ := peertest.PairWith(t, peer.HostServices.Wrapped(func(_ string, h peer.Handler) peer.Handler { return h }))
+	ctx := ctxT(t)
+	for i := 0; i < maxCaptures; i++ {
+		if _, err := client.Open(ctx, service, request{Op: "list"}); err != nil {
+			t.Fatalf("capture %d: %v", i+1, err)
+		}
+	}
+	_, err := client.Open(ctx, service, request{Op: "list"})
+	var re *peer.RemoteError
+	if !errors.As(err, &re) || !strings.Contains(re.Message, "streams of the "+service+" service") {
+		t.Fatalf("one capture more than the host takes at a time: %v", err)
+	}
+	close(held)
+}
+
+// holdGrabber answers nothing until held is closed.
+type holdGrabber struct{ held chan struct{} }
+
+func (g holdGrabber) Displays(ctx context.Context) ([]Display, error) {
+	select {
+	case <-g.held:
+	case <-ctx.Done():
+	}
+	return nil, errors.New("held")
+}
+
+func (g holdGrabber) Grab(ctx context.Context, _ int) (image.Image, error) {
+	_, err := g.Displays(ctx)
+	return nil, err
+}

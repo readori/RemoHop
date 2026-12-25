@@ -282,3 +282,73 @@ func TestQUICLiveness(t *testing.T) {
 		t.Errorf("initial packet size %d", c.InitialPacketSize)
 	}
 }
+
+// A service with a limit takes that many streams of one connection at a
+// time and refuses the next, with the reason; a stream that ended makes
+// room. Other services, and the same service through a wrapped registry
+// (as a host serves them), are counted the same way.
+func TestServiceLimit(t *testing.T) {
+	for _, wrapped := range []bool{false, true} {
+		reg := peer.NewRegistry()
+		release := make(chan struct{})
+		hold := func(ctx context.Context, c *peer.Conn, s peer.Stream, req json.RawMessage) error {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return nil
+		}
+		reg.Handle("heavy", hold)
+		reg.Handle("light", hold)
+		reg.Limit("heavy", 2)
+		served := reg
+		if wrapped {
+			served = reg.Wrapped(func(name string, h peer.Handler) peer.Handler { return h })
+		}
+		client, _ := peertest.PairWith(t, served)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		var open []peer.Stream
+		for i := 0; i < 2; i++ {
+			s, err := client.Open(ctx, "heavy", nil)
+			if err != nil {
+				t.Fatalf("wrapped %v: stream %d: %v", wrapped, i+1, err)
+			}
+			open = append(open, s)
+		}
+		_, err := client.Open(ctx, "heavy", nil)
+		var re *peer.RemoteError
+		if !errors.As(err, &re) || !strings.Contains(re.Message, "2 streams of the heavy service") {
+			t.Fatalf("wrapped %v: a third stream: %v", wrapped, err)
+		}
+		// A service without a limit is not counted.
+		for i := 0; i < 5; i++ {
+			if _, err := client.Open(ctx, "light", nil); err != nil {
+				t.Fatalf("wrapped %v: a service without a limit: %v", wrapped, err)
+			}
+		}
+		// The streams end: there is room again, for two and no more.
+		close(release)
+		for _, s := range open {
+			io.Copy(io.Discard, s)
+		}
+		reg.Handle("heavy", func(ctx context.Context, c *peer.Conn, s peer.Stream, req json.RawMessage) error {
+			<-ctx.Done()
+			return nil
+		})
+		deadline := time.Now().Add(5 * time.Second)
+		for n := 0; n < 2; {
+			if _, err := client.Open(ctx, "heavy", nil); err == nil {
+				n++
+			} else if time.Now().After(deadline) {
+				t.Fatalf("wrapped %v: no room after the streams ended: %v", wrapped, err)
+			} else {
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		if _, err := client.Open(ctx, "heavy", nil); err == nil {
+			t.Fatalf("wrapped %v: a third stream after the first two ended", wrapped)
+		}
+	}
+}
