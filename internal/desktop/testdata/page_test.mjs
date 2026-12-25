@@ -179,6 +179,16 @@ try {
   // Off again, for what follows.
   await p.eval(`document.getElementById('incoming').click()`);
   check(await p.waitFor(`document.getElementById('creds').hidden`), 'switched off on Home');
+  // A new user's Home says what to do next where there is nothing yet: the
+  // Quick connect card (no saved computers) and Unattended access (off).
+  {
+    const e = await p.eval(`(e => JSON.stringify({shown: !e.hidden && e.offsetParent !== null, text: e.innerText.replace(/\\s+/g, ' ').trim(), list: document.getElementById('recent').offsetParent !== null}))(document.getElementById('recent-empty'))`);
+    check(e === JSON.stringify({shown: true, text: 'No computers yet Type the ID that RemoHop shows on the other computer, then Connect. It is listed here afterwards.', list: false}), 'Quick connect says how to connect the first computer', e);
+    const un = `document.getElementById('un-state').textContent + ' | ' + document.getElementById('un-sub').textContent`;
+    await control('/unattended/fake?on=off');
+    check(await p.waitFor(un + ` === 'Off | Turn it on to reach this computer when nobody is at it.'`), 'Unattended access, off, says what turning it on does', await p.eval(un));
+    await control('/unattended/fake?on=0');
+  }
   await p.eval(`document.getElementById('tab-connect').click()`);
   check(await p.waitFor(`!document.getElementById('v-connect').hidden`), 'the Connect tab');
   check(await p.eval(`!document.getElementById('peers-empty').hidden`), 'no saved computers yet');
@@ -352,6 +362,18 @@ try {
   const fc = p.FRAME;
   const ok = await p.waitFor(`document.documentElement.classList.contains('embed') && !document.getElementById('connect').hidden`, 20000, fc);
   check(ok, 'the console is embedded and asks for the password', ok ? undefined : await p.eval(`location.href.slice(0,30) + ' ' + document.title + ' ' + (document.body ? document.body.innerText.slice(0, 300) : '')`, fc).catch(e => String(e)));
+  // The tab is for a computer the user has named already: the form says
+  // which, asks for its password only, and gives the ID field back on demand.
+  {
+    const look = `JSON.stringify({h: document.getElementById('connect-h').textContent, id: document.getElementById('target').offsetParent !== null,
+      pw: document.querySelector('label[for=hostpass]').textContent, other: document.getElementById('othertarget').offsetParent !== null,
+      focus: document.activeElement ? document.activeElement.id : ''})`;
+    const given = await p.eval(look, fc);
+    check(given === JSON.stringify({h: 'Connect to Office-PC', id: false, pw: 'Password', other: true, focus: 'hostpass'}), 'the tab\'s form names the computer and asks only for its password', given);
+    await p.eval(`document.getElementById('othertarget').click()`, fc);
+    const other = await p.eval(look, fc);
+    check(other === JSON.stringify({h: 'Connect to a computer', id: true, pw: 'Password', other: false, focus: 'target'}), '"Connect to another computer" gives the ID field back', other);
+  }
   await p.eval(`document.getElementById('hostpass').value = ${JSON.stringify(pw)}; document.getElementById('pair').checked = false; document.getElementById('connectform').requestSubmit()`, fc);
   check(await p.waitFor(`document.getElementById('dlg-req').open`), 'the console\'s own login asks too');
   await p.eval(`document.getElementById('req-allow').click()`);

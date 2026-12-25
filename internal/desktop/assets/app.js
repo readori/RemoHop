@@ -16,7 +16,7 @@
       'nav.collapse': 'Collapse the sidebar', 'nav.expand': 'Expand the sidebar',
       'me.title': 'This computer', 'me.off': 'Not reachable', 'me.on': 'Reachable', 'wiz.eyebrow': 'First start',
       'in.offnote': "Switch on to show this computer's ID and a password to give to whoever helps you.",
-      'qc.title': 'Quick connect', 'qc.recent': 'Recently seen', 'qc.all': 'All saved computers', 'qc.none': 'Computers you connect to appear here.',
+      'qc.title': 'Quick connect', 'qc.recent': 'Recently seen', 'qc.all': 'All saved computers', 'qc.none.t': 'No computers yet', 'qc.none': 'Type the ID that RemoHop shows on the other computer, then Connect. It is listed here afterwards.',
       'kpi.live': 'Connected now', 'kpi.live.s0': 'Nobody is connected', 'kpi.live.s': 'Control {c} · Files {f}',
       'kpi.queue': 'Needs you', 'kpi.queue.s0': 'Nobody is waiting', 'kpi.queue.s': 'Refused in {n} s without an answer',
       'kpi.saved': 'Saved computers', 'kpi.saved.s': '{n} online now', 'kpi.saved.s0': 'None saved yet',
@@ -84,7 +84,7 @@
       'un.setup': 'Set up', 'un.disable': 'Turn off', 'un.busy': 'Working…', 'un.wait': 'Turning on… Windows asks for administrator permission first; then it takes a few seconds.', 'un.enable': 'Turn on',
       'un.lead': 'Choose a strong password. Anyone with this ID and password can connect without asking.',
       'un.pw': 'Password', 'un.pw2': 'Repeat', 'un.gen': 'Suggest a strong password', 'un.admin': 'Windows will ask for an administrator.',
-      'un.mismatch': 'The passwords differ.', 'un.na': 'Not available on this system',
+      'un.mismatch': 'The passwords differ.', 'un.na': 'Not available on this system', 'un.offsub': 'Turn it on to reach this computer when nobody is at it.',
       'un.sessions': 'Connections', 'un.change': 'Change password', 'un.none': 'Nobody is connected through unattended access.',
       'un.pwdone': 'Password changed', 'un.newpw': 'New password',
       'un.cad': 'Allow Ctrl+Alt+Del', 'un.cad.help': 'Windows does not let the service send Ctrl+Alt+Del yet (a system policy). This allows it; Windows will ask for an administrator.', 'un.cad.ok': 'Ctrl+Alt+Del can be sent now',
@@ -154,7 +154,7 @@
       'nav.collapse': '收起侧栏', 'nav.expand': '展开侧栏',
       'me.title': '这台电脑', 'me.off': '不可连接', 'me.on': '可连接', 'wiz.eyebrow': '首次启动',
       'in.offnote': '打开后会显示这台电脑的 ID 和密码，把它们告诉帮你的人。',
-      'qc.title': '快速连接', 'qc.recent': '最近在线', 'qc.all': '全部已保存的电脑', 'qc.none': '连接过的电脑会出现在这里。',
+      'qc.title': '快速连接', 'qc.recent': '最近在线', 'qc.all': '全部已保存的电脑', 'qc.none.t': '还没有电脑', 'qc.none': '输入对方电脑上 RemoHop 显示的 ID，点“连接”。连接过的电脑会列在这里。',
       'kpi.live': '当前连接', 'kpi.live.s0': '没有人连接', 'kpi.live.s': '控制 {c} · 文件 {f}',
       'kpi.queue': '待你处理', 'kpi.queue.s0': '没有人在等待', 'kpi.queue.s': '{n} 秒内不回应将自动拒绝',
       'kpi.saved': '已保存的电脑', 'kpi.saved.s': '{n} 台在线', 'kpi.saved.s0': '还没有保存',
@@ -222,7 +222,7 @@
       'un.setup': '设置', 'un.disable': '关闭', 'un.busy': '处理中…', 'un.wait': '正在开启… Windows 会先请求管理员权限，确认后几秒内完成。', 'un.enable': '开启',
       'un.lead': '请设一个强密码。知道这个 ID 和密码的人无需你同意即可连接。',
       'un.pw': '密码', 'un.pw2': '再输一次', 'un.gen': '生成强密码', 'un.admin': 'Windows 会要求管理员授权。',
-      'un.mismatch': '两次输入的密码不一致。', 'un.na': '此系统不支持',
+      'un.mismatch': '两次输入的密码不一致。', 'un.na': '此系统不支持', 'un.offsub': '打开后，没有人在这台电脑前时也能连接它。',
       'un.sessions': '连接列表', 'un.change': '修改密码', 'un.none': '没有人通过无人值守访问连接。',
       'un.pwdone': '密码已修改', 'un.newpw': '新密码',
       'un.cad': '允许 Ctrl+Alt+Del', 'un.cad.help': 'Windows 还不允许服务发送 Ctrl+Alt+Del（系统策略）。点此允许，Windows 会要求管理员授权。', 'un.cad.ok': '现在可以发送 Ctrl+Alt+Del 了',
@@ -1368,7 +1368,7 @@
     renderChat(s.chat);
     // unattended
     const u = s.unattended;
-    let us = t('un.off'), sub = '', ucls = 'bad';
+    let us = t('un.off'), sub = t('un.offsub'), ucls = 'bad';
     if (!u.available) { sub = t('un.na'); ucls = ''; }
     if (u.installed) { us = t('un.on'); sub = u.running ? t('un.runok') : t('un.stopped'); ucls = u.running ? 'ok' : 'wait'; }
     // The Windows service still runs an older copy of the program (the app

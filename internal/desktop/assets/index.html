@@ -168,7 +168,9 @@
           </form>
           <div class="mlabel mono mt16" id="recent-l" data-t="qc.recent">Recently seen</div>
           <div class="recent" id="recent"></div>
-          <p class="muted small" id="recent-empty" hidden data-t="qc.none">Computers you connect to appear here.</p>
+          <div class="qc-empty" id="recent-empty" hidden><svg class="i" aria-hidden="true"><use href="#i-computer"/></svg>
+            <strong data-t="qc.none.t">No computers yet</strong>
+            <span data-t="qc.none">Type the ID that RemoHop shows on the other computer, then Connect. It is listed here afterwards.</span></div>
           <div class="card-f"><button class="link" data-view="connect"><span data-t="qc.all">All saved computers</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
         </section>
 
