@@ -42,7 +42,7 @@
 ```yaml
 services:
   signal:
-    image: ghcr.io/readori/remohop-signal:v1.0.19   # 版本号见发布页，建议固定
+    image: ghcr.io/readori/remohop-signal:v1.0.20   # 版本号见发布页，建议固定
     container_name: remohop-signal
     restart: unless-stopped
     network_mode: host          # 直接用 NAS 的网络，UDP 最可靠
@@ -73,8 +73,8 @@ volumes:
 - 在一台能顺畅下载的电脑上运行下面两条命令，把生成的 `remohop-signal.tar` 拷到 NAS，在 Docker 的**镜像 → 导入**里导入。NAS 是 ARM 的（`uname -m` 显示 `aarch64`），把 `amd64` 换成 `arm64`。
 
   ```bash
-  docker pull --platform linux/amd64 ghcr.io/readori/remohop-signal:v1.0.19
-  docker save -o remohop-signal.tar ghcr.io/readori/remohop-signal:v1.0.19
+  docker pull --platform linux/amd64 ghcr.io/readori/remohop-signal:v1.0.20
+  docker save -o remohop-signal.tar ghcr.io/readori/remohop-signal:v1.0.20
   ```
 
 - 也可以完全不用 Docker，见文末的[不用 Docker](#不用-docker飞牛-fnos-等基于-debian-的系统)。
