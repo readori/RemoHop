@@ -131,13 +131,11 @@ An open computer has the tabs **Desktop**, **Terminal**, **Files**, **Clipboard*
 
 - **View only** stops sending your mouse and keyboard. When the other side allowed only viewing, **Request control** asks its owner.
 - **Fit** scales the picture to the window; **Fullscreen** fills the screen.
-- **Refresh** asks for a fresh picture.
-- **Ctrl+Alt+Del** sends the key combination your own computer keeps for itself.
 - The quality menu: **Native size**, or at most 2160p down to 480p. Smaller is faster on a slow link.
-- The frame-rate menu: **Auto frame rate**, or 30 to 144 fps.
 - The monitor menu appears when the other computer has several screens.
-- **Stats** shows the resolution, codec, bitrate and latency.
+- **Audio** plays the other computer's sound here.
 - **Reconnect** appears when the picture has stopped.
+- **More** shows the controls that are used less, and remembers the choice. **Refresh** asks for a fresh picture. **Ctrl+Alt+Del** sends the key combination your own computer keeps for itself. The frame-rate menu offers **Auto frame rate**, or 30 to 144 fps. **Stats** shows the resolution, codec, bitrate and latency. One that is switched on stays in the toolbar when the rest is folded away again.
 
 Click the picture first: the keyboard goes to the other computer while the picture has the focus.
 

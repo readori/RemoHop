@@ -1149,7 +1149,7 @@
     if (hosts.has(target)) { show('host:' + target); return; }
     let url;
     try { url = (await api('console', {target})).url; } catch (e) { $('c-err').textContent = errText(e); show('connect'); return; }
-    const h = {target, title: title || target, origin: new URL(url).origin, state: 'wait'};
+    const h = {target, title: fmtID(title || target), origin: new URL(url).origin, state: 'wait'};
     // A computer open in this window: a closable row of the sidebar (an
     // avatar with its connection dot in the icon rail).
     const tab = document.createElement('div'); tab.className = 'tab host'; tab.setAttribute('role', 'button'); tab.dataset.view = 'host:' + target;
@@ -1250,7 +1250,7 @@
       h.dot.className = 'dot' + (m.state === 'connected' ? ' on' : m.state === 'closed' ? '' : ' wait');
       h.state = m.state === 'connected' ? 'connected' : m.state === 'closed' ? 'closed' : 'wait';
       if (m.title && typeof m.title === 'string') {
-        h.title = m.title.slice(0, 80); h.name.textContent = h.title; h.tab.title = h.title;
+        h.title = fmtID(m.title.slice(0, 80)); h.name.textContent = h.title; h.tab.title = h.title;
         h.letter.textContent = initial(h.title); h.viewEl.setAttribute('aria-label', h.title);
       }
       renderOut();
