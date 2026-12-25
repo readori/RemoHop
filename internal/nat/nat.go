@@ -71,6 +71,30 @@
 // available (not Linux, or not a kernel UDP socket) the host sends normal
 // probes from the start, as it would have to anyway to open its own NAT.
 //
+// # The handshake with the first probe
+//
+// A probe and its answer are a round trip, and the QUIC handshake that
+// follows over the path they proved is another. Between two far machines
+// each is a third of a second. Where both NATs keep one mapping for every
+// destination (cones, or none at all), the client knows the address the
+// connection will run to before any probe is answered: the host's address
+// as the rendezvous server saw it. By the time the client is introduced
+// the host has been opening its NAT towards the client for a while, so
+// the client sends the handshake's first packet along with its first
+// probe (ConnectConfig.Eager). It is one more packet of the flow the
+// probes are, from the same port to the same port: a NAT that lets the
+// probe in lets it in too, and one that does not treats it as it treats
+// the probe. The host's QUIC listener answers it like any other, and the
+// connection is up when the probe's answer arrives instead of a round
+// trip later.
+//
+// Nothing depends on it. If the handshake's first packet is lost, or the
+// host's NAT was not open yet, the answer to a later probe starts a second
+// handshake a moment later (eagerGrace), as it would have started the
+// first one; and a handshake to an address that never answers a probe is
+// given up when the punch is. With a symmetric NAT on either side the
+// address is not known in advance, and the punch goes as before.
+//
 // # Symmetric NATs
 //
 // A peer behind a symmetric NAT reaches the other side from a port nobody

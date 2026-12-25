@@ -88,18 +88,18 @@ REMOHOP_BENCH_REPORT=1 REMOHOP_BENCH_RUNS=6 REMOHOP_BENCH_LOSS=0.05 \
   go test ./internal/dial -run TestConnectTiming -v -timeout 60m
 ```
 
-The distances are one way: client to server (`CS`), host to server (`HS`), client to host (`CH`). A dial is everything from the start to the answer to a first command, for nineteen pairs of networks. The table has the median of one pair for each kind of path, and how many of all dials connected.
+The distances are one way: client to server (`CS`), host to server (`HS`), client to host (`CH`). A dial is everything from the start to the answer to a first command, for nineteen pairs of networks. The table has the median of one pair for each kind of path, and how many of all dials connected. On the rows with loss, six dials of a pair say little, because one lost packet costs about a second: there the punched pair was dialled forty times, and the figures of the relayed pairs move by half a second from one run to the next.
 
 | One way: client–server / host–server / client–host | Packets lost | Punched | Relayed by the server | Relayed by a node near both | Connected |
 |---|---|---|---|---|---|
-| 20 / 30 / 25 ms | none | 0.46 s | 0.83 s | 0.53 s | all |
-| 100 / 15 / 100 ms: the client abroad, the host near the server | none | 1.65 s | 1.87 s | 0.95 s | 57 of 57 |
-| | one in ten | 2.48 s | 3.77 s | 2.01 s | 114 of 114 |
-| 150 / 150 / 150 ms: all three far from each other | none | 2.72 s | 4.83 s | 1.79 s | 57 of 57 |
-| | one in twenty | 2.72 s | 6.37 s | 2.15 s | 114 of 114 |
+| 20 / 30 / 25 ms | none | 0.41 s | 0.83 s | 0.53 s | all |
+| 100 / 15 / 100 ms: the client abroad, the host near the server | none | 1.45 s | 1.86 s | 0.95 s | 57 of 57 |
+| | one in ten | 2.06 s | 4.19 s | 1.57 s | 114 of 114 |
+| 150 / 150 / 150 ms: all three far from each other | none | 2.42 s | 4.83 s | 1.79 s | 57 of 57 |
+| | one in twenty | 3.09 s | 7.36 s | 2.03 s | 113 of 114 |
 
-- **What distance costs.** A punched connection takes nine round trips: one to the server, two for the introduction (it travels to the host and back), one for the punch, one for the handshake between the machines, two for the login and two for the first command. Nothing in the 2.7 s of the last rows is waiting. Through the relay every round trip between the machines goes by way of it, so a server far from both is the slowest case. The node of the last column is 5 ms from each machine: it shows what a relay costs when it is not out of the way, and what `--relay-nodes` (below) saves where the server is far and a node is not.
-- **What loss costs.** A lost packet is sent again after about three round trips, which on such a path is close to a second each time. With one packet in twenty lost at 150 ms, half of all dials were done within 4.1 s, nine in ten within 8.3 s, and the slowest took 10 s.
+- **What distance costs.** A punched connection takes eight round trips: one to the server, two for the introduction (it travels to the host and back), one for the punch and the handshake between the machines, two for the login and two for the first command. The handshake travels with the first probe where neither NAT is symmetric, as in the pair of the table; behind a symmetric NAT it follows the punch, a ninth round trip. Nothing in the 2.4 s of the last rows is waiting. Through the relay every round trip between the machines goes by way of it, so a server far from both is the slowest case. The node of the last column is 5 ms from each machine: it shows what a relay costs when it is not out of the way, and what `--relay-nodes` (below) saves where the server is far and a node is not.
+- **What loss costs.** A lost packet is sent again after about three round trips, which on such a path is close to a second each time. With one packet in twenty lost at 150 ms, half of all dials were done within 4.0 s, nine in ten within 7.9 s, and the slowest took 10.4 s. One of the 114, a relayed one, failed: the host gave up waiting for a login that was lost again and again.
 - **What keeps a dial from failing there.** The host's wait for a login counts in round trips where a round trip is long (a client 600 ms away, through a relay, used to be hung up on when its login was lost once). The NAT measurement asks seven times in its first second, because port prediction and hard-NAT punching need its answer. A handshake with the server that is slow is not taken for a network without UDP once the server has answered anything over UDP.
 - **A host on the bridge looks again.** A host that registered through the websocket bridge, because UDP did not get through at that moment, tries the server over UDP beside the registration it has: after 30 seconds, then at growing intervals up to ten minutes. When that works and nobody is connected through the bridge, it registers over UDP, without going offline in between, and clients connect directly again.
 - **Not measured.** The Internet loses packets in bursts and its latency moves; this network does neither. How the picture holds up once a session runs on such a path is a separate measurement (`TestWeakNetReportXvfb` in `internal/svc/desktop`).

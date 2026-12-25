@@ -713,7 +713,37 @@ type ConnectConfig struct {
 	// path has answered: a direct connection is under way. A caller racing
 	// a relay against the punch uses it to keep waiting for the direct one.
 	OnPath func()
+	// Eager, if valid, is a candidate whose QUIC handshake starts at once,
+	// with the first probe, instead of after the probe's answer: the
+	// host's address as the rendezvous server saw it, between two NATs
+	// that keep one mapping for every destination (a cone, or none). The
+	// host has been opening its NAT for this side since before the
+	// introduction arrived here, so the handshake's first packet gets in
+	// where the first probe does, and the connection is up a round trip
+	// sooner: the whole of a far host's punch. Where it does not get in,
+	// nothing is lost: the path's answer starts a handshake as it always
+	// did (after eagerGrace). It is one handshake, to an address the
+	// probes go to anyway, and it is given up with the punch if that
+	// address never answers a probe. Ignored with Prefer, which is about
+	// waiting for another path. See "The handshake with the first probe"
+	// in the package comment.
+	Eager netip.AddrPort
 }
+
+// eagerGrace is how long a path that answers waits for the handshake that
+// went out with its first probe (ConnectConfig.Eager) before another one
+// starts over it. The handshake's answer left the host right behind the
+// probe's, so it is due within what the two machines take to compute it:
+// a few milliseconds, more on a slow phone. A handshake whose first
+// packets were lost would otherwise wait for QUIC to send them again,
+// which it does after 0.2 s and then ever more slowly.
+const eagerGrace = 50 * time.Millisecond
+
+// eagerLinger is how long the punch goes on after an eager handshake has
+// won. The connection is up as the host's first probes arrive, or before,
+// and it is the answers to them that end the host's side of the punch:
+// without them it would probe for its whole lifetime.
+const eagerLinger = time.Second
 
 // hedgeAfter are the delays, from a path's first QUIC handshake, after
 // which another handshake is started over the same path if none has
@@ -777,7 +807,15 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 	if err != nil {
 		return nil, Punched{}, err
 	}
-	defer sess.Close()
+	// linger: the session is closed a little later instead (eagerLinger).
+	linger := false
+	defer func() {
+		if linger {
+			time.AfterFunc(eagerLinger, sess.Close)
+		} else {
+			sess.Close()
+		}
+	}()
 
 	// A path is a host address and the socket it was proven from: this
 	// one, or a spare taken over by hard-NAT punching.
@@ -800,7 +838,7 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 	since := func() string { return time.Since(begin).Round(time.Millisecond).String() }
 	dctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	results := make(chan result, maxDials+maxHedges)
+	results := make(chan result, maxDials+maxHedges+2) // and the eager one, twice at most
 	started, active, hedges := 0, 0, 0
 	var lastErr error
 	// pending counts the unfinished handshakes per path; hedge receives a
@@ -810,7 +848,7 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 		at   path
 		pref bool
 	}
-	hedge := make(chan hedgeReq, maxDials*len(hedgeAfter))
+	hedge := make(chan hedgeReq, (maxDials+1)*(len(hedgeAfter)+1))
 	var timers []*time.Timer
 	defer func() {
 		for _, t := range timers {
@@ -826,7 +864,7 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 	prefActive := 0
 	prefStale := false // the preferred handshakes have had their time
 	prefDone := func() bool { return prefActive == 0 || prefStale }
-	dialOne := func(at path, pref bool) {
+	dialOneIn := func(ctx context.Context, at path, pref bool) {
 		active++
 		pending[at]++
 		if pref {
@@ -838,18 +876,15 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 			}
 		}
 		go func() {
-			q, err := at.sock.tr.Dial(dctx, net.UDPAddrFromAddrPort(at.addr), cfg.TLS, cfg.QUIC)
+			q, err := at.sock.tr.Dial(ctx, net.UDPAddrFromAddrPort(at.addr), cfg.TLS, cfg.QUIC)
 			results <- result{q, at, err, pref}
 		}()
 	}
-	startDial := func(at path, pref bool) {
-		if started == maxDials {
-			return
-		}
-		started++
-		logf("punch: QUIC handshake started", "remote", at.addr, "spare", at.sock != s, "after", since())
-		dialOne(at, pref)
-		for _, d := range hedgeAfter {
+	dialOne := func(at path, pref bool) { dialOneIn(dctx, at, pref) }
+	// hedgeIn asks for another handshake over at after each of the delays,
+	// if none has finished by then.
+	hedgeIn := func(at path, pref bool, delays ...time.Duration) {
+		for _, d := range delays {
 			timers = append(timers, time.AfterFunc(d, func() {
 				select {
 				case hedge <- hedgeReq{at, pref}:
@@ -858,6 +893,30 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 			}))
 		}
 	}
+	startDial := func(at path, pref bool) {
+		if started == maxDials {
+			return
+		}
+		started++
+		logf("punch: QUIC handshake started", "remote", at.addr, "spare", at.sock != s, "after", since())
+		dialOne(at, pref)
+		hedgeIn(at, pref, hedgeAfter...)
+	}
+	// The eager handshake (ConnectConfig.Eager): under way from the first
+	// probe, on a context of its own, so that it can be given up when the
+	// punch's time is over and its path has still not answered. It is one
+	// more than maxDials, and gets no hedges until its path answers.
+	var eager path
+	eagerAnswered := false
+	stopEager := func() {}
+	if cfg.Eager.IsValid() && cfg.Prefer == nil {
+		eager = path{normalize(cfg.Eager), s} // as the session names its paths
+		var ectx context.Context
+		ectx, stopEager = context.WithCancel(dctx)
+		logf("punch: QUIC handshake started with the first probe", "remote", eager.addr)
+		dialOneIn(ectx, eager, false)
+	}
+	defer stopEager()
 	release := func() {
 		for _, a := range held {
 			startDial(a, false)
@@ -869,6 +928,22 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 		if cfg.OnPath != nil {
 			cfg.OnPath()
 			cfg.OnPath = nil
+		}
+		if eager.sock != nil && at == eager && !eagerAnswered {
+			eagerAnswered = true
+			if pending[at] > 0 {
+				// Its handshake's answer is due now. If it does not
+				// come, the next one starts as it would have without
+				// the eager one, and the hedges follow from here.
+				hedgeIn(at, false, append([]time.Duration{eagerGrace}, hedgeAfter...)...)
+				return
+			}
+			// The eager handshake has failed already (the socket said
+			// so): once more, now that the path answers.
+			logf("punch: QUIC handshake started", "remote", at.addr, "spare", false, "after", since())
+			dialOne(at, false)
+			hedgeIn(at, false, hedgeAfter...)
+			return
 		}
 		pref := at.sock == s && cfg.Prefer != nil && cfg.Prefer(at.addr)
 		if pref || lanLike(at.addr.Addr()) || (holdOver && prefDone()) {
@@ -930,6 +1005,9 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 				if pending[r.at] > 0 {
 					continue // another handshake over this path is still running
 				}
+				if eager.sock != nil && r.at == eager && !eagerAnswered {
+					continue // a try over a path that never answered: no failure to report
+				}
 				lastErr = fmt.Errorf("QUIC handshake with %s: %w", r.at.addr, r.err)
 				if holdOver && prefDone() {
 					release()
@@ -939,6 +1017,14 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 			// Winner. Stop the other handshakes, and close any that
 			// completed in the same instant.
 			logf("punch: QUIC handshake done", "remote", r.at.addr, "spare", r.at.sock != s, "after", since())
+			if eager.sock != nil && r.at == eager {
+				linger = true
+				if !eagerAnswered && cfg.OnPath != nil {
+					// The handshake proved the path before a probe did.
+					cfg.OnPath()
+					cfg.OnPath = nil
+				}
+			}
 			cancel()
 			go func(n int) {
 				for ; n > 0; n-- {
@@ -962,6 +1048,9 @@ func (s *Socket) Connect(ctx context.Context, cfg ConnectConfig) (*quic.Conn, Pu
 			return r.q, win, nil
 		case <-deadline.C:
 			expired, holdOver = true, true
+			if !eagerAnswered {
+				stopEager() // nothing answered there: not worth waiting for its handshake to time out
+			}
 			release()
 		case <-ctx.Done():
 			cancel()
