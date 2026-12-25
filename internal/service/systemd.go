@@ -201,6 +201,17 @@ func quote(s string) string {
 	return `"` + r.Replace(s) + `"`
 }
 
+// quoteEnv renders an Environment= assignment: as quote does a word, but a
+// '$' stays one, because systemd expands no variables there and would hand
+// the service two (systemd.exec(5)).
+func quoteEnv(s string) string {
+	if s != "" && !strings.ContainsAny(s, " \t\"'\\%;") {
+		return s
+	}
+	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`)
+	return `"` + r.Replace(s) + `"`
+}
+
 func (b *systemd) text(s Scope, o Options, exe string) string {
 	if o.Role == RoleSignal {
 		return signalText(o, exe)
@@ -226,7 +237,7 @@ func (b *systemd) text(s Scope, o Options, exe string) string {
 	u.WriteString("KillMode=process\n")
 	switch {
 	case o.ConfigDir != "":
-		u.WriteString("Environment=" + quote("REMOHOP_CONFIG_DIR="+o.ConfigDir) + "\n")
+		u.WriteString("Environment=" + quoteEnv("REMOHOP_CONFIG_DIR="+o.ConfigDir) + "\n")
 	case s == ScopeSystem:
 		// A dedicated state directory keeps the identity key and pairings
 		// out of any one user's home. No sandboxing options on purpose:
@@ -420,11 +431,17 @@ func (b *systemd) Status(ctx context.Context, o Options) (*Status, error) {
 	}
 	st.Path, _ = b.unitFile(s, o)
 	st.Installed, st.Scope = true, s.String()
-	if text, err := os.ReadFile(st.Path); err == nil {
-		st.setExe(execStartBinary(string(text)))
-	}
 	if s == ScopeSystem {
 		st.ConfigDir = stateDir(o)
+	}
+	if text, err := os.ReadFile(st.Path); err == nil {
+		st.setExe(execStartBinary(string(text)))
+		// What the service was installed with (--config-dir), in either
+		// scope: a user's service without it uses the user's own
+		// directory, and says none.
+		if dir := unitEnv(string(text), "REMOHOP_CONFIG_DIR"); dir != "" {
+			st.ConfigDir = dir
+		}
 	}
 	out, err := b.ctl(ctx, s, "show", b.unit(o),
 		"-p", "ActiveState", "-p", "SubState", "-p", "MainPID", "-p", "UnitFileState", "-p", "ActiveEnterTimestamp")
@@ -503,24 +520,45 @@ func execStartBinary(unit string) string {
 		if !ok {
 			continue
 		}
-		v = strings.TrimLeft(v, "-@:+!")
-		if !strings.HasPrefix(v, `"`) {
-			w, _, _ := strings.Cut(v, " ")
-			return strings.NewReplacer("%%", "%", "$$", "$").Replace(w)
+		return strings.NewReplacer("%%", "%", "$$", "$").Replace(firstWord(strings.TrimLeft(v, "-@:+!")))
+	}
+	return ""
+}
+
+// firstWord returns the first word of a unit line's value without its
+// quotes and backslashes; "" if its quotes do not close.
+func firstWord(v string) string {
+	if !strings.HasPrefix(v, `"`) {
+		w, _, _ := strings.Cut(v, " ")
+		return w
+	}
+	var b strings.Builder
+	for i := 1; i < len(v); i++ {
+		switch c := v[i]; {
+		case c == '\\' && i+1 < len(v):
+			i++
+			b.WriteByte(v[i])
+		case c == '"':
+			return b.String()
+		default:
+			b.WriteByte(c)
 		}
-		var b strings.Builder
-		for i := 1; i < len(v); i++ {
-			switch c := v[i]; {
-			case c == '\\' && i+1 < len(v):
-				i++
-				b.WriteByte(v[i])
-			case c == '"':
-				return strings.NewReplacer("%%", "%", "$$", "$").Replace(b.String())
-			default:
-				b.WriteByte(c)
-			}
+	}
+	return ""
+}
+
+// unitEnv returns the value a unit's Environment= lines give name, as this
+// package writes them (one variable a line, quoted by quoteEnv); "" when
+// they give none.
+func unitEnv(unit, name string) string {
+	for _, line := range strings.Split(unit, "\n") {
+		v, ok := strings.CutPrefix(strings.TrimSpace(line), "Environment=")
+		if !ok {
+			continue
 		}
-		return ""
+		if val, ok := strings.CutPrefix(strings.ReplaceAll(firstWord(v), "%%", "%"), name+"="); ok {
+			return val
+		}
 	}
 	return ""
 }

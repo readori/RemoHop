@@ -67,6 +67,9 @@ func (a *App) diagnosticsReport(ui UIInfo, svc serviceLogPart) string {
 	}
 	line("Connected now", fmt.Sprint(len(in.Sessions)))
 	line("Unattended", fmt.Sprintf("available=%v installed=%v running=%v", un.Available, un.Installed, un.Running))
+	if un.Other != "" {
+		line("Background service", "not this app's; it uses the settings in "+un.Other)
+	}
 	if un.StatusError != "" {
 		line("Service status error", un.StatusError)
 	}

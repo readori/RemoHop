@@ -84,7 +84,7 @@
       'un.setup': 'Set up', 'un.disable': 'Turn off', 'un.busy': 'Working…', 'un.wait': 'Turning on… Windows asks for administrator permission first; then it takes a few seconds.', 'un.enable': 'Turn on',
       'un.lead': 'Choose a strong password. Anyone with this ID and password can connect without asking.',
       'un.pw': 'Password', 'un.pw2': 'Repeat', 'un.gen': 'Suggest a strong password', 'un.admin': 'Windows will ask for an administrator.',
-      'un.mismatch': 'The passwords differ.', 'un.na': 'Not available on this system', 'un.offsub': 'Turn it on to reach this computer when nobody is at it.',
+      'un.mismatch': 'The passwords differ.', 'un.na': 'Not available on this system', 'un.other': 'The RemoHop background service on this computer uses other settings ({d}). This app leaves it alone.', 'un.offsub': 'Turn it on to reach this computer when nobody is at it.',
       'un.sessions': 'Connections', 'un.change': 'Change password', 'un.none': 'Nobody is connected through unattended access.',
       'un.pwdone': 'Password changed', 'un.newpw': 'New password',
       'un.cad': 'Allow Ctrl+Alt+Del', 'un.cad.help': 'Windows does not let the service send Ctrl+Alt+Del yet (a system policy). This allows it; Windows will ask for an administrator.', 'un.cad.ok': 'Ctrl+Alt+Del can be sent now',
@@ -222,7 +222,7 @@
       'un.setup': '设置', 'un.disable': '关闭', 'un.busy': '处理中…', 'un.wait': '正在开启… Windows 会先请求管理员权限，确认后几秒内完成。', 'un.enable': '开启',
       'un.lead': '请设一个强密码。知道这个 ID 和密码的人无需你同意即可连接。',
       'un.pw': '密码', 'un.pw2': '再输一次', 'un.gen': '生成强密码', 'un.admin': 'Windows 会要求管理员授权。',
-      'un.mismatch': '两次输入的密码不一致。', 'un.na': '此系统不支持', 'un.offsub': '打开后，没有人在这台电脑前时也能连接它。',
+      'un.mismatch': '两次输入的密码不一致。', 'un.na': '此系统不支持', 'un.other': '这台电脑上的 RemoHop 后台服务使用另一套设置（{d}），本应用不会改动它。', 'un.offsub': '打开后，没有人在这台电脑前时也能连接它。',
       'un.sessions': '连接列表', 'un.change': '修改密码', 'un.none': '没有人通过无人值守访问连接。',
       'un.pwdone': '密码已修改', 'un.newpw': '新密码',
       'un.cad': '允许 Ctrl+Alt+Del', 'un.cad.help': 'Windows 还不允许服务发送 Ctrl+Alt+Del（系统策略）。点此允许，Windows 会要求管理员授权。', 'un.cad.ok': '现在可以发送 Ctrl+Alt+Del 了',
@@ -1369,7 +1369,7 @@
     // unattended
     const u = s.unattended;
     let us = t('un.off'), sub = t('un.offsub'), ucls = 'bad';
-    if (!u.available) { sub = t('un.na'); ucls = ''; }
+    if (!u.available) { sub = u.other ? t('un.other', {d: u.other}) : t('un.na'); ucls = ''; }
     if (u.installed) { us = t('un.on'); sub = u.running ? t('un.runok') : t('un.stopped'); ucls = u.running ? 'ok' : 'wait'; }
     // The Windows service still runs an older copy of the program (the app
     // was upgraded): said here too, with its button, where it stays (the

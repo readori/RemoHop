@@ -403,6 +403,12 @@ func (b *launchd) Status(ctx context.Context, o Options) (*Status, error) {
 	}
 	if text, err := os.ReadFile(st.Path); err == nil {
 		st.setExe(plistProgram(string(text)))
+		// What the service was installed with (--config-dir), in either
+		// scope: a user's service without it uses the user's own
+		// directory, and says none.
+		if dir := plistEnv(string(text), "REMOHOP_CONFIG_DIR"); dir != "" {
+			st.ConfigDir = dir
+		}
 	}
 	out, err := b.ctl(ctx, "print", b.domain(s)+"/"+b.label(o))
 	if err != nil {
@@ -449,6 +455,21 @@ var programRE = regexp.MustCompile(`<key>ProgramArguments</key>\s*<array>\s*<str
 // plistProgram returns the first ProgramArguments entry of a plist.
 func plistProgram(plist string) string {
 	m := programRE.FindStringSubmatch(plist)
+	if m == nil {
+		return ""
+	}
+	return html.UnescapeString(m[1])
+}
+
+// plistEnv returns the value a plist's EnvironmentVariables give name, ""
+// when they give none.
+func plistEnv(plist, name string) string {
+	_, env, ok := strings.Cut(plist, "<key>EnvironmentVariables</key>")
+	if !ok {
+		return ""
+	}
+	env, _, _ = strings.Cut(env, "</dict>")
+	m := regexp.MustCompile(`<key>` + regexp.QuoteMeta(xmlEscape(name)) + `</key>\s*<string>([^<]*)</string>`).FindStringSubmatch(env)
 	if m == nil {
 		return ""
 	}

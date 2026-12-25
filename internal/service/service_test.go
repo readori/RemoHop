@@ -294,3 +294,64 @@ func TestStatusSuggestsRole(t *testing.T) {
 		t.Errorf("host: %q", out.String())
 	}
 }
+
+// TestStatusSaysTheConfigDir: `service status` says which settings
+// directory the installed service uses, as its definition has it: the one
+// given with --config-dir, in either scope; none for a user's service
+// without it, which uses the user's own; the system service's own directory
+// otherwise. The desktop app goes by it to tell its own service from
+// somebody else's.
+func TestStatusSaysTheConfigDir(t *testing.T) {
+	skipNoShellScripts(t)
+	fakeBin(t, "systemctl", "loginctl", "launchctl")
+	show := filepath.Join(t.TempDir(), "show")
+	os.WriteFile(show, []byte("ActiveState=active\nSubState=running\nMainPID=7\nUnitFileState=enabled\n"), 0o600)
+	t.Setenv("FAKE_SHOW", show)
+	print := filepath.Join(t.TempDir(), "print")
+	os.WriteFile(print, []byte("\tstate = running\n\tpid = 7\n"), 0o600)
+	t.Setenv("FAKE_PRINT", print)
+	ctx := context.Background()
+	const odd = `/srv/remo hop/a&b "c" 100% $x`
+	for _, c := range []struct {
+		name  string
+		scope Scope
+		dir   string
+		want  [2]string // systemd, launchd
+	}{
+		{"a user's service", ScopeUser, "", [2]string{"", ""}},
+		{"a user's service with --config-dir", ScopeUser, "/tmp/other", [2]string{"/tmp/other", "/tmp/other"}},
+		{"a user's service with a directory that needs quoting", ScopeUser, odd, [2]string{odd, odd}},
+		{"the system's service", ScopeSystem, "", [2]string{"/var/lib/remohop", "/Library/Application Support/remohop"}},
+		{"the system's service with --config-dir", ScopeSystem, "/srv/remohop", [2]string{"/srv/remohop", "/srv/remohop"}},
+	} {
+		euid := 1000
+		if c.scope == ScopeSystem {
+			euid = 0
+		}
+		o := Options{Exe: "/usr/bin/remohop", Scope: c.scope, ConfigDir: c.dir}
+		sd := newTestSystemd(t, euid)
+		if _, err := sd.Install(ctx, o); err != nil {
+			t.Fatalf("%s: systemd install: %v", c.name, err)
+		}
+		// Status is asked without the directory: `service status` has no
+		// such flag.
+		if st, err := sd.Status(ctx, Options{}); err != nil || !st.Installed || st.ConfigDir != c.want[0] {
+			t.Errorf("%s: systemd says %q (installed %v, %v), want %q", c.name, st.ConfigDir, st.Installed, err, c.want[0])
+		}
+		if c.dir == odd {
+			// systemd expands no variables in Environment=, so a '$' is
+			// written once; a '%' is a specifier, and doubled.
+			unit, _ := sd.Print(o)
+			if want := `Environment="REMOHOP_CONFIG_DIR=/srv/remo hop/a&b \"c\" 100%% $x"` + "\n"; !strings.Contains(unit, want) {
+				t.Errorf("the unit lacks %q:\n%s", want, unit)
+			}
+		}
+		ld := &launchd{home: t.TempDir(), euid: euid, daemonDir: t.TempDir()}
+		if _, err := ld.Install(ctx, o); err != nil {
+			t.Fatalf("%s: launchd install: %v", c.name, err)
+		}
+		if st, err := ld.Status(ctx, Options{}); err != nil || !st.Installed || st.ConfigDir != c.want[1] {
+			t.Errorf("%s: launchd says %q (installed %v, %v), want %q", c.name, st.ConfigDir, st.Installed, err, c.want[1])
+		}
+	}
+}

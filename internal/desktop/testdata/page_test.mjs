@@ -551,6 +551,11 @@ try {
   check(await p.waitFor(`!document.getElementById('un-cad').hidden`), 'Ctrl+Alt+Del not allowed: the card offers to allow it');
   await control('/unattended/fake?on=1&cad=1');
   check(await p.waitFor(`document.getElementById('un-cad').hidden`), 'allowed: no button');
+  // A background service on another settings folder is not this app's: the
+  // card says whose it is, and its switch and buttons are not offered.
+  await control('/unattended/fake?on=other&dir=/srv/elsewhere');
+  check(await p.waitFor(`document.getElementById('un-sub').textContent.includes('/srv/elsewhere')`), 'a service on other settings: the card says so');
+  check(await p.eval(`document.getElementById('un-switch').disabled && !document.getElementById('un-switch').checked && document.getElementById('un-manage').hidden && document.getElementById('un-creds').hidden`), 'and offers nothing that would change it');
   await p.eval(`window.fetch = window.__fetch`);
   await control('/unattended/fake?on=0');
   await p.eval(`document.getElementById('srv-row').click()`);
