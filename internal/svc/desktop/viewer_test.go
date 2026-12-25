@@ -153,7 +153,7 @@ func TestParseRate(t *testing.T) {
 // The page is served with the shared pointer.js and audio.js inlined: its
 // Content-Security-Policy allows inline scripts only.
 func TestViewerInlinesSharedJS(t *testing.T) {
-	s := string(viewerHTML)
+	s := string(viewerHTML())
 	for _, f := range []struct{ marker, def string }{
 		{"/*remohop:pointer.js*/", "window.RemoHopPointer = "},
 		{"/*remohop:audio.js*/", "window.RemoHopAudio = "},

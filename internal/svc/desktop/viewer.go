@@ -53,9 +53,12 @@ var PointerJS []byte
 var AudioJS []byte
 
 // viewerHTML is the page as served, with pointer.js and audio.js inlined
-// (the page's Content-Security-Policy allows inline scripts only).
-var viewerHTML = bytes.Replace(bytes.Replace(viewerPage, []byte("/*remohop:pointer.js*/"), PointerJS, 1),
-	[]byte("/*remohop:audio.js*/"), AudioJS, 1)
+// (the page's Content-Security-Policy allows inline scripts only). It is
+// put together when first served: most runs of the program serve no page.
+var viewerHTML = sync.OnceValue(func() []byte {
+	return bytes.Replace(bytes.Replace(viewerPage, []byte("/*remohop:pointer.js*/"), PointerJS, 1),
+		[]byte("/*remohop:audio.js*/"), AudioJS, 1)
+})
 
 type viewer struct {
 	conn  *peer.Conn
@@ -223,7 +226,7 @@ func (v *viewer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// default arrow instead.
 		h.Set("Content-Security-Policy", fmt.Sprintf("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; "+
 			"connect-src 'self' ws://127.0.0.1:%d ws://localhost:%d; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", v.port, v.port))
-		w.Write(viewerHTML)
+		w.Write(viewerHTML())
 	case "ws":
 		websocket.Server{
 			Handshake: func(cfg *websocket.Config, r *http.Request) error {

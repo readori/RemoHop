@@ -90,9 +90,12 @@ var keyIndex = func() map[string]keyDef {
 	return m
 }()
 
+// foldName is how key names compare: without case, '_' and '-'.
 func foldName(s string) string {
-	return strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(s))
+	return strings.ToLower(nameSeparators.Replace(s))
 }
+
+var nameSeparators = strings.NewReplacer("_", "", "-", "")
 
 // maxComboKeys bounds the keys of one combo (four modifiers and a key).
 const maxComboKeys = 5

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"regexp"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -244,15 +245,23 @@ func (s *Store) Forget(ref string) (int, error) {
 }
 
 // aliasRE: a letter (any script, so "办公室电脑" works), then letters,
-// combining marks, digits, '.', '_', '-' and single inner spaces; at most
-// 63 characters. No ':' or '/', and it starts with a letter, so it cannot
-// be mistaken for an ID or an address.
-var aliasRE = regexp.MustCompile(`^\p{L}(?:[\p{L}\p{M}\p{N}._-]| [\p{L}\p{M}\p{N}._-]){0,62}$`)
+// combining marks, digits, '.', '_', '-' and single inner spaces. No ':'
+// or '/', and it starts with a letter, so it cannot be mistaken for an ID
+// or an address. CheckAlias counts the characters (at most 63): a count
+// in the expression ({0,62} over these classes) made it 5 MB to compile,
+// which every start of the program paid for. It is compiled when first
+// used, as most runs check no alias.
+var aliasRE = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^\p{L}(?:[\p{L}\p{M}\p{N}._-]| [\p{L}\p{M}\p{N}._-])*$`)
+})
+
+// maxAlias is the most characters an alias has.
+const maxAlias = 63
 
 // CheckAlias validates an alias: a short name that cannot be mistaken for
 // an ID, an address or a remohop command.
 func CheckAlias(alias string) error {
-	if !aliasRE.MatchString(alias) || utf8.RuneCountInString(alias) > 63 {
+	if utf8.RuneCountInString(alias) > maxAlias || !aliasRE().MatchString(alias) {
 		return fmt.Errorf("invalid alias %q: start with a letter; then use letters, digits, single spaces, '.', '_' or '-' (at most 63 characters)", alias)
 	}
 	switch alias {
