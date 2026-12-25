@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -64,6 +65,8 @@ type Socket struct {
 	// cannot do that per packet.
 	ttl func(p []byte, to netip.AddrPort, ttl int) error
 
+	answers atomic.Uint64 // see ReflectAnswers
+
 	mu         sync.Mutex
 	sessions   map[[8]byte]*Session
 	hard       int // host sessions taking part in hard-NAT punching
@@ -87,6 +90,13 @@ type reflectWait struct {
 	server netip.AddrPort
 	ch     chan reflection
 }
+
+// ReflectAnswers is how many answers to this socket's reflect requests
+// (Reflexive, ProbeNAT) have arrived. A caller that sees the number grow
+// knows that UDP gets from this socket to a server and back: a path on
+// which a handshake has not finished yet is then slow, or loses packets,
+// but it is not closed to UDP.
+func (s *Socket) ReflectAnswers() uint64 { return s.answers.Load() }
 
 // ttlPacketConn is implemented by packet connections that can send a
 // single packet with a chosen TTL (the virtual network's sockets do).
@@ -277,6 +287,7 @@ func (s *Socket) readLoop(ctx context.Context) {
 			s.mu.Unlock()
 			// Only the server we asked may answer.
 			if found && w.server == src {
+				s.answers.Add(1)
 				select {
 				case w.ch <- r:
 				default:
@@ -364,8 +375,8 @@ func (s *Socket) reflectSent(ctx context.Context, server netip.AddrPort, sent ch
 		s.mu.Unlock()
 	}()
 
-	interval := 100 * time.Millisecond
-	for {
+	interval := reflectFirstInterval
+	for sent := 1; ; sent++ {
 		if err := s.send(pkt, server); err != nil {
 			return reflection{}, err
 		}
@@ -382,10 +393,32 @@ func (s *Socket) reflectSent(ctx context.Context, server netip.AddrPort, sent ch
 			t.Stop()
 			return reflection{}, net.ErrClosed
 		case <-t.C:
-			interval = min(interval*2, 2*time.Second)
+			if sent >= reflectQuick {
+				interval = min(interval*2, 2*time.Second)
+			}
 		}
 	}
 }
+
+// A reflect request is sent again every reflectFirstInterval until
+// reflectQuick of them are out, and from then on with twice the wait each
+// time: after 0, 50, 100, 150, 250, 450 and 850 ms, and so on.
+//
+// The first ones follow each other closely because of who waits for the
+// answer: a dial measures its NAT while it connects to the rendezvous
+// server and gives the measurement only moments more (signal: natGrace),
+// and an answer takes a round trip to come back. So only the requests of
+// the first moments count, however far away the server is. They used to go
+// out after 0, 100 and 300 ms, and on a path that loses one packet in ten
+// one measurement in fourteen got no answer in time: the NAT type stayed
+// unknown, for a host until it registered again, and with it went port
+// prediction and hard-NAT punching, which need to know the type. A request
+// is 40 bytes and makes no new mapping (it is the same socket and
+// destination), so the extra ones cost nothing.
+const (
+	reflectFirstInterval = 50 * time.Millisecond
+	reflectQuick         = 4
+)
 
 // ProbeNAT classifies the NAT in front of this socket with the help of a
 // rendezvous server at server (its main address, where ServeReflectQUIC

@@ -1751,7 +1751,10 @@ func connError(q *quic.Conn, err error) error {
 	for _, e := range []error{err, cause} {
 		if ae, ok := errors.AsType[*quic.ApplicationError](e); ok && ae.Remote {
 			// Text chosen by a host that has not authenticated.
-			return fmt.Errorf("the host closed the connection: %s", auth.CleanText(ae.ErrorMessage, 120))
+			if why := auth.CleanText(ae.ErrorMessage, 120); why != "" {
+				return fmt.Errorf("the host closed the connection: %s", why)
+			}
+			return errors.New("the host closed the connection")
 		}
 	}
 	for _, e := range []error{err, cause} {

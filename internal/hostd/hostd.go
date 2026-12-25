@@ -48,12 +48,18 @@ import (
 const (
 	// helloTimeout is how long a new connection has to send its login
 	// hello. A client sends it the moment the connection is up, so two
-	// seconds is slack for a slow link, not time to think.
+	// seconds is slack for a slow link, not time to think. A connection
+	// over a long path has longer: see loginWaits.
 	helloTimeout = 2 * time.Second
 	// loginTimeout bounds the rest of the login once the hello is in:
 	// queueing behind other logins from the same source, the reply and
 	// the client's confirmation.
 	loginTimeout = 5 * time.Second
+	// helloRounds and loginRounds are the two waits in round trips of the
+	// connection, for a path on which that is more, and helloTimeoutMax
+	// and loginTimeoutMax the most they come to.
+	helloRounds, helloTimeoutMax = 10, 8 * time.Second
+	loginRounds, loginTimeoutMax = 12, 12 * time.Second
 	// versionLinger is how long a client refused for its version (one
 	// that does not know the two-step check) has to read the refusal
 	// before the host closes the connection.
@@ -198,6 +204,7 @@ type Host struct {
 	wc       *wsdgram.Conn
 	wsSock   *nat.Socket
 	wsLn     *quic.Listener
+	onBridge atomic.Int32 // connections that came through the bridge and are still open (udpAgain)
 	auth     *auth.Server
 	fixed    atomic.Pointer[string] // fixed password given for this run (SetFixedPassword), normalised; nil or "" for none
 	policies policyCache
@@ -237,6 +244,7 @@ type Host struct {
 	online       bool
 	viaWS        bool           // registered through the websocket bridge
 	sigc         *signal.Client // the registered rendezvous connection, while online
+	nextSig      *registration  // a registration over UDP to go on with (udpAgain)
 	natType      nat.Type
 	sessions     map[*Session]struct{}
 	gate         *gate
@@ -721,7 +729,11 @@ func (h *Host) Run(ctx context.Context) error {
 				if err != nil {
 					return
 				}
-				conns.Go(func() { h.serveConn(ctx, q) })
+				h.onBridge.Add(1)
+				conns.Go(func() {
+					defer h.onBridge.Add(-1)
+					h.serveConn(ctx, q)
+				})
 			}
 		})
 	}
@@ -865,13 +877,25 @@ func (h *Host) notify() {
 func (h *Host) signalLoop(ctx context.Context) {
 	const minBackoff, maxBackoff = time.Second, time.Minute
 	backoff := minBackoff
+	// next is a registration made while the last one was served: over
+	// UDP, by a host that was registered through the bridge (udpAgain).
+	var next *registration
 	for ctx.Err() == nil {
-		wasOnline, err := h.signalOnce(ctx)
+		wasOnline, err := h.signalOnce(ctx, next)
+		h.mu.Lock()
+		next, h.nextSig = h.nextSig, nil
+		h.mu.Unlock()
 		if ctx.Err() != nil {
+			if next != nil {
+				next.c.Close()
+			}
 			return
 		}
 		if wasOnline {
 			backoff = minBackoff
+		}
+		if next != nil {
+			continue // it is registered already: nothing to wait for
 		}
 		wait := retryWait(backoff, err)
 		h.log.Warn("not connected to the rendezvous server; retrying", "server", h.cfg.Signal, "in", wait.Round(100*time.Millisecond), "err", err)
@@ -930,13 +954,16 @@ func (h *Host) dialSignal(ctx context.Context) (*signal.Client, *nat.Socket, err
 	return c, h.wsSock, err
 }
 
-// signalOnce runs one rendezvous connection from dial to disconnect.
-func (h *Host) signalOnce(ctx context.Context) (wasOnline bool, err error) {
-	c, sock, err := h.dialSignal(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer c.Close()
+// registration is a rendezvous connection the host is registered on.
+type registration struct {
+	c       *signal.Client
+	sock    *nat.Socket // the socket c runs on
+	reg     *signal.Registration
+	natType nat.Type
+}
+
+// register puts the host online through c, which runs on sock.
+func (h *Host) register(ctx context.Context, c *signal.Client, sock *nat.Socket) (*registration, error) {
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	// The NAT is measured while connecting, and the result is in hand
@@ -944,12 +971,31 @@ func (h *Host) signalOnce(ctx context.Context) (wasOnline bool, err error) {
 	// carries it, and it must not be taken while a punch is in progress.
 	// A measurement that got no answer does not erase an earlier one.
 	natType := c.NATType()
-	bridged := c.Bridged()
 	c.OnRelay = func(nonce []byte, relay netip.AddrPort) error { return h.onRelay(sock, nonce, relay) }
 	reg, err := c.Register(dctx, h.identity)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
+	return &registration{c: c, sock: sock, reg: reg, natType: natType}, nil
+}
+
+// signalOnce runs one rendezvous connection from dial to disconnect, or,
+// given a registration that is in place already (udpAgain), from there.
+func (h *Host) signalOnce(ctx context.Context, r *registration) (wasOnline bool, err error) {
+	moved := r != nil
+	if r == nil {
+		c, sock, err := h.dialSignal(ctx)
+		if err != nil {
+			return false, err
+		}
+		if r, err = h.register(ctx, c, sock); err != nil {
+			c.Close()
+			return false, err
+		}
+	}
+	c, reg, natType := r.c, r.reg, r.natType
+	defer c.Close()
+	bridged := c.Bridged()
 
 	h.mu.Lock()
 	first := h.id == ""
@@ -1000,10 +1046,30 @@ func (h *Host) signalOnce(ctx context.Context) (wasOnline bool, err error) {
 	h.notify()
 	defer func() {
 		h.mu.Lock()
-		h.online, h.viaWS, h.sigc = false, false, nil
+		// Not offline if the registration has only moved (udpAgain): the
+		// next one is in place, and says so in a moment.
+		moving := h.nextSig != nil
+		if !moving {
+			h.online, h.viaWS, h.sigc = false, false, nil
+		}
 		h.mu.Unlock()
-		h.notify()
+		if !moving {
+			h.notify()
+		}
 	}()
+	// What runs beside this registration, and ends with it.
+	sctx, stop := context.WithCancel(ctx)
+	var beside sync.WaitGroup
+	defer func() {
+		stop()
+		beside.Wait()
+	}()
+	switch {
+	case bridged && h.cfg.SignalOptions.UseUDP():
+		beside.Go(func() { h.udpAgain(ctx, sctx, c) })
+	case moved && h.wc != nil:
+		beside.Go(func() { h.keepBridgeClosed(sctx) })
+	}
 
 	err = c.ServeOffers(ctx, func(o signal.Offer) signal.Answer { return h.onOffer(o, bridged) })
 	if err == nil || ctx.Err() == nil {
@@ -1012,6 +1078,141 @@ func (h *Host) signalOnce(ctx context.Context) (wasOnline bool, err error) {
 		}
 	}
 	return true, err
+}
+
+// A host that registered through the websocket bridge used to stay there
+// until that connection ended, which can be days: every client came
+// through the relay, over TCP, and none had a direct path. UDP need not be
+// blocked for a host to end up on the bridge. It is enough that the
+// handshake's packets were lost when the host registered, or that the
+// network was not ready (a VPN that came up a moment later, a router that
+// had just restarted). So a bridged host looks again: after udpAgainFirst
+// and then at growing intervals up to udpAgainMax, it dials the rendezvous
+// server over UDP beside the registration it has. Where UDP is blocked
+// that costs a few packets that get no answer.
+//
+// When the dial succeeds the host registers on it. The server puts the
+// new registration in the place of the old one, so the host is online
+// throughout, and clients connect directly from then on. A connection that
+// runs through the bridge would end with it, so the host moves only while
+// the bridge is quiet (bridgeQuiet), and closes the websocket once it has
+// (keepBridgeClosed).
+var (
+	udpAgainFirst = 30 * time.Second
+	udpAgainMax   = 10 * time.Minute
+	// udpAgainQuiet is how long ago the last introduction must be: the
+	// client of a later one may still be on its way through the bridge.
+	udpAgainQuiet = 30 * time.Second
+	// udpAgainDial is how long the dial over UDP may take. Nobody waits
+	// for it, so it has longer than a dial that someone does.
+	udpAgainDial = 10 * time.Second
+)
+
+// udpAgain moves a host that is registered through the bridge, on bridged,
+// to UDP when UDP reaches the rendezvous server after all. It waits and
+// dials for as long as serving lasts (the bridged registration); once a
+// connection over UDP is there, registering on it is seen through within
+// ctx, because the server may already have made it the host's own.
+func (h *Host) udpAgain(ctx, serving context.Context, bridged *signal.Client) {
+	wait := udpAgainFirst
+	for {
+		t := time.NewTimer(wait + time.Duration(rand.Int64N(int64(wait)/4+1)))
+		select {
+		case <-serving.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+		if !h.bridgeQuiet() {
+			wait = udpAgainFirst // soon again: it need only fall quiet
+			continue
+		}
+		r, err := h.registerOverUDP(ctx, serving)
+		if err != nil {
+			if serving.Err() != nil {
+				return
+			}
+			wait = min(wait*2, udpAgainMax)
+			h.log.Debug("looked whether UDP reaches the rendezvous server by now; staying on its websocket bridge", "err", err, "again_in", wait)
+			continue
+		}
+		h.mu.Lock()
+		h.nextSig = r
+		h.mu.Unlock()
+		h.log.Info("UDP reaches the rendezvous server after all: registered over it, and clients connect directly again instead of through the relay",
+			"server", h.cfg.Signal, "public_addr", r.reg.Reflexive)
+		// The server has closed it already; this is for us not to wait
+		// until that is heard of.
+		bridged.Close()
+		return
+	}
+}
+
+var errBridgeInUse = errors.New("a client is connecting through the websocket bridge")
+
+// registerOverUDP dials the rendezvous server from the host's own socket
+// and registers there, unless the bridge is in use by then.
+func (h *Host) registerOverUDP(ctx, serving context.Context) (*registration, error) {
+	opts := h.cfg.SignalOptions
+	opts.WS = "" // UDP or not at all
+	dctx, cancel := context.WithTimeout(serving, udpAgainDial)
+	defer cancel()
+	c, err := signal.Dial(dctx, h.sock, h.cfg.Signal, opts)
+	if err != nil {
+		return nil, err
+	}
+	if !h.bridgeQuiet() {
+		c.Close()
+		return nil, errBridgeInUse
+	}
+	r, err := h.register(ctx, c, h.sock)
+	if err != nil {
+		c.Close()
+		return nil, err
+	}
+	return r, nil
+}
+
+// bridgeQuiet reports whether nobody is connected through the websocket
+// bridge or about to be: no connection that came through it is open, and
+// the host has answered no introduction for udpAgainQuiet.
+func (h *Host) bridgeQuiet() bool {
+	if h.onBridge.Load() != 0 {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, in := range h.offers {
+		if time.Since(in.at) < udpAgainQuiet {
+			return false
+		}
+	}
+	return true
+}
+
+// keepBridgeClosed closes the websocket of the bridge, which a host that
+// has moved to UDP would keep open for nothing, once nobody uses it (a
+// client that was introduced as the host moved may). A last packet of a
+// connection that ran through the bridge opens the websocket anew, since
+// writing to it does, so this looks a few more times before it is done.
+// The bridge stays usable: registering through it another time opens it.
+func (h *Host) keepBridgeClosed(ctx context.Context) {
+	for closed := 0; closed < 4; {
+		switch {
+		case !h.bridgeQuiet():
+			closed = 0
+		case h.wc.Connected():
+			h.wc.Disconnect()
+			closed = 0
+		default:
+			closed++
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(udpAgainQuiet / 2):
+		}
+	}
 }
 
 // onRelay attaches the host to a relay the rendezvous server opened for a
@@ -1248,7 +1449,14 @@ func (h *Host) serveConn(ctx context.Context, q *quic.Conn) {
 			// A connection that goes away before saying anything is
 			// normal: the client raced several paths and kept another.
 			h.log.Debug("connection ended before login", "from", remote, "err", err)
-			q.CloseWithError(closeNormal, "")
+			reason := ""
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) {
+				// A client that is still there waited for a login that
+				// was lost on the way. It is told so: a close without a
+				// word sends its user looking for a fault on the host.
+				reason = loginLateReason
+			}
+			q.CloseWithError(closeNormal, reason)
 		}
 		h.gate.leave(slot)
 		return
@@ -1549,19 +1757,51 @@ func LoginRefusal(err error) *auth.Error {
 	return e
 }
 
+// loginLateReason is what a client is told whose login did not arrive
+// within the waits (loginWaits).
+const loginLateReason = "the login did not arrive in time (is the network losing packets?)"
+
+// loginWaits is how long a connection whose round trip is rtt has to send
+// its login hello, and then to finish the login.
+//
+// The two waits are slack for packets that get lost, and what a lost
+// packet costs is the path's to say: QUIC sends it again after about three
+// round trips, and after twice as long if that one is lost too. Two
+// seconds are plenty where a round trip takes 50 ms. Through a relay on
+// another continent it takes 600 ms and more, and there a hello that was
+// lost once arrived as the two seconds ran out, or after them: with one
+// packet in twenty lost, 3 of 43 relayed logins ended with the host
+// hanging up on a client that had done nothing wrong (measured, 150 ms
+// each way between the machines and the relay). So on a long path the
+// waits are counted in round trips: ten for the hello, which is its first
+// sending lost twice, and twelve for the rest.
+//
+// A longer wait gives nobody more room. What bounds connections that have
+// not logged in is the gate (gate.go), which closes the oldest waiting one
+// when a bound is reached, however long that one might still have had.
+func loginWaits(rtt time.Duration) (hello, login time.Duration) {
+	rtt = max(rtt, 0)
+	hello = min(max(helloTimeout, helloRounds*rtt), helloTimeoutMax)
+	login = min(max(loginTimeout, loginRounds*rtt), loginTimeoutMax)
+	return hello, login
+}
+
 // authenticate runs the login handshake on the connection's first stream
 // and returns the session it admitted (see admit), set up but not started.
 //
 // src is the address the login counts as for the limits (loginSource).
 func (h *Host) authenticate(ctx context.Context, q *quic.Conn, remote netip.AddrPort, src netip.Addr, slot *pending) (*Session, *frontRelay, error) {
-	hctx, cancel := context.WithTimeout(ctx, helloTimeout)
+	// The round trip is the handshake's: measured by now, and before
+	// anything the client does on purpose can change it.
+	helloWait, loginWait := loginWaits(q.ConnectionStats().SmoothedRTT)
+	hctx, cancel := context.WithTimeout(ctx, helloWait)
 	defer cancel()
 	st, err := q.AcceptStream(hctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer st.Close()
-	st.SetDeadline(time.Now().Add(helloTimeout))
+	st.SetDeadline(time.Now().Add(helloWait))
 	hello, err := h.auth.ReadHello(st)
 	if err != nil {
 		return nil, nil, err
@@ -1576,9 +1816,9 @@ func (h *Host) authenticate(ctx context.Context, q *quic.Conn, remote netip.Addr
 	if err != nil {
 		return nil, nil, err
 	}
-	lctx, cancel := context.WithTimeout(ctx, loginTimeout)
+	lctx, cancel := context.WithTimeout(ctx, loginWait)
 	defer cancel()
-	st.SetDeadline(time.Now().Add(loginTimeout))
+	st.SetDeadline(time.Now().Add(loginWait))
 	var sess *Session
 	var relay *frontRelay
 	var limit map[perm.Feature]bool
@@ -1608,7 +1848,7 @@ func (h *Host) authenticate(ctx context.Context, q *quic.Conn, remote netip.Addr
 			// As long as the longest wait (ExtendApproval) plus a moment
 			// to say the answer: the configured AskTimeout is 0 for the
 			// default.
-			st.SetDeadline(time.Now().Add(askTimeout(h.cfg) + DefaultAskTimeout + loginTimeout))
+			st.SetDeadline(time.Now().Add(askTimeout(h.cfg) + DefaultAskTimeout + loginWait))
 			if err := announce(); err != nil {
 				return err
 			}

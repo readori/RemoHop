@@ -71,7 +71,7 @@ remohop config set signal relay.example.com:21116        # 和以前一样，用
 remohop config set signal-ws wss://relay.example.com/remohop/v1/udp
 ```
 
-- UDP 汇合没有应答时，`remohop` 和 `remohop host` 会改走这个桥，而且不必先把 UDP 等到超时：0.3 秒没有应答就同时去连桥，桥连上之后 UDP 最多再等到开始后约 1 秒（网络慢时更久，最长 4 秒），所以在没有 UDP 的网络里第一次连接大约只要 1 秒。UDP 可用的网络里根本不会碰桥。`REMOHOP_TRANSPORT=ws`（或 `remohop config set signal-transport ws`）直接跳过 UDP 尝试；`REMOHOP_TRANSPORT=udp` 从不使用桥。`REMOHOP_SIGNAL_WS` 覆盖 URL。只配置了 `signal-ws` 的机器只用桥。
+- UDP 汇合没有应答时，`remohop` 和 `remohop host` 会改走这个桥，而且不必先把 UDP 等到超时：0.3 秒没有应答就同时去连桥，桥连上之后 UDP 最多再等到开始后约 1 秒（网络慢时更久，最长 4 秒），所以在没有 UDP 的网络里第一次连接大约只要 1 秒。UDP 可用的网络里根本不会碰桥。UDP 只是慢或者丢包的网络不会被当成封了 UDP：只要服务器通过 UDP 回过任何一个包，握手就保留完整的 4 秒。已经通过桥注册的主机会在 30 秒后再试一次 UDP，之后间隔逐渐拉长到最多 10 分钟；UDP 可用且没有人正通过桥连接时，它不下线就把注册换回 UDP。`REMOHOP_TRANSPORT=ws`（或 `remohop config set signal-transport ws`）直接跳过 UDP 尝试；`REMOHOP_TRANSPORT=udp` 从不使用桥。`REMOHOP_SIGNAL_WS` 覆盖 URL。只配置了 `signal-ws` 的机器只用桥。
 - **机器会自己找到桥。** 满足下面任意一条就不需要设置 `signal-ws`；桌面应用和快速协助只设置服务器地址，靠的就是这两条：
   - 桥位于 `wss://NAME/remohop/v1/udp`（443 端口），`NAME` 是机器所知道的服务器名字（`signal`）。没有配置桥的机器会到这里找。用 IP 地址配置的服务器没有这样的位置。
   - 服务器自己说明桥在哪里：给 `remohop signal` 加上 `--ws-url wss://relay.example.com/remohop/v1/udp`。每台通过 UDP 连上过服务器的机器都会记住这个地址（按服务器分别记在配置目录的 `bridges.json` 里），以后 UDP 被封时就用它。从未通过 UDP 连上过服务器的机器无从得知，这种情况靠第一条或 `signal-ws`。只能公布默认路径的 `wss://` 地址；使用其他路径（`--ws-path`）的桥要在机器上手动配置。

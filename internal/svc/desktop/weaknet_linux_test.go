@@ -49,12 +49,17 @@ type weakProfile struct {
 	d     time.Duration // measured from the first frame
 }
 
-// weakProfiles are the networks of the report. All but the last two have
-// bandwidth to spare (20 Mbit/s for a 3.3 Mbit/s stream), so that each
-// shows one impairment.
+// weakProfiles are the networks of the report. All but the two of the
+// narrow link and the link that changes have bandwidth to spare (20 Mbit/s
+// for a 3.3 Mbit/s stream), so that each shows one impairment. The "far"
+// ones are a path between continents: 300 ms there and back, alone and
+// with the loss such paths have at busy hours.
 func weakProfiles() []weakProfile {
 	const ms = time.Millisecond
 	return []weakProfile{
+		{name: "far-clean-20m-300ms", link: linkParams{rate: 20e6, delay: 150 * ms}, d: 40 * time.Second},
+		{name: "far-loss1-20m-300ms", link: linkParams{rate: 20e6, delay: 150 * ms, loss: 0.01}, d: 40 * time.Second},
+		{name: "far-loss3-20m-300ms", link: linkParams{rate: 20e6, delay: 150 * ms, loss: 0.03}, d: 40 * time.Second},
 		{name: "clean-20m-40ms", link: linkParams{rate: 20e6, delay: 20 * ms}, d: 30 * time.Second},
 		{name: "loss1-20m-40ms", link: linkParams{rate: 20e6, delay: 20 * ms, loss: 0.01}, d: 30 * time.Second},
 		{name: "loss5-20m-40ms", link: linkParams{rate: 20e6, delay: 20 * ms, loss: 0.05}, d: 30 * time.Second},

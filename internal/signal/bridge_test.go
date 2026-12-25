@@ -134,17 +134,107 @@ func TestDialOrBridgeGivesUDPItsGrace(t *testing.T) {
 	}
 }
 
-// lateConn drops what is written before from.
+// lateConn drops what is written before from; if over is set, only the
+// packets longer than that, which leaves the reflect requests of the NAT
+// measurement (40 bytes) and takes the handshake's.
 type lateConn struct {
 	net.PacketConn
 	from time.Time
+	over int
 }
 
 func (l *lateConn) WriteTo(p []byte, a net.Addr) (int, error) {
-	if time.Now().Before(l.from) {
+	if time.Now().Before(l.from) && len(p) > l.over {
 		return len(p), nil
 	}
 	return l.PacketConn.WriteTo(p, a)
+}
+
+// handshakeLateSocket is a UDP socket whose reflect requests get through
+// from the start and whose larger packets, the handshake's, do from from.
+func handshakeLateSocket(t *testing.T, from time.Time) *nat.Socket {
+	t.Helper()
+	uc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock, err := nat.NewSocket(&lateConn{PacketConn: uc, from: from, over: 200})
+	if err != nil {
+		uc.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sock.Close() })
+	sock.Locals = func() []netip.Addr { return nil }
+	return sock
+}
+
+// A handshake that loses its first packets takes longer than the grace,
+// and the bridge is up meanwhile. The server has answered the NAT
+// measurement over UDP, though, so UDP is not blocked: the dial waits for
+// the handshake and does not go to the bridge, where every session would
+// be relayed over TCP.
+func TestDialOrBridgeWaitsForUDPThatAnswers(t *testing.T) {
+	ctx := testCtx(t)
+	w := newWSWorld(t, &RelayConfig{}, WSConfig{})
+	url, opened := countingBridge(t, w)
+	raceTiming(t, 20*time.Millisecond, 300*time.Millisecond, 8*time.Second)
+
+	// The handshake's packets of 0, 0.2 and 0.6 s are lost; the ones of
+	// 1.4 s arrive, long after the grace.
+	start := time.Now()
+	sock := handshakeLateSocket(t, start.Add(900*time.Millisecond))
+	c, wc, err := DialOrBridge(ctx, sock, w.main, Options{WS: url}, time.Minute, nil, nil)
+	took := time.Since(start)
+	if err != nil || c == nil || wc != nil {
+		if wc != nil {
+			wc.Close()
+		}
+		t.Fatalf("DialOrBridge = %v, %v, %v after %v; want a client over UDP", c, wc, err, took.Round(time.Millisecond))
+	}
+	defer c.Close()
+	if c.Bridged() {
+		t.Error("the client is bridged")
+	}
+	if took < 900*time.Millisecond || took > 4*time.Second {
+		t.Errorf("connected after %v, want once the handshake got through at about 1.4 s", took.Round(time.Millisecond))
+	}
+	if opened.Load() != 1 {
+		t.Errorf("%d websocket connections; the bridge should have been tried alongside, once", opened.Load())
+	}
+	if sock.ReflectAnswers() == 0 {
+		t.Error("no reflect answer was counted")
+	}
+}
+
+// Small packets that get through do not make a handshake: where they are
+// all that does (a firewall that stops QUIC), the dial still goes to the
+// bridge, when UDP's whole time is over.
+func TestDialOrBridgeGivesUpAHandshakeThatNeverComes(t *testing.T) {
+	ctx := testCtx(t)
+	w := newWSWorld(t, &RelayConfig{}, WSConfig{})
+	url, _ := countingBridge(t, w)
+	raceTiming(t, 20*time.Millisecond, 300*time.Millisecond, 1500*time.Millisecond)
+
+	start := time.Now()
+	sock := handshakeLateSocket(t, start.Add(time.Hour))
+	c, wc, err := DialOrBridge(ctx, sock, w.main, Options{WS: url}, time.Minute, nil, nil)
+	took := time.Since(start)
+	if c != nil || wc == nil || err == nil {
+		if c != nil {
+			c.Close()
+		}
+		t.Fatalf("DialOrBridge = %v, %v, %v; want the bridge and UDP's error", c, wc, err)
+	}
+	defer wc.Close()
+	if !wc.Connected() {
+		t.Error("the bridge was handed over unconnected")
+	}
+	if took < 1400*time.Millisecond || took > 4*time.Second {
+		t.Errorf("went to the bridge after %v, want when the fallback time of 1.5 s was over", took.Round(time.Millisecond))
+	}
+	if sock.ReflectAnswers() == 0 {
+		t.Error("no reflect answer was counted: the test did not test what it says")
+	}
 }
 
 // A bridge that was only guessed and is not there leaves UDP its whole

@@ -62,7 +62,7 @@ In all of these the client's network lets no UDP out (DNS aside), so the session
 | TLS inspection that refuses WebSocket | an inspection that lets only plain HTTP requests through | **none**, 0/5 | fails after 4050 ms |
 | captive portal | hotel or airport Wi-Fi before signing in | **none**, 0/5 (nothing can connect until you sign in) | fails after 4040 ms |
 
-The second in every row that connects is how long UDP is given once the bridge has shown that the server is there: the bridge is connected alongside after 0.3 s of silence, and UDP has until one second after the start (more on a slow network). The dials after the first remember that UDP is blocked (for five minutes per network) and take a fraction of that. The rows that fail still take four seconds, the whole time UDP is given when no bridge answers.
+The second in every row that connects is how long UDP is given once the bridge has shown that the server is there: the bridge is connected alongside after 0.3 s of silence, and UDP has until one second after the start (more on a slow network, and all of its four seconds where the server has answered anything over UDP: that network is slow or loses packets, it does not block UDP). The dials after the first remember that UDP is blocked (for five minutes per network) and take a fraction of that. The rows that fail still take four seconds, the whole time UDP is given when no bridge answers.
 
 ### A path that changes under a running session
 
@@ -78,11 +78,37 @@ The client notices that the session has gone silent, or that nothing it sends is
 
 A change of the machine's own address (Wi-Fi to mobile data, a new DHCP lease) is a different case: QUIC follows it by itself when the other side's NAT lets the new address in, and the repair above covers it when it does not.
 
+### Far apart, on a path that loses packets
+
+The lab's links have no latency and lose nothing. For two machines on different continents there is the timing test, which runs the same dial and host code over a virtual network that delays every packet by the distances given and loses a share of them at random:
+
+```bash
+REMOHOP_BENCH_REPORT=1 REMOHOP_BENCH_RUNS=6 REMOHOP_BENCH_LOSS=0.05 \
+  REMOHOP_BENCH_CS=150ms REMOHOP_BENCH_HS=150ms REMOHOP_BENCH_CH=150ms \
+  go test ./internal/dial -run TestConnectTiming -v -timeout 60m
+```
+
+The distances are one way: client to server (`CS`), host to server (`HS`), client to host (`CH`). A dial is everything from the start to the answer to a first command, for nineteen pairs of networks. The table has the median of one pair for each kind of path, and how many of all dials connected.
+
+| One way: client–server / host–server / client–host | Packets lost | Punched | Relayed by the server | Relayed by a node near both | Connected |
+|---|---|---|---|---|---|
+| 20 / 30 / 25 ms | none | 0.46 s | 0.83 s | 0.53 s | all |
+| 100 / 15 / 100 ms: the client abroad, the host near the server | none | 1.65 s | 1.87 s | 0.95 s | 57 of 57 |
+| | one in ten | 2.48 s | 3.77 s | 2.01 s | 114 of 114 |
+| 150 / 150 / 150 ms: all three far from each other | none | 2.72 s | 4.83 s | 1.79 s | 57 of 57 |
+| | one in twenty | 2.72 s | 6.37 s | 2.15 s | 114 of 114 |
+
+- **What distance costs.** A punched connection takes nine round trips: one to the server, two for the introduction (it travels to the host and back), one for the punch, one for the handshake between the machines, two for the login and two for the first command. Nothing in the 2.7 s of the last rows is waiting. Through the relay every round trip between the machines goes by way of it, so a server far from both is the slowest case. The node of the last column is 5 ms from each machine: it shows what a relay costs when it is not out of the way, and what `--relay-nodes` (below) saves where the server is far and a node is not.
+- **What loss costs.** A lost packet is sent again after about three round trips, which on such a path is close to a second each time. With one packet in twenty lost at 150 ms, half of all dials were done within 4.1 s, nine in ten within 8.3 s, and the slowest took 10 s.
+- **What keeps a dial from failing there.** The host's wait for a login counts in round trips where a round trip is long (a client 600 ms away, through a relay, used to be hung up on when its login was lost once). The NAT measurement asks seven times in its first second, because port prediction and hard-NAT punching need its answer. A handshake with the server that is slow is not taken for a network without UDP once the server has answered anything over UDP.
+- **A host on the bridge looks again.** A host that registered through the websocket bridge, because UDP did not get through at that moment, tries the server over UDP beside the registration it has: after 30 seconds, then at growing intervals up to ten minutes. When that works and nobody is connected through the bridge, it registers over UDP, without going offline in between, and clients connect directly again.
+- **Not measured.** The Internet loses packets in bursts and its latency moves; this network does neither. How the picture holds up once a session runs on such a path is a separate measurement (`TestWeakNetReportXvfb` in `internal/svc/desktop`).
+
 ### Not in the lab
 
 - **IPv6-only networks with NAT64/DNS64.** The lab's kernel NATs are IPv4. The translation is covered by unit tests (`internal/nat/nat64_test.go`, `internal/dial/nat64_test.go`) with a simulated NAT64; it has been used on real networks only on iOS.
 - **Symmetric NATs with sequential ports**, see above.
-- **Latency.** The lab's links add none.
+- **Latency and loss.** The lab's links add none; the timing test of the section above does.
 
 ## Compared with Tailscale
 
@@ -106,6 +132,6 @@ Tailscale is the yardstick for reaching machines in hard networks. The mechanism
 Everything in the second table needs two things switched on at the server, both off by default ([self-hosting.md](en/self-hosting.md), [public-server.md](public-server.md)):
 
 - `--relay` (with `--relay-ports`): the relay. Without it, the classes marked "relay" above do not connect, and neither does anything through the bridge.
-- `--relay-nodes FILE` (optional): relay nodes elsewhere, so that peers far from the server are relayed near them. A relayed pair near a node took 530 ms instead of 830 ms for a whole command in the timing test (connect, login, one command; one way 20 to 30 ms to the server, 5 ms to the node), and each round trip of the session is that much shorter. See [public-server.md](public-server.md#relay-nodes).
+- `--relay-nodes FILE` (optional): relay nodes elsewhere, so that peers far from the server are relayed near them. A relayed pair near a node took 530 ms instead of 830 ms for a whole command in the timing test (connect, login, one command; one way 20 to 30 ms to the server, 5 ms to the node), and 1.8 s instead of 4.8 s with the server 150 ms from both machines. Each round trip of the session is that much shorter. See [public-server.md](public-server.md#relay-nodes).
 - `--ws-listen` (behind a TLS-terminating tunnel, or with `--ws-tls-cert`/`--ws-tls-key`): the websocket bridge, on TCP 443. Without it, a network without UDP cannot reach the server at all.
 - The bridge has to be where machines look for it, since most are set up with the server's address only: at `wss://SERVER-NAME/remohop/v1/udp` on port 443, or announced with `--ws-url URL`. Behind a Cloudflare Tunnel the bridge has a hostname of its own, so it needs `--ws-url`; and a machine that has never reached the server over UDP only finds a bridge that is at the server's own name.
