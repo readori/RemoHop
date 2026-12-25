@@ -67,7 +67,7 @@ RELEASED = True
 # that runs --release-docs. CI compares it with the repository's newest vX.Y.Z
 # tag (REMOHOP_LATEST_TAG), so a stale value fails the "website is up to
 # date" check instead of leaving people on an old version.
-LATEST_RELEASE = "v1.0.19"
+LATEST_RELEASE = "v1.0.20"
 
 # The mobile apps in the App Store and on Google Play, one switch per store.
 # Same mechanism, with <!--ios-->...<!--/ios-->, <!--play-->...<!--/play--> and
@@ -424,7 +424,7 @@ def channel_cards(lang):
 # install.ps1 and the download page rely on it). Its tag does not match v*, so
 # it starts no release workflow and is not LATEST_RELEASE. Set this when a
 # Teams release is published there.
-TEAMS_RELEASE = "teams-v1.0.5"
+TEAMS_RELEASE = "teams-v1.0.6"
 TEAMS_DOWNLOAD = REPO + "/releases/download/" + TEAMS_RELEASE + "/"
 # (platform, CPU, the app's file or None, [(label, command-line file)]).
 TEAMS_ASSETS = [
