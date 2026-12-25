@@ -6,9 +6,8 @@ import (
 	"net"
 	"time"
 
-	"github.com/quic-go/quic-go"
-
 	"github.com/readori/RemoHop/internal/nat"
+	"github.com/readori/RemoHop/internal/quic-go"
 )
 
 // ALPN is the application protocol negotiated on every RemoHop P2P session.

@@ -11,9 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/quic-go/quic-go"
-
 	"github.com/readori/RemoHop/internal/nat"
+	"github.com/readori/RemoHop/internal/quic-go"
 )
 
 // testBlock holds x-test-block's handlers until release is closed; each

@@ -17,11 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/quic-go/quic-go"
-
 	"github.com/readori/RemoHop/internal/auth"
 	"github.com/readori/RemoHop/internal/nat"
 	"github.com/readori/RemoHop/internal/nat/vnet"
+	"github.com/readori/RemoHop/internal/quic-go"
 )
 
 const serverAddr = "198.51.100.1:21116"

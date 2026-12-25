@@ -18,7 +18,6 @@ require (
 	github.com/jezek/xgb v1.3.1 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/klauspost/reedsolomon v1.15.0 // indirect
-	github.com/quic-go/quic-go v0.67.0 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/mobile v0.0.0-20261117202452-47699113848a // indirect
 	golang.org/x/mod v0.43.0 // indirect

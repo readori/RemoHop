@@ -17,10 +17,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/quic-go/quic-go"
-
 	"github.com/readori/RemoHop/internal/auth"
 	"github.com/readori/RemoHop/internal/nat"
+	"github.com/readori/RemoHop/internal/quic-go"
 )
 
 const (

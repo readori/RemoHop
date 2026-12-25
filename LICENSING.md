@@ -101,6 +101,8 @@ RemoHop links Go modules under the MIT, BSD-2-Clause, BSD-3-Clause, ISC and
 Apache-2.0 licenses, all compatible with the AGPL-3.0. Release archives include
 their license texts as `THIRD_PARTY_LICENSES.txt`, produced by
 [`packaging/third_party_licenses.sh`](packaging/third_party_licenses.sh).
+One of them, quic-go (MIT), is in this repository as a copy with a small
+change: [`internal/quic-go`](internal/quic-go/README.md).
 
 RemoHop does not include or distribute ffmpeg. The remote desktop runs
 `ffmpeg` on the host as a separate program: one already installed there or,

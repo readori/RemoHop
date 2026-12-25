@@ -6,10 +6,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/quic-go/quic-go"
-
 	"github.com/readori/RemoHop/internal/account/ledger"
 	"github.com/readori/RemoHop/internal/auth"
+	"github.com/readori/RemoHop/internal/quic-go"
 )
 
 // AccountReply is the server's answer to an account request. Nothing in it

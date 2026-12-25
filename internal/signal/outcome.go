@@ -5,9 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/quic-go/quic-go"
-
 	"github.com/readori/RemoHop/internal/nat"
+	"github.com/readori/RemoHop/internal/quic-go"
 )
 
 // # Connection outcomes
