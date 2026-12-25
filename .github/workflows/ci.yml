@@ -286,7 +286,8 @@ jobs:
       # The capture's test runs on Windows, with ffmpeg stood in for: Quick
       # Sync's chains are tried in order, and the host's start keeps a
       # success of Desktop Duplication and forgets a failure
-      # (TestDDAGrabGPUChainFallback, TestWarmDDAGrabKeepsOnlyASuccess). No
+      # (TestDDAGrabGPUChainFallback, TestWarmDDAGrabKeepsOnlyASuccess); and
+      # how ddagrab is asked for its frames (TestDDAGrabInputPoll). No
       # other job runs these: the tests of this package that are for Windows
       # alone are compiled by go vet and run here.
       - name: Windows capture test runs
@@ -296,6 +297,7 @@ jobs:
           set -o pipefail
           go test -count=1 -v -run 'DDAGrab' ./internal/svc/desktop/ 2>&1 | tee "$RUNNER_TEMP/ddagrab.log"
           grep -qE -- '--- PASS: TestWarmDDAGrabKeepsOnlyASuccess ' "$RUNNER_TEMP/ddagrab.log" || { echo '::error::the test of the host start did not pass'; exit 1; }
+          grep -qE -- '--- PASS: TestDDAGrabInputPoll ' "$RUNNER_TEMP/ddagrab.log" || { echo '::error::the test of the capture input did not pass'; exit 1; }
 
       # Remote printing from a Windows host, on the runner's real print
       # spooler: `remohop host printer install` adds the RemoHop printer, a

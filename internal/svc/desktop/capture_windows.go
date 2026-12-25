@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -177,21 +178,52 @@ func gdigrabSpec(idx, fps int, why string) (captureSpec, error) {
 	return spec, nil
 }
 
+// ddaPoll is how many times a second ddagrab asks Windows for the next
+// frame where that is more often than the session's frame rate, or 0 where
+// it asks once a frame.
+//
+// ddagrab waits for the next desktop frame for up to half a frame period
+// (vsrc_ddagrab.c: time_timeout, 8 ms at 60 frames a second and 14 ms at
+// 36), and Windows holds the lock of the D3D11 device for the whole of that
+// wait. With the GPU chain the video processor and the encoder work on that
+// same device, and wait with it. Asked more often, ddagrab waits less each
+// time (2 ms at 250, 1 ms at 500, not at all at 1000), and an fps filter
+// behind it, still inside the capture device's graph, brings the frames
+// back to the session's rate: each one is then the newest frame there was,
+// one poll period old at most. The price is a full-frame copy for every
+// mouse movement Windows reports between two frames (ddagrab copies the
+// desktop for a pointer-only update too), up to this many a second.
+//
+// For now only on request, with REMOHOP_WIN_DDA_POLL, to measure it on the
+// PCs where the GPU chain runs behind: nothing changes without it.
+func ddaPoll(fps int) int {
+	hz, err := strconv.Atoi(os.Getenv("REMOHOP_WIN_DDA_POLL"))
+	if err != nil || hz <= fps || hz > 1000 {
+		return 0
+	}
+	return hz
+}
+
 // ddagrabInput captures monitor idx with Desktop Duplication, with the
 // mouse pointer (mouse 1) or without (0).
 func ddagrabInput(idx, fps, mouse int) []string {
+	graph := fmt.Sprintf("ddagrab=output_idx=%d:framerate=%d:draw_mouse=%d", idx, fps, mouse)
+	if hz := ddaPoll(fps); hz > 0 {
+		graph = fmt.Sprintf("ddagrab=output_idx=%d:framerate=%d:draw_mouse=%d,fps=%d", idx, hz, mouse, fps)
+	}
 	return []string{
 		// ddagrab stamps its frames with a monotonic clock counted
 		// from its first frame, not with wall-clock time, so the host
 		// could not tell when a frame was captured: the viewers then
 		// show no latency at all, and the pipeline delay is unknown.
 		// The demuxer's wall-clock stamp is taken as the frame leaves
-		// ddagrab (the lavfi graph holds nothing else), in
-		// microseconds (ddagrab's time base), which is what x11grab
+		// the lavfi graph, which holds ddagrab and nothing that keeps
+		// a frame longer than one poll period (ddaPoll's fps filter),
+		// in microseconds (ddagrab's time base), which is what x11grab
 		// and gdigrab give.
 		"-use_wallclock_as_timestamps", "1",
 		"-f", "lavfi",
-		"-i", fmt.Sprintf("ddagrab=output_idx=%d:framerate=%d:draw_mouse=%d", idx, fps, mouse),
+		"-i", graph,
 	}
 }
 
