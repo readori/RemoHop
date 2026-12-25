@@ -40,7 +40,7 @@
 
   <section id="connect" class="card narrow" hidden aria-labelledby="connect-h">
     <h2 id="connect-h" data-i18n="connect.h">Connect to a host</h2>
-    <p class="hint lead" data-i18n="connect.lead">Enter the host's 9-digit ID, a name you paired, or its address.</p>
+    <p class="hint lead" id="connect-lead" data-i18n="connect.lead">Enter the host's 9-digit ID, a name you paired, or its address.</p>
     <form id="connectform" autocomplete="off">
       <label for="target" data-i18n="connect.target">Host ID, name or host:port</label>
       <input id="target" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="123 456 789" required>
@@ -64,6 +64,7 @@
     </form>
     <div id="connstatus" class="status" role="status" aria-live="polite"></div>
     <div id="connerr" class="err" role="alert"></div>
+    <button type="button" class="linkbtn" id="othertarget" hidden data-i18n="connect.other">Connect to another computer</button>
     <div id="peerrow" class="peers" hidden>
       <h3 id="peers-h" data-i18n="peers.h">Paired: no password needed</h3>
       <ul id="peercards" class="peerlist" aria-labelledby="peers-h"></ul>

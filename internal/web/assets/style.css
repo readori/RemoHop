@@ -104,6 +104,11 @@ main:focus { outline: none; }
 h2 { font-size: 1.05rem; margin: 0 0 8px; }
 .card.narrow h2 { font-size: 1.45rem; letter-spacing: -.02em; margin-bottom: 2px; }
 .lead { margin: 0 0 6px; }
+/* The desktop app's tab for one computer: the form names it and does not
+   ask for its ID again (showGiven). */
+#connect.given label[for="target"], #connect.given #target { display: none; }
+.linkbtn { display: block; margin: 14px auto 0; padding: 4px 8px; min-height: 0; background: none; border: 0; color: var(--link); font-weight: 500; font-size: .93rem; cursor: pointer; }
+.linkbtn:hover { text-decoration: underline; }
 label { display: block; margin: 12px 0 5px; font-weight: 650; font-size: .93rem; }
 label.check { display: flex; gap: 9px; align-items: flex-start; font-weight: 400; margin: 12px 0; font-size: 1rem; }
 label.check input { margin-top: .3em; accent-color: var(--accent); width: 16px; height: 16px; flex: none; }

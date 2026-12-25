@@ -335,6 +335,35 @@
     }
   }
 
+  // ---- the app's tab for one computer ----
+  // The tab was opened for the computer the user named (its ID, a saved
+  // name, an address), so the form does not ask for it again: it says
+  // which computer it is for and asks for the one thing missing, the
+  // password, and says which password that is. "Connect to another
+  // computer" brings the field back, for an ID typed wrong.
+  let targetGiven = embed && !!embedTarget;
+  const embedPeer = () => (st.peers || []).find(q => q.target === embedTarget || q.alias === embedTarget);
+  function showGiven() {
+    if (!embed || !embedTarget) return; // the form of the web console and of the phone apps stays as it is
+    const on = targetGiven;
+    $('connect').classList.toggle('given', on);
+    $('othertarget').hidden = !on;
+    if (!on) { I.say($('connect-h'), 'connect.h'); I.say($('connect-lead'), 'connect.lead'); return; }
+    const p = embedPeer();
+    if ($('target').value !== (p && p.alias || embedTarget)) $('target').value = p && p.alias || embedTarget;
+    I.say($('connect-h'), 'connect.h.given', {name: p && p.alias || idText(embedTarget)});
+    I.say($('connect-lead'), p && (p.paired || p.key_login || p.saved_password) ? 'connect.lead.saved' : 'connect.lead.given');
+  }
+  // againGiven puts the keyboard back in the password field after an
+  // attempt that failed: the usual reason is a password typed wrong, and
+  // the field is the only one the form shows.
+  function againGiven() { if (embed && targetGiven && !$('connect').hidden) $('hostpass').focus(); }
+  $('othertarget').addEventListener('click', () => {
+    targetGiven = false;
+    showGiven();
+    $('target').focus(); $('target').select();
+  });
+
   function applySession(j) {
     st.csrf = j.csrf; st.mode = j.mode; st.version = j.version;
     if (j.sid) { st.sid = j.sid; store('sd.sid', j.sid); }
@@ -420,7 +449,7 @@
       else {
         showConnect();
         if (embedTarget) {
-          const p = (st.peers || []).find(q => q.target === embedTarget || q.alias === embedTarget);
+          const p = embedPeer();
           if (p) pickPeer(p); else { $('target').value = embedTarget; $('hostpass').focus(); }
         }
       }
@@ -751,11 +780,12 @@
     clearPassing();
     $('connect').hidden = false; $('workspace').hidden = true; $('hostbar').hidden = !st.conns.length;
     $('hostbar').querySelector('#newconn').hidden = true;
+    showGiven();
     fillView();
     // Not on a touch screen: the keyboard came up over the saved hosts,
     // and a tap on a card typed into the field instead (round-2 phone
     // test, finding 1).
-    if (!(window.matchMedia && matchMedia('(pointer: coarse)').matches)) $('target').focus();
+    if (!(window.matchMedia && matchMedia('(pointer: coarse)').matches)) (targetGiven ? $('hostpass') : $('target')).focus();
   }
   $('newconn').addEventListener('click', showConnect);
 
@@ -788,6 +818,7 @@
     } catch (e) {
       endAttempt();
       showConnErr(e);
+      againGiven();
     }
   });
   $('cancelconn').addEventListener('click', async () => {
@@ -906,6 +937,7 @@
         const e = j.error || {};
         if (j.state === 'canceled') I.say($('connerr'), 'connect.canceled');
         else showConnErr(e);
+        againGiven();
         return;
       }
       await new Promise(r => setTimeout(r, 600));

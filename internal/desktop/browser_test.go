@@ -286,16 +286,21 @@ func TestPageInBrowser(t *testing.T) {
 		case "/unattended/fake":
 			// The page as with unattended access on (on=1), its
 			// service still an older version (outdated=v1.0.5), on
-			// Windows with Ctrl+Alt+Del allowed or not (cad=1, cad=0), or
-			// as it is.
+			// Windows with Ctrl+Alt+Del allowed or not (cad=1, cad=0), as
+			// on a system that has it, switched off (on=off), or as it
+			// is.
 			u := &unattended
 			u.mu.Lock()
-			if r.URL.Query().Get("on") == "1" {
+			switch r.URL.Query().Get("on") {
+			case "1":
 				u.st = UnattendedState{Available: true, Installed: true, Running: true, ID: "123 456 789",
 					Outdated: r.URL.Query().Get("outdated"), Admin: r.URL.Query().Has("cad"),
 					CtrlAltDel: r.URL.Query().Get("cad") == "1"}
 				u.at = time.Now().Add(time.Hour)
-			} else {
+			case "off":
+				u.st = UnattendedState{Available: true}
+				u.at = time.Now().Add(time.Hour)
+			default:
 				u.at = time.Time{}
 			}
 			u.mu.Unlock()
