@@ -1,0 +1,5 @@
+What's new in RemoHop 1.0.9:
+• Swipe with one finger to scroll what is under it; press and hold, then move, to drag. Two fingers zoom and move the picture.
+• Text you type arrives whole and in order, including Chinese and other input methods.
+• Turning remote control of this phone off now, by default, ends the permissions given before: next time, devices are asked about again.
+• Security and stability fixes.
