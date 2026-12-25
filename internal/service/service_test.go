@@ -362,3 +362,49 @@ func TestStatusSaysTheConfigDir(t *testing.T) {
 		}
 	}
 }
+
+// TestStatusSaysStarting: `service status` tells a service that the system
+// is starting, or starts again and again, from one that is stopped.
+func TestStatusSaysStarting(t *testing.T) {
+	skipNoShellScripts(t)
+	fakeBin(t, "systemctl", "loginctl", "launchctl")
+	file := func(env, text string) {
+		t.Helper()
+		p := filepath.Join(t.TempDir(), "out")
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(env, p)
+	}
+	o := Options{Exe: "/usr/bin/remohop", Scope: ScopeUser}
+	sd := newTestSystemd(t, 1000)
+	ld := &launchd{home: t.TempDir(), euid: 1000, daemonDir: t.TempDir()}
+	for p, text := range map[string]string{
+		sd.unitPath(ScopeUser, o):  sd.text(ScopeUser, o, o.Exe),
+		ld.plistPath(ScopeUser, o): ld.text(ScopeUser, o, o.Exe),
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		b                 backend
+		env, out          string
+		running, starting bool
+	}{
+		{sd, "FAKE_SHOW", "ActiveState=active\nSubState=running\nUnitFileState=enabled\n", true, false},
+		{sd, "FAKE_SHOW", "ActiveState=activating\nSubState=auto-restart\nUnitFileState=enabled\n", false, true},
+		{sd, "FAKE_SHOW", "ActiveState=inactive\nSubState=dead\nUnitFileState=enabled\n", false, false},
+		{ld, "FAKE_PRINT", "\tstate = running\n\tpid = 7\n", true, false},
+		{ld, "FAKE_PRINT", "\tstate = spawn scheduled\n\tlast exit code = 1\n", false, true},
+	} {
+		file(c.env, c.out)
+		st, err := c.b.Status(context.Background(), Options{})
+		if err != nil || !st.Installed || st.Running != c.running || st.Starting != c.starting {
+			t.Errorf("%q: %+v, %v", c.out, st, err)
+		}
+	}
+}

@@ -134,6 +134,9 @@ func serviceStatusErr(ctx context.Context) (installed, running bool, why string)
 type svcInfo struct {
 	Installed bool `json:"installed"`
 	Running   bool `json:"running"`
+	// Starting: it does not run at this moment, and the system starts it
+	// (again) by itself.
+	Starting bool `json:"starting"`
 	// Exe is the program the service runs.
 	Exe string `json:"exe"`
 	// ConfigDir is the settings folder the service was installed with
@@ -334,13 +337,15 @@ func (a *App) recheckService() {
 	}
 	// On every system: a host on this user's own settings folder.
 	a.recheckElsewhere()
+	a.giveBack()
 }
 
 // recheckElsewhere gives this computer back to the app's own host when the
 // other host that served it from this user's settings folder is gone (the
 // service on macOS and Linux stopped by other means than the app, on any
 // system a `remohop host` in a terminal that ended): the page would go on
-// saying that the other host serves the computer, which nobody does.
+// saying that the other host serves the computer, which nobody does. A
+// service that is only being restarted keeps its place: startHost waits.
 func (a *App) recheckElsewhere() {
 	a.mu.Lock()
 	elsewhere := a.settings.Incoming && a.phase == PhaseElsewhere && !a.svcServes
@@ -352,7 +357,7 @@ func (a *App) recheckElsewhere() {
 	if hs, _ := hostd.ReadStatus(a.dir); hs != nil {
 		return // it runs
 	}
-	a.log.Info("the host that served this computer is gone; the app serves it again")
+	a.log.Info("the host that served this computer is gone; looking again at who serves it")
 	a.restartHost()
 }
 

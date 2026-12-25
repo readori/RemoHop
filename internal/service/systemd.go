@@ -454,6 +454,7 @@ func (b *systemd) Status(ctx context.Context, o Options) (*Status, error) {
 		st.State += " (" + sub + ")"
 	}
 	st.Running = props["ActiveState"] == "active"
+	st.Starting = props["ActiveState"] == "activating"
 	st.Enabled = props["UnitFileState"] == "enabled"
 	if st.Running {
 		st.PID, _ = strconv.Atoi(props["MainPID"])

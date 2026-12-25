@@ -145,7 +145,10 @@ type App struct {
 	// front: host is the front end of the host that serves this computer
 	// (startFront): it has no ID of its own, and adds the app's password
 	// and its question to the serving host's ID.
-	front     bool
+	front bool
+	// startGen counts the starts and stops of the app's host, so that one
+	// that waited (waitForService) can tell that it is no longer wanted.
+	startGen  int
 	host      *hostd.Host
 	hostStop  context.CancelFunc
 	hostDone  chan struct{}
@@ -194,6 +197,9 @@ type App struct {
 	// svcRestarted: the background service was looked at after an
 	// upgrade (autoLoop's goroutine only).
 	svcRestarted bool
+	// giveBackAt is when the app may try again to give the computer back
+	// to its service (giveBack; autoLoop's goroutine only).
+	giveBackAt time.Time
 
 	ffmpeg *ffmpeg.Installer
 }
@@ -303,7 +309,10 @@ func (a *App) Start() error {
 	a.mu.Lock()
 	on := a.settings.Incoming
 	a.mu.Unlock()
-	if on {
+	switch {
+	case on && a.serviceWanted():
+		go a.startHost() // which may wait for the service
+	case on:
 		a.startHost()
 	}
 	go a.watchSessions()
@@ -441,6 +450,8 @@ func (a *App) startHost() {
 		return
 	}
 	a.phase, a.errCode, a.errText, a.otherID, a.svcServes = PhaseStarting, "", "", "", false
+	a.startGen++
+	gen := a.startGen
 	a.mu.Unlock()
 	a.wake()
 
@@ -456,6 +467,10 @@ func (a *App) startHost() {
 		a.wake()
 		a.startFront(serviceDir())
 		return
+	}
+
+	if !a.waitForService(gen) {
+		return // switched off, or started again, meanwhile
 	}
 
 	hc := a.hostConfig()
@@ -606,6 +621,7 @@ func (a *App) fail(code string, err error) {
 func (a *App) stopHost() {
 	a.mu.Lock()
 	stop, done := a.hostStop, a.hostDone
+	a.startGen++
 	a.host, a.hostStop, a.hostDone, a.front = nil, nil, nil, false
 	a.phase, a.errCode, a.errText, a.otherID, a.svcServes = PhaseOff, "", "", "", false
 	a.mu.Unlock()

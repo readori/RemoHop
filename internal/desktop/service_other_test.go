@@ -27,13 +27,15 @@ type userService struct {
 	mu  sync.Mutex
 	st  svcInfo
 	ran []string
+	// onRun, when set, is what a command does.
+	onRun func(cmd string)
 }
 
 func fakeUserService(t *testing.T) *userService {
 	t.Helper()
 	f := &userService{}
-	oldOwn, oldAsk, oldRun := ownServiceIdentity, askService, runService
-	ownServiceIdentity = false
+	oldOwn, oldAsk, oldRun, oldWait := ownServiceIdentity, askService, runService, serviceComes
+	ownServiceIdentity, serviceComes = false, 300*time.Millisecond
 	askService = func(context.Context) (svcInfo, string) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -43,11 +45,14 @@ func fakeUserService(t *testing.T) *userService {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.ran = append(f.ran, strings.Join(args, " "))
+		if f.onRun != nil {
+			f.onRun(f.ran[len(f.ran)-1])
+		}
 		return nil
 	}
 	forgetUnattended()
 	t.Cleanup(func() {
-		ownServiceIdentity, askService, runService = oldOwn, oldAsk, oldRun
+		ownServiceIdentity, askService, runService, serviceComes = oldOwn, oldAsk, oldRun, oldWait
 		forgetUnattended()
 	})
 	return f

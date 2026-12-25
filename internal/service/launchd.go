@@ -418,6 +418,7 @@ func (b *launchd) Status(ctx context.Context, o Options) (*Status, error) {
 	st.Enabled = true
 	st.State, st.PID = parsePrint(string(out))
 	st.Running = st.State == "running"
+	st.Starting = !st.Running // KeepAlive: a loaded job is started again
 	return st, nil
 }
 
