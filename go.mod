@@ -16,7 +16,8 @@ require (
 	// Reed-Solomon parity for the remote desktop's real-time video
 	// (internal/svc/desktop/fec.go): MIT licensed, as is its one
 	// dependency, klauspost/cpuid; SIMD on amd64 and arm64, plain Go
-	// elsewhere, no cgo. About 370 KB of binary.
+	// elsewhere, no cgo. About 0.9 MB of the linux/amd64 binary, most of
+	// it the SIMD code.
 	github.com/klauspost/reedsolomon v1.15.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/quic-go/quic-go v0.67.0

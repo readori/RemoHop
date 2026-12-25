@@ -189,7 +189,9 @@ type hostState struct {
 // It lives in memory only, for one run of host mode: it is not kept across
 // a restart of the app (host mode is off then anyway, and the screen
 // sharing it needs on Android cannot outlive the process either), and
-// turning host mode off ends it.
+// turning host mode off ends it. The one exception is the share carry
+// (saveCarry, where it is kept: not on Android unless chosen), which hands
+// it to the next sharing.
 type readmission struct {
 	control bool
 	label   string    // the device's name as last seen, for the owner (HostStateJSON "allowed")

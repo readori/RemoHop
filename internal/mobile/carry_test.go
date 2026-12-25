@@ -245,3 +245,68 @@ func TestShareCarryOwnPasswordDevices(t *testing.T) {
 		t.Fatalf("devices allowed after the own password changed: %+v", d.Allowed)
 	}
 }
+
+// On Android turning host mode off ends what the owner allowed, and the
+// next start has a new temporary password: there is no carry there unless
+// the owner chose one (the app has no switch for it). The carry was on for
+// every system, so a device allowed before came back unasked, with the
+// control it had, when host mode was turned on again.
+func TestNoShareCarryByDefaultOnAndroid(t *testing.T) {
+	was := carryByDefault.Load()
+	carryByDefault.Store(false)
+	t.Cleanup(func() { carryByDefault.Store(was) })
+	u := startUnattended(t)
+	if KeepAcrossShares() {
+		t.Fatal("the carry is on though nobody chose it")
+	}
+	_, c := u.allow(u.device, true)
+	c.conn.Close()
+	StopHost()
+	if _, err := os.Stat(carryPath(t)); err == nil {
+		t.Fatal("turning host mode off left a carry")
+	}
+	if err := StartHost(); err != nil {
+		t.Fatal(err)
+	}
+	d := waitDoc(t, "the host again", func(d hostDoc) bool { return d.On && d.Password != "" })
+	if d.Password == u.pw {
+		t.Fatal("the temporary password of the last run is back")
+	}
+	if len(d.Allowed) != 0 {
+		t.Fatalf("devices allowed in the last run are allowed again: %+v", d.Allowed)
+	}
+	// The device is asked about again, like a new one.
+	u.pw = d.Password
+	u.addr = func() string { run, _ := runningHost(); return run.h.Addr().String() }()
+	u.deny(u.device)
+
+	// A carry left by a version that kept one is not used, and goes.
+	StopHost()
+	if err := saveShareCarry(shareCarry{Password: "left-over-1", Stopped: time.Now(),
+		Devices: []carriedDevice{{Fingerprint: "ab:cd", Name: "old", Control: true, LastSeen: time.Now()}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := StartHost(); err != nil {
+		t.Fatal(err)
+	}
+	d = waitDoc(t, "the host a third time", func(d hostDoc) bool { return d.On && d.Password != "" })
+	if d.Password == "left-over-1" || len(d.Allowed) != 0 {
+		t.Fatalf("a carry that was left over was used: %+v", d.Allowed)
+	}
+	if _, err := os.Stat(carryPath(t)); err == nil {
+		t.Fatal("the carry that was left over is still there")
+	}
+
+	// The owner's choice counts on every system.
+	if err := SetKeepAcrossShares(true); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { SetKeepAcrossShares(false) })
+	if !KeepAcrossShares() {
+		t.Fatal("a chosen carry is not kept")
+	}
+	StopHost()
+	if _, err := os.Stat(carryPath(t)); err != nil {
+		t.Fatalf("a chosen carry is not saved: %v", err)
+	}
+}

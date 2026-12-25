@@ -10,7 +10,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/readori/RemoHop/internal/auth"
@@ -134,8 +136,19 @@ func (c shareCarry) fresh(now time.Time, window time.Duration) bool {
 	return age >= 0 && age <= window
 }
 
-// keepAcrossShares reports whether the carry is kept: on unless the owner
-// turned it off (the flag file then says "0").
+// carryByDefault is whether the carry is kept while the owner has not
+// chosen. The carry is for a sharing that ends by itself, with the owner
+// starting the next one: an iPhone's ends each time the phone locks. On
+// Android host mode ends only when the owner turns it off, and that ends
+// what they allowed: the app says that the temporary password is new each
+// time and has no switch for a carry. So there is none there; before, the
+// last password and the allowed devices came back with the next start.
+var carryByDefault atomic.Bool
+
+func init() { carryByDefault.Store(runtime.GOOS != "android") }
+
+// keepAcrossShares reports whether the carry is kept: what the owner chose
+// (the flag file says "1" or "0"), else carryByDefault.
 func keepAcrossShares() bool {
 	d, err := configDir()
 	if err != nil {
@@ -143,7 +156,7 @@ func keepAcrossShares() bool {
 	}
 	b, err := os.ReadFile(filepath.Join(d, hostKeepSharesFile))
 	if err != nil {
-		return true
+		return carryByDefault.Load()
 	}
 	return !strings.HasPrefix(strings.TrimSpace(string(b)), "0")
 }
@@ -165,9 +178,10 @@ func setKeepAcrossShares(on bool) error {
 }
 
 // SetKeepAcrossShares chooses whether the temporary password and the
-// devices the owner allowed carry over to the next sharing (default on).
-// Off deletes what was carried.
+// devices the owner allowed carry over to the next sharing (default: on,
+// and off on Android). Off deletes what was carried.
 func SetKeepAcrossShares(on bool) error { return setKeepAcrossShares(on) }
 
-// KeepAcrossShares reports whether the carry is kept (default on).
+// KeepAcrossShares reports whether the carry is kept (default: on, and
+// off on Android).
 func KeepAcrossShares() bool { return keepAcrossShares() }

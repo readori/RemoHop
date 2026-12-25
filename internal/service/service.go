@@ -158,10 +158,16 @@ var newBackend = func() (backend, error) {
 }
 
 var (
-	nameRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$`)
-	runAsRE  = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
-	signalRE = regexp.MustCompile(`^[A-Za-z0-9\[][A-Za-z0-9._:\[\]%/-]{0,299}$`)
+	nameRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$`)
+	runAsRE = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	// signalRE is what a rendezvous address is made of; validate counts
+	// its length (maxSignal). A count in the expression ({0,299}) made it
+	// 270 KB to compile at every start of the program.
+	signalRE = regexp.MustCompile(`^[A-Za-z0-9\[][A-Za-z0-9._:\[\]%/-]*$`)
 )
+
+// maxSignal is the most bytes a rendezvous address has.
+const maxSignal = 300
 
 // validate rejects values that would end up inside a unit file, plist or
 // command line. They are all quoted or escaped as well; this keeps the
@@ -197,7 +203,7 @@ func (o Options) validate() error {
 	if o.Name != "" && !nameRE.MatchString(o.Name) {
 		return fmt.Errorf("invalid service name %q (letters, digits, '.', '_', '-'; at most 40)", o.Name)
 	}
-	if o.Signal != "" && !signalRE.MatchString(o.Signal) {
+	if o.Signal != "" && (len(o.Signal) > maxSignal || !signalRE.MatchString(o.Signal)) {
 		return fmt.Errorf("invalid --signal address %q", o.Signal)
 	}
 	if o.RunAs != "" && !runAsRE.MatchString(o.RunAs) {

@@ -80,7 +80,9 @@ if command -v curl >/dev/null 2>&1; then
 	redirect() { curl -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' "$1"; }
 elif command -v wget >/dev/null 2>&1; then
 	fetch() { wget -q -O "$2" "$1"; }
-	redirect() { wget -S --spider --max-redirect=0 "$1" 2>&1 | sed -n 's/^ *[Ll]ocation: *//p' | tr -d '\r' | tail -n 1; }
+	# GNU Wget ends its own line about the redirect with " [following]": the URL is
+	# what comes before the first space.
+	redirect() { wget -S --spider --max-redirect=0 "$1" 2>&1 | tr -d '\r' | sed -n 's/^ *[Ll]ocation: *\([^ ]*\).*/\1/p' | tail -n 1; }
 else
 	die "need curl or wget"
 fi

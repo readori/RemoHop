@@ -175,7 +175,7 @@ func TestParsePrint(t *testing.T) {
 func TestValidate(t *testing.T) {
 	bad := []Options{
 		{Name: "a b"}, {Name: "../x"}, {Name: "-x"}, {Name: strings.Repeat("a", 41)},
-		{Signal: "x\nExecStart=/bin/sh"}, {Signal: "a b"}, {Signal: "-evil"},
+		{Signal: "x\nExecStart=/bin/sh"}, {Signal: "a b"}, {Signal: "-evil"}, {Signal: "a" + strings.Repeat("b", maxSignal)},
 		{RunAs: "Root"}, {RunAs: "a b"}, {Exe: "relative/remohop"}, {Exe: "/x\n/remohop"},
 	}
 	for _, o := range bad {
@@ -186,6 +186,9 @@ func TestValidate(t *testing.T) {
 	good := Options{Name: "lab-1.x", Signal: "[::1]:21116", RunAs: "remohop", Exe: "/usr/bin/remohop"}
 	if err := good.validate(); err != nil {
 		t.Error(err)
+	}
+	if err := (Options{Signal: strings.Repeat("a", maxSignal)}).validate(); err != nil {
+		t.Errorf("the longest address: %v", err)
 	}
 }
 

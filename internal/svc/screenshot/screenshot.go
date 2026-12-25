@@ -235,7 +235,39 @@ func normalizeFormat(f string) (string, error) {
 	return "", fmt.Errorf("screenshot: unsupported format %q (want png or jpeg)", f)
 }
 
-func init() { peer.Handle(service, serve) }
+func init() {
+	peer.Handle(service, serve)
+	peer.Limit(service, maxCaptures)
+}
+
+const (
+	// maxCaptures bounds the captures one connection has under way at a
+	// time: each grabs the screen and encodes an image of its own.
+	maxCaptures = 16
+	// bodyChunk and bodyStall: the image goes out in parts, and the client
+	// has bodyStall to take each. A client that stopped reading would keep
+	// the image, tens of megabytes, in the host's memory for as long as
+	// the connection lasts.
+	bodyChunk = 64 << 10
+)
+
+// bodyStall is a variable for tests.
+var bodyStall = time.Minute
+
+// writeBody sends an image, giving up when the client takes no part of it
+// for bodyStall.
+func writeBody(s peer.Stream, data []byte) error {
+	defer s.SetWriteDeadline(time.Time{})
+	for len(data) > 0 {
+		n := min(len(data), bodyChunk)
+		s.SetWriteDeadline(time.Now().Add(bodyStall))
+		if _, err := s.Write(data[:n]); err != nil {
+			return err
+		}
+		data = data[n:]
+	}
+	return nil
+}
 
 var (
 	grabMu sync.RWMutex
@@ -287,8 +319,7 @@ func serve(ctx context.Context, c *peer.Conn, s peer.Stream, raw json.RawMessage
 		if err := wire.WriteJSON(s, h); err != nil {
 			return err
 		}
-		_, err = s.Write(data)
-		return err
+		return writeBody(s, data)
 	}
 	return wire.WriteJSON(s, header{Error: fmt.Sprintf("screenshot: unknown operation %q", req.Op)})
 }
