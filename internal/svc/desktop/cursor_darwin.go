@@ -25,7 +25,8 @@ func init() { newCursorSource = newMacCursor }
 //   - the image with +[NSCursor currentSystemCursor], which is the pointer
 //     on screen whichever application set it, drawn at the display's
 //     scale into a CoreGraphics bitmap (premultiplied RGBA), and its
-//     -hotSpot.
+//     -hotSpot. Not in the background service of the desktop app, which
+//     asks the window server for it (cursor_ws_darwin.go says why).
 //
 // Reading the image is the expensive part, so it is read again only when
 // the pointer may have changed: when the window server's cursor seed
@@ -85,7 +86,7 @@ func newMacCursor(spec captureSpec) (cursorSource, error) {
 	if err := m.refreshGeometry(time.Now()); err != nil {
 		return nil, err
 	}
-	img, ok, err := readMacCursorImage(macScale(m.geom))
+	img, ok, err := readMacCursor(macScale(m.geom))
 	switch {
 	case err != nil:
 		return nil, err
@@ -132,7 +133,7 @@ func (m *macCursor) read() (cursorReading, error) {
 		return r, nil // in the picture: the client draws none
 	}
 	if m.changed(now) {
-		img, ok, err := readMacCursorImage(macScale(m.geom))
+		img, ok, err := readMacCursor(macScale(m.geom))
 		m.readAt, m.imageErr = now, err
 		switch {
 		case err != nil:
@@ -212,6 +213,20 @@ func readMacCursorImage(sx, sy float64) (img cursorImage, ok bool, err error) {
 	if cg == 0 {
 		return cursorImage{}, false, errors.New("the pointer image has no bitmap")
 	}
+	return drawMacCursor(uintptr(cg), w, h, hx, hy)
+}
+
+// readMacCursor reads the pointer's image the way that suits this process.
+func readMacCursor(sx, sy float64) (img cursorImage, ok bool, err error) {
+	if macBundledService() {
+		return readWindowServerCursor(sx, sy)
+	}
+	return readMacCursorImage(sx, sy)
+}
+
+// drawMacCursor draws the CGImage cg w x h pixels large, for a pointer with
+// its hot spot at (hx, hy).
+func drawMacCursor(cg uintptr, w, h, hx, hy int) (img cursorImage, ok bool, err error) {
 	ctx := cgBitmapContextCreate(0, uintptr(w), uintptr(h), 8, uintptr(w*4), macRGB, cgImageAlphaPremultipliedLast)
 	if ctx == 0 {
 		return cursorImage{}, false, errors.New("CGBitmapContextCreate failed")
@@ -220,7 +235,7 @@ func readMacCursorImage(sx, sy float64) (img cursorImage, ok bool, err error) {
 	full := cgRect{Size: cgSize{W: float64(w), H: float64(h)}}
 	cgContextClearRect(ctx, full)
 	cgContextSetInterpolationQuality(ctx, cgInterpolationHigh)
-	cgContextDrawImage(ctx, full, uintptr(cg))
+	cgContextDrawImage(ctx, full, cg)
 	data := cgBitmapContextGetData(ctx)
 	if data == nil {
 		return cursorImage{}, false, errors.New("the pointer bitmap has no data")
@@ -331,6 +346,7 @@ func loadMacCursor() error {
 				purego.RegisterFunc(&macCursorSeed, sym)
 			}
 		}
+		loadWindowServerCursor(h["cg"], h["appkit"])
 		if nsCursorClass = objc.GetClass("NSCursor"); nsCursorClass == 0 {
 			macCursorErr = errors.New("AppKit has no NSCursor")
 			return
