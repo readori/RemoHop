@@ -180,34 +180,27 @@ func TestWarmDDAGrabKeepsOnlyASuccess(t *testing.T) {
 	}
 }
 
-// TestDDAGrabInputPoll: without REMOHOP_WIN_DDA_POLL ddagrab asks for a
-// frame once a frame, as before; with it, that many times a second, and an
-// fps filter in the same graph gives the session its frame rate. A value
-// that is not above the frame rate, or not a rate at all, changes nothing.
+// TestDDAGrabInputPoll: the capture's input is ffmpeg's lavfi device with
+// ddagrabGraph as its graph (TestDDAGrabGraph has what the graph is), and
+// wall-clock timestamps. REMOHOP_WIN_DDA_POLL=0 gives the graph that asks
+// once a frame.
 func TestDDAGrabInputPoll(t *testing.T) {
-	graph := func(poll string, fps, mouse int) string {
-		t.Setenv("REMOHOP_WIN_DDA_POLL", poll)
-		in := ddagrabInput(1, fps, mouse)
-		if len(in) != 6 || in[0] != "-use_wallclock_as_timestamps" || in[1] != "1" || in[2] != "-f" || in[3] != "lavfi" || in[4] != "-i" {
-			t.Fatalf("poll %q: input %q", poll, in)
-		}
-		return in[5]
-	}
 	for _, c := range []struct {
 		poll       string
 		fps, mouse int
 		want       string
 	}{
-		{"", 60, 1, "ddagrab=output_idx=1:framerate=60:draw_mouse=1"},
-		{"250", 60, 1, "ddagrab=output_idx=1:framerate=250:draw_mouse=1,fps=60"},
-		{"1000", 36, 0, "ddagrab=output_idx=1:framerate=1000:draw_mouse=0,fps=36"},
-		{"60", 60, 1, "ddagrab=output_idx=1:framerate=60:draw_mouse=1"},
-		{"30", 60, 1, "ddagrab=output_idx=1:framerate=60:draw_mouse=1"},
-		{"2000", 60, 1, "ddagrab=output_idx=1:framerate=60:draw_mouse=1"},
-		{"fast", 60, 1, "ddagrab=output_idx=1:framerate=60:draw_mouse=1"},
+		{"", 60, 1, "ddagrab=output_idx=1:framerate=1000:draw_mouse=1," + pollPick(60)},
+		{"250", 36, 0, "ddagrab=output_idx=1:framerate=250:draw_mouse=0," + pollPick(36)},
+		{"0", 60, 1, "ddagrab=output_idx=1:framerate=60:draw_mouse=1"},
 	} {
-		if got := graph(c.poll, c.fps, c.mouse); got != c.want {
-			t.Errorf("REMOHOP_WIN_DDA_POLL=%q at %d frames a second: %q, want %q", c.poll, c.fps, got, c.want)
+		t.Setenv("REMOHOP_WIN_DDA_POLL", c.poll)
+		in := ddagrabInput(1, c.fps, c.mouse)
+		if len(in) != 6 || in[0] != "-use_wallclock_as_timestamps" || in[1] != "1" || in[2] != "-f" || in[3] != "lavfi" || in[4] != "-i" {
+			t.Fatalf("REMOHOP_WIN_DDA_POLL=%q: input %q", c.poll, in)
+		}
+		if in[5] != c.want {
+			t.Errorf("REMOHOP_WIN_DDA_POLL=%q at %d frames a second: %q, want %q", c.poll, c.fps, in[5], c.want)
 		}
 	}
 }
