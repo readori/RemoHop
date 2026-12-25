@@ -329,10 +329,19 @@ func TestStatusSaysTheConfigDir(t *testing.T) {
 			euid = 0
 		}
 		o := Options{Exe: "/usr/bin/remohop", Scope: c.scope, ConfigDir: c.dir}
-		sd := newTestSystemd(t, euid)
-		if _, err := sd.Install(ctx, o); err != nil {
-			t.Fatalf("%s: systemd install: %v", c.name, err)
+		// The files Install writes, without the directories it makes for a
+		// system's service on this computer.
+		write := func(path, text string) {
+			t.Helper()
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
+		sd := newTestSystemd(t, euid)
+		write(sd.unitPath(c.scope, o), sd.text(c.scope, o, o.Exe))
 		// Status is asked without the directory: `service status` has no
 		// such flag.
 		if st, err := sd.Status(ctx, Options{}); err != nil || !st.Installed || st.ConfigDir != c.want[0] {
@@ -347,9 +356,7 @@ func TestStatusSaysTheConfigDir(t *testing.T) {
 			}
 		}
 		ld := &launchd{home: t.TempDir(), euid: euid, daemonDir: t.TempDir()}
-		if _, err := ld.Install(ctx, o); err != nil {
-			t.Fatalf("%s: launchd install: %v", c.name, err)
-		}
+		write(ld.plistPath(c.scope, o), ld.text(c.scope, o, o.Exe))
 		if st, err := ld.Status(ctx, Options{}); err != nil || !st.Installed || st.ConfigDir != c.want[1] {
 			t.Errorf("%s: launchd says %q (installed %v, %v), want %q", c.name, st.ConfigDir, st.Installed, err, c.want[1])
 		}
