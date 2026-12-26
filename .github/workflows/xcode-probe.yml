@@ -1,0 +1,77 @@
+# Temporary, never merged: can the macOS programs be linked with Xcode 27.3's linker?
+name: Xcode probe
+on:
+  push:
+    branches: [claude/xcode-sdk-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Xcode 27.3
+        run: |
+          for a in /Applications/Xcode*.app; do echo "$a $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$a/Contents/Info.plist") $(/usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion' "$a/Contents/version.plist")"; done
+          for a in /Applications/Xcode*.app; do case "$a" in *[Bb]eta*) continue;; esac; v="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$a/Contents/Info.plist")"; [[ "$v" == 27.3 || "$v" == 27.3.0 ]] && X="$a"; done
+          sudo xcode-select -s "$X/Contents/Developer"; xcodebuild -version; sw_vers; uname -m
+          echo "macOS SDK $(xcrun --sdk macosx --show-sdk-version)"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build
+        run: |
+          set +e -uo pipefail
+          O="$RUNNER_TEMP/o"; mkdir -p "$O"
+          export MACOSX_DEPLOYMENT_TARGET=12.0
+          b() { # name cgo arch cc ldflags pkg
+            CGO_ENABLED=$2 GOOS=darwin GOARCH=$3 CC="$4" go build -trimpath -ldflags "-s -w $5" -o "$O/$1" "$6" > "$O/$1.log" 2>&1 && echo "== $1 built $(stat -f %z "$O/$1")" || { echo "== $1 FAILED"; tail -n 12 "$O/$1.log" | cut -c1-300; return; }
+            xcrun vtool -show-build "$O/$1" | grep -E 'minos|sdk|tool|version' | tr -s ' \n' ' '; echo
+            otool -L "$O/$1" | tail -n +2 | awk '{print "   " $1}'
+          }
+          for a in arm64 amd64; do
+            m=$a; [[ $a == amd64 ]] && m=x86_64
+            b int-$a 0 $a clang "" ./cmd/remohop-quick &
+            b ext-nocgo-$a 0 $a "clang -arch $m" "-linkmode=external" ./cmd/remohop-quick &
+            b ext-cgo-$a 1 $a "clang -arch $m" "-linkmode=external" ./cmd/remohop-quick &
+            wait
+          done
+          b cli-ext-cgo-arm64 1 arm64 "clang -arch arm64" "-linkmode=external" ./cmd/remohop
+          # Again from another folder with an empty cache: the same bytes?
+          cp -R . "$RUNNER_TEMP/again"; cd "$RUNNER_TEMP/again"; export GOCACHE="$RUNNER_TEMP/gc2"
+          for a in arm64 amd64; do m=$a; [[ $a == amd64 ]] && m=x86_64; b again-$a 1 $a "clang -arch $m" "-linkmode=external" ./cmd/remohop-quick; cmp "$O/again-$a" "$O/ext-cgo-$a" && echo "$a: reproducible"; done
+          for f in ext-cgo-arm64 ext-nocgo-arm64 cli-ext-cgo-arm64 ext-cgo-amd64; do [[ -x "$O/$f" ]] && { echo "$f: $("$O/$f" version 2>&1 | head -n 2)"; }; done
+          exit 0
+      - name: Window test with each marker
+        run: |
+          set +e -uo pipefail
+          export MACOSX_DEPLOYMENT_TARGET=12.0
+          CGO_ENABLED=1 go test -c -ldflags '-linkmode=external' -o "$RUNNER_TEMP/wv-ext" ./internal/webview; CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/wv-int" ./internal/webview
+          cd internal/webview
+          for v in int ext; do xcrun vtool -show-build "$RUNNER_TEMP/wv-$v" | grep sdk; REMOHOP_WEBVIEW_E2E=1 "$RUNNER_TEMP/wv-$v" -test.v -test.timeout 4m -test.run 'ClosedWindowsLetGo' 2>&1 | tail -n 12; done
+          exit 0
+      - name: The app with each marker
+        run: |
+          set +e -uo pipefail
+          O="$RUNNER_TEMP/o"; mkdir -p "$RUNNER_TEMP/shots"
+          for v in int ext-cgo; do
+            A="$RUNNER_TEMP/$v/RemoHop.app"; mkdir -p "$RUNNER_TEMP/$v"
+            CGO_ENABLED=0 go run ./packaging/quick/gen -app "$A" -version v0.0.1 -binary "arm64=$O/$v-arm64,amd64=$O/$v-amd64"
+            codesign --force --sign - "$A" 2>&1 | tail -n 1
+            export REMOHOP_CONFIG_DIR="$RUNNER_TEMP/$v/cfg" REMOHOP_UPDATE_URL='http://127.0.0.1:9/'; mkdir -p "$REMOHOP_CONFIG_DIR"
+            "$A/Contents/MacOS/RemoHop" app > "$RUNNER_TEMP/$v.log" 2>&1 & P=$!
+            sleep 14; kill -0 $P && echo "$v runs"
+            screencapture -x "$RUNNER_TEMP/shots/$v.png"
+            kill $P; wait $P 2>/dev/null; sleep 2
+          done
+          ls -l "$RUNNER_TEMP/shots"; exit 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shots
+          path: ${{ runner.temp }}/shots
+          retention-days: 3
