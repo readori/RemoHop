@@ -44,3 +44,10 @@ for m in $mods; do
 		cat "$dir/webviewloader/sdk/LICENSE.txt"
 	fi
 done
+# quic-go is in the program as RemoHop's changed copy of it, which is no module
+# of its own.
+echo
+echo "------------------------------------------------------------------------"
+echo "github.com/quic-go/quic-go@$(go list -m -f '{{.Version}}' github.com/quic-go/quic-go), changed (internal/quic-go in RemoHop's source)"
+echo "------------------------------------------------------------------------"
+cat internal/quic-go/LICENSE

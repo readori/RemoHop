@@ -58,6 +58,10 @@ jobs:
       - name: gofmt
         run: make fmt-check
 
+      # internal/quic-go is quic-go with a small change (its README.md).
+      - name: The copy of quic-go is quic-go plus the change
+        run: scripts/quic-go.sh check
+
       - name: go vet (linux, darwin, windows)
         run: make vet
 
@@ -70,6 +74,9 @@ jobs:
       # A separate Go module (gomobile bindings), outside ./... above.
       - name: Mobile module (vet and tests)
         run: make mobile-test
+
+      - name: quic-go's own tests with the change
+        run: scripts/quic-go.sh test
 
   # The desktop app's page in headless Chrome against a real App, a rendezvous
   # server and a simulated helper, under an X display so that the request for
@@ -136,6 +143,10 @@ jobs:
             GOOS=$os "$vc" ./...
             (cd mobile && GOOS=$os "$vc" ./...)
           done
+
+      # The scan above does not know the copy of quic-go for what it is.
+      - name: Known vulnerabilities in the copy of quic-go
+        run: scripts/quic-go.sh vuln
 
   # The real binary across two Linux-kernel NATs in network namespaces: a
   # session only works if hole punching does. The lab checks after every

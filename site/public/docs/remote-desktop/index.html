@@ -255,6 +255,9 @@ remohop dev desktop --transport stream</code></pre>
 <p><strong>Pacing.</strong> QUIC's congestion control decides how fast datagrams leave, as it does for the stream. The host paces the shards at no more than QUIC's congestion window per round trip, so that frames that do not fit wait where it can still drop them: when frames queue there for half a second it lowers the bitrate, as it does when acknowledgements come back late, and it drops frames when the queue reaches the flow-control window (300&nbsp;ms or more). Within that, a frame of the usual size leaves at once and a key frame is spread over most of a frame period.</p>
 </li>
 <li>
+<p><strong>Lost packets that are no congestion.</strong> QUIC's usual congestion control takes every lost packet for a full queue: it sends 30&nbsp;% less and wins that back by one packet per round trip. A line to another continent, or over a radio link, loses a packet now and then whatever is sent, and next to nothing is left of it that way. RemoHop has its own copy of the QUIC library with one change (<a href="https://github.com/readori/RemoHop/blob/main/internal/quic-go/README.md">what and why</a>): it cuts back once and looks. When as many packets are lost as before, the losses are the line's own, the cutback is taken back, and the line may lose that share from then on. While packets wait in a queue on the path, or when more than one in ten is lost, a loss is congestion at once, and so is a router's mark (ECN). This holds for the whole session, files and forwards too, and for whatever a side sends: for the picture it is the host's RemoHop that has to be up to date. <code>REMOHOP_QUIC_LOSS_GATE=0</code> in the environment of a RemoHop program turns it off there.</p>
+</li>
+<li>
 <p><strong>Falling back.</strong> The viewer goes back to the stream by itself (with <code>auto</code>) when no datagram arrives for 3&nbsp;s while the host is sending, or when more than a quarter of the frames are lost over 5&nbsp;s; the host does when the path's datagrams cannot carry 256&nbsp;bytes or sending fails. A frame larger than 4&nbsp;MB goes on the stream.</p>
 </li>
 <li>
@@ -269,26 +272,42 @@ remohop dev desktop --transport stream</code></pre>
 <table>
 <thead><tr><th scope="col">Round trip, loss</th><th scope="col">Transport</th><th scope="col">fps</th><th scope="col">Video</th><th scope="col">Frame interval p50 / p95</th><th scope="col">Stall per 10&nbsp;s</th><th scope="col">Latency p50 / p95</th></tr></thead>
 <tbody>
-<tr><td>20&nbsp;ms, 0&nbsp;%</td><td>stream</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.7&nbsp;ms</td><td>0&nbsp;ms</td><td>11.6 / 12.5&nbsp;ms</td></tr>
-<tr><td></td><td>real-time</td><td>59.9</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.7&nbsp;ms</td><td>0&nbsp;ms</td><td>11.5 / 12.7&nbsp;ms</td></tr>
-<tr><td>20&nbsp;ms, 1&nbsp;%</td><td>stream</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.5 / 36.2&nbsp;ms</td><td>159&nbsp;ms</td><td>12.0 / 33.4&nbsp;ms</td></tr>
-<tr><td></td><td>real-time</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.7 / 22.0&nbsp;ms</td><td>0&nbsp;ms</td><td>11.9 / 42.6&nbsp;ms</td></tr>
-<tr><td>20&nbsp;ms, 3&nbsp;%</td><td>stream</td><td>60.8</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 42.2&nbsp;ms</td><td>811&nbsp;ms</td><td>20.8 / 120&nbsp;ms</td></tr>
-<tr><td></td><td>real-time</td><td>58.1</td><td>2.1&nbsp;Mbit/s</td><td>16.8 / 22.2&nbsp;ms</td><td>390&nbsp;ms</td><td>12.5 / 192&nbsp;ms</td></tr>
-<tr><td>20&nbsp;ms, 5&nbsp;%</td><td>stream</td><td>59.5</td><td>2.2&nbsp;Mbit/s</td><td>16.4 / 45.0&nbsp;ms</td><td>1617&nbsp;ms</td><td>23.4 / 154&nbsp;ms</td></tr>
-<tr><td></td><td>real-time</td><td>51.0</td><td>1.0&nbsp;Mbit/s</td><td>17.0 / 39.6&nbsp;ms</td><td>1158&nbsp;ms</td><td>11.8 / 345&nbsp;ms</td></tr>
-<tr><td>40&nbsp;ms, 0&nbsp;%</td><td>stream</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 19.1&nbsp;ms</td><td>0&nbsp;ms</td><td>21.7 / 24.1&nbsp;ms</td></tr>
-<tr><td></td><td>real-time</td><td>59.8</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 20.1&nbsp;ms</td><td>62&nbsp;ms</td><td>21.8 / 26.3&nbsp;ms</td></tr>
-<tr><td>40&nbsp;ms, 1&nbsp;%</td><td>stream</td><td>58.9</td><td>2.4&nbsp;Mbit/s</td><td>16.4 / 42.1&nbsp;ms</td><td>1766&nbsp;ms</td><td>28.5 / 241&nbsp;ms</td></tr>
-<tr><td></td><td>real-time</td><td>56.8</td><td>2.1&nbsp;Mbit/s</td><td>16.6 / 41.5&nbsp;ms</td><td>180&nbsp;ms</td><td>53.1 / 240&nbsp;ms</td></tr>
-<tr><td>40&nbsp;ms, 3&nbsp;%</td><td>stream</td><td>49.0</td><td>0.8&nbsp;Mbit/s</td><td>16.4 / 74.2&nbsp;ms</td><td>3828&nbsp;ms</td><td>22.3 / 463&nbsp;ms</td></tr>
-<tr><td></td><td>real-time</td><td>42.5</td><td>0.7&nbsp;Mbit/s</td><td>16.7 / 42.4&nbsp;ms</td><td>2653&nbsp;ms</td><td>21.9 / 445&nbsp;ms</td></tr>
-<tr><td>40&nbsp;ms, 5&nbsp;%</td><td>stream</td><td>48.0</td><td>1.1&nbsp;Mbit/s</td><td>16.1 / 75.8&nbsp;ms</td><td>4547&nbsp;ms</td><td>27.5 / 653&nbsp;ms</td></tr>
-<tr><td></td><td>real-time</td><td>36.7</td><td>0.6&nbsp;Mbit/s</td><td>16.9 / 70.6&nbsp;ms</td><td>3397&nbsp;ms</td><td>22.1 / 546&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms, 0&nbsp;%</td><td>stream</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.6&nbsp;ms</td><td>0&nbsp;ms</td><td>11.9 / 12.6&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.5&nbsp;ms</td><td>0&nbsp;ms</td><td>11.2 / 11.9&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms, 1&nbsp;%</td><td>stream</td><td>60.1</td><td>3.0&nbsp;Mbit/s</td><td>16.7 / 17.6&nbsp;ms</td><td>325&nbsp;ms</td><td>11.6 / 32.4&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.7 / 17.5&nbsp;ms</td><td>0&nbsp;ms</td><td>11.2 / 12.2&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms, 3&nbsp;%</td><td>stream</td><td>59.9</td><td>3.0&nbsp;Mbit/s</td><td>16.4 / 41.1&nbsp;ms</td><td>813&nbsp;ms</td><td>11.7 / 36.6&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.5&nbsp;ms</td><td>0&nbsp;ms</td><td>11.8 / 12.5&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms, 5&nbsp;%</td><td>stream</td><td>59.9</td><td>3.0&nbsp;Mbit/s</td><td>16.2 / 50.0&nbsp;ms</td><td>1765&nbsp;ms</td><td>11.9 / 49.5&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.8 / 17.5&nbsp;ms</td><td>0&nbsp;ms</td><td>11.5 / 12.2&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms, 0&nbsp;%</td><td>stream</td><td>60.1</td><td>3.0&nbsp;Mbit/s</td><td>16.8 / 17.9&nbsp;ms</td><td>0&nbsp;ms</td><td>21.4 / 22.3&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.8 / 17.9&nbsp;ms</td><td>0&nbsp;ms</td><td>21.5 / 22.3&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms, 1&nbsp;%</td><td>stream</td><td>60.1</td><td>3.0&nbsp;Mbit/s</td><td>16.7 / 18.1&nbsp;ms</td><td>1775&nbsp;ms</td><td>21.5 / 62.4&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.8&nbsp;ms</td><td>0&nbsp;ms</td><td>21.4 / 22.3&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms, 3&nbsp;%</td><td>stream</td><td>59.6</td><td>3.0&nbsp;Mbit/s</td><td>16.0 / 62.6&nbsp;ms</td><td>3885&nbsp;ms</td><td>22.0 / 71.1&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.8&nbsp;ms</td><td>0&nbsp;ms</td><td>21.5 / 22.3&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms, 5&nbsp;%</td><td>stream</td><td>59.9</td><td>3.0&nbsp;Mbit/s</td><td>9.8 / 64.5&nbsp;ms</td><td>5211&nbsp;ms</td><td>44.9 / 93.8&nbsp;ms</td></tr>
+<tr><td></td><td>real-time</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.5 / 17.8&nbsp;ms</td><td>0&nbsp;ms</td><td>21.4 / 22.4&nbsp;ms</td></tr>
 </tbody>
 </table>
 </div>
-<p>At 1&nbsp;% loss real-time mode takes the stalls away (none at 20&nbsp;ms, a tenth at 40&nbsp;ms) at the same frame rate and nearly the same bitrate. With more loss it still stalls less and its frame intervals are steadier, but QUIC's congestion control (Cubic) reads every lost packet as congestion and holds the session's rate down whichever transport carries the video, and in real-time mode the parity (up to half of the data, all of it for frames of one shard) comes out of that rate: the bitrate falls further, the host lowers the frame rate sooner, and the slowest frames (large key frames, paced into a narrow window) arrive later than on the stream. On such links <code>--transport stream</code> may suit better. Not measured yet: real Wi-Fi and mobile links, whose losses come in bursts and whose radios retransmit themselves, a real encoder on a lossy link (each lost frame costs a key frame, served by the running encoder only where it can force one), and bandwidth-limited links. The encoders do not use intra refresh, which would heal a loss without a whole key frame.</p>
+<p>With RemoHop's change to QUIC (above) lost packets no longer lower the rate: at every loss measured, both transports carry the full 3&nbsp;Mbit/s at 60 frames a second, and real-time mode does so without a stall and no later than on a clean link. The stream still stops for each lost packet until it has been sent again. Before the change, 5&nbsp;% loss at 40&nbsp;ms left real-time mode 37 frames a second at 0.6&nbsp;Mbit/s. The encoders do not use intra refresh, which would heal a lost frame without a whole key frame.</p>
+<p>A real session (a 1280x720 screen of scrolling text at 60&nbsp;fps, libx264, real-time mode) over simulated lines of 20&nbsp;Mbit/s, without the change (<code>REMOHOP_QUIC_LOSS_GATE=0</code>) and with it; the average of two runs of 30 or 40&nbsp;s (<code>REMOHOP_WEAKNET_REPORT=1 go test ./internal/svc/desktop -run TestWeakNetReportXvfb -v</code>). Frozen is the time in gaps of more than 200&nbsp;ms between two frames, per 10&nbsp;s:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Round trip, loss / fps before / fps now / Latency p95 before / now / Frozen before / now">
+<table>
+<thead><tr><th scope="col">Round trip, loss</th><th scope="col">fps before</th><th scope="col">fps now</th><th scope="col">Latency p95 before</th><th scope="col">now</th><th scope="col">Frozen before</th><th scope="col">now</th></tr></thead>
+<tbody>
+<tr><td>40&nbsp;ms, 0&nbsp;%</td><td>60</td><td>60</td><td>38&nbsp;ms</td><td>38&nbsp;ms</td><td>0.0&nbsp;s</td><td>0.0&nbsp;s</td></tr>
+<tr><td>40&nbsp;ms, 1&nbsp;%</td><td>47</td><td>60</td><td>146&nbsp;ms</td><td>60&nbsp;ms</td><td>0.4&nbsp;s</td><td>0.0&nbsp;s</td></tr>
+<tr><td>40&nbsp;ms, 5&nbsp;%</td><td>28</td><td>54</td><td>310&nbsp;ms</td><td>85&nbsp;ms</td><td>1.1&nbsp;s</td><td>0.3&nbsp;s</td></tr>
+<tr><td>300&nbsp;ms, 0&nbsp;%</td><td>60</td><td>60</td><td>166&nbsp;ms</td><td>166&nbsp;ms</td><td>0.0&nbsp;s</td><td>0.0&nbsp;s</td></tr>
+<tr><td>300&nbsp;ms, 1&nbsp;%</td><td>11</td><td>53</td><td>838&nbsp;ms</td><td>210&nbsp;ms</td><td>5.5&nbsp;s</td><td>1.3&nbsp;s</td></tr>
+<tr><td>300&nbsp;ms, 3&nbsp;%</td><td>5</td><td>25</td><td>2018&nbsp;ms</td><td>252&nbsp;ms</td><td>8.1&nbsp;s</td><td>3.0&nbsp;s</td></tr>
+<tr><td>240 to 360&nbsp;ms, 1&nbsp;%</td><td>11</td><td>47</td><td>780&nbsp;ms</td><td>275&nbsp;ms</td><td>4.7&nbsp;s</td><td>1.8&nbsp;s</td></tr>
+</tbody>
+</table>
+</div>
+<p>On lines of 2, 4 and 5&nbsp;Mbit/s that lose packets only when they are full, the change made no difference that stands out from the runs' own spread, except with a very short queue (15&nbsp;ms at 300&nbsp;ms and 5&nbsp;Mbit/s), where it gave 42 frames a second instead of 16. Not measured: real Wi-Fi, mobile and intercontinental lines, whose losses come in bursts.</p>
 </li>
 </ul>
 <h2 id="screen-sharing-and-ffmpeg">Screen sharing and ffmpeg</h2>

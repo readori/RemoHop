@@ -5,7 +5,7 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/quic-go/quic-go"
+	"github.com/readori/RemoHop/internal/quic-go"
 )
 
 // A QUIC connection has a single datagram queue, so services cannot each

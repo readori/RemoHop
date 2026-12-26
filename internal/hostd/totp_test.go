@@ -16,12 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/quic-go/quic-go"
 	"github.com/readori/RemoHop/internal/auth"
 	"github.com/readori/RemoHop/internal/cli"
 	"github.com/readori/RemoHop/internal/dial"
 	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/peer"
+	"github.com/readori/RemoHop/internal/quic-go"
 )
 
 // The two-step check end to end (docs/design/host-totp.md): set up with

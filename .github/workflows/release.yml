@@ -102,6 +102,8 @@ jobs:
           set -eu
           go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
           (cd mobile && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...)
+          scripts/quic-go.sh check
+          scripts/quic-go.sh vuln
 
   build:
     name: build linux and windows
