@@ -14,6 +14,15 @@ trap 'rm -rf "$tmp"' EXIT
 go build -o "$tmp/machocmp" ./scripts/machocmp
 ents=packaging/quick/RemoHop.entitlements
 sign() { codesign --force --sign - --options runtime "$@" 2>"$tmp/codesign.log" || { cat "$tmp/codesign.log" >&2; exit 1; }; }
+# ticket APP: a stand-in for the notarization ticket that stapler adds after
+# signing. The comparison wants the file there; what is in it is stapler's to check.
+ticket() { printf 'stand-in ticket' >"$1/Contents/CodeResources"; }
+# refused COMMAND...: it must fail, and because of the code.
+refused() {
+	local out
+	! out="$("$@" 2>&1)" || return 1
+	grep -q 'differs from the rebuild' <<<"$out" || { echo "$out" >&2; return 1; }
+}
 fail() { echo "test-macos-compare.sh: $*" >&2; exit 1; }
 # flip FILE: changes one byte in the middle of the program's first slice.
 flip() {
@@ -36,7 +45,7 @@ sign --identifier com.remohop.cli "$tmp/remohop"
 cli "$tmp/remohop" || fail "the signed remohop is not accepted"
 flip "$tmp/changed"
 sign --identifier com.remohop.cli "$tmp/changed"
-! cli "$tmp/changed" 2>/dev/null || fail "a changed remohop is accepted"
+refused cli "$tmp/changed" || fail "a changed remohop is not refused for its code"
 
 while IFS='|' read -r name id exe; do
 	app="$ref/quick/macos/$name.app"
@@ -44,10 +53,12 @@ while IFS='|' read -r name id exe; do
 	ditto "$app" "$tmp/good/$name.app"
 	ditto "$app" "$tmp/bad/$name.app"
 	sign --entitlements "$ents" "$tmp/good/$name.app"
+	ticket "$tmp/good/$name.app"
 	cmp_app "$tmp/good/$name.app" || fail "the signed $name.app is not accepted"
 	flip "$tmp/bad/$name.app/Contents/MacOS/$exe"
 	sign --entitlements "$ents" "$tmp/bad/$name.app"
-	! cmp_app "$tmp/bad/$name.app" 2>/dev/null || fail "a changed $name.app is accepted"
+	ticket "$tmp/bad/$name.app"
+	refused cmp_app "$tmp/bad/$name.app" || fail "a changed $name.app is not refused for its code"
 done <<'APPS'
 RemoHop|com.remohop.quick|RemoHop
 RemoHop Quick Support|com.remohop.quicksupport|RemoHop-QuickSupport
