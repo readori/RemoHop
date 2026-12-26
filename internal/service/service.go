@@ -106,6 +106,10 @@ type Status struct {
 	Installed bool   `json:"installed"`
 	Enabled   bool   `json:"enabled"`
 	Running   bool   `json:"running"`
+	// Starting: it does not run at this moment, and the service manager
+	// starts it by itself (macOS, Linux): it was just restarted, or it
+	// ends each time and is tried again.
+	Starting  bool   `json:"starting,omitempty"`
 	State     string `json:"state,omitempty"`
 	PID       int    `json:"pid,omitempty"`
 	Since     string `json:"since,omitempty"`
