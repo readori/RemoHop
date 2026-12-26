@@ -8,9 +8,8 @@ import (
 	"net"
 	"time"
 
-	"github.com/quic-go/quic-go"
-
 	"github.com/readori/RemoHop/internal/nat"
+	"github.com/readori/RemoHop/internal/quic-go"
 )
 
 // Codes of a WrongServerError, as CodeOf returns them. They are stable: the

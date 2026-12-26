@@ -22,6 +22,7 @@ and [zh/](zh/README.md); this page is for people reading the code.
 | Layer | Package | Job |
 |---|---|---|
 | Framing | `internal/wire` | length-prefixed JSON messages and typed binary frames |
+| Transport | `internal/quic-go` | a copy of quic-go with one change: lost packets that are no sign of congestion do not slow it down (see its [README.md](../internal/quic-go/README.md)) |
 | Session | `internal/peer` | `Conn`: an authenticated session multiplexing service streams |
 | Rendezvous | `internal/signal` | ID allocation, presence, candidate exchange, the optional relay and its relay nodes, the websocket bridge, optional accounts, the operator's web panel (`remohop signal`) |
 | Cloudflare Access | `internal/cfaccess` | checks Cloudflare Access tokens for the rendezvous server's web panel |

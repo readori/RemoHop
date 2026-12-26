@@ -4,3 +4,5 @@
 # Windows batch files need CRLF.
 *.bat text eol=crlf
 *.cmd text eol=crlf
+# A copy of quic-go with a small change (its README.md): not counted as RemoHop's code.
+internal/quic-go/** linguist-vendored
