@@ -1,0 +1,70 @@
+--- a/internal/congestion/reno_sender.go
++++ b/internal/congestion/reno_sender.go
+@@ -77,6 +77,9 @@
+ 
+ 	lastState qlog.CongestionState
+ 	qlogger   qlogwriter.Recorder
++
++	// RemoHop: tells the path's own losses from congestion.
++	gate lossGate
+ }
+ 
+ var _ SendAlgorithm = &renoSender{}
+@@ -115,6 +118,7 @@
+ 		pacer:                    newPacer(initialMaxDatagramSize),
+ 		qlogger:                  qlogger,
+ 		maxDatagramSize:          initialMaxDatagramSize,
++		gate:                     lossGate{off: lossGateOff || prague},
+ 	}
+ 	if prague {
+ 		c.prague = newPrague(rttStats)
+@@ -186,6 +190,7 @@
+ 
+ func (c *renoSender) OnPacketAcked(pn protocol.PacketNumber, ackedBytes, priorInFlight protocol.ByteCount, eventTime monotime.Time) {
+ 	c.largestAcked = max(pn, c.largestAcked)
++	c.gate.onAcked(c, pn, priorInFlight, eventTime)
+ 	if c.prague != nil {
+ 		ackedBytes = c.prague.OnPacketAcked(pn, ackedBytes, c.largestSent, eventTime)
+ 	}
+@@ -199,7 +204,9 @@
+ }
+ 
+ func (c *renoSender) OnCongestionEvent(pn protocol.PacketNumber) {
+-	c.onCongestionEvent(pn, "packet_loss")
++	if c.gate.onLost(c, pn) {
++		c.onCongestionEvent(pn, "packet_loss")
++	}
+ }
+ 
+ func (c *renoSender) OnECNCongestionEvent(largestAcked protocol.PacketNumber, newECNCE int64, now monotime.Time) {
+@@ -232,12 +239,13 @@
+ 		}
+ 		return
+ 	}
++	ignored := c.gate.onCutback(c.congestionWindow, trigger == "ecn_ce")
+ 	c.undoState = renoUndoState{
+ 		congestionWindow:         c.congestionWindow,
+ 		slowStartThreshold:       c.slowStartThreshold,
+ 		bytesAcked:               c.bytesAcked,
+ 		largestSentAtLastCutback: c.largestSentAtLastCutback,
+-		numCongestionEvents:      1,
++		numCongestionEvents:      1 + ignored,
+ 	}
+ 
+ 	c.maybeQlogStateChange(qlog.CongestionStateRecovery, trigger)
+@@ -266,6 +274,7 @@
+ 
+ 	state := c.undoState
+ 	c.undoState.Reset()
++	c.gate.onUndo(state.congestionWindow)
+ 	// Regaining the old window usually takes multiple RTTs, making a spurious-loss report this late unlikely.
+ 	if c.congestionWindow > state.congestionWindow {
+ 		return
+@@ -303,6 +312,7 @@
+ 	}
+ 	// Congestion avoidance
+ 	c.maybeQlogStateChange(qlog.CongestionStateCongestionAvoidance, "")
++	c.gate.grow(c, ackedBytes)
+ 	// Count bytes, since maxDatagramSize * ackedBytes / congestionWindow can truncate to 0.
+ 	c.bytesAcked += ackedBytes
+ 	bytesPerIncrease := c.congestionWindow

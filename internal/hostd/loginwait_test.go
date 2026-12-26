@@ -9,12 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/quic-go/quic-go"
-
 	"github.com/readori/RemoHop/internal/auth"
 	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/nat/vnet"
 	"github.com/readori/RemoHop/internal/peer"
+	"github.com/readori/RemoHop/internal/quic-go"
 )
 
 // The waits of a login follow the connection's round trip, between what a

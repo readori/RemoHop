@@ -7,8 +7,7 @@ import (
 	"net"
 	"sync"
 
-	"github.com/quic-go/quic-go"
-
+	"github.com/readori/RemoHop/internal/quic-go"
 	"github.com/readori/RemoHop/internal/wire"
 )
 

@@ -13,9 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/quic-go/quic-go"
-
 	"github.com/readori/RemoHop/internal/auth"
+	"github.com/readori/RemoHop/internal/quic-go"
 )
 
 // Extensions let code built on the rendezvous server (the team server of

@@ -20,10 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/quic-go/quic-go"
-
 	"github.com/readori/RemoHop/internal/grant"
 	"github.com/readori/RemoHop/internal/peer"
+	"github.com/readori/RemoHop/internal/quic-go"
 )
 
 // Pair returns a connected client and host session. The host side serves

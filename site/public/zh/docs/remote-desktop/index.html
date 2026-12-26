@@ -255,6 +255,9 @@ remohop dev desktop --transport stream</code></pre>
 <p><strong>发送节奏。</strong> 数据报发得多快由 QUIC 的拥塞控制决定，和流一样。被控机按不超过 QUIC 拥塞窗口每个往返的速率发送分片，让发不出去的帧留在自己还能丢弃的地方：帧在那里排队达半秒时降低码率，就像确认迟迟不来时一样；排队达到流量控制窗口（300&nbsp;ms 或更长）时丢帧。在此范围内，普通大小的帧立即发出，关键帧则分散到大半个帧周期内发送。</p>
 </li>
 <li>
+<p><strong>不代表拥塞的丢包。</strong> QUIC 通常的拥塞控制把每个丢包都当作队列已满：立刻少发 30%，之后每个往返只多发一个包。跨国线路和无线链路不管发多少，都会偶尔丢一个包，这样一来线路的带宽几乎用不上。RemoHop 自带一份改动了一处的 QUIC 库（<a href="https://github.com/readori/RemoHop/blob/main/internal/quic-go/README.md">改了什么、为什么</a>）：先减速一次，再看结果。如果丢包和减速前一样多，说明这是线路本身的丢包，于是撤销这次减速，并从此容许线路有这个比例的丢包。路径上有包在排队时的丢包，以及超过十分之一的丢包，仍然立即当作拥塞，路由器的拥塞标记（ECN）也是。它对整个会话有效，包括传文件和端口转发，由发送的一方决定：要改善画面，需要更新的是被控机上的 RemoHop。在某个 RemoHop 程序的环境里设置 <code>REMOHOP_QUIC_LOSS_GATE=0</code>，可以只对它关闭。</p>
+</li>
+<li>
 <p><strong>自动回退。</strong> 使用 <code>auto</code> 时，如果被控机在发送而 3&nbsp;秒内一个数据报都没收到，或者 5&nbsp;秒内超过四分之一的帧丢失，查看端会自动改回流；路径上的数据报装不下 256&nbsp;字节或发送失败时，被控机也会改回流。大于 4&nbsp;MB 的帧走流。</p>
 </li>
 <li>
@@ -269,26 +272,42 @@ remohop dev desktop --transport stream</code></pre>
 <table>
 <thead><tr><th scope="col">往返，丢包</th><th scope="col">传输方式</th><th scope="col">fps</th><th scope="col">视频</th><th scope="col">帧间隔 p50 / p95</th><th scope="col">每 10&nbsp;秒卡顿</th><th scope="col">延迟 p50 / p95</th></tr></thead>
 <tbody>
-<tr><td>20&nbsp;ms，0%</td><td>流</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.7&nbsp;ms</td><td>0&nbsp;ms</td><td>11.6 / 12.5&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>59.9</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.7&nbsp;ms</td><td>0&nbsp;ms</td><td>11.5 / 12.7&nbsp;ms</td></tr>
-<tr><td>20&nbsp;ms，1%</td><td>流</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.5 / 36.2&nbsp;ms</td><td>159&nbsp;ms</td><td>12.0 / 33.4&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.7 / 22.0&nbsp;ms</td><td>0&nbsp;ms</td><td>11.9 / 42.6&nbsp;ms</td></tr>
-<tr><td>20&nbsp;ms，3%</td><td>流</td><td>60.8</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 42.2&nbsp;ms</td><td>811&nbsp;ms</td><td>20.8 / 120&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>58.1</td><td>2.1&nbsp;Mbit/s</td><td>16.8 / 22.2&nbsp;ms</td><td>390&nbsp;ms</td><td>12.5 / 192&nbsp;ms</td></tr>
-<tr><td>20&nbsp;ms，5%</td><td>流</td><td>59.5</td><td>2.2&nbsp;Mbit/s</td><td>16.4 / 45.0&nbsp;ms</td><td>1617&nbsp;ms</td><td>23.4 / 154&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>51.0</td><td>1.0&nbsp;Mbit/s</td><td>17.0 / 39.6&nbsp;ms</td><td>1158&nbsp;ms</td><td>11.8 / 345&nbsp;ms</td></tr>
-<tr><td>40&nbsp;ms，0%</td><td>流</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 19.1&nbsp;ms</td><td>0&nbsp;ms</td><td>21.7 / 24.1&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>59.8</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 20.1&nbsp;ms</td><td>62&nbsp;ms</td><td>21.8 / 26.3&nbsp;ms</td></tr>
-<tr><td>40&nbsp;ms，1%</td><td>流</td><td>58.9</td><td>2.4&nbsp;Mbit/s</td><td>16.4 / 42.1&nbsp;ms</td><td>1766&nbsp;ms</td><td>28.5 / 241&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>56.8</td><td>2.1&nbsp;Mbit/s</td><td>16.6 / 41.5&nbsp;ms</td><td>180&nbsp;ms</td><td>53.1 / 240&nbsp;ms</td></tr>
-<tr><td>40&nbsp;ms，3%</td><td>流</td><td>49.0</td><td>0.8&nbsp;Mbit/s</td><td>16.4 / 74.2&nbsp;ms</td><td>3828&nbsp;ms</td><td>22.3 / 463&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>42.5</td><td>0.7&nbsp;Mbit/s</td><td>16.7 / 42.4&nbsp;ms</td><td>2653&nbsp;ms</td><td>21.9 / 445&nbsp;ms</td></tr>
-<tr><td>40&nbsp;ms，5%</td><td>流</td><td>48.0</td><td>1.1&nbsp;Mbit/s</td><td>16.1 / 75.8&nbsp;ms</td><td>4547&nbsp;ms</td><td>27.5 / 653&nbsp;ms</td></tr>
-<tr><td></td><td>实时</td><td>36.7</td><td>0.6&nbsp;Mbit/s</td><td>16.9 / 70.6&nbsp;ms</td><td>3397&nbsp;ms</td><td>22.1 / 546&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms，0%</td><td>流</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.6&nbsp;ms</td><td>0&nbsp;ms</td><td>11.9 / 12.6&nbsp;ms</td></tr>
+<tr><td></td><td>实时</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.5&nbsp;ms</td><td>0&nbsp;ms</td><td>11.2 / 11.9&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms，1%</td><td>流</td><td>60.1</td><td>3.0&nbsp;Mbit/s</td><td>16.7 / 17.6&nbsp;ms</td><td>325&nbsp;ms</td><td>11.6 / 32.4&nbsp;ms</td></tr>
+<tr><td></td><td>实时</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.7 / 17.5&nbsp;ms</td><td>0&nbsp;ms</td><td>11.2 / 12.2&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms，3%</td><td>流</td><td>59.9</td><td>3.0&nbsp;Mbit/s</td><td>16.4 / 41.1&nbsp;ms</td><td>813&nbsp;ms</td><td>11.7 / 36.6&nbsp;ms</td></tr>
+<tr><td></td><td>实时</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.5&nbsp;ms</td><td>0&nbsp;ms</td><td>11.8 / 12.5&nbsp;ms</td></tr>
+<tr><td>20&nbsp;ms，5%</td><td>流</td><td>59.9</td><td>3.0&nbsp;Mbit/s</td><td>16.2 / 50.0&nbsp;ms</td><td>1765&nbsp;ms</td><td>11.9 / 49.5&nbsp;ms</td></tr>
+<tr><td></td><td>实时</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.8 / 17.5&nbsp;ms</td><td>0&nbsp;ms</td><td>11.5 / 12.2&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms，0%</td><td>流</td><td>60.1</td><td>3.0&nbsp;Mbit/s</td><td>16.8 / 17.9&nbsp;ms</td><td>0&nbsp;ms</td><td>21.4 / 22.3&nbsp;ms</td></tr>
+<tr><td></td><td>实时</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.8 / 17.9&nbsp;ms</td><td>0&nbsp;ms</td><td>21.5 / 22.3&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms，1%</td><td>流</td><td>60.1</td><td>3.0&nbsp;Mbit/s</td><td>16.7 / 18.1&nbsp;ms</td><td>1775&nbsp;ms</td><td>21.5 / 62.4&nbsp;ms</td></tr>
+<tr><td></td><td>实时</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.8&nbsp;ms</td><td>0&nbsp;ms</td><td>21.4 / 22.3&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms，3%</td><td>流</td><td>59.6</td><td>3.0&nbsp;Mbit/s</td><td>16.0 / 62.6&nbsp;ms</td><td>3885&nbsp;ms</td><td>22.0 / 71.1&nbsp;ms</td></tr>
+<tr><td></td><td>实时</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.6 / 17.8&nbsp;ms</td><td>0&nbsp;ms</td><td>21.5 / 22.3&nbsp;ms</td></tr>
+<tr><td>40&nbsp;ms，5%</td><td>流</td><td>59.9</td><td>3.0&nbsp;Mbit/s</td><td>9.8 / 64.5&nbsp;ms</td><td>5211&nbsp;ms</td><td>44.9 / 93.8&nbsp;ms</td></tr>
+<tr><td></td><td>实时</td><td>60.0</td><td>3.0&nbsp;Mbit/s</td><td>16.5 / 17.8&nbsp;ms</td><td>0&nbsp;ms</td><td>21.4 / 22.4&nbsp;ms</td></tr>
 </tbody>
 </table>
 </div>
-<p>丢包 1% 时，实时模式在相同帧率、几乎相同码率下消除了卡顿（20&nbsp;ms 时为零，40&nbsp;ms 时为十分之一）。丢包更多时它仍然卡得更少、帧间隔更稳定，但 QUIC 的拥塞控制（Cubic）把每个丢包都当作拥塞，无论视频走哪种传输方式都会压低会话的速率；而在实时模式下，冗余（最多为数据量的一半，单分片的帧则为全部）也要从这个速率里出：码率降得更多，被控机更早降低帧率，最慢的那些帧（大的关键帧，挤在很窄的窗口里慢慢发）比走流时到得更晚。在这样的链路上，<code>--transport stream</code> 可能更合适。尚未测量：真实的 Wi-Fi 和移动网络（丢包成串出现，无线电本身也会重传）、在丢包链路上运行的真实编码器（每丢一帧就要一个关键帧，只有能强制关键帧时才由正在运行的编码器直接给出），以及带宽受限的链路。编码器没有使用帧内刷新（intra refresh），否则丢包后不需要整个关键帧就能恢复。</p>
+<p>有了 RemoHop 对 QUIC 的改动（见上文），丢包不再压低速率：在测过的每一种丢包率下，两种传输方式都保持 60&nbsp;fps 和完整的 3&nbsp;Mbit/s；实时模式没有卡顿，延迟也和干净链路上一样。流仍会在每次丢包时停下来，等重发到达。改动之前，40&nbsp;ms、丢包 5% 时实时模式只有 37&nbsp;fps、0.6&nbsp;Mbit/s。编码器没有使用帧内刷新（intra refresh），否则丢帧后不需要整个关键帧就能恢复。</p>
+<p>真实会话（1280x720 滚动文字，60&nbsp;fps，libx264，实时模式）在模拟的 20&nbsp;Mbit/s 线路上，不用这处改动（<code>REMOHOP_QUIC_LOSS_GATE=0</code>）和使用它时的对比；两次各 30 或 40&nbsp;秒的平均值（命令 <code>REMOHOP_WEAKNET_REPORT=1 go test ./internal/svc/desktop -run TestWeakNetReportXvfb -v</code>）。冻结指两帧间隔超过 200&nbsp;ms 的时间总和，按每 10&nbsp;秒计：</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="往返，丢包 / 原来 fps / 现在 fps / 原来延迟 p95 / 现在 / 原来冻结 / 现在">
+<table>
+<thead><tr><th scope="col">往返，丢包</th><th scope="col">原来 fps</th><th scope="col">现在 fps</th><th scope="col">原来延迟 p95</th><th scope="col">现在</th><th scope="col">原来冻结</th><th scope="col">现在</th></tr></thead>
+<tbody>
+<tr><td>40&nbsp;ms，0%</td><td>60</td><td>60</td><td>38&nbsp;ms</td><td>38&nbsp;ms</td><td>0.0&nbsp;s</td><td>0.0&nbsp;s</td></tr>
+<tr><td>40&nbsp;ms，1%</td><td>47</td><td>60</td><td>146&nbsp;ms</td><td>60&nbsp;ms</td><td>0.4&nbsp;s</td><td>0.0&nbsp;s</td></tr>
+<tr><td>40&nbsp;ms，5%</td><td>28</td><td>54</td><td>310&nbsp;ms</td><td>85&nbsp;ms</td><td>1.1&nbsp;s</td><td>0.3&nbsp;s</td></tr>
+<tr><td>300&nbsp;ms，0%</td><td>60</td><td>60</td><td>166&nbsp;ms</td><td>166&nbsp;ms</td><td>0.0&nbsp;s</td><td>0.0&nbsp;s</td></tr>
+<tr><td>300&nbsp;ms，1%</td><td>11</td><td>53</td><td>838&nbsp;ms</td><td>210&nbsp;ms</td><td>5.5&nbsp;s</td><td>1.3&nbsp;s</td></tr>
+<tr><td>300&nbsp;ms，3%</td><td>5</td><td>25</td><td>2018&nbsp;ms</td><td>252&nbsp;ms</td><td>8.1&nbsp;s</td><td>3.0&nbsp;s</td></tr>
+<tr><td>240 到 360&nbsp;ms，1%</td><td>11</td><td>47</td><td>780&nbsp;ms</td><td>275&nbsp;ms</td><td>4.7&nbsp;s</td><td>1.8&nbsp;s</td></tr>
+</tbody>
+</table>
+</div>
+<p>在 2、4、5&nbsp;Mbit/s 且只在占满时才丢包的线路上，这处改动带来的差别没有超出测量本身的波动；例外是队列很短的线路（300&nbsp;ms、5&nbsp;Mbit/s、队列 15&nbsp;ms），从 16&nbsp;fps 提高到 42&nbsp;fps。尚未测量：真实的 Wi-Fi、移动网络和跨洲线路，它们的丢包成串出现。</p>
 </li>
 </ul>
 <h2 id="屏幕共享与-ffmpeg">屏幕共享与 ffmpeg</h2>
