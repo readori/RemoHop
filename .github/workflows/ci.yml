@@ -272,7 +272,7 @@ jobs:
           set -o pipefail
           cd internal/hostd
           go test -c -o hostd.test${{ runner.os == 'Windows' && '.exe' || '' }} .
-          ./hostd.test${{ runner.os == 'Windows' && '.exe' || '' }} -test.run 'Front|ControlPipe' -test.v -test.count=1 -test.timeout 10m 2>&1 | tee "$RUNNER_TEMP/front.log"
+          ./hostd.test${{ runner.os == 'Windows' && '.exe' || '' }} -test.run 'Front|ControlPipe|StatusRead' -test.v -test.count=1 -test.timeout 10m 2>&1 | tee "$RUNNER_TEMP/front.log"
           if [ "$RUNNER_OS" = Windows ]; then
             grep -q 'RESULT front-system PASS' "$RUNNER_TEMP/front.log" || { echo '::error::the SYSTEM host test did not pass'; exit 1; }
           fi

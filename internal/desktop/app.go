@@ -893,12 +893,19 @@ func (a *App) EditDevice(identity, name string, control, files bool) error {
 // terminal), from its status file; read at most once a second. id is that
 // host's ID as the file has it now: a host that had not registered when
 // the app found it gets its ID a moment later, or when it comes online.
+// Whoever finds another ID than the last look did tells the pages, which
+// may have been drawn with that one (watchSessions looks every second).
 func (a *App) elsewhereSessions(now time.Time) (list []ServiceSession, more int, id string) {
 	a.elseMu.Lock()
 	defer a.elseMu.Unlock()
 	if !a.elseAt.IsZero() && now.Sub(a.elseAt) < time.Second && !now.Before(a.elseAt) {
 		return a.elseList, a.elseMore, a.elseID
 	}
+	defer func(last string) {
+		if a.elseID != last {
+			a.wake()
+		}
+	}(a.elseID)
 	a.elseAt, a.elseList, a.elseMore, a.elseID = now, nil, 0, ""
 	hs, _ := hostd.ReadStatus(a.dir)
 	if hs == nil || hs.PID == os.Getpid() {
@@ -934,19 +941,8 @@ func (a *App) watchSessions() {
 	defer t.Stop()
 	// The service's connections told so far (ServiceSession.ID).
 	told := map[string]bool{}
-	// noID: the host that serves this computer had no ID when last looked
-	// at (it had not registered yet).
-	noID := false
 	for {
 		st := a.State()
-		if in := st.Incoming; in.Phase == PhaseElsewhere {
-			if noID && in.OtherID != "" {
-				a.wake() // the pages show its ID now
-			}
-			noID = in.OtherID == ""
-		} else {
-			noID = false
-		}
 		var names []string
 		for _, s := range st.Incoming.Sessions {
 			names = append(names, s.Label)
