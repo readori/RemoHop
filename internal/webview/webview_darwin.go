@@ -201,6 +201,7 @@ func registerClasses() error {
 					w.closed = true
 					delete(theApp.windows, win)
 					delete(theApp.views, w.view)
+					w.letGo()
 				}
 			}},
 		})
@@ -501,7 +502,9 @@ func (a *macApp) NewWindow(o Options) (Window, error) {
 		prefs.Send(sel("setElementFullscreenEnabled:"), true)
 	}
 	view := alloc("WKWebView").Send(sel("initWithFrame:configuration:"), rect, conf)
+	conf.Send(sel("release")) // the view has a copy
 	if view == 0 {
+		win.Send(sel("release"))
 		return nil, fmt.Errorf("%w: could not create a WKWebView", ErrUnavailable)
 	}
 	view.Send(sel("setUIDelegate:"), a.uiDel)
@@ -581,6 +584,25 @@ func (w *macWindow) Hide() {
 	if !w.closed {
 		w.win.Send(sel("orderOut:"), 0)
 	}
+}
+
+// letGo gives up a closed window and its web view. AppKit does not
+// (setReleasedWhenClosed: is off, so that it is done here), and a view that
+// is kept goes on running its page: its process, and its connections to the
+// app's server. Of those WebKit opens six at a time to one server, so after
+// a few banners the next one could not load its page and stayed white.
+//
+// It is called while the window closes, which goes on using the window: that
+// is released with the event's autorelease pool.
+func (w *macWindow) letGo() {
+	w.view.Send(sel("stopLoading"))
+	w.view.Send(sel("setUIDelegate:"), objc.ID(0))
+	w.view.Send(sel("setNavigationDelegate:"), objc.ID(0))
+	w.win.Send(sel("setDelegate:"), objc.ID(0))
+	w.win.Send(sel("setContentView:"), objc.ID(0))
+	w.view.Send(sel("release"))
+	w.win.Send(sel("autorelease"))
+	w.view, w.win = 0, 0
 }
 
 func (w *macWindow) Close() {

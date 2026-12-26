@@ -349,6 +349,15 @@ func TestPageInBrowser(t *testing.T) {
 				http.Error(w, "the service did not register", 500)
 				return
 			}
+			// It says so a moment before its ID is in the status file. The
+			// app reads that file again later, but not that of a host in
+			// its own process, which this one is: wait for the ID.
+			for i := 0; i < 150; i++ {
+				if hs, _ := hostd.ReadStatus(os.Getenv("REMOHOP_CONFIG_DIR")); hs != nil && hs.ID != "" {
+					break
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
 			if err := app.SetIncoming(true); err != nil {
 				http.Error(w, err.Error(), 500)
 				return
