@@ -6,10 +6,13 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/readori/RemoHop/internal/config"
 	"github.com/readori/RemoHop/internal/hostd"
+	"github.com/readori/RemoHop/internal/signal"
 	ua "github.com/readori/RemoHop/internal/unattended"
 )
 
@@ -168,5 +171,45 @@ func TestElsewhereIDComesLater(t *testing.T) {
 	case <-ch:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the pages were not told that the other host has an ID now")
+	}
+}
+
+// Whoever is the first to see that the other host has an ID now tells the
+// pages: one may have been drawn a moment before, from the last look. Only
+// watchSessions told them, and only when it had itself seen the host
+// without an ID; a page kept showing "ID ?" when it had not.
+func TestElsewhereIDIsToldByWhoSeesIt(t *testing.T) {
+	var ahead atomic.Int64
+	a, _ := startApp(t, "", func(c *Config) {
+		c.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	})
+	serve := func(id string) {
+		t.Helper()
+		b, err := json.Marshal(hostd.Status{PID: os.Getppid(), ID: id, Online: id != ""})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := config.WriteFileAtomic(filepath.Join(a.dir, "host.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	serve("")
+	if err := a.SetIncoming(true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "served elsewhere", func() bool { return a.State().Incoming.Phase == PhaseElsewhere })
+	for i, id := range []string{"555666777", "", "555666777"} {
+		time.Sleep(300 * time.Millisecond) // what is told of the last step
+		ch, cancel := a.Subscribe()
+		serve(id)
+		ahead.Add(int64(2 * time.Second))
+		in := a.State().Incoming
+		if want := signal.FormatID(id); id != "" && in.OtherID != want || id == "" && in.OtherID != "" {
+			t.Fatalf("step %d: OtherID %q, want %q", i, in.OtherID, want)
+		}
+		if len(ch) == 0 {
+			t.Fatalf("step %d: the pages were not told", i)
+		}
+		cancel()
 	}
 }

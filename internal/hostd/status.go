@@ -209,10 +209,12 @@ func writeStatus(dir string, st Status) error {
 
 // ReadStatus returns the status of the host running on dir's identity, or
 // (nil, nil) if none is running. A file left behind by a host that died is
-// removed.
+// removed. The host may be writing the file at this very moment, which on
+// Windows fails a read: such a read is made again (config.ReadFile). Taken
+// for "none is running" it would start a second host on the identity.
 func ReadStatus(dir string) (*Status, error) {
 	p := filepath.Join(dir, statusFile)
-	b, err := os.ReadFile(p)
+	b, err := config.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
