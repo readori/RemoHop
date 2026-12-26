@@ -1,0 +1,65 @@
+# Test vectors for the dongle's control protocol (docs/design/hid-dongle.md,
+# "Control protocol"). Both tools/hiddongle/proto (Go) and test/ (C, the
+# firmware's decoder) check every line: the description is the canonical
+# text form each side must produce from the bytes. The Go side also checks
+# that its constructors build the bytes of the vectors it knows by name.
+#
+# name|hex (spaces ignored)|description
+
+# Frames from the app.
+hello|01 0000 01 10 000102030405060708090a0b0c0d0e0f|v1 seq=0; hello nonce=000102030405060708090a0b0c0d0e0f
+auth|01 0100 02 10 37313d5e6f4694c0900ec0bbe90e513a|v1 seq=1; auth proof=37313d5e6f4694c0900ec0bbe90e513a
+claim|01 0200 03 10 000102030405060708090a0b0c0d0e0f|v1 seq=2; claim key=000102030405060708090a0b0c0d0e0f
+ping_empty|01 0300 04 00|v1 seq=3; ping data=
+ping_data|01 0300 04 04 01020304|v1 seq=3; ping data=01020304
+key_a_down|01 0400 10 02 0401|v1 seq=4; key usage=0x04 down=1
+key_shift_a|01 0500 10 02 e101 10 02 0401 10 02 0400 10 02 e100|v1 seq=5; key usage=0xe1 down=1; key usage=0x04 down=1; key usage=0x04 down=0; key usage=0xe1 down=0
+consumer_home|01 0600 11 03 230201 11 03 230200|v1 seq=6; consumer usage=0x0223 down=1; consumer usage=0x0223 down=0
+release_all|01 0700 12 00|v1 seq=7; release_all
+text_escapes|01 0800 13 0d 48692c2022796f75225c0a0921|v1 seq=8; text "Hi, \"you\"\\\n\t!"
+chord_cmd_h|01 0900 14 02 080b|v1 seq=9; chord mods=0x08 usage=0x0b
+globe|01 0a00 15 01 01 15 01 00|v1 seq=10; globe down=1; globe down=0
+move_negative|01 0201 20 04 0500fbff 20 04 d4fee803|v1 seq=258; move dx=5 dy=-5; move dx=-300 dy=1000
+buttons|01 0b00 21 01 01 21 01 00|v1 seq=11; buttons mask=0x01; buttons mask=0x00
+wheel|01 0c00 22 02 fd02|v1 seq=12; wheel v=-3 h=2
+home|01 0d00 23 01 03|v1 seq=13; home corner=3
+move_to|01 0e00 24 05 0080ffff02|v1 seq=14; move_to x=32768 y=65535 flags=0x02
+absolute|01 0f00 25 05 6400c80001|v1 seq=15; absolute x=100 y=200 buttons=0x01
+pointer_config|01 1000 30 0e 8901 5403 e803 e803 08 0f b80b 1e 14|v1 seq=16; pointer_config w=393 h=852 gx=1000 gy=1000 step=8 interval=15 home=3000 tol=30 err=20
+seq_max_empty|01 ffff|v1 seq=65535
+empty|01 0000|v1 seq=0
+
+# Broken frames and records.
+short|01 00|!frame
+nothing||!frame
+bad_version|02 0000 10 02 0401|!version
+truncated_header|01 0000 10|v1 seq=0; !truncated
+truncated_payload|01 0000 10 02 04|v1 seq=0; !truncated
+truncated_after_good|01 0000 10 02 0401 10 05 04|v1 seq=0; key usage=0x04 down=1; !truncated
+key_short|01 0000 10 01 04|v1 seq=0; bad type=0x10 data=04
+key_down_2|01 0000 10 02 0402|v1 seq=0; bad type=0x10 data=0402
+key_usage_0|01 0000 10 02 0001|v1 seq=0; bad type=0x10 data=0001
+consumer_usage_0|01 0000 11 03 000001|v1 seq=0; bad type=0x11 data=000001
+unknown_type|01 0000 7f 02 abcd 10 02 0401|v1 seq=0; unknown type=0x7f data=abcd; key usage=0x04 down=1
+text_not_ascii|01 0000 13 02 c3a9|v1 seq=0; bad type=0x13 data=c3a9
+text_empty|01 0000 13 00|v1 seq=0; bad type=0x13 data=
+buttons_too_many|01 0000 21 01 20|v1 seq=0; bad type=0x21 data=20
+home_corner_4|01 0000 23 01 04|v1 seq=0; bad type=0x23 data=04
+move_to_flags_4|01 0000 24 05 0000000004|v1 seq=0; bad type=0x24 data=0000000004
+pointer_config_step_0|01 0000 30 0e 8901 5403 e803 e803 00 0f b80b 1e 14|v1 seq=0; bad type=0x30 data=89015403e803e803000fb80b1e14
+pointer_config_step_128|01 0000 30 0e 8901 5403 e803 e803 80 0f b80b 1e 14|v1 seq=0; bad type=0x30 data=89015403e803e803800fb80b1e14
+hello_short|01 0000 01 0f 000102030405060708090a0b0c0d0e|v1 seq=0; bad type=0x01 data=000102030405060708090a0b0c0d0e
+
+# Frames from the dongle.
+challenge|01 0000 81 15 101112131415161718191a1b1c1d1e1f 00 01 0100 03|v1 seq=0; challenge nonce=101112131415161718191a1b1c1d1e1f fw=0.1 features=0x0001 state=0x03
+auth_ok|01 0100 82 11 01 3e7e9c75fa8c9903cc8aedaf2416fc8d|v1 seq=1; auth_result ok=1 proof=3e7e9c75fa8c9903cc8aedaf2416fc8d
+auth_fail|01 0100 82 01 00|v1 seq=1; auth_result ok=0
+ack_none|01 0200 83 03 ffff 08|v1 seq=2; ack seq=65535 credits=8
+ack|01 0300 83 03 0201 05|v1 seq=3; ack seq=258 credits=5
+error_busy|01 0400 84 04 0700 00 06|v1 seq=4; error seq=7 index=0 code=6
+error_not_authorised|01 0500 84 04 0400 01 05|v1 seq=5; error seq=4 index=1 code=5
+pong|01 0600 85 04 01020304|v1 seq=6; pong data=01020304
+claim_ok|01 0700 86 01 01|v1 seq=7; claim_result ok=1
+ack_short|01 0800 83 02 ffff|v1 seq=8; bad type=0x83 data=ffff
+auth_ok_without_proof|01 0900 82 01 01|v1 seq=9; bad type=0x82 data=01
+unknown_event|01 0a00 9f 01 00|v1 seq=10; unknown type=0x9f data=00
