@@ -2,7 +2,7 @@
 
 [中文](../zh/building.md)
 
-Requirements: the Go toolchain version in `go.mod`. Release binaries are built with `CGO_ENABLED=0`.
+Requirements: the Go toolchain version in `go.mod`. Release binaries are built with `CGO_ENABLED=0`; those for macOS are linked with Xcode (`scripts/build-darwin.sh`, on a Mac).
 
 | Command | What it does |
 |---|---|

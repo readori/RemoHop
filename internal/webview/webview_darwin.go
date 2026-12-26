@@ -1,8 +1,8 @@
 package webview
 
 // macOS: AppKit and WKWebView through the Objective-C runtime, called with
-// purego (no cgo, so the build stays reproducible from any system and the
-// release check that rebuilds the signed binary keeps working). The tray
+// purego (no cgo code, so it builds from any system; only a release is linked
+// on a Mac, with Xcode: scripts/build-darwin.sh). The tray
 // icon is an NSStatusItem.
 
 import (

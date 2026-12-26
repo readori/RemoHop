@@ -140,20 +140,51 @@ jobs:
           path: assets/*
           if-no-files-found: error
 
+  # What the signed macOS files are compared with: the same programs, unsigned, built here from
+  # the same commit. On a Mac, as the linker is Xcode's (packaging/macos-sdk names the version):
+  # the executables then carry the SDK they were really linked with. A manual run builds them
+  # too, and signs a copy ad hoc to try the comparison.
+  macos-ref:
+    name: macOS rebuild (what the signed files must be)
+    needs: verify
+    if: vars.SKIP_MACOS != 'true'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build
+        run: |
+          set -euo pipefail
+          VERSION="$TAG" scripts/build-macos-ref.sh "$RUNNER_TEMP/ref"
+          tar -cf macos-ref.tar -C "$RUNNER_TEMP/ref" .
+          echo "- macOS programs linked with Xcode $(cat packaging/macos-sdk): SDK marker checked" >> "$GITHUB_STEP_SUMMARY"
+      - name: The comparison accepts these programs once signed, and no others
+        run: scripts/test-macos-compare.sh "$RUNNER_TEMP/ref"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-ref
+          path: macos-ref.tar
+          retention-days: 3
+          if-no-files-found: error
+
   # The macOS binary is built, signed and notarized by the public CI repository, so that
   # the Apple certificate and App Store Connect key never live in this repository (they would
   # be exposed to everything that runs here once it is public). This job starts that workflow
   # for the commit being released (only after verify passed: nothing unverified gets an Apple
   # signature), waits for it, fetches the result, and then trusts none of it on the CI
-  # repository's word: it rebuilds the binaries from the tagged commit and requires the signed
-  # files to be exactly that code plus an Apple signature of APPLE_TEAM_ID
+  # repository's word: macos-ref built the binaries here from the tagged commit, and the signed
+  # files must be exactly that code plus an Apple signature of APPLE_TEAM_ID
   # (scripts/verify-macos-release.sh). It needs one secret: CI_REPO_TOKEN, a fine-grained token
   # limited to readori/test-env-setup with "Actions: read and write" (see packaging/README.md).
   # Set the repository variable SKIP_MACOS=true to release without macOS (install.sh and
   # Homebrew then cannot work on macOS: only for tests).
   macos:
     name: macOS (sign + notarize in the CI repo)
-    needs: verify
+    needs: [verify, macos-ref]
     if: github.ref_type == 'tag' && vars.SKIP_MACOS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -248,9 +279,8 @@ jobs:
           grep -q ' RemoHop-macos.dmg$' SHA256SUMS-macos || { echo "::error::the signing run returned no RemoHop-macos.dmg (is the CI repo's workflow up to date?)"; exit 1; }
           grep -q ' RemoHop-QuickSupport-macos.zip$' SHA256SUMS-macos || { echo "::error::the signing run returned no RemoHop-QuickSupport-macos.zip (is the CI repo's workflow up to date?)"; exit 1; }
 
-      # The files crossed repositories. Go builds are reproducible, so build the same binaries
-      # and RemoHop.app here from the tagged commit and accept the signed ones only if they are
-      # that code plus an Apple signature of APPLE_TEAM_ID (hardened runtime, page hashes
+      # The files crossed repositories. The builds are reproducible: accept the signed files only
+      # if they are the programs that macos-ref built from the tagged commit plus an Apple signature of APPLE_TEAM_ID (hardened runtime, page hashes
       # matching, no entitlements on remohop and exactly packaging/quick/RemoHop.entitlements
       # on the two apps), and the disk image only if it holds exactly that app. The
       # certificate chain and notarization were checked by codesign, spctl and stapler in the
@@ -263,11 +293,17 @@ jobs:
         with:
           go-version-file: src/go.mod
 
-      - name: Compare with a rebuild of the tagged commit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-ref
+          path: ref
+
+      - name: Compare with the rebuild of the tagged commit
         run: |
           set -eu
+          mkdir macos-ref && tar -xf ref/macos-ref.tar -C macos-ref
           command -v 7z >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq 7zip; }
-          VERSION="$TAG" TEAM_ID="$APPLE_TEAM_ID" src/scripts/verify-macos-release.sh "$PWD/macos"
+          VERSION="$TAG" TEAM_ID="$APPLE_TEAM_ID" REF="$PWD/macos-ref" src/scripts/verify-macos-release.sh "$PWD/macos"
           echo "- macOS files: the rebuilt code of $GITHUB_SHA, signed by team $APPLE_TEAM_ID" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
