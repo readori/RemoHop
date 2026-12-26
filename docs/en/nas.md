@@ -42,7 +42,7 @@ Home IPs change every few days, so you also need **dynamic DNS (DDNS)**. It keep
 ```yaml
 services:
   signal:
-    image: ghcr.io/readori/remohop-signal:v1.0.21   # see the releases page; pin a version
+    image: ghcr.io/readori/remohop-signal:v1.0.22   # see the releases page; pin a version
     container_name: remohop-signal
     restart: unless-stopped
     network_mode: host          # use the NAS's network directly: the most reliable for UDP
@@ -78,8 +78,8 @@ The image is on ghcr.io. Try these in order:
 2. Use another computer with a good connection. Run the two commands below there, copy `remohop-signal.tar` to the NAS, and import it under **Images → Import**. If the NAS is ARM (`uname -m` prints `aarch64`), use `arm64` instead of `amd64`.
 
    ```bash
-   docker pull --platform linux/amd64 ghcr.io/readori/remohop-signal:v1.0.21
-   docker save -o remohop-signal.tar ghcr.io/readori/remohop-signal:v1.0.21
+   docker pull --platform linux/amd64 ghcr.io/readori/remohop-signal:v1.0.22
+   docker save -o remohop-signal.tar ghcr.io/readori/remohop-signal:v1.0.22
    ```
 
 3. Skip Docker altogether: see [Without Docker](#without-docker-fnos-and-other-debian-based-systems).
