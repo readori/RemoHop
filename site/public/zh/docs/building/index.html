@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>构建与测试 | RemoHop</title>
-<meta name="description" content="需要 go.mod 中指定的 Go 工具链版本。发布版本使用 CGO_ENABLED=0 构建。">
+<meta name="description" content="需要 go.mod 中指定的 Go 工具链版本。发布版本使用 CGO_ENABLED=0 构建；macOS 版本用 Xcode 链接（在 Mac 上运行 scripts/build-darwin.sh）。">
 <link rel="stylesheet" href="/assets/site.css?v=fad7cbd0c8">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -21,7 +21,7 @@
 <meta property="og:site_name" content="RemoHop">
 <meta property="og:locale" content="zh_CN">
 <meta property="og:title" content="构建与测试 | RemoHop">
-<meta property="og:description" content="需要 go.mod 中指定的 Go 工具链版本。发布版本使用 CGO_ENABLED=0 构建。">
+<meta property="og:description" content="需要 go.mod 中指定的 Go 工具链版本。发布版本使用 CGO_ENABLED=0 构建；macOS 版本用 Xcode 链接（在 Mac 上运行 scripts/build-darwin.sh）。">
 <meta property="og:url" content="https://remohop.com/zh/docs/building/">
 <meta property="og:image" content="https://remohop.com/assets/img/web-desktop-v2-1280.png">
 <meta property="og:image:width" content="1280">
@@ -52,7 +52,7 @@
 <div class="wrap prose doc">
 <p class="crumbs"><a href="/zh/docs/#more">文档</a></p>
 <h1 id="构建与测试">构建与测试</h1>
-<p>需要 <code>go.mod</code> 中指定的 Go 工具链版本。发布版本使用 <code>CGO_ENABLED=0</code> 构建。</p>
+<p>需要 <code>go.mod</code> 中指定的 Go 工具链版本。发布版本使用 <code>CGO_ENABLED=0</code> 构建；macOS 版本用 Xcode 链接（在 Mac 上运行 <code>scripts/build-darwin.sh</code>）。</p>
 <div class="table-wrap" tabindex="0" role="region" aria-label="命令 / 作用">
 <table>
 <thead><tr><th scope="col">命令</th><th scope="col">作用</th></tr></thead>

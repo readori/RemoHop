@@ -25,6 +25,9 @@
 #                  -X github.com/readori/RemoHop/internal/dial.DefaultSignal=HOST:21116
 #                  Without one, the window asks for the server on first run.
 #   GO             go command (default: go)
+#   MACOS_LINKER   xcode: link the macOS program with the Xcode that
+#                  packaging/macos-sdk names (scripts/build-darwin.sh), as
+#                  releases do; needs a Mac. Default: Go's own linker.
 #
 # Signing is not done here; see packaging/quick/README.md.
 set -eu
@@ -69,10 +72,14 @@ fi
 if want macos; then
 	tmp="$(mktemp -d)"
 	trap 'rm -rf "$tmp"' EXIT
-	for arch in amd64 arm64; do
-		echo "building darwin/$arch"
-		GOOS=darwin GOARCH=$arch "$GO" build -trimpath -ldflags "$LDFLAGS" -o "$tmp/remohop-quick-$arch" $PKG
-	done
+	if [ "${MACOS_LINKER:-}" = xcode ]; then
+		GO="$GO" LDFLAGS="$LDFLAGS" bash scripts/build-darwin.sh $PKG "$tmp/remohop-quick"
+	else
+		for arch in amd64 arm64; do
+			echo "building darwin/$arch"
+			GOOS=darwin GOARCH=$arch "$GO" build -trimpath -ldflags "$LDFLAGS" -o "$tmp/remohop-quick-$arch" $PKG
+		done
+	fi
 	bash packaging/third_party_licenses.sh >"$tmp/THIRD_PARTY_LICENSES.txt"
 	for kind in app quick; do
 		app="$OUT/macos/RemoHop.app" flag=

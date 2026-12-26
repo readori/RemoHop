@@ -2,7 +2,7 @@
 
 [English](../en/building.md)
 
-需要 `go.mod` 中指定的 Go 工具链版本。发布版本使用 `CGO_ENABLED=0` 构建。
+需要 `go.mod` 中指定的 Go 工具链版本。发布版本使用 `CGO_ENABLED=0` 构建；macOS 版本用 Xcode 链接（在 Mac 上运行 `scripts/build-darwin.sh`）。
 
 | 命令 | 作用 |
 |---|---|
