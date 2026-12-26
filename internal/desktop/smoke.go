@@ -157,6 +157,7 @@ func runSmoke(ctx context.Context, env *cli.Env, app *App, srv *Server, o runOpt
 				fail("helper: %v", err)
 			}
 		}
+		time.Sleep(briefSession) // before that, no banner
 		step("session")
 		// The Sessions page, with that session live on it.
 		srv.setSmokeView("sessions")

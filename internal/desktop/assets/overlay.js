@@ -13,7 +13,8 @@
 //
 // It folds itself into that tab a few seconds after it opens or is
 // unfolded, once the pointer is not over it, so it does not stay in the
-// way; a device that was not connected before unfolds it again, to say who.
+// way; a device that was not connected before unfolds it again, to say who,
+// unless it is gone within a moment.
 (function () {
   'use strict';
   const base = location.pathname.replace(/[^/]*$/, '');
@@ -61,8 +62,11 @@
     // service when it serves this computer (it has no window of its own).
     own = s.incoming.sessions.length > 0;
     svc = (s.incoming.service_sessions || []).length + (s.incoming.service_more || 0) > 0;
-    const ss = s.incoming.sessions.concat(s.incoming.service_sessions || []), n = document.getElementById('ov-n');
-    for (let i = 0; i < (s.incoming.service_more || 0); i++) ss.push({id: 'svc-more-' + i, label: '…'});
+    const all = s.incoming.sessions.concat(s.incoming.service_sessions || []), n = document.getElementById('ov-n');
+    for (let i = 0; i < (s.incoming.service_more || 0); i++) all.push({id: 'svc-more-' + i, label: '…'});
+    // One that connected a moment ago is not told yet (app.go briefSession):
+    // a program's single commands would unfold the banner again and again.
+    const told = all.filter(x => !x.brief), ss = told.length ? told : all;
     who = ss.length === 1 ? ss[0].label : w.devices.replace('{c}', ss.length);
     n.textContent = who;
     n.title = ss.length === 1 ? ss[0].label : ss.map(x => x.label).join('\n');

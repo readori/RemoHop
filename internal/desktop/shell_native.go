@@ -176,7 +176,8 @@ func (sh *nativeShell) Visible() bool {
 	return sh.shown
 }
 
-// setBanner shows the "being controlled" banner while anyone is connected.
+// setBanner shows the "being controlled" banner while anyone is connected
+// (for longer than a moment: Hooks.Sessions).
 func (sh *nativeShell) setBanner(names []string) {
 	sh.mu.Lock()
 	sh.names = names
