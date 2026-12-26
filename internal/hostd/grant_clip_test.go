@@ -11,6 +11,10 @@ import (
 // A clip grant gives the clipboard as it is, not the host's history of
 // it: that holds what the owner and every other session copied.
 func TestClipGrantCannotReadHistory(t *testing.T) {
+	// Other packages' tests start their own Xvfb servers at the same time: a
+	// detected clipboard could be theirs, and go away with them.
+	clip.SetHostBoard(clip.NewMemoryBoard())
+	t.Cleanup(func() { clip.SetHostBoard(nil) })
 	h, dir := ownedHost(t, hostd.Config{})
 	full, err := dialHost(t, h, h.Password())
 	if err != nil {
