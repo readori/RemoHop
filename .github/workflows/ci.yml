@@ -294,6 +294,20 @@ jobs:
           go test -count=1 -v -timeout 10m -run 'AnnotOverlayE2E|AnnotPlatform|UIThread' ./internal/svc/desktop/ 2>&1 | tee "$RUNNER_TEMP/annotate.log"
           grep -qE -- '--- PASS: Test(Win|Mac)AnnotOverlayE2E ' "$RUNNER_TEMP/annotate.log" || { echo '::error::the drawing test did not pass'; exit 1; }
 
+      # The desktop app's windows, on the runner's real desktop: a page ends
+      # with its window (TestClosedWindowsLetGo). On macOS it ran on, and after
+      # six "being controlled" banners the next one stayed white. A skip is not
+      # a pass here.
+      - name: Closed windows
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOHOP_WEBVIEW_E2E: "1"
+        run: |
+          set -o pipefail
+          go test -count=1 -v -timeout 5m -run 'ClosedWindowsLetGo' ./internal/webview/ 2>&1 | tee "$RUNNER_TEMP/windows.log"
+          grep -q -- '--- PASS: TestClosedWindowsLetGo ' "$RUNNER_TEMP/windows.log" || { echo '::error::the window test did not pass'; exit 1; }
+
       # The capture's test runs on Windows, with ffmpeg stood in for: Quick
       # Sync's chains are tried in order, and the host's start keeps a
       # success of Desktop Duplication and forgets a failure
