@@ -41,6 +41,13 @@ func newTestPanel(t *testing.T, cfg PanelConfig) *panel {
 	return p
 }
 
+// midday is noon of this UTC day. A sample counts for the minute before it
+// is taken: one taken in the first half minute of a day is yesterday's, and
+// today's counts, which a test looks at, are none then.
+func midday() time.Time {
+	return time.Now().UTC().Truncate(24 * time.Hour).Add(12 * time.Hour)
+}
+
 type panelReq struct {
 	method, path, remote, host string
 	header                     map[string]string
@@ -366,7 +373,8 @@ func TestPanelAPIShowsCountsNotAddresses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.sample(time.Now())
+	p.now = midday
+	p.sample(p.now())
 	logger.Warn("test warning", "client", "203.0.113.99:4000", "err", "dial udp 198.51.100.77:21116: refused by host 987654321")
 
 	var all strings.Builder
@@ -441,7 +449,8 @@ func TestLiveCountsOfRelayAndWS(t *testing.T) {
 	p := newTestPanel(t, PanelConfig{})
 	p.srv.stats.add(stRateConnect)
 	p.srv.refuseRelay(refusedBudget)
-	p.sample(time.Now())
+	p.now = midday
+	p.sample(p.now())
 	var lim struct {
 		Gauges []struct {
 			Key        string
