@@ -158,7 +158,7 @@ func TestPanelSampleCountsDeltas(t *testing.T) {
 	p := newTestPanel(t, PanelConfig{})
 	p.srv.stats.add(stLookups)
 	p.srv.stats.add(stLookups)
-	now := time.Now()
+	now := midday()
 	p.sample(now)
 	p.srv.stats.add(stLookups)
 	p.sample(now.Add(time.Minute))
