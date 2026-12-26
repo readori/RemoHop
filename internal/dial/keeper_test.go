@@ -9,11 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/quic-go/quic-go"
-
 	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/nat/vnet"
 	"github.com/readori/RemoHop/internal/peer"
+	"github.com/readori/RemoHop/internal/quic-go"
 	"github.com/readori/RemoHop/internal/signal"
 )
 

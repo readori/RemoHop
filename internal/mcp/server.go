@@ -21,12 +21,12 @@ import (
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/quic-go/quic-go"
 
 	"github.com/readori/RemoHop/internal/auth"
 	"github.com/readori/RemoHop/internal/cli"
 	"github.com/readori/RemoHop/internal/dial"
 	"github.com/readori/RemoHop/internal/peer"
+	"github.com/readori/RemoHop/internal/quic-go"
 	"github.com/readori/RemoHop/internal/signal"
 )
 

@@ -30,7 +30,8 @@ Also published, not as release assets: the image `ghcr.io/<owner>/remohop-signal
 signed, SBOM + provenance attached), and a workflow artifact `package-manager-manifests` (stable tags only).
 
 Every archive contains the binary, `LICENSE` (AGPL-3.0), `NOTICE` and `THIRD_PARTY_LICENSES.txt`
-(`packaging/third_party_licenses.sh`: the Go project's license and every linked module's); `RemoHop.app` carries
+(`packaging/third_party_licenses.sh`: the Go project's license, every linked module's, and quic-go's, which is in the
+program as RemoHop's changed copy, `internal/quic-go`); `RemoHop.app` carries
 the same three files in `Contents/Resources`, inside the signature, and the container image has them at `/`. Archives and the SBOM are reproducible: the same commit
 and Go toolchain give byte-identical files (`SOURCE_DATE_EPOCH` is the commit time).
 
@@ -125,7 +126,8 @@ is stored anywhere.
 - **SBOM:** `remohop_sbom.cdx.json` lists the Go toolchain and every module linked into the release binaries
   (union over the linux, windows and darwin builds; the darwin builds are the code of the signed macOS binary, which
   the `macos` job checks, and macOS links `github.com/ebitengine/purego`, which the others do not). It is generated
-  from the module data Go embeds in each binary, so no extra tool is downloaded. The Docker image additionally carries
+  from the module data Go embeds in each binary, so no extra tool is downloaded; quic-go is added by hand, because the
+  changed copy in `internal/quic-go` is no module. The Docker image additionally carries
   BuildKit's SBOM and SLSA provenance (`--sbom=true --provenance=mode=max`) as OCI attestations.
 - **Provenance:** the Fulcio certificate in the bundle records repository, workflow, tag and commit SHA; the
   macOS binary additionally comes with Apple's notarization record. When the repository is public you can add

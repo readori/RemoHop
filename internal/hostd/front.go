@@ -16,11 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/quic-go/quic-go"
-
 	"github.com/readori/RemoHop/internal/auth"
 	"github.com/readori/RemoHop/internal/peer"
 	"github.com/readori/RemoHop/internal/perm"
+	"github.com/readori/RemoHop/internal/quic-go"
 	"github.com/readori/RemoHop/internal/wire"
 	"github.com/readori/RemoHop/internal/wsdgram"
 )

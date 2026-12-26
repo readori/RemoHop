@@ -142,6 +142,7 @@ On the session's reliable stream, one lost packet holds back every video frame b
 - **When.** Real-time mode is on by default (`auto`) on every UDP path: LAN, direct, punched, router-mapped and relayed (a relay passes the session's UDP packets as they are, datagrams included). Over the websocket bridge, where datagrams ride on TCP and there is nothing to gain, `auto` keeps the stream. `--transport realtime` uses datagrams wherever the session has them, `--transport stream` never. The quality menu's **Real-time video** (auto, on, off) does the same in the page, in the desktop app's Desktop tab and in `remohop web`, switches the running session and is remembered on the device; `--transport` overrides it when the session starts. `REMOHOP_DESKTOP_TRANSPORT=stream` on the host keeps all its sessions on the stream. **Stats** shows the transport, the loss the viewer measures, the parity added, and the frames rebuilt and lost.
 - **How.** The host cuts every frame into shards that fit one datagram (QUIC says how large they may be, which grows as it discovers the path's MTU) and adds Reed-Solomon parity: in groups of up to 32 shards, any 32 of a group's shards rebuild it. The viewer reports twice a second how many shards arrived, and the host sets the parity from that: enough that a group is lost about once in a thousand (once in ten thousand for key frames), from 10 % of the data on a clean link to 50 % on a lossy one (a frame of one shard always gets one parity shard). **Stats** shows the parity as a share of the bytes sent; on a screen with small changes, whose frames mostly fit one shard, that is close to 100 % of very little. Shards of different groups are sent interleaved, so a burst of losses is spread over the groups. A frame that cannot be rebuilt is dropped, the viewer shows the frames before it, drops the frames after it up to the next key frame and asks for one at once, which the running encoder serves (see Key frames); the viewer acknowledges the frames lost on the way and those it drops after them itself (with the next frame while it still has frames to show), so the host's flow control does not wait for them, and when acknowledgements stop because nothing arrives at all (an outage), the host takes the frames as lost after a second and starts again from a key frame.
 - **Pacing.** QUIC's congestion control decides how fast datagrams leave, as it does for the stream. The host paces the shards at no more than QUIC's congestion window per round trip, so that frames that do not fit wait where it can still drop them: when frames queue there for half a second it lowers the bitrate, as it does when acknowledgements come back late, and it drops frames when the queue reaches the flow-control window (300 ms or more). Within that, a frame of the usual size leaves at once and a key frame is spread over most of a frame period.
+- **Lost packets that are no congestion.** QUIC's usual congestion control takes every lost packet for a full queue: it sends 30 % less and wins that back by one packet per round trip. A line to another continent, or over a radio link, loses a packet now and then whatever is sent, and next to nothing is left of it that way. RemoHop has its own copy of the QUIC library with one change ([what and why](../../internal/quic-go/README.md)): it cuts back once and looks. When as many packets are lost as before, the losses are the line's own, the cutback is taken back, and the line may lose that share from then on. While packets wait in a queue on the path, or when more than one in ten is lost, a loss is congestion at once, and so is a router's mark (ECN). This holds for the whole session, files and forwards too, and for whatever a side sends: for the picture it is the host's RemoHop that has to be up to date. `REMOHOP_QUIC_LOSS_GATE=0` in the environment of a RemoHop program turns it off there.
 - **Falling back.** The viewer goes back to the stream by itself (with `auto`) when no datagram arrives for 3 s while the host is sending, or when more than a quarter of the frames are lost over 5 s; the host does when the path's datagrams cannot carry 256 bytes or sending fails. A frame larger than 4 MB goes on the stream.
 - **Compatibility.** The viewer offers real-time mode when it opens the session and the host says whether it took it; a host or a viewer that predates it streams as before, with newer ones too. The phone apps' screen sharing (host mode) speaks it as well.
 - **Limits.** Both sides bound what the other can make them hold: a frame is at most 4 MB and a shard 1500 bytes, a group has at most 32 data and 32 parity shards, and a viewer keeps at most 48 frames (24 MB) in reassembly and 64 complete frames (24 MB) waiting for an earlier one. The host does not read the viewer's datagrams.
@@ -149,24 +150,38 @@ On the session's reliable stream, one lost packet holds back every video frame b
 
   | Round trip, loss | Transport | fps | Video | Frame interval p50 / p95 | Stall per 10 s | Latency p50 / p95 |
   |---|---|---|---|---|---|---|
-  | 20 ms, 0 % | stream | 60.0 | 3.0 Mbit/s | 16.6 / 17.7 ms | 0 ms | 11.6 / 12.5 ms |
-  | | real-time | 59.9 | 3.0 Mbit/s | 16.6 / 17.7 ms | 0 ms | 11.5 / 12.7 ms |
-  | 20 ms, 1 % | stream | 60.0 | 3.0 Mbit/s | 16.5 / 36.2 ms | 159 ms | 12.0 / 33.4 ms |
-  | | real-time | 60.0 | 3.0 Mbit/s | 16.7 / 22.0 ms | 0 ms | 11.9 / 42.6 ms |
-  | 20 ms, 3 % | stream | 60.8 | 3.0 Mbit/s | 16.6 / 42.2 ms | 811 ms | 20.8 / 120 ms |
-  | | real-time | 58.1 | 2.1 Mbit/s | 16.8 / 22.2 ms | 390 ms | 12.5 / 192 ms |
-  | 20 ms, 5 % | stream | 59.5 | 2.2 Mbit/s | 16.4 / 45.0 ms | 1617 ms | 23.4 / 154 ms |
-  | | real-time | 51.0 | 1.0 Mbit/s | 17.0 / 39.6 ms | 1158 ms | 11.8 / 345 ms |
-  | 40 ms, 0 % | stream | 60.0 | 3.0 Mbit/s | 16.6 / 19.1 ms | 0 ms | 21.7 / 24.1 ms |
-  | | real-time | 59.8 | 3.0 Mbit/s | 16.6 / 20.1 ms | 62 ms | 21.8 / 26.3 ms |
-  | 40 ms, 1 % | stream | 58.9 | 2.4 Mbit/s | 16.4 / 42.1 ms | 1766 ms | 28.5 / 241 ms |
-  | | real-time | 56.8 | 2.1 Mbit/s | 16.6 / 41.5 ms | 180 ms | 53.1 / 240 ms |
-  | 40 ms, 3 % | stream | 49.0 | 0.8 Mbit/s | 16.4 / 74.2 ms | 3828 ms | 22.3 / 463 ms |
-  | | real-time | 42.5 | 0.7 Mbit/s | 16.7 / 42.4 ms | 2653 ms | 21.9 / 445 ms |
-  | 40 ms, 5 % | stream | 48.0 | 1.1 Mbit/s | 16.1 / 75.8 ms | 4547 ms | 27.5 / 653 ms |
-  | | real-time | 36.7 | 0.6 Mbit/s | 16.9 / 70.6 ms | 3397 ms | 22.1 / 546 ms |
+  | 20 ms, 0 % | stream | 60.0 | 3.0 Mbit/s | 16.6 / 17.6 ms | 0 ms | 11.9 / 12.6 ms |
+  | | real-time | 60.0 | 3.0 Mbit/s | 16.6 / 17.5 ms | 0 ms | 11.2 / 11.9 ms |
+  | 20 ms, 1 % | stream | 60.1 | 3.0 Mbit/s | 16.7 / 17.6 ms | 325 ms | 11.6 / 32.4 ms |
+  | | real-time | 60.0 | 3.0 Mbit/s | 16.7 / 17.5 ms | 0 ms | 11.2 / 12.2 ms |
+  | 20 ms, 3 % | stream | 59.9 | 3.0 Mbit/s | 16.4 / 41.1 ms | 813 ms | 11.7 / 36.6 ms |
+  | | real-time | 60.0 | 3.0 Mbit/s | 16.6 / 17.5 ms | 0 ms | 11.8 / 12.5 ms |
+  | 20 ms, 5 % | stream | 59.9 | 3.0 Mbit/s | 16.2 / 50.0 ms | 1765 ms | 11.9 / 49.5 ms |
+  | | real-time | 60.0 | 3.0 Mbit/s | 16.8 / 17.5 ms | 0 ms | 11.5 / 12.2 ms |
+  | 40 ms, 0 % | stream | 60.1 | 3.0 Mbit/s | 16.8 / 17.9 ms | 0 ms | 21.4 / 22.3 ms |
+  | | real-time | 60.0 | 3.0 Mbit/s | 16.8 / 17.9 ms | 0 ms | 21.5 / 22.3 ms |
+  | 40 ms, 1 % | stream | 60.1 | 3.0 Mbit/s | 16.7 / 18.1 ms | 1775 ms | 21.5 / 62.4 ms |
+  | | real-time | 60.0 | 3.0 Mbit/s | 16.6 / 17.8 ms | 0 ms | 21.4 / 22.3 ms |
+  | 40 ms, 3 % | stream | 59.6 | 3.0 Mbit/s | 16.0 / 62.6 ms | 3885 ms | 22.0 / 71.1 ms |
+  | | real-time | 60.0 | 3.0 Mbit/s | 16.6 / 17.8 ms | 0 ms | 21.5 / 22.3 ms |
+  | 40 ms, 5 % | stream | 59.9 | 3.0 Mbit/s | 9.8 / 64.5 ms | 5211 ms | 44.9 / 93.8 ms |
+  | | real-time | 60.0 | 3.0 Mbit/s | 16.5 / 17.8 ms | 0 ms | 21.4 / 22.4 ms |
 
-  At 1 % loss real-time mode takes the stalls away (none at 20 ms, a tenth at 40 ms) at the same frame rate and nearly the same bitrate. With more loss it still stalls less and its frame intervals are steadier, but QUIC's congestion control (Cubic) reads every lost packet as congestion and holds the session's rate down whichever transport carries the video, and in real-time mode the parity (up to half of the data, all of it for frames of one shard) comes out of that rate: the bitrate falls further, the host lowers the frame rate sooner, and the slowest frames (large key frames, paced into a narrow window) arrive later than on the stream. On such links `--transport stream` may suit better. Not measured yet: real Wi-Fi and mobile links, whose losses come in bursts and whose radios retransmit themselves, a real encoder on a lossy link (each lost frame costs a key frame, served by the running encoder only where it can force one), and bandwidth-limited links. The encoders do not use intra refresh, which would heal a loss without a whole key frame.
+  With RemoHop's change to QUIC (above) lost packets no longer lower the rate: at every loss measured, both transports carry the full 3 Mbit/s at 60 frames a second, and real-time mode does so without a stall and no later than on a clean link. The stream still stops for each lost packet until it has been sent again. Before the change, 5 % loss at 40 ms left real-time mode 37 frames a second at 0.6 Mbit/s. The encoders do not use intra refresh, which would heal a lost frame without a whole key frame.
+
+  A real session (a 1280x720 screen of scrolling text at 60 fps, libx264, real-time mode) over simulated lines of 20 Mbit/s, without the change (`REMOHOP_QUIC_LOSS_GATE=0`) and with it; the average of two runs of 30 or 40 s (`REMOHOP_WEAKNET_REPORT=1 go test ./internal/svc/desktop -run TestWeakNetReportXvfb -v`). Frozen is the time in gaps of more than 200 ms between two frames, per 10 s:
+
+  | Round trip, loss | fps before | fps now | Latency p95 before | now | Frozen before | now |
+  |---|---|---|---|---|---|---|
+  | 40 ms, 0 % | 60 | 60 | 38 ms | 38 ms | 0.0 s | 0.0 s |
+  | 40 ms, 1 % | 47 | 60 | 146 ms | 60 ms | 0.4 s | 0.0 s |
+  | 40 ms, 5 % | 28 | 54 | 310 ms | 85 ms | 1.1 s | 0.3 s |
+  | 300 ms, 0 % | 60 | 60 | 166 ms | 166 ms | 0.0 s | 0.0 s |
+  | 300 ms, 1 % | 11 | 53 | 838 ms | 210 ms | 5.5 s | 1.3 s |
+  | 300 ms, 3 % | 5 | 25 | 2018 ms | 252 ms | 8.1 s | 3.0 s |
+  | 240 to 360 ms, 1 % | 11 | 47 | 780 ms | 275 ms | 4.7 s | 1.8 s |
+
+  On lines of 2, 4 and 5 Mbit/s that lose packets only when they are full, the change made no difference that stands out from the runs' own spread, except with a very short queue (15 ms at 300 ms and 5 Mbit/s), where it gave 42 frames a second instead of 16. Not measured: real Wi-Fi, mobile and intercontinental lines, whose losses come in bursts.
 
 ## Screen sharing and ffmpeg
 
