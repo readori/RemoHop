@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Checks the signed macOS files that the CI repository returned to the release
-# workflow against a rebuild from this checkout. Runs on Linux (and macOS).
+# workflow against a rebuild of the same commit. Runs on Linux and macOS.
 #
-# Usage: VERSION=v1.2.3 TEAM_ID=XXXXXXXXXX scripts/verify-macos-release.sh DIR
+# Usage: VERSION=v1.2.3 TEAM_ID=XXXXXXXXXX [REF=DIR] scripts/verify-macos-release.sh DIR
 #   DIR holds remohop (universal, signed), RemoHop-macos.zip (the signed and
 #   stapled RemoHop.app), RemoHop-macos.dmg and RemoHop-QuickSupport-macos.zip
 #   (the signed and stapled "RemoHop Quick Support.app").
 #
 # The macOS binaries are built and signed in another repository, because the
 # Apple credentials live there. That repository's word is not taken for what
-# they contain: Go builds are reproducible (same source, Go version and flags
-# give the same bytes on any host), so this script builds the same binaries
-# from the tagged commit and requires (scripts/machocmp):
+# they contain: the builds are reproducible (same source, Go, Xcode and flags
+# give the same bytes on any Mac), so this script takes the binaries that this
+# repository's own release run built from the tagged commit
+# (scripts/build-macos-ref.sh) and requires (scripts/machocmp):
 #   - remohop: each slice is byte for byte the rebuilt one plus an Apple code
 #     signature of the expected team, identifier com.remohop.cli, hardened
 #     runtime, no entitlements, page hashes matching the code;
@@ -31,7 +32,9 @@
 # is this commit's code.
 #
 # Environment: VERSION (the tag; it is stamped into the binaries), TEAM_ID
-# (Apple team ID of the Developer ID certificate), GO (default go).
+# (Apple team ID of the Developer ID certificate), REF (what
+# build-macos-ref.sh wrote; without it, it is built here, on a Mac), GO
+# (default go).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -49,15 +52,21 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "::error::$*" >&2; exit 1; }
 
-# 1. The rebuild: the same commands as the signing workflow (and the Makefile).
-echo "Rebuilding the darwin binaries of $VERSION"
-make -s cross GO="$GO" VERSION="$VERSION" DIST="$tmp/ref" CROSS_TARGETS="darwin/arm64 darwin/amd64" >/dev/null
-VERSION="$VERSION" OUT="$tmp/quick" TARGETS=macos GO="$GO" sh packaging/quick/build.sh >/dev/null
+# 1. The rebuild: the same scripts as the signing workflow.
+ref="${REF:-}"
+if [[ -z "$ref" ]]; then
+	echo "Rebuilding the darwin binaries of $VERSION"
+	ref="$tmp/ref"
+	GO="$GO" VERSION="$VERSION" scripts/build-macos-ref.sh "$ref" >/dev/null
+fi
+for f in remohop-darwin-arm64 remohop-darwin-amd64 "quick/macos/RemoHop.app" "quick/macos/RemoHop Quick Support.app"; do
+	[[ -e "$ref/$f" ]] || { echo "verify-macos-release.sh: the rebuild has no $f" >&2; exit 1; }
+done
 "$GO" build -o "$tmp/machocmp" ./scripts/machocmp
 cmp=("$tmp/machocmp" -runtime -team "$TEAM_ID")
 
 # 2. The command-line binary.
-"${cmp[@]}" -id com.remohop.cli "$dir/remohop" "$tmp/ref/remohop-darwin-arm64" "$tmp/ref/remohop-darwin-amd64" ||
+"${cmp[@]}" -id com.remohop.cli "$dir/remohop" "$ref/remohop-darwin-arm64" "$ref/remohop-darwin-amd64" ||
 	fail "remohop is not the rebuilt binary with a Developer ID signature of team $TEAM_ID"
 
 # 3. RemoHop.app from the zip. unzip refuses paths that leave the directory;
@@ -65,14 +74,14 @@ cmp=("$tmp/machocmp" -runtime -team "$TEAM_ID")
 mkdir "$tmp/zip"
 unzip -q "$dir/RemoHop-macos.zip" -d "$tmp/zip"
 [[ "$(ls -A "$tmp/zip")" == RemoHop.app ]] || fail "RemoHop-macos.zip holds more than RemoHop.app: $(ls -A "$tmp/zip" | tr '\n' ' ')"
-"${cmp[@]}" -id com.remohop.quick -entitlements packaging/quick/RemoHop.entitlements -app "$tmp/zip/RemoHop.app" "$tmp/quick/macos/RemoHop.app" ||
+"${cmp[@]}" -id com.remohop.quick -entitlements packaging/quick/RemoHop.entitlements -app "$tmp/zip/RemoHop.app" "$ref/quick/macos/RemoHop.app" ||
 	fail "RemoHop.app in RemoHop-macos.zip is not the rebuilt bundle with a Developer ID signature of team $TEAM_ID"
 
 # 3b. "RemoHop Quick Support.app" from its zip.
 mkdir "$tmp/qzip"
 unzip -q "$dir/RemoHop-QuickSupport-macos.zip" -d "$tmp/qzip"
 [[ "$(ls -A "$tmp/qzip")" == "RemoHop Quick Support.app" ]] || fail "RemoHop-QuickSupport-macos.zip holds more than RemoHop Quick Support.app: $(ls -A "$tmp/qzip" | tr '\n' ' ')"
-"${cmp[@]}" -id com.remohop.quicksupport -entitlements packaging/quick/RemoHop.entitlements -app "$tmp/qzip/RemoHop Quick Support.app" "$tmp/quick/macos/RemoHop Quick Support.app" ||
+"${cmp[@]}" -id com.remohop.quicksupport -entitlements packaging/quick/RemoHop.entitlements -app "$tmp/qzip/RemoHop Quick Support.app" "$ref/quick/macos/RemoHop Quick Support.app" ||
 	fail "RemoHop Quick Support.app in RemoHop-QuickSupport-macos.zip is not the rebuilt bundle with a Developer ID signature of team $TEAM_ID"
 
 # 4. The disk image: list it, allow only the app, the /Applications link and

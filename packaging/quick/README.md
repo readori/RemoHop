@@ -18,7 +18,8 @@ EXTRA_LDFLAGS="-X github.com/readori/RemoHop/internal/dial.DefaultSignal=HOST:21
 | `dist/quick/linux-amd64/remohop-app`, `remohop-quick` (and `linux-arm64`) | the same program for Linux under both names (dynamically linked against glibc: it loads GTK for its window) |
 | `dist/quick/RemoHop.ico`, `RemoHop.icns`, `RemoHop.png` | the icon by itself, for installers and the website |
 
-Everything is made with Go alone (`CGO_ENABLED=0`), from any system; `packaging/quick/build.sh` is the whole recipe
+Everything is made with Go alone (`CGO_ENABLED=0`), from any system (only a release's macOS program is linked with
+Xcode, `MACOS_LINKER=xcode`, see [packaging/README.md](../README.md)); `packaging/quick/build.sh` is the whole recipe
 (`TARGETS="windows linux macos icons"` picks parts of it). Releases carry the results as `RemoHop-windows-*.zip`,
 `RemoHop-QuickSupport-windows-*.zip`, `RemoHop-macos.zip`, `RemoHop-macos.dmg`, `RemoHop-QuickSupport-macos.zip`,
 `remohop-app_linux_*.tar.gz` and `remohop-quick_linux_*.tar.gz` (see [packaging/README.md](../README.md)); the Microsoft
@@ -47,7 +48,7 @@ Nothing `make quick` writes is signed. Releases:
 
 **Windows.** `RemoHop.exe` goes through the same hook as `remohop.exe` (`scripts/sign-windows.sh`, see `packaging/README.md`); the release workflow already passes both `RemoHop.exe` files to it. Until signing is set up, SmartScreen warns on first start.
 
-**macOS.** The signing workflow in the CI repository (`sodesk-macos-release.yml`, see [packaging/README.md](../README.md)) builds the bundle with `TARGETS=macos`, signs, notarizes and staples it, and returns `RemoHop-macos.zip`; it first passed on 2026-11-24 (Gatekeeper accepts a quarantined copy as "Notarized Developer ID", the app's page answers, LaunchServices starts it). What it does, and why:
+**macOS.** The signing workflow in the CI repository (`sodesk-macos-release.yml`, see [packaging/README.md](../README.md)) builds the bundle with `TARGETS=macos MACOS_LINKER=xcode`, signs, notarizes and staples it, and returns `RemoHop-macos.zip`; it first passed on 2026-11-24 (Gatekeeper accepts a quarantined copy as "Notarized Developer ID", the app's page answers, LaunchServices starts it). What it does, and why:
 
 1. Build the bundle on the runner (`make quick`, or only the darwin part of `build.sh`), or build the two thin programs there and run `gen -app`. Do not sign the thin programs first: signing happens once, on the finished bundle.
 2. Sign the **bundle**, not the file inside it: `codesign --force --options runtime --timestamp --entitlements packaging/quick/RemoHop.entitlements --sign "Developer ID Application: ..." dist/quick/macos/RemoHop.app`. That signs the main program and seals `Info.plist` and the resources into `Contents/_CodeSignature`. The one entitlement, `com.apple.security.device.audio-input`, lets Talk open the microphone under the hardened runtime (`Info.plist` says why in `NSMicrophoneUsageDescription`); nothing else is needed (the app loads only system frameworks, through purego, and sends no Apple events to other apps). `remohop`, the command-line binary, is signed without entitlements, and the release check requires exactly these: the entitlement on both apps, none on `remohop`.
