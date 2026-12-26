@@ -100,7 +100,8 @@ type Hooks struct {
 	// Request: a connection request arrived (bring the window up).
 	Request func(r Request)
 	// Sessions: who is connected changed (the "being controlled" banner
-	// and the tray). names is empty when nobody is.
+	// and the tray). names is empty when nobody is. A device counts once
+	// it has been connected for briefSession.
 	Sessions func(names []string)
 	// Lang: the user picked a language.
 	Lang func(lang string)
@@ -118,7 +119,7 @@ type Hooks struct {
 	Recording func(name string)
 	// Connected: a device connected through the unattended-access
 	// service, which asks nobody and has no window of its own (the shell
-	// says so from the tray); name is who.
+	// says so from the tray), and has been for briefSession; name is who.
 	Connected func(name string)
 }
 
@@ -928,9 +929,24 @@ func (a *App) elsewhereSessions(now time.Time) (list []ServiceSession, more int,
 		if !c.Since.IsZero() {
 			secs = max(int(now.Sub(c.Since)/time.Second), 0)
 		}
-		a.elseList = append(a.elseList, ServiceSession{ID: fmt.Sprintf("svc:%s:%d", c.Identity, c.Since.Unix()), Label: label, Seconds: secs})
+		a.elseList = append(a.elseList, ServiceSession{ID: fmt.Sprintf("svc:%s:%d", c.Identity, c.Since.Unix()), Label: label, Seconds: secs, since: c.Since})
 	}
 	return a.elseList, a.elseMore, a.elseID
+}
+
+// briefSession is how long a device is connected before the person at the
+// computer is told, by the banner and from the tray. A program that
+// controls this computer with single commands connects for each of them, for
+// a fraction of a second and hundreds of times an hour: a banner that comes
+// and goes with every one is only in the way. The page's own lists have
+// them all, at once.
+const briefSession = 2500 * time.Millisecond
+
+// brief reports whether a device that connected at since did so a moment
+// ago. A time in the future (the clock was set back) is not.
+func brief(now, since time.Time) bool {
+	age := now.Sub(since)
+	return age >= 0 && age < briefSession
 }
 
 // watchSessions tells the shell whenever who is connected changes.
@@ -944,7 +960,12 @@ func (a *App) watchSessions() {
 	for {
 		st := a.State()
 		var names []string
+		var again <-chan time.Time // set while somebody just connected
 		for _, s := range st.Incoming.Sessions {
+			if s.Brief {
+				again = time.After(briefSession / 10)
+				continue
+			}
 			names = append(names, s.Label)
 		}
 		// The unattended-access service's connections count too: it
@@ -953,6 +974,10 @@ func (a *App) watchSessions() {
 		var fresh []string
 		here := map[string]bool{}
 		for _, s := range st.Incoming.ServiceSessions {
+			if s.Brief {
+				again = time.After(briefSession / 10)
+				continue
+			}
 			names = append(names, s.Label)
 			here[s.ID] = true
 			if !told[s.ID] {
@@ -992,6 +1017,7 @@ func (a *App) watchSessions() {
 			return
 		case <-ch:
 		case <-t.C:
+		case <-again:
 		}
 	}
 }
@@ -1191,6 +1217,9 @@ type Session struct {
 	Control  bool   `json:"control"`
 	Files    bool   `json:"files"`
 	Trusted  bool   `json:"trusted"`
+	// Brief: connected a moment ago (briefSession); the banner leaves it
+	// out until it is not.
+	Brief bool `json:"brief,omitempty"`
 }
 
 // Incoming is "This computer".
@@ -1239,6 +1268,8 @@ type ServiceSession struct {
 	ID      string `json:"id"`
 	Label   string `json:"label"`
 	Seconds int    `json:"seconds"`
+	Brief   bool   `json:"brief,omitempty"` // as in Session
+	since   time.Time
 }
 
 // State is everything the page shows.
@@ -1340,10 +1371,12 @@ func (a *App) State() State {
 					continue
 				}
 				secs := 0
+				var since time.Time
 				if x.Since > 0 {
 					secs = max(int(now.Unix()-x.Since), 0)
+					since = time.Unix(x.Since, 0)
 				}
-				in.ServiceSessions = append(in.ServiceSessions, ServiceSession{ID: fmt.Sprintf("svc:%s:%d", x.Identity, x.Since), Label: label, Seconds: secs})
+				in.ServiceSessions = append(in.ServiceSessions, ServiceSession{ID: fmt.Sprintf("svc:%s:%d", x.Identity, x.Since), Label: label, Seconds: secs, Brief: brief(now, since)})
 			}
 			in.ServiceMore = p.More
 		}
@@ -1352,7 +1385,13 @@ func (a *App) State() State {
 		// user's own and uses the same settings folder, so its status
 		// file says who is connected.
 		var id string
-		in.ServiceSessions, in.ServiceMore, id = a.elsewhereSessions(a.cfg.Now())
+		now := a.cfg.Now()
+		var list []ServiceSession // shared with the next look
+		list, in.ServiceMore, id = a.elsewhereSessions(now)
+		for _, s := range list {
+			s.Brief = brief(now, s.since)
+			in.ServiceSessions = append(in.ServiceSessions, s)
+		}
 		if in.OtherID == "" && id != "" {
 			// That host had not registered when the app found it.
 			in.OtherID = signal.FormatID(id)
@@ -1409,7 +1448,7 @@ func (a *App) State() State {
 			id := auth.Fingerprint(s.Auth.ClientKey)
 			in.Sessions = append(in.Sessions, Session{ID: s.ID(), Label: label, Device: clean(s.Auth.ClientName), Identity: id,
 				From: addrOnly(s.Remote), Path: s.Path(), Seconds: int(now.Sub(s.Started) / time.Second),
-				Control: all || set[perm.Input], Files: all || set[perm.File], Trusted: trusted[id]})
+				Control: all || set[perm.Input], Files: all || set[perm.File], Trusted: trusted[id], Brief: brief(now, s.Started)})
 		}
 		sort.Slice(in.Sessions, func(i, j int) bool { return in.Sessions[i].ID < in.Sessions[j].ID })
 	}

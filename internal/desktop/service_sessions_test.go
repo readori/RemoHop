@@ -97,6 +97,75 @@ func TestServiceSessionsAreTold(t *testing.T) {
 	waitFor(t, "the device that came back", func() bool { return len(h.told()) == 3 })
 }
 
+// A program that controls this computer with single commands connects for
+// each of them, for a fraction of a second: the banner and the tray say
+// nothing of those. One that stays is told once it has been there for
+// briefSession.
+func TestBriefSessionsAreNotTold(t *testing.T) {
+	a, _ := startApp(t, "")
+	var h sessionHooks
+	h.set(a)
+	write := func(clients ...hostd.SessionStatus) {
+		t.Helper()
+		b, err := json.Marshal(hostd.Status{PID: os.Getppid(), ID: "555666777", Online: true, Clients: clients})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(a.dir, "host.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := func(since time.Time) hostd.SessionStatus {
+		return hostd.SessionStatus{Device: "Helper", Identity: "ab12:cd34", Since: since}
+	}
+	write()
+	if err := a.SetIncoming(true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "served elsewhere", func() bool { return a.State().Incoming.Phase == PhaseElsewhere })
+
+	// Five commands, one after the other: listed, never told.
+	for range 5 {
+		write(client(time.Now()))
+		waitFor(t, "the list of connections", func() bool {
+			l := a.State().Incoming.ServiceSessions
+			return len(l) == 1 && l[0].Brief
+		})
+		write()
+		waitFor(t, "the end of it", func() bool { return len(a.State().Incoming.ServiceSessions) == 0 })
+	}
+	if got := h.told(); len(got) != 0 || len(h.last()) != 0 {
+		t.Fatalf("told of connections that were gone at once: %q, the banner %q", got, h.last())
+	}
+
+	since := time.Now()
+	write(client(since))
+	waitFor(t, "the one that stays", func() bool { return len(h.told()) == 1 && slices.Equal(h.last(), []string{"Helper"}) })
+	if d := time.Since(since); d < briefSession {
+		t.Errorf("told after %v, want %v at least", d, briefSession)
+	}
+	if l := a.State().Incoming.ServiceSessions; len(l) != 1 || l[0].Brief {
+		t.Errorf("the state then: %+v", l)
+	}
+	write()
+	waitFor(t, "nobody connected", func() bool { return len(h.last()) == 0 })
+}
+
+func TestBrief(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		age  time.Duration
+		want bool
+	}{{0, true}, {briefSession - 1, true}, {briefSession, false}, {time.Hour, false}, {-time.Hour, false}} {
+		if got := brief(now, now.Add(-c.age)); got != c.want {
+			t.Errorf("brief after %v = %v", c.age, got)
+		}
+	}
+	if brief(now, time.Time{}) {
+		t.Error("a connection without a time counts as brief")
+	}
+}
+
 // macOS and Linux: the service (or `remohop host` in a terminal) is the
 // user's own and uses the app's settings folder; the app reads who is
 // connected from its status file.

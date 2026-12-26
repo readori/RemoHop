@@ -775,6 +775,23 @@ try {
   await o.goto(new URL('overlay.html?corner=tl&autofold=0', url).href);
   await o.click('#ov');
   await sleep(300);
+  // A device that connected a moment ago is not told yet: it neither
+  // unfolds the banner nor counts on it. If it stays, it does both.
+  await o.s('Page.addScriptToEvaluateOnNewDocument', {source: 'window.EventSource = function () { window.fakeEvents = this; };'});
+  await o.goto(new URL('overlay.html?corner=tl&autofold=0', url).href);
+  check(await o.waitFor(`!!window.fakeEvents`), 'the banner listens for events');
+  const tell = list => o.eval(`fakeEvents.onmessage({data: JSON.stringify({incoming: {sessions: [], service_sessions: ${JSON.stringify(list)}}})})`);
+  const onBanner = () => o.eval(`({mini: document.body.classList.contains('mini'), who: document.getElementById('ov-n').textContent})`);
+  const ann = {id: 'svc:a:1', label: 'Ann'}, bob = {id: 'svc:b:2', label: 'Bob'};
+  await tell([ann]);
+  await o.click('#ov-fold');
+  await tell([ann, {...bob, brief: true}]);
+  let bt = await onBanner();
+  check(bt.mini && bt.who === 'Ann', 'a device that just connected leaves the folded banner alone', bt);
+  await tell([ann, bob]);
+  bt = await onBanner();
+  check(!bt.mini && bt.who !== 'Ann', 'once it has stayed, the banner unfolds and counts it', bt);
+  await sleep(300);
   check(o.errors.length === 0, 'no script errors in the banner', o.errors.map(e => e.text + ' ' + (e.exception && e.exception.description)));
 } catch (e) {
   failures++; console.log('FAIL exception: ' + redact(e.stack || e));
