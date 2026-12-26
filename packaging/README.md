@@ -45,7 +45,8 @@ and Go toolchain give byte-identical files (`SOURCE_DATE_EPOCH` is the commit ti
    `gh api repos/readori/RemoHop/git/refs -f ref=refs/tags/v1.2.3 -f sha=<full commit SHA>`. Tags with a `-`
    (`v1.2.3-rc.1`) become prereleases and are not tagged `latest` in Docker or rendered into manifests.
 4. The workflow runs `verify` (tag format first, then: on `main`, gofmt, vet for linux/darwin/windows, the unit
-   tests of both modules, govulncheck); nothing else starts unless it passes. Then `build`, and `macos` (starts the
+   tests of both modules, govulncheck); nothing else starts unless it passes. Then `build`, `macos-ref` (the macOS
+   programs built here, for the comparison) and `macos` (starts the
    signing workflow in the CI repo and waits, about 10 to 20 minutes, then checks the returned files against a
    rebuild, see below), then `publish` (draft release, signature, publish), then `docker`.
 5. Verify (below), then submit the package-manager files (below) and the Store package
@@ -55,7 +56,7 @@ and Go toolchain give byte-identical files (`SOURCE_DATE_EPOCH` is the commit ti
    `python3 site/build.py`, and commit. As each package manager goes live, set its `"live": True` in `CHANNELS`
    there; when the phone apps are in the stores, set `STORES_LIVE = True` and run `--release-docs` again.
 
-If `verify`, `build` or `macos` fails, nothing is released; re-run the failed jobs (a failed `verify` on a
+If `verify`, `build`, `macos-ref` or `macos` fails, nothing is released; re-run the failed jobs (a failed `verify` on a
 broken commit means a new tag on a fixed commit). If `publish` fails after creating the draft, re-run it: it
 continues with that draft and replaces its files. If only `docker` fails, the release is out; re-run that job.
 
@@ -78,6 +79,14 @@ is stored anywhere.
 - **`.github/workflows/release.yml` (RemoHop repo)** does everything that needs no secret from Apple: builds,
   packages, checksums, signing, release, image. It belongs next to the code it releases, runs on the tag, and
   its OIDC identity is what users verify.
+- **macOS linker.** Released macOS programs are linked by the Xcode that `packaging/macos-sdk` names (27.3), not by
+  Go's own linker, so that the SDK version in the executables is the one they were really linked with (macOS chooses
+  the look and some behaviour of windows by it). `scripts/build-darwin.sh` does it and stops when Xcode, its SDK or the
+  marker in the result is another; nothing rewrites the marker. The oldest macOS stays 12. Both the signing workflow
+  and `macos-ref` run on the `xcode-27` runner. Everyday builds (`make cross`, `make quick`) still use Go's linker, from
+  any system. For a newer Xcode: change `packaging/macos-sdk`, the runner in both workflows if its image lacks that
+  Xcode, start the release workflow by hand (a dry run builds and compares, without the signing), and look at the app
+  on a Mac.
 - **`sodesk-macos-release.yml` (CI repo `readori/test-env-setup`; the CI workflow files keep their pre-rename `sodesk-` file names)** keeps the Developer ID certificate and
   App Store Connect key, which live there with a hardened workflow (no pull_request triggers, SHA-pinned
   actions, temporary keychain, strict request parsing). The release workflow calls it with `workflow_dispatch`
@@ -86,8 +95,9 @@ is stored anywhere.
   repository's `main`, dispatched by the token's account, for this commit. With `upload=true` it also uploads the
   signed binary, `RemoHop-macos.zip`, `RemoHop-macos.dmg` and `RemoHop-QuickSupport-macos.zip` as the artifact `remohop-macos-universal` (3 days).
   The release job does not take those files on the CI repository's word:
-  `scripts/verify-macos-release.sh` rebuilds the darwin binaries and `RemoHop.app` from the tagged commit (Go builds
-  are reproducible: same source, Go and flags give the same bytes on any host) and `scripts/machocmp` requires each
+  its job `macos-ref` builds the darwin binaries and the apps from the tagged commit on a Mac of its own
+  (`scripts/build-macos-ref.sh`), `scripts/verify-macos-release.sh` compares the two (the builds are reproducible: same
+  source, Go, Xcode and flags give the same bytes on any Mac) and `scripts/machocmp` requires each
   signed slice to be byte for byte the rebuild before the code signature, with nothing added but that signature,
   whose code directories must cover exactly that code with matching page hashes, carry no entitlements (the two apps exactly
   `packaging/quick/RemoHop.entitlements`, the microphone for Talk, in both its XML and DER forms), have the

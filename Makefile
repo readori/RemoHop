@@ -1,5 +1,6 @@
-# RemoHop build entry points. Release binaries are pure Go (CGO_ENABLED=0),
-# static, and cross-compile from any host.
+# RemoHop build entry points. The code is pure Go and cross-compiles from any
+# host (CGO_ENABLED=0). Releases are built so too, but for macOS, where Xcode
+# links them (scripts/build-darwin.sh).
 
 GO             ?= go
 BIN            := bin/remohop
