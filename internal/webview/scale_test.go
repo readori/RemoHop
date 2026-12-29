@@ -103,6 +103,13 @@ setInterval(() => fetch('size', {method: 'POST', body: JSON.stringify({W: innerW
 		}
 		check(s.name, w, float64(s.width), float64(s.height))
 		if s.name == "as laid out" {
+			if contentSize != nil {
+				done := make(chan size, 1)
+				testApp.Dispatch(func() { cw, ch := contentSize(w); done <- size{cw, ch} })
+				if c := <-done; math.Abs(c.W-pageW) > 1 || math.Abs(c.H-pageH) > 1 {
+					t.Errorf("a window opened for a page of %dx%d has a content of %.0fx%.0f", pageW, pageH, c.W, c.H)
+				}
+			}
 			for _, st := range scaleSteps {
 				testApp.Dispatch(func() { st.do(w) })
 				check(st.name, w, 0, 0)
