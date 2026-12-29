@@ -415,6 +415,70 @@ try {
   } else console.log('skip request-control (no desktop to show here)');
   await p.eval(`document.querySelector('#tabs .tab.host .x[aria-label="Disconnect and close"]').click()`);
   check(await p.waitFor(`document.querySelectorAll('#tabs .tab.host').length === 0 && !document.getElementById('v-connect').hidden`), 'closing the tab');
+
+  // The open computers are put in order by dragging, or with Alt+Up and
+  // Alt+Down. Their frames stay where they are: a moved frame loads again,
+  // which would end its connection.
+  {
+    await p.size(1100, 700);
+    for (const n of [1, 2, 3]) {
+      await p.eval(`document.getElementById('target').value = '192.0.2.${n}:9'; document.getElementById('connect-form').requestSubmit()`);
+      await p.waitFor(`document.querySelectorAll('#tabs .tab.host').length === ${n}`);
+      await p.waitFor(`document.querySelectorAll('#hostviews iframe')[${n - 1}].dataset.seen || (document.querySelectorAll('#hostviews iframe')[${n - 1}].addEventListener('load', ev => { ev.target.dataset.loads = 1 + Number(ev.target.dataset.loads || 0); }), document.querySelectorAll('#hostviews iframe')[${n - 1}].dataset.seen = '1')`);
+    }
+    await sleep(1500);
+    await p.eval(`for (const f of document.querySelectorAll('#hostviews iframe')) f.dataset.loads = 0`);
+    const order = sel => p.eval(`[...document.querySelectorAll('${sel}')].map(e => (e.textContent.match(/192\\.0\\.2\\.(\\d)/) || [])[1]).join('')`);
+    const at = n => p.eval(`(e => { const r = e.getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2]; })(document.querySelectorAll('#tabs .tab.host')[${n}])`);
+    const mouse = (type, x, y) => p.s('Input.dispatchMouseEvent', {type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1});
+    const current = () => p.eval(`document.querySelector('.side [aria-current="page"]').dataset.view`);
+    const drag = async (from, to, letGo) => {
+      const [x, y] = await at(from), [, y2] = await at(to);
+      await mouse('mousePressed', x, y);
+      for (let k = 1; k <= 6; k++) await mouse('mouseMoved', x, y + (y2 - y) * k / 6);
+      await sleep(300);
+      if (letGo) { await mouse('mouseReleased', x, y2); await sleep(400); }
+      return [x, y2];
+    };
+    const was = await current();
+    const [hx, hy] = await drag(0, 2, false);
+    const way = await p.eval(`[...document.querySelectorAll('#tabs .tab.host')].map(e => Math.round(new DOMMatrix(getComputedStyle(e).transform).m42))`);
+    check(way[0] > 60 && way[1] < -30 && way[2] < -30, 'the others make way for a computer that is dragged', way);
+    await p.shot('tabs-dragging');
+    await mouse('mouseReleased', hx, hy); await sleep(400);
+    check(await order('#tabs .tab.host .name') === '231', 'dropped, it takes its new place', await order('#tabs .tab.host .name'));
+    check(await order('#out-list .list-row .t') === '231', 'the Sessions page has the same order', await order('#out-list .list-row .t'));
+    check(await current() === was, 'the click that ends a drag opens nothing', await current());
+    await drag(2, 0, false);
+    await p.s('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+    const [ex, ey] = await at(0); await mouse('mouseReleased', ex, ey); await sleep(400);
+    check(await order('#tabs .tab.host .name') === '231' && await current() === was, 'Esc puts it back', await order('#tabs .tab.host .name'));
+    await p.eval(`document.querySelectorAll('#tabs .tab.host')[2].focus()`);
+    await p.s('Input.dispatchKeyEvent', {type: 'keyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38, modifiers: 1});
+    check(await order('#tabs .tab.host .name') === '213' && await p.eval(`document.activeElement === document.querySelectorAll('#tabs .tab.host')[1] && document.getElementById('said').textContent.includes('2 of 3')`), 'Alt+Up moves it, keeps the focus and says where it is', await order('#tabs .tab.host .name'));
+    check(await p.eval(`[...document.querySelectorAll('#hostviews iframe')].every(f => f.dataset.loads === '0')`), 'no computer\'s frame was loaded again');
+    await p.click('#tabs .tab.host .name');
+    check(await current() === 'host:192.0.2.2:9', 'a click still opens it', await current());
+    for (let n = 3; n > 0; n--) await p.eval(`document.querySelector('#tabs .tab.host .x.close').click()`);
+    check(await p.waitFor(`document.querySelectorAll('#tabs .tab.host').length === 0`), 'they close');
+    await p.size(900, 600);
+  }
+  // Motion: what moves ends in the same place and the same text as without it.
+  {
+    const N = `window.remohopMotion.number(document.getElementById('k-saved'), `;
+    await p.eval(`document.getElementById('tab-computer').click()`);
+    const was = await p.eval(`document.getElementById('k-saved').textContent`);
+    const r = await p.eval(`(() => { const e = document.getElementById('k-saved'); ${N}9); ${N}10); const mid = [e.textContent, e.getAnimations({subtree: true}).length]; return mid; })()`);
+    check(r[0] === '10' && r[1] > 0, 'a number that changes rolls, and reads right meanwhile', r);
+    check(await p.waitFor(`document.getElementById('k-saved').childElementCount === 0 && document.getElementById('k-saved').textContent === '10'`, 3000), 'and is plain text afterwards');
+    await p.eval(`${N}${was})`); await sleep(700);
+    await p.s('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
+    const still = await p.eval(`(async () => { document.getElementById('tab-settings').click(); ${N}7); document.getElementById('side-toggle').click(); document.getElementById('side-toggle').click();
+      document.getElementById('dlg-pw').showModal(); await new Promise(requestAnimationFrame); const n = document.getAnimations().length; document.getElementById('dlg-pw').close(); return n + document.getAnimations().length; })()`);
+    check(still === 0, 'with "reduce motion" on, nothing moves', still);
+    await p.eval(`${N}${was}); document.getElementById('tab-connect').click()`);
+    await p.s('Emulation.setEmulatedMedia', {features: []});
+  }
   await p.eval(`document.getElementById('tab-computer').click()`);
   check(await p.waitFor(`document.getElementById('sessions-box').hidden`, 10000), 'closing the tab ends the session');
 
