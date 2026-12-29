@@ -41,11 +41,16 @@ got="$(xcode_version "$(dirname "$DEVELOPER_DIR")")"
 # A beta's build number ends in a lowercase letter.
 build="$(/usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion' "$(dirname "$DEVELOPER_DIR")/version.plist")"
 [[ ! "$build" =~ [a-z]$ ]] || die "$DEVELOPER_DIR is a beta ($build)"
+unset SDKROOT
 sdk="$(xcrun --sdk macosx --show-sdk-version | short)"
 [[ "$sdk" == "$want" ]] || die "Xcode $want has the macOS $sdk SDK, not $want"
 
 export MACOSX_DEPLOYMENT_TARGET="$min"
-unset SDKROOT CGO_CFLAGS CGO_CPPFLAGS CGO_LDFLAGS CPATH LIBRARY_PATH
+unset CGO_CFLAGS CGO_CPPFLAGS CGO_LDFLAGS CPATH LIBRARY_PATH
+# Named here: with Command Line Tools of another version beside Xcode, clang
+# by itself can take the SDK of those.
+SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export SDKROOT
 for arch in arm64 amd64; do
 	machine=$arch
 	[[ $arch == arm64 ]] || machine=x86_64
