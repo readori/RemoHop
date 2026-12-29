@@ -33,7 +33,7 @@ var (
 )
 
 func wsHintKey(server string, locals []netip.Addr) string {
-	sum := sha256.Sum256([]byte(server + "\x00" + netPrint(locals)))
+	sum := sha256.Sum256([]byte(server + "\x00" + NetworkPrint(locals)))
 	return hex.EncodeToString(sum[:12])
 }
 

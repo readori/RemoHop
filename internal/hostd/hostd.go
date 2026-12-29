@@ -898,12 +898,47 @@ func (h *Host) signalLoop(ctx context.Context) {
 		}
 		wait := retryWait(backoff, err)
 		h.log.Warn("not connected to the rendezvous server; retrying", "server", h.cfg.Signal, "in", wait.Round(100*time.Millisecond), "err", err)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
+		if e, ok := errors.AsType[*signal.Error](err); ok && e.RetryAfter > 0 {
+			// The server asked for the wait: no network change shortens it.
+			select {
+			case <-ctx.Done():
+			case <-time.After(wait):
+			}
+		} else if h.waitForNetwork(ctx, wait) {
+			h.log.Info("the network changed; trying the rendezvous server again")
+			backoff = minBackoff
+			continue
 		}
 		backoff = min(backoff*2, maxBackoff)
+	}
+}
+
+// networkCheckEvery is how often a host that waits to register looks
+// whether its network changed. A variable for tests.
+var networkCheckEvery = 2 * time.Second
+
+// waitForNetwork waits for d, or until this machine's addresses change,
+// and reports whether they did. A host that starts with the computer, or
+// wakes with it, is often there before the network is; its attempts fail
+// and grow apart, up to a minute, and it would stay offline for that long
+// with a network that works.
+func (h *Host) waitForNetwork(ctx context.Context, d time.Duration) (changed bool) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	tick := time.NewTicker(networkCheckEvery)
+	defer tick.Stop()
+	before := signal.NetworkPrint(h.sock.Locals())
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return false
+		case <-tick.C:
+			if now := signal.NetworkPrint(h.sock.Locals()); now != before && now != "" {
+				return true
+			}
+		}
 	}
 }
 

@@ -109,6 +109,12 @@ func TestServiceE2E(t *testing.T) {
 	// and runs again (launchd: after bootout has finished; Windows: the copy
 	// in Program Files is replaced and the service updated).
 	pid := status().PID
+	if runtime.GOOS == "windows" {
+		// As versions up to 1.0.23 installed it: minutes late after a boot.
+		if out, err := exec.Command("sc.exe", "config", name, "start=", "delayed-auto").CombinedOutput(); err != nil {
+			t.Fatalf("sc config: %v\n%s", err, out)
+		}
+	}
 	out, err = remohop(false, install...)
 	if err != nil {
 		t.Fatalf("second install (upgrade): %v\n%s", err, out)
@@ -121,6 +127,10 @@ func TestServiceE2E(t *testing.T) {
 		winCopy = filepath.Join(serviceExeDir(), serviceExeName(name, bin))
 		if _, err := os.Stat(winCopy); err != nil {
 			t.Errorf("the service's copy of the binary: %v", err)
+		}
+		out, err := exec.Command("sc.exe", "qc", name).CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "AUTO_START") || strings.Contains(string(out), "DELAYED") {
+			t.Errorf("the service does not start with the computer, without delay: %v\n%s", err, out)
 		}
 	}
 
