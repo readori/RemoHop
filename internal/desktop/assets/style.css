@@ -22,10 +22,20 @@
   --mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", Arial, sans-serif;
   --side-w: 240px; --rail-w: 68px;
+  /* Motion (docs/design/desktop-ui.md): --ease-out for what comes in,
+     --ease-in for what leaves, --ease-move for what changes place. The
+     springs are a damped spring's step response (damping ratio .72, which
+     goes 4 % too far, and .85, which hardly does) at 28 points; web views
+     without linear() get --ease-move. */
+  --ease-out: cubic-bezier(.22, 1, .36, 1); --ease-in: cubic-bezier(.4, 0, 1, 1); --ease-move: cubic-bezier(.32, .72, 0, 1);
+  --spring: var(--ease-move); --spring-soft: var(--ease-move);
   /* kept for the banner window (overlay.html) */
   --error: var(--bad-fill); --on-error: var(--on-bad); --error-container: var(--bad-soft); --on-error-container: var(--bad);
   color-scheme: light;
 }
+@supports (transition-timing-function: linear(0, 1)) { :root {
+  --spring: linear(0, .05, .167, .315, .469, .611, .734, .833, .909, .964, 1, 1.023, 1.034, 1.038, 1.037, 1.033, 1.028, 1.022, 1.016, 1.011, 1.007, 1.004, 1.002, 1, .999, .999, .999, .999, 1);
+  --spring-soft: linear(0, .036, .121, .231, .349, .464, .57, .663, .742, .807, .86, .901, .933, .957, .974, .986, .995, 1, 1.004, 1.005, 1.006, 1.006, 1.006, 1.005, 1.004, 1.004, 1.003, 1.002, 1); } }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0c0e12; --card: #15181d; --card-2: #1b1f26; --hover: #20252c;
   --line: #262b33; --line-2: #363d48;
@@ -85,7 +95,7 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 .group.ext .help.in.sec-msg { margin: 0 16px 12px; }
 .err { color: var(--bad); font-size: 12px; line-height: 16px; margin: 6px 0 0; }
 .err:empty { display: none; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after, *::backdrop { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
 
 /* ---- shell: sidebar + main column ---- */
 .shell { display: flex; height: 100%; }
@@ -100,7 +110,17 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 .tab { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--r-2);
   background: none; color: var(--text-2); cursor: pointer; text-align: left; white-space: nowrap; flex: none; }
 .tab:hover { background: var(--hover); color: var(--text); }
-.tab[aria-current="page"] { background: var(--card); border-color: var(--line); color: var(--text); font-weight: 600; box-shadow: var(--sh-1); }
+.tab[aria-current="page"] { background: none; color: var(--text); font-weight: 600; }
+/* The selected item's card is its ::before, which slides from item to item
+   (motion.js), below the other items' text. */
+.side .tab { z-index: 1; }
+.side .tab[aria-current="page"] { z-index: 0; }
+.tab[aria-current="page"]::before { content: ""; position: absolute; z-index: -1; top: -1px; left: -1px; box-sizing: border-box; width: calc(100% + 2px); height: calc(100% + 2px);
+  border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); box-shadow: var(--sh-1); }
+/* Computers are put in order by dragging (motion.js sortable). */
+.sorting, .sorting * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.sorting .tab.host { transition: transform .22s var(--ease-move); }
+.sorting .tab.host.held { z-index: 2; transition: none; background: var(--card); box-shadow: var(--sh-2); }
 .tab .ic { width: 18px; height: 18px; }
 .tab .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-pill); font: 600 11px/1 var(--sans);
@@ -200,7 +220,12 @@ h3 { font-size: 14px; line-height: 20px; font-weight: 600; margin: 16px 0 8px; }
 
 /* ---- controls ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: var(--r-2);
-  border: 1px solid transparent; font-size: 14px; font-weight: 600; cursor: pointer; background: var(--acc); color: var(--on-acc); white-space: nowrap; }
+  border: 1px solid transparent; font-size: 14px; font-weight: 600; cursor: pointer; background: var(--acc); color: var(--on-acc); white-space: nowrap;
+  transition: background .15s, border-color .15s, transform .3s var(--spring); }
+.btn:active:not(:disabled) { transform: scale(.97); transition-duration: .15s, .15s, .08s; }
+.btn[aria-busy="true"]::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+.btn.did svg.i { color: var(--ok); }
+@keyframes spin { to { transform: rotate(360deg); } }
 .btn:hover { background: var(--acc-hover); }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.tonal { background: var(--card); color: var(--text); border-color: var(--line-2); box-shadow: var(--sh-1); }
@@ -219,7 +244,7 @@ h3 { font-size: 14px; line-height: 20px; font-weight: 600; margin: 16px 0 8px; }
 .btn.block { display: flex; width: 100%; justify-content: flex-start; height: 40px; padding: 0 12px; color: var(--text); font-weight: 400; }
 .btn.block:hover { background: var(--hover); }
 kbd { font: 500 10px/1 var(--mono); padding: 3px 5px; border-radius: 4px; border: 1px solid var(--line-2); color: var(--text-3); background: var(--card-2); }
-.icon-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-2); border: 0; background: none; color: var(--text-2); cursor: pointer; flex: none; padding: 0; }
+.icon-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-2); border: 0; background: none; color: var(--text-2); cursor: pointer; flex: none; padding: 0; transition: background .15s, color .15s; }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
 .icon-btn.bordered { border: 1px solid var(--line-2); background: var(--card); height: 34px; width: 34px; }
 .field { position: relative; display: block; }
@@ -231,10 +256,13 @@ kbd { font: 500 10px/1 var(--mono); padding: 3px 5px; border-radius: 4px; border
 .lbl-sm { display: block; font-size: 13px; font-weight: 600; color: var(--text); margin: 0 0 6px; }
 /* A switch: 40 x 22. */
 .switch { position: relative; width: 40px; height: 22px; flex: none; appearance: none; -webkit-appearance: none; margin: 0; border-radius: var(--r-pill);
-  border: 1px solid var(--line-2); background: var(--hover); cursor: pointer; transition: background .15s, border-color .15s; }
-.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .15s; }
+  border: 1px solid var(--line-2); background: var(--hover); cursor: pointer; transition: background .2s, border-color .2s; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .38s var(--spring), width .2s var(--ease-out); }
 .switch:checked { background: var(--acc); border-color: var(--acc); }
 .switch:checked::after { left: 20px; background: #fff; }
+/* Pressed, the knob stretches towards the other side. */
+.switch:active:not(:disabled)::after { width: 20px; }
+.switch:checked:active:not(:disabled)::after { left: 16px; }
 /* An on/off state at a glance: red while off, green while on. */
 .switch.onoff:not(:disabled) { background: var(--bad-fill); border-color: var(--bad-fill); }
 .switch.onoff:not(:disabled)::after { background: #fff; }
@@ -251,9 +279,10 @@ button.chip:hover { border-color: var(--text-3); }
 .chip.bad { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
 /* Segmented control: pills in a tray. */
 .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-pill); background: var(--hover); border: 1px solid var(--line); flex: none; }
-.seg button { border: 0; background: none; height: 28px; padding: 0 14px; border-radius: var(--r-pill); cursor: pointer; color: var(--text-2); font-size: 13px; }
+.seg button { position: relative; z-index: 1; border: 0; background: none; height: 28px; padding: 0 14px; border-radius: var(--r-pill); cursor: pointer; color: var(--text-2); font-size: 13px; }
 .seg button:hover { color: var(--text); }
-.seg button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: var(--sh-1); }
+.seg button[aria-pressed="true"] { z-index: 0; color: var(--text); font-weight: 600; }
+.seg button[aria-pressed="true"]::before { content: ""; position: absolute; z-index: -1; top: 0; left: 0; width: 100%; height: 100%; border-radius: var(--r-pill); background: var(--card); box-shadow: var(--sh-1); }
 .check { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; cursor: pointer; }
 .check input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--acc); flex: none; }
 .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-2); }
@@ -457,7 +486,7 @@ label.item.off { cursor: default; }
 label.item.off:hover { background: none; }
 .item .lbl { flex: 1; min-width: 120px; display: flex; flex-direction: column; }
 .item .val { color: var(--text-2); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; font-size: 13px; }
-.item svg.chev { width: 16px; height: 16px; color: var(--text-3); }
+.item svg.chev { width: 16px; height: 16px; color: var(--text-3); transition: transform .28s var(--ease-move); }
 .item[aria-expanded="true"] svg.chev { transform: rotate(90deg); }
 .group .sub { padding: 4px 16px 14px 60px; border-top: 1px solid var(--line); }
 .group .help.in { margin: 0 16px 12px 60px; }
@@ -483,6 +512,16 @@ label.item.off:hover { background: none; }
 dialog { border: 1px solid var(--line); padding: 0; border-radius: var(--r-4); background: var(--card); color: var(--text); width: min(460px, calc(100vw - 32px));
   max-height: calc(100vh - 32px); box-shadow: var(--sh-3); }
 dialog::backdrop { background: var(--scrim); }
+/* Dialogs grow in from 96 % and leave faster than they came. One that is
+   leaving takes no clicks. */
+@supports (transition-behavior: allow-discrete) {
+  dialog { opacity: 0; transform: scale(.98); transition: opacity .13s var(--ease-in), transform .13s var(--ease-in), overlay .13s allow-discrete, display .13s allow-discrete; }
+  dialog[open] { opacity: 1; transform: none; transition: opacity .18s var(--ease-out), transform .3s var(--spring-soft), overlay .3s allow-discrete, display .3s allow-discrete; }
+  dialog::backdrop { opacity: 0; transition: opacity .13s linear, overlay .13s allow-discrete, display .13s allow-discrete; }
+  dialog[open]::backdrop { opacity: 1; transition-duration: .2s; }
+  dialog:not([open]), dialog:not([open])::backdrop { pointer-events: none; }
+  @starting-style { dialog[open] { opacity: 0; transform: translateY(8px) scale(.96); } dialog[open]::backdrop { opacity: 0; } }
+}
 .dlg { padding: 22px 24px 20px; overflow: auto; max-height: calc(100vh - 32px); }
 .dlg h2 .info { vertical-align: -3px; }
 .dlg h2 { font-size: 19px; line-height: 26px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 8px; overflow-wrap: anywhere; }
@@ -519,7 +558,9 @@ dialog::backdrop { background: var(--scrim); }
 .wizard h3 { display: flex; align-items: center; gap: 4px; }
 .steps { display: flex; gap: 6px; margin: 20px 0; }
 .steps i { height: 4px; flex: 1; border-radius: 2px; background: var(--line); }
-.steps i.on { background: var(--acc); }
+.steps i::after { content: ""; display: block; height: 100%; border-radius: inherit; background: var(--acc); transform: scaleX(0); transform-origin: left; transition: transform .42s var(--ease-move); }
+.steps i.on::after { transform: none; }
+.wizard .word { display: inline-block; }
 
 /* ---- the guide: contents beside the sections in wide windows, above
    them otherwise ---- */
@@ -555,6 +596,30 @@ dialog::backdrop { background: var(--scrim); }
 /* ---- snackbar ---- */
 .snack { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--card); padding: 10px 16px;
   border-radius: var(--r-3); box-shadow: var(--sh-3); font-size: 14px; z-index: 10; max-width: calc(100vw - 32px); }
+/* Frosted glass with a lit upper edge, over the app's own pages only: over
+   a remote desktop it would be blurred again with every frame. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, red, blue)) {
+  @media (prefers-reduced-transparency: no-preference) {
+    body:not(.on-host) .snack { background: color-mix(in srgb, var(--text) 84%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.8); backdrop-filter: blur(16px) saturate(1.8);
+      box-shadow: var(--sh-3), inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 0 0 1px rgba(255, 255, 255, .08); }
+  }
+}
+@supports (transition-behavior: allow-discrete) {
+  .snack { transition: opacity .2s var(--ease-out), transform .38s var(--spring); }
+  .snack[hidden] { opacity: 0; transform: translate(-50%, 8px); transition: opacity .16s var(--ease-in), transform .16s var(--ease-in), display .16s allow-discrete; pointer-events: none; }
+  @starting-style { .snack:not([hidden]) { opacity: 0; transform: translate(-50%, 16px) scale(.96); } }
+}
+
+/* ---- pages and explanations come in, numbers roll (motion.js) ---- */
+.view:not(.host) > .page { animation: page-in .26s var(--ease-out); }
+@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
+.help:not(.sec-msg), .group .sub { animation: open-in .22s var(--ease-out); }
+@keyframes open-in { from { opacity: 0; transform: translateY(-4px); } }
+.roll { display: inline-block; overflow: hidden; vertical-align: bottom;
+  -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); }
+.roll-d { position: relative; display: inline-block; }
+.roll-d[data-old]::before { content: attr(data-old); position: absolute; left: 0; right: 0; text-align: center; }
+.roll-d.up::before { top: -100%; } .roll-d.down::before { top: 100%; }
 
 /* ---- the "being controlled" banner window ---- */
 /* The banner window: a card like the app's, in the bottom-right corner.

@@ -121,8 +121,39 @@ Menlo, Consolas, ...`. Semibold (600) for emphasis, never bold body text.
 - **Elevation**: `--sh-1` (a 1 px shadow under cards and selected items),
   `--sh-2` (the wizard), `--sh-3` (dialogs, the snackbar). Borders do most
   of the work; shadows only lift.
-- **Motion**: 150 ms on switches; the waiting dot pulses. Everything is off
-  under `prefers-reduced-motion: reduce`.
+- **Motion**: see below. Everything is off under
+  `prefers-reduced-motion: reduce`.
+
+### Motion
+
+Motion says where something came from or went; nothing moves to decorate,
+and nothing but a waiting mark moves without end. This screen is often on
+its way to another computer, where every moving pixel is sent.
+
+| Token | Curve | For |
+|---|---|---|
+| `--ease-out` | `cubic-bezier(.22, 1, .36, 1)` | what comes in: pages (260 ms), explanations (220), new rows (280), digits (520) |
+| `--ease-in` | `cubic-bezier(.4, 0, 1, 1)` | what leaves: dialogs (130 ms), the snackbar (160) |
+| `--ease-move` | `cubic-bezier(.32, .72, 0, 1)` | what changes place: rows (320 ms), the column beside the sidebar (320), wizard steps (420) |
+| `--spring` | damping ratio .72, 4 % too far | small things under the finger: the switch's knob (380 ms), a button let go (300), the tick after Copy (320) |
+| `--spring-soft` | damping ratio .85, 0.6 % too far | larger ones: the mark of the selected item (380 ms), a dialog (300), a computer dropped into place (260) |
+
+- The springs are `linear()` curves with 28 points; web views without
+  `linear()` get `--ease-move`. Dialogs and the snackbar fade out only where
+  `transition-behavior: allow-discrete` is known; elsewhere they are gone at
+  once, as before.
+- `style.css` does what CSS can. `motion.js` (no dependencies) does the
+  rest: the mark that slides behind the selected item, rolling digits, rows
+  that make way, putting the open computers in order, the tick on Copy.
+- The final text and order are in the page at once; only pixels move
+  towards them. Lists are drawn again with every state: rows carry
+  `data-key`, and only a new or displaced one moves.
+- `transform` and `opacity` for anything large, so that an open remote
+  desktop is not resized frame by frame. The frosted snackbar is solid over
+  a remote desktop, where the blur would be drawn with every frame.
+- The open computers are put in order by dragging or with `Alt+Up` and
+  `Alt+Down`. Only the sidebar's rows move: a frame that is moved in the
+  document loads again, which would end its connection.
 
 ## Layout
 
@@ -510,14 +541,15 @@ The team edition (phase 2 of the [roadmap](../ROADMAP.md), commercial license) u
 - Charts have an `aria-label` summary and per-column `<title>`s; Windows
   high-contrast mode (`forced-colors`) keeps marks and the selection
   visible.
-- `prefers-reduced-motion` stops the pulse and the switch transition.
+- `prefers-reduced-motion` stops all of it, the pulse included.
 - Text set by other machines (device names, titles) is only ever placed
   with `textContent`.
 
 ## Working on the UI
 
 - Files: `index.html` (markup and icon sprite), `style.css` (tokens and
-  components), `app.js` (state, strings in `T.en` and `T.zh`),
+  components), `motion.js` (see Motion), `app.js` (state, strings in `T.en`
+  and `T.zh`),
   `guide.en.md` and `guide.zh.md` (the guide), `overlay.html` and
   `overlay.js` (the banner window).
 - Every visible string has a key in both `T.en` and `T.zh`: `data-t` sets

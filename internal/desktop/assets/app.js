@@ -6,6 +6,7 @@
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
+  const motion = window.remohopMotion; // motion.js
   const base = location.pathname.replace(/[^/]*$/, '');
 
   // ---- language ----
@@ -130,7 +131,7 @@
       'srv.svc': 'Unattended access still uses the previous server ({s}) until the service is updated.',
       'un.srvkey': 'Still checks the previous key of the rendezvous server. Update the service to use the new one.', 'srv.svckey': 'Unattended access still checks the previous server key until the service is updated.',
       'upd.svc.ok': 'The unattended-access service runs this version now', 'err.auto_blocked': 'This copy cannot install updates by itself.',
-      'h.closeq': 'Disconnect from {t}?', 'h.popout': 'Open in a window', 'h.close': 'Disconnect and close',
+      'h.closeq': 'Disconnect from {t}?', 'h.popout': 'Open in a window', 'h.moved': '{t}: place {n} of {m}', 'h.close': 'Disconnect and close',
       'err.no_server': 'Enter the server address.', 'err.bad_server': 'That is not a server address (like signal.example.com:21116).',
       'totp.row': 'Two-step check for password logins', 'totp.st.broken': 'On, but its secret cannot be read: password logins are refused. Turn it off, then on again.',
       'totp.help': 'Logins with this computer\'s password also need the 6-digit code of an authenticator app on your phone. Paired devices are not asked. If you lose the phone, turn this off here.',
@@ -268,7 +269,7 @@
       'srv.svc': '在更新服务之前，无人值守访问仍使用之前的服务器（{s}）。',
       'un.srvkey': '仍在校验汇合服务器之前的公钥。更新服务后改用新的公钥。', 'srv.svckey': '在更新服务之前，无人值守访问仍校验之前的服务器公钥。',
       'upd.svc.ok': '无人值守访问服务已是这个版本', 'err.auto_blocked': '这个版本无法自动安装更新。',
-      'h.closeq': '断开与 {t} 的连接？', 'h.popout': '在新窗口中打开', 'h.close': '断开并关闭',
+      'h.closeq': '断开与 {t} 的连接？', 'h.popout': '在新窗口中打开', 'h.moved': '{t}：第 {n} 个，共 {m} 个', 'h.close': '断开并关闭',
       'err.no_server': '请输入服务器地址。', 'err.bad_server': '这不是服务器地址（例如 signal.example.com:21116）。',
       'totp.row': '密码登录的两步验证', 'totp.st.broken': '已开启，但无法读取其密钥：密码登录都会被拒绝。请先关闭再重新开启。',
       'totp.help': '用这台电脑的密码登录时，还需要输入手机上身份验证器应用的 6 位验证码。已配对的设备不受影响。手机丢失时，在这里关闭即可。',
@@ -327,17 +328,21 @@
     return t('err.failed', {m: (e && e.message) || '?'});
   }
   // copyText puts v on the clipboard, through a text box where the
-  // clipboard API is refused, and says so.
-  async function copyText(v) {
+  // clipboard API is refused, and says so (btn, if given, shows a tick).
+  async function copyText(v, btn) {
     try { await navigator.clipboard.writeText(v); } catch (e) {
       const ta = document.createElement('textarea'); ta.value = v; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove();
     }
+    motion.done(btn);
     snack(t('copied'));
   }
   function snack(msg) {
     const s = $('snack'); s.textContent = msg; s.hidden = false;
     clearTimeout(snack.tm); snack.tm = setTimeout(() => { s.hidden = true; }, 2600);
   }
+
+  // gone takes a dialog made for one use out of the page, once it has faded.
+  function gone(d) { setTimeout(() => d.remove(), 200); }
 
   // ---- help (ⓘ) ----
   // An ⓘ opens its explanation in place; a "More in the guide" link in it
@@ -542,7 +547,7 @@
     b.setAttribute('aria-label', t(k)); b.title = t(k);
   }
   $('side-toggle').addEventListener('click', () => {
-    railed = !railed; sideLabel();
+    motion.widen($('bar'), document.querySelector('.col'), () => { railed = !railed; sideLabel(); });
     try { localStorage.setItem('remohop.rail', railed ? '1' : '0'); } catch (e) { /* no storage */ }
   });
   // Home's date line.
@@ -664,7 +669,7 @@
         catch (e) { err.textContent = errText(e); }
         finally { ok.disabled = false; }
       });
-      d.addEventListener('close', () => { d.remove(); res(null); }, {once: true});
+      d.addEventListener('close', () => { gone(d); res(null); }, {once: true});
       d.showModal(); if (inputs[0] && inputs[0].type !== 'checkbox') inputs[0].focus();
     });
   }
@@ -821,7 +826,7 @@
     const want = !s.setup && wizLang !== null ? wizLang : s.lang;
     if ((want || sysLang()) !== lang || first) applyLang(want);
     $('bar').hidden = !s.setup;
-    if (!s.setup) { for (const el of document.querySelectorAll('#main > .view')) el.hidden = el.id !== 'v-wizard'; renderWizard(); return; }
+    if (!s.setup) { for (const el of document.querySelectorAll('#main > .view')) el.hidden = el.id !== 'v-wizard'; renderWizard(); if (first) motion.words(document.querySelector('.wizard h1')); return; }
     // The app opens on Home, which has this computer's ID and password for
     // someone who is here to be helped and quick connect for everyone
     // else; right after the first-run wizard it opens where that left off.
@@ -858,8 +863,8 @@
     const b = ev.target.closest('button'); if (!b) return;
     wizLang = b.dataset.lang; applyLang(wizLang); renderWizard();
   });
-  $('wiz-next').addEventListener('click', () => { $('wiz-1').hidden = true; $('wiz-2').hidden = false; $('wiz-s2').className = 'on'; });
-  $('wiz-back').addEventListener('click', () => { $('wiz-1').hidden = false; $('wiz-2').hidden = true; $('wiz-s2').className = ''; });
+  $('wiz-next').addEventListener('click', () => { $('wiz-1').hidden = true; $('wiz-2').hidden = false; $('wiz-s2').className = 'on'; motion.enter($('wiz-2'), 20); });
+  $('wiz-back').addEventListener('click', () => { $('wiz-1').hidden = false; $('wiz-2').hidden = true; $('wiz-s2').className = ''; motion.enter($('wiz-1'), -20); });
   $('wiz-addr').addEventListener('focus', () => { document.querySelector('input[name=wsrv][value=custom]').checked = true; });
   // Done answers at once: it is disabled and says it is working until the
   // choices are saved, and the app opens as soon as they are. Switching
@@ -988,7 +993,7 @@
     const online = peers.filter(p => p.presence === 'online').length;
     $('nav-peers').hidden = !peers.length; $('nav-peers').textContent = peers.length;
     $('peers-count').hidden = !peers.length; $('peers-count').textContent = peers.length;
-    $('k-saved').textContent = peers.length;
+    motion.number($('k-saved'), peers.length);
     $('k-saved-s').textContent = peers.length ? t('kpi.saved.s', {n: online}) : t('kpi.saved.s0');
     // Home: the computers seen most recently, online ones first.
     const rec = $('recent'); rec.textContent = '';
@@ -1043,7 +1048,7 @@
     c.className = answer ? 'btn text' : 'btn outline';
     f.append(acts);
     d.append(f); document.body.append(d); d.showModal();
-    return new Promise(res => d.addEventListener('close', () => { res(d.returnValue); d.remove(); }, {once: true}));
+    return new Promise(res => d.addEventListener('close', () => { res(d.returnValue); gone(d); }, {once: true}));
   }
   // A saved password, shown so the user can check it, with Copy.
   function showSecret(title, value) {
@@ -1059,7 +1064,7 @@
     });
     const c = document.createElement('button'); c.className = 'btn'; c.value = ''; c.textContent = t('close');
     acts.append(cp, c); f.append(h, v, acts); d.append(f); document.body.append(d); d.showModal();
-    return new Promise(res => d.addEventListener('close', () => { d.remove(); res(); }, {once: true}));
+    return new Promise(res => d.addEventListener('close', () => { gone(d); res(); }, {once: true}));
   }
   async function peerMenu(p) {
     const items = [{id: 'rename', label: t('p.rename')}];
@@ -1143,6 +1148,16 @@
   $('qc-form').addEventListener('submit', ev => { ev.preventDefault(); connectTo($('qc-target')); });
 
   // ---- host tabs ----
+  // The computers in the sidebar are put in order by dragging, or with
+  // Alt+Up and Alt+Down. Only the rows move: a frame that is moved in the
+  // document loads again, which would end its connection.
+  const tabOrder = motion.sortable($('host-tabs'), '.tab.host', (tabs, moved) => {
+    const all = new Map(hosts); hosts.clear();
+    for (const tab of tabs) { const k = tab.dataset.view.slice(5); hosts.set(k, all.get(k)); }
+    renderOut();
+    if (moved) $('said').textContent = t('h.moved', {t: moved.title, n: tabs.indexOf(moved) + 1, m: tabs.length});
+  });
+  motion.track($('host-tabs'))();
   async function openHost(target, title) {
     target = target.trim();
     if (/^[\d\s]+$/.test(target)) target = target.replace(/\s+/g, '');
@@ -1152,7 +1167,7 @@
     const h = {target, title: fmtID(title || target), origin: new URL(url).origin, state: 'wait'};
     // A computer open in this window: a closable row of the sidebar (an
     // avatar with its connection dot in the icon rail).
-    const tab = document.createElement('div'); tab.className = 'tab host'; tab.setAttribute('role', 'button'); tab.dataset.view = 'host:' + target;
+    const tab = document.createElement('div'); tab.className = 'tab host'; tab.setAttribute('role', 'button'); tab.dataset.view = tab.dataset.key = 'host:' + target;
     tab.tabIndex = 0;
     const hav = document.createElement('span'); hav.className = 'hav';
     const letter = document.createElement('span'); letter.className = 'hav-l'; letter.textContent = initial(h.title);
@@ -1169,7 +1184,9 @@
     tab.addEventListener('keydown', ev => { if (ev.target === tab && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); show('host:' + target); } });
     x.addEventListener('click', () => closeHost(target, true));
     pop.addEventListener('click', () => popOut(target));
+    tab.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
     $('host-tabs').append(tab);
+    motion.enter(tab, -12);
     const v = document.createElement('section'); v.className = 'view host'; v.setAttribute('aria-label', h.title);
     const f = document.createElement('iframe');
     f.title = h.title; f.allow = 'fullscreen; clipboard-read; clipboard-write; autoplay; microphone';
@@ -1186,7 +1203,10 @@
       try { h.iframe.contentWindow.postMessage({type: 'remohop-disconnect'}, h.origin); } catch (e) { /* gone */ }
       api('console/close', {target}).catch(() => {});
     }
+    tabOrder.dropped();
+    const drawn = motion.track($('host-tabs'));
     h.tab.remove(); h.viewEl.remove(); hosts.delete(target);
+    drawn();
     renderOut();
     if (view === 'host:' + target) show(hosts.size ? 'host:' + [...hosts.keys()].pop() : 'connect');
   }
@@ -1211,9 +1231,9 @@
     $('host-sec').hidden = !hosts.size;
     $('out-count').hidden = !hosts.size; $('out-count').textContent = hosts.size;
     $('out-empty').hidden = hosts.size > 0;
-    const box = $('out-list'); box.textContent = '';
+    const box = $('out-list'), drawn = motion.track(box); box.textContent = '';
     for (const h of hosts.values()) {
-      const r = document.createElement('div'); r.className = 'list-row';
+      const r = document.createElement('div'); r.className = 'list-row'; r.dataset.key = h.target;
       const av = avatar(h.title, h.state === 'connected');
       const g = document.createElement('div'); g.className = 'grow';
       const a = document.createElement('div'); a.className = 't'; a.textContent = h.title;
@@ -1230,6 +1250,7 @@
       const acts = document.createElement('div'); acts.className = 'tr-acts'; acts.append(sh, pop, x);
       r.append(av, g, acts); box.append(r);
     }
+    drawn();
   }
   // Popping out moves the host into a window of its own: the window joins
   // this page's gateway session (the console hands over its session id),
@@ -1337,16 +1358,16 @@
     $('in-err').textContent = i.phase === 'error' ? (i.error || '') : '';
     renderFFmpeg(s.ffmpeg || {}, i.on);
     // sessions
-    const box = $('sessions'); box.textContent = '';
+    const box = $('sessions'), drawn = motion.track(box); box.textContent = '';
     $('sessions-box').hidden = !i.sessions.length;
     $('sessions-empty').hidden = i.sessions.length > 0;
     $('badge').hidden = !i.sessions.length;
     $('live-count').hidden = !i.sessions.length; $('live-count').textContent = i.sessions.length;
-    $('k-live').textContent = i.sessions.length;
+    motion.number($('k-live'), i.sessions.length);
     $('k-live-s').textContent = i.sessions.length ? t('kpi.live.s', {c: i.sessions.filter(x => x.control).length, f: i.sessions.filter(x => x.files).length}) : t('kpi.live.s0');
     $('k-live-dot').classList.toggle('on', i.sessions.length > 0);
     for (const x of i.sessions) {
-      const el = document.createElement('div'); el.className = 'sess';
+      const el = document.createElement('div'); el.className = 'sess'; el.dataset.key = x.id;
       el.append(avatar(x.label || '?', true));
       const g = document.createElement('div'); g.className = 'grow';
       const a = document.createElement('div'); a.className = 't'; a.textContent = x.label;
@@ -1365,6 +1386,7 @@
       d.addEventListener('click', () => api('disconnect', {id: x.id}).catch(e => snack(errText(e))));
       el.append(g, chips, d); box.append(el);
     }
+    drawn();
     renderChat(s.chat);
     // unattended
     const u = s.unattended;
@@ -1408,11 +1430,11 @@
     $('un-reveal').setAttribute('aria-pressed', String(unPw !== null));
     $('un-reveal').querySelector('span').textContent = t(unPw !== null ? 'in.hide' : 'in.show');
     // trusted
-    const tr = $('trusted'); tr.textContent = '';
+    const tr = $('trusted'), trDrawn = motion.track(tr); tr.textContent = '';
     $('trusted-box').hidden = !s.trusted.length;
     $('trusted-empty').hidden = s.trusted.length > 0;
     for (const d of s.trusted) {
-      const r = document.createElement('div'); r.className = 'item';
+      const r = document.createElement('div'); r.className = 'item'; r.dataset.key = d.identity;
       r.append(tile('', 'i-device'));
       const g = document.createElement('div'); g.className = 'lbl';
       const a = document.createElement('div'); a.className = 't'; a.textContent = d.name || t('req.unknown');
@@ -1438,6 +1460,7 @@
       const acts = document.createElement('div'); acts.className = 'tr-acts'; acts.append(chips, rn, f);
       r.append(g, acts); tr.append(r);
     }
+    trDrawn();
   }
   // tile is a list row's coloured icon (style.css .tile).
   function tile(colour, name) {
@@ -1473,7 +1496,7 @@
   $('disc-all').addEventListener('click', () => api('disconnect', {id: 0}).catch(e => snack(errText(e))));
   for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('click', () => {
     const src = $(b.dataset.copy);
-    copyText((src.dataset.value || src.textContent).trim());
+    copyText((src.dataset.value || src.textContent).trim(), b);
   });
 
   // unattended ID and password
@@ -1521,14 +1544,14 @@
     if (ev.submitter && ev.submitter.value !== 'ok') return;
     ev.preventDefault();
     if ($('un-pw1').value !== $('un-pw2').value) { $('un-err').textContent = t('un.mismatch'); return; }
-    $('un-ok').disabled = true; $('un-err').textContent = ''; $('un-wait').hidden = false;
+    $('un-ok').disabled = true; $('un-ok').setAttribute('aria-busy', 'true'); $('un-err').textContent = ''; $('un-wait').hidden = false;
     const label = $('un-ok-t').textContent; $('un-ok-t').textContent = t('un.busy');
     try {
       await api(pwMode === 'change' ? 'unattended/password' : 'unattended/enable', {password: $('un-pw1').value});
       $('dlg-un').close();
       if (pwMode === 'change') snack(t('un.pwdone'));
     }
-    catch (e) { $('un-err').textContent = errText(e); } finally { $('un-ok').disabled = false; $('un-ok-t').textContent = label; $('un-wait').hidden = true; }
+    catch (e) { $('un-err').textContent = errText(e); } finally { $('un-ok').disabled = false; $('un-ok').removeAttribute('aria-busy'); $('un-ok-t').textContent = label; $('un-wait').hidden = true; }
   });
 
   // The service's connections: on Windows each look and each change is an
@@ -1641,15 +1664,15 @@
     const list = waiting(s), total = s.ask_timeout || 60;
     for (const id of ['q-count', 'nav-queue']) { $(id).hidden = !list.length; $(id).textContent = list.length; }
     $('queue-empty').hidden = list.length > 0;
-    $('k-queue').textContent = list.length;
+    motion.number($('k-queue'), list.length);
     $('k-queue-dot').classList.toggle('on', list.length > 0);
     $('k-queue-s').textContent = list.length ? t('kpi.queue.s', {n: Math.min(...list.map(r => r.left))}) : t('kpi.queue.s0');
     $('h-q-t').textContent = t('help.q', {n: total});
-    const box = $('queue'); box.textContent = '';
+    const box = $('queue'), drawn = motion.track(box); box.textContent = '';
     list.forEach((r, k) => {
       const who = whoAsks(r);
       const access = (r.access && r.access.length) || r.action;
-      const c = document.createElement('article'); c.className = 'qcard' + (k === 0 ? ' first' : '');
+      const c = document.createElement('article'); c.className = 'qcard' + (k === 0 ? ' first' : ''); c.dataset.key = r.n;
       const top = document.createElement('div'); top.className = 'qtop mono';
       const n = document.createElement('span'); n.textContent = 'REQ-' + String(r.n).padStart(3, '0');
       const chip = document.createElement('span');
@@ -1670,6 +1693,7 @@
       c.append(top, h, sub, bar, foot);
       box.append(c);
     });
+    drawn();
   }
 
   // ---- activity: devices connected to this computer, last hour ----
