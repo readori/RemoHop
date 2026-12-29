@@ -709,6 +709,23 @@ try {
   await p.shot('guide-zh-dark');
   await p.eval(`document.querySelector('#set-theme [data-theme=""]').click()`);
   await p.waitFor(`!document.documentElement.dataset.theme`);
+  // At the size the pages are laid out for (which the app's window keeps
+  // them at), nothing scrolls: Settings and the guide show a part at a time.
+  await p.size(1280, 800);
+  const scrolls = `(v => [v, ...v.querySelectorAll('*')].filter(e => e.offsetParent && e.clientHeight && !e.matches('.vh, .gsec, input, select, .chatlist') &&
+    getComputedStyle(e).overflowY !== 'visible' && e.scrollHeight > e.clientHeight + 1).map(e => e.id || e.className))(document.querySelector('#main > .view:not([hidden])'))`;
+  for (const v of ['computer', 'connect', 'sessions', 'settings', 'guide']) {
+    await p.eval(`document.getElementById('tab-${v}').click()`);
+    await sleep(400);
+    const n = v === 'settings' ? await p.eval(`document.querySelectorAll('#set-index [data-sec]').length`) : 1;
+    for (let i = 0; i < n; i++) {
+      if (v === 'settings') await p.eval(`document.querySelectorAll('#set-index [data-sec]')[${i}].click()`);
+      const bad = [...await p.eval(scrolls), ...await p.eval(fits)];
+      check(bad.length === 0, v + (n > 1 ? ' ' + i : '') + ' fits one screen', bad);
+      if (v === 'settings') check(await p.eval(`[...document.querySelectorAll('.set-p')].filter(x => x.offsetParent).length`) === 1, 'Settings show one group at a time');
+    }
+    await p.shot(v + '-one-screen');
+  }
   await p.eval(`document.querySelector('#set-lang [data-lang=""]').click()`);
   await p.waitFor(`!document.documentElement.dataset.theme && document.getElementById('tab-computer').textContent.includes('Home')`);
   await p.size(480, 720);

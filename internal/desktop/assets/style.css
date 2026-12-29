@@ -347,7 +347,7 @@ button.chip:hover { border-color: var(--text-3); }
 .rec:hover { background: var(--hover); }
 .rec .grow { display: flex; flex-direction: column; }
 .rec .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rec .s { font-size: 11px; line-height: 15px; color: var(--text-3); }
+.rec .s { font-size: 11px; line-height: 15px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rec-st { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .rec svg.i { color: var(--text-3); }
 .qc .card-f { margin-top: auto; }
@@ -468,12 +468,12 @@ svg.dm g:hover rect:not(.nd) { stroke: var(--text); stroke-width: 1; }
 .set-index { display: none; }
 @media (min-width: 1100px) {
   .set-layout { grid-template-columns: 180px minmax(0, 760px); }
-  .set-index { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; align-self: start; padding-top: 4px; }
+  .set-index { display: flex; flex-direction: column; gap: 2px; align-self: start; padding-top: 4px; }
   .set-index button { text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: var(--r-2); color: var(--text-2); cursor: pointer; }
   .set-index button:hover { background: var(--hover); color: var(--text); }
 }
 h3.gh { font: 500 11px/16px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin: 24px 4px 8px; display: flex; align-items: center; gap: 4px; scroll-margin-top: 16px; }
-.set-body > h3.gh:first-child { margin-top: 4px; }
+.set-p:first-of-type > h3.gh:first-child { margin-top: 4px; }
 h3.gh .info { vertical-align: 0; width: 20px; height: 20px; }
 .group { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-4); overflow: hidden; box-shadow: var(--sh-1); }
 .item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 16px; margin: 0;
@@ -668,3 +668,90 @@ body.overlay.mini .ov:hover { background: var(--bad-soft); }
 .totp-key { margin: 6px 0 4px; font-size: 13px; }
 .totp-key summary { cursor: pointer; color: var(--text-2); }
 .totp-key code { display: block; margin-top: 6px; font-size: 14px; letter-spacing: .04em; overflow-wrap: anywhere; user-select: all; }
+
+/* ---- one screen ----
+   In a window at least as large as the pages are laid out for, no page
+   scrolls: Settings and the guide show a part at a time, lists turn pages
+   (fit.js), and explanations float. The app's own window scales the page to
+   keep it that large (nativeui.PageZoom); in a narrower browser window the
+   pages scroll as before. The same condition is in fit.js. */
+.pager { display: flex; align-items: center; justify-content: center; gap: 8px; flex: none; min-height: 40px; color: var(--text-2); font-size: 12px; }
+.pager .back svg.i { transform: rotate(180deg); }
+.pager .icon-btn { width: 28px; height: 28px; }
+.pager .icon-btn:disabled { opacity: .35; cursor: default; background: none; }
+.card.table > .pager { border-top: 1px solid var(--line); }
+.pg-off { display: none !important; }
+@media (min-width: 1100px) and (min-height: 700px) {
+  .view:not(.host) { overflow: hidden; scrollbar-gutter: auto; }
+  .page { height: 100%; display: flex; flex-direction: column; padding: 20px 28px 24px; }
+  .page > * { flex: none; }
+  .paged { flex: 0 1 auto; min-height: 0; overflow: hidden; position: relative; }
+  .paged.tall { overflow-y: auto; }
+  .help.pop { position: fixed; z-index: 20; width: max-content; max-width: 380px; margin: 0; padding: 12px 14px; background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--sh-3);
+    font-weight: 400; text-align: left; text-transform: none; letter-spacing: 0; }
+
+  /* Home with everything it can show at once (the update bar, a note that
+     ffmpeg is missing): closer together (fit.js sets the class). */
+  .tight .ph { margin-bottom: 12px; } .tight .ph .eyebrow { display: none; }
+  .tight .grid.home { gap: 12px; }
+  .tight .home .card { padding: 12px 16px; }
+  .tight .home .card-h { margin-bottom: 8px; }
+  .tight .home .card-f { margin: 8px -16px -12px; padding: 5px 16px; }
+  .tight .home .kpi { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  .tight .home .kpi-v { font-size: 24px; line-height: 28px; margin: 0; }
+  .tight .home .kpi-s { grid-column: 1 / -1; margin: 2px 0 0; }
+  .tight .home .kpi .card-f { grid-column: 1 / -1; }
+  .tight .home .cred { padding: 8px 14px 4px; } .tight .home .cred .v { font-size: 26px; line-height: 32px; margin: 0 0 2px; }
+  .tight .home .ffbox { margin: 8px 0; padding: 8px 12px; } .tight .home .ffbox .ff-row { margin-top: 4px; }
+  .tight .home #in-addr { margin-top: 6px; }
+  .tight .home svg.dm { height: 60px; }
+
+  .page > .books { flex: 0 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: minmax(0, 1fr); gap: 20px; }
+  .book { min-height: 0; display: flex; flex-direction: column; }
+  .book > * { flex: none; }
+  .book > .card.table { flex: 0 1 auto; min-height: 0; margin: 0; display: flex; flex-direction: column; }
+  .book > .card.table > :not(.paged) { flex: none; }
+  .book .sec-h { min-height: 34px; flex-wrap: nowrap; }
+  .book .st { min-width: 0; white-space: nowrap; }
+  .book .tools { flex-wrap: nowrap; }
+  .book .search input { width: 8.5rem; }
+  .lan-book { order: 2; }
+  .lan-book .thead { display: none; }
+  .lan-book .peer { grid-template-columns: minmax(0, 1fr) auto; }
+  .lan-book .peer .pc-col { display: none; }
+  .lan-book .peer .pc-col:has(.chip) { display: block; grid-column: 1 / -1; grid-row: 2; padding-left: 46px; }
+
+  .page > .grid.sessgrid { flex: 1; min-height: 0; align-items: stretch; grid-template-columns: minmax(300px, 5fr) minmax(0, 7fr); grid-template-rows: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .sessgrid > .card { display: flex; flex-direction: column; min-height: 0; }
+  .sessgrid > .card > * { flex: none; }
+  .sessgrid > .card > .paged, #sessions-box, #trusted-box { flex: 0 1 auto; min-height: 0; }
+  #sessions-box:not([hidden]), #trusted-box:not([hidden]) { display: flex; flex-direction: column; }
+  /* "Disconnect everyone" stands in the card's head. */
+  .sessgrid > .live { position: relative; }
+  #sessions-box > .row { position: absolute; top: 16px; right: 18px; margin: 0; }
+  .sessgrid > .card > .empty { margin: auto 0; }
+  /* A chat takes a column of its own. */
+  .sessgrid:has(.chat:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); }
+  .sessgrid > .chat { grid-column: 3; grid-row: 1 / -1; }
+  .sessgrid > .queue { grid-column: 1; grid-row: 1; } .sessgrid > .live { grid-column: 2; grid-row: 1; }
+  .sessgrid > .out { grid-column: 1; grid-row: 2; } .sessgrid > .trust { grid-column: 2; grid-row: 2; }
+  .sessgrid > .chat > .chatlist { flex: 1; min-height: 0; max-height: none; }
+  .chatform textarea { resize: none; }
+
+  .page > .set-layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .set-index button[aria-current="true"], .guide-toc li[aria-current="true"] button { background: var(--card); color: var(--text); font-weight: 600; box-shadow: var(--sh-1); }
+  .set-body { min-height: 0; }
+  .set-p { display: none; max-height: 100%; overflow-y: auto; padding: 0 2px 4px; }
+  .set-p.on { display: block; }
+  .set-p > h3.gh:first-child { margin-top: 4px; }
+
+  .page > .guide-layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .guide-main { min-height: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-4); box-shadow: var(--sh-1); padding: 20px 24px 6px; }
+  .guide-body { flex: 1; min-height: 0; display: block; }
+  .gsec { display: none; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: hidden; column-count: 1; column-gap: 40px; column-fill: auto; }
+  .gsec.on { display: block; }
+  .gsec.hit { box-shadow: none; }
+  .gsec h2, .gsec h3 { break-after: avoid; }
+  .gsec li, .gsec .gnote { break-inside: avoid; }
+  .gsec p { orphans: 2; widows: 2; }
+}

@@ -228,7 +228,9 @@
         </form>
         <p class="err" id="c-err"></p>
       </section>
+      <div class="books">
       <!-- computers on this network that answered discovery (lan.go) -->
+      <div class="book lan-book">
       <div class="sec-h">
         <h2 class="st"><span data-t="lan.title">On this network</span> <span class="count" id="lan-count" hidden></span> <button class="info" data-help="h-lan" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h2>
       </div>
@@ -241,6 +243,8 @@
             <button class="info" id="lan-why" data-help="h-lan-none" aria-expanded="false" data-ta="more" hidden><svg class="i"><use href="#i-info"/></svg></button></div>
           <div class="help" id="h-lan-none" hidden><span data-t="help.lannone">A computer answers here when RemoHop runs on it with incoming connections on, and its firewall lets RemoHop through. On Windows that is the Allow you give when Windows asks, the first time incoming connections are switched on there; on a network Windows treats as public it may not answer at all. Connecting by its ID still works.</span> <button type="button" class="link glink" data-guide="lan"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div></div>
       </section>
+      </div>
+      <div class="book saved-book">
       <div class="sec-h">
         <h2 class="st"><span data-t="c.saved">Saved computers</span> <span class="count" id="peers-count"></span> <button class="info" data-help="h-saved" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h2>
         <div class="tools">
@@ -257,6 +261,8 @@
           <div class="empty-t" data-t="c.none">No saved computers yet.</div></div>
         <div class="empty" id="peers-nomatch" hidden><div class="muted" data-t="c.nomatch">No saved computer matches.</div></div>
       </section>
+      </div>
+      </div>
     </div>
   </section>
 
@@ -323,15 +329,38 @@
     <div class="page">
       <header class="ph"><div class="grow"><div class="eyebrow mono" data-t="set.eyebrow">Preferences</div><h1 id="h-settings" data-t="tab.settings">Settings</h1></div></header>
       <div class="set-layout">
-      <nav class="set-index" id="set-index" aria-label="Settings">
-        <button data-sec="sg-conn" data-t="set.g.conn">Connection</button>
-        <button data-sec="sg-gen" data-t="set.g.general">General</button>
-        <button data-sec="sg-un" data-t="un.title">Unattended access</button>
-        <button data-sec="sg-upd" data-t="upd.h">Updates</button>
-        <button data-sec="sg-sup" data-t="set.g.support">Support</button>
-        <button data-sec="sg-about" data-t="about.h">About</button>
+      <nav class="set-index" id="set-index" data-ta="tab.settings">
+        <button data-sec="sp-gen" aria-current="true" data-t="set.g.general">General</button>
+        <button data-sec="sp-conn" data-t="set.g.conn">Connection</button>
+        <button data-sec="sp-help" data-t="set.g.help">Help and about</button>
       </nav>
       <div class="set-body">
+      <!-- One group of settings at a time (app.js setTab); all of them, one
+           below the other, in a narrow window. -->
+      <div class="set-p on" id="sp-gen">
+      <h3 class="gh" id="sg-gen" data-t="set.g.general">General</h3>
+      <div class="group">
+        <div class="item"><span class="tile"><svg class="i"><use href="#i-lang"/></svg></span><span class="lbl" data-t="set.lang">Language</span>
+          <div class="seg pill" id="set-lang"><button data-lang="" data-t="auto">Auto</button><button data-lang="zh" lang="zh-CN">中文</button><button data-lang="en" lang="en">English</button></div></div>
+        <div class="item"><span class="tile"><svg class="i"><use href="#i-theme"/></svg></span><span class="lbl" data-t="set.theme">Theme</span>
+          <div class="seg pill" id="set-theme"><button data-theme="" data-t="auto">Auto</button><button data-theme="light" data-t="set.light">Light</button><button data-theme="dark" data-t="set.dark">Dark</button></div></div>
+        <label class="item" id="autostart-box"><span class="tile"><svg class="i"><use href="#i-power"/></svg></span>
+          <span class="lbl" data-t="set.start">Start automatically</span>
+          <input type="checkbox" class="switch" id="autostart" role="switch"></label>
+      </div>
+      <h3 class="gh" id="sg-upd"><span data-t="upd.h">Updates</span> <button class="info" data-help="h-upd" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h3>
+      <div class="help" id="h-upd" hidden><span data-t="upd.privacy">Only the latest version number is read from remohop.com; nothing about this computer is sent. A new version is installed only when you click Upgrade now, or when you turn on Install updates automatically.</span> <button type="button" class="link glink" data-guide="settings"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
+      <div class="group">
+        <label class="item"><span class="tile"><svg class="i"><use href="#i-refresh"/></svg></span><span class="lbl" data-t="upd.auto">Check for updates automatically (once a day)</span>
+          <input type="checkbox" class="switch" id="upd-auto" role="switch"></label>
+        <label class="item" id="upd-ai-row"><span class="tile"><svg class="i"><use href="#i-bolt"/></svg></span><span class="lbl" id="upd-ai-l" data-t="upd.ai">Install updates automatically</span>
+          <button type="button" class="info" data-help="h-upd-ai" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button>
+          <input type="checkbox" class="switch" id="upd-ai" role="switch" aria-labelledby="upd-ai-l"></label>
+        <div class="help in" id="h-upd-ai" hidden><span id="upd-ai-why"></span> <button type="button" class="link glink" data-guide="settings"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
+        <div class="item"><span class="tile"><svg class="i"><use href="#i-download"/></svg></span><span class="lbl"><span data-t="upd.version">Version</span><span class="note" id="upd-status"></span></span><button class="btn sm tonal" id="upd-now" data-t="upd.now">Check now</button></div>
+      </div>
+      </div>
+      <div class="set-p" id="sp-conn">
       <h3 class="gh" id="sg-conn"><span data-t="set.g.conn">Connection</span> <button class="info" data-help="h-server2" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h3>
       <div class="help" id="h-server2" hidden><span data-t="help.server">It introduces computers to each other by ID. Connections are end-to-end encrypted; the server never sees them.</span> <button type="button" class="link glink" data-guide="start-first"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
       <div class="group">
@@ -353,38 +382,15 @@
         <div class="help in" id="h-totp" hidden><span data-t="totp.help">Logins with this computer's password also need the 6-digit code of an authenticator app on your phone. Paired devices are not asked. If you lose the phone, turn this off here.</span></div>
         <p class="err in" id="totp-broken" hidden data-t="totp.st.broken">On, but its secret cannot be read: password logins are refused. Turn it off, then on again.</p>
       </div>
-
-      <h3 class="gh" id="sg-gen" data-t="set.g.general">General</h3>
-      <div class="group">
-        <div class="item"><span class="tile"><svg class="i"><use href="#i-lang"/></svg></span><span class="lbl" data-t="set.lang">Language</span>
-          <div class="seg pill" id="set-lang"><button data-lang="" data-t="auto">Auto</button><button data-lang="zh" lang="zh-CN">中文</button><button data-lang="en" lang="en">English</button></div></div>
-        <div class="item"><span class="tile"><svg class="i"><use href="#i-theme"/></svg></span><span class="lbl" data-t="set.theme">Theme</span>
-          <div class="seg pill" id="set-theme"><button data-theme="" data-t="auto">Auto</button><button data-theme="light" data-t="set.light">Light</button><button data-theme="dark" data-t="set.dark">Dark</button></div></div>
-        <label class="item" id="autostart-box"><span class="tile"><svg class="i"><use href="#i-power"/></svg></span>
-          <span class="lbl" data-t="set.start">Start automatically</span>
-          <input type="checkbox" class="switch" id="autostart" role="switch"></label>
-      </div>
-
       <h3 class="gh" id="sg-un" data-t="un.title">Unattended access</h3>
       <div class="group">
         <button class="item" id="un-open"><span class="tile"><svg class="i"><use href="#i-key"/></svg></span><span class="lbl" data-t="un.creds">Unattended ID and password</span>
           <span class="status" id="un-open-st"><span class="d"></span><span id="un-open-t"></span></span><svg class="i chev"><use href="#i-chev"/></svg></button>
       </div>
-
+      </div>
       <!-- sections other packages add (desktop.RegisterSection), drawn by app.js -->
       <div id="ext-sections"></div>
-      <h3 class="gh" id="sg-upd"><span data-t="upd.h">Updates</span> <button class="info" data-help="h-upd" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button></h3>
-      <div class="help" id="h-upd" hidden><span data-t="upd.privacy">Only the latest version number is read from remohop.com; nothing about this computer is sent. A new version is installed only when you click Upgrade now, or when you turn on Install updates automatically.</span> <button type="button" class="link glink" data-guide="settings"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
-      <div class="group">
-        <label class="item"><span class="tile"><svg class="i"><use href="#i-refresh"/></svg></span><span class="lbl" data-t="upd.auto">Check for updates automatically (once a day)</span>
-          <input type="checkbox" class="switch" id="upd-auto" role="switch"></label>
-        <label class="item" id="upd-ai-row"><span class="tile"><svg class="i"><use href="#i-bolt"/></svg></span><span class="lbl" id="upd-ai-l" data-t="upd.ai">Install updates automatically</span>
-          <button type="button" class="info" data-help="h-upd-ai" aria-expanded="false" data-ta="more"><svg class="i"><use href="#i-info"/></svg></button>
-          <input type="checkbox" class="switch" id="upd-ai" role="switch" aria-labelledby="upd-ai-l"></label>
-        <div class="help in" id="h-upd-ai" hidden><span id="upd-ai-why"></span> <button type="button" class="link glink" data-guide="settings"><span data-t="guide.more">More in the guide</span><svg class="i"><use href="#i-arrow"/></svg></button></div>
-        <div class="item"><span class="tile"><svg class="i"><use href="#i-download"/></svg></span><span class="lbl"><span data-t="upd.version">Version</span><span class="note" id="upd-status"></span></span><button class="btn sm tonal" id="upd-now" data-t="upd.now">Check now</button></div>
-      </div>
-
+      <div class="set-p" id="sp-help">
       <h3 class="gh" id="sg-sup" data-t="set.g.support">Support</h3>
       <div class="group">
         <div class="item"><span class="tile"><svg class="i"><use href="#i-diag"/></svg></span><span class="lbl" data-t="diag.h">Diagnostic logs</span>
@@ -395,13 +401,13 @@
         <button class="item" data-page="support"><span class="tile"><svg class="i"><use href="#i-help"/></svg></span><span class="lbl" data-t="about.support">Help and support</span><svg class="i chev"><use href="#i-chev"/></svg></button>
         <button class="item" data-page="telegram"><span class="tile"><svg class="i"><use href="#i-telegram"/></svg></span><span class="lbl">Telegram</span><span class="val mono">@remohop</span><svg class="i chev"><use href="#i-chev"/></svg></button>
       </div>
-
       <h3 class="gh" id="sg-about" data-t="about.h">About</h3>
       <div class="group">
         <button class="item" data-page="privacy"><span class="tile"><svg class="i"><use href="#i-hand"/></svg></span><span class="lbl" data-t="about.privacy">Privacy policy</span><svg class="i chev"><use href="#i-chev"/></svg></button>
         <button class="item" data-page="terms"><span class="tile"><svg class="i"><use href="#i-doc"/></svg></span><span class="lbl" data-t="about.terms">Terms of use</span><svg class="i chev"><use href="#i-chev"/></svg></button>
         <button class="item" data-page="licensing"><span class="tile"><svg class="i"><use href="#i-license"/></svg></span><span class="lbl" data-t="about.licensing">Licenses</span><svg class="i chev"><use href="#i-chev"/></svg></button>
         <div class="item"><span class="tile"><svg class="i"><use href="#i-info"/></svg></span><span class="lbl" data-t="about.app">About RemoHop</span><span class="val mono" id="about"></span></div>
+      </div>
       </div>
       </div>
       </div>
@@ -415,7 +421,7 @@
         <label class="search"><svg class="i"><use href="#i-search"/></svg><span class="vh" data-t="guide.search">Search the guide</span><input id="guide-q" type="search" data-tp="guide.search" autocomplete="off" spellcheck="false"></label></header>
       <div class="guide-layout">
         <nav class="guide-toc" id="guide-toc" aria-labelledby="guide-toc-h"><div class="mlabel mono" id="guide-toc-h" data-t="guide.toc">Contents</div><ol id="guide-toc-list"></ol></nav>
-        <div class="guide-body" id="guide-body"></div>
+        <div class="guide-main" id="guide-main"><div class="guide-body" id="guide-body"></div></div>
       </div>
       <div class="empty" id="guide-nomatch" hidden><span class="empty-ic"><svg class="i"><use href="#i-search"/></svg></span><div class="empty-t" data-t="guide.nomatch">Nothing in the guide matches.</div></div>
     </div>
@@ -546,6 +552,7 @@
 <div class="snack" id="snack" role="status" hidden></div>
 <div class="vh" id="said" role="status"></div>
 <script src="assets/motion.js"></script>
+<script src="assets/fit.js"></script>
 <script src="assets/app.js"></script>
 </body>
 </html>
