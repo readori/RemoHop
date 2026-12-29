@@ -26,7 +26,7 @@
       'act.since': 'recorded since {t}', 'act.none': 'Nobody has connected in the last hour.', 'act.tip': '{t}: {n} connected', 'act.nodata': '{t}: not recorded',
       'act.peak': 'Peak {n}',
       'c.eyebrow': 'Address book', 'c.lead': 'Type an ID, a name you gave a computer, or host:port.',
-      'f.all': 'All', 'c.search': 'Search saved computers', 'c.refresh': 'Check who is online', 'c.nomatch': 'No saved computer matches.',
+      'f.all': 'All', 'c.search': 'Search saved computers', 'c.search.ph': 'Search', 'c.refresh': 'Check who is online', 'c.nomatch': 'No saved computer matches.',
       'col.name': 'Computer', 'col.platform': 'System', 'col.seen': 'Last seen online', 'col.id': 'ID', 'col.key': 'Key fingerprint',
       'lan.title': 'On this network', 'lan.looking': 'Looking for computers on this network…', 'lan.none': 'No computer on this network answered.',
       'lan.saved': 'Saved as {t}', 'lan.conflict': 'Key changed', 'lan.err': 'Could not look at this network: {m}',
@@ -46,7 +46,7 @@
       'srv.official': 'Official server', 'srv.custom': 'My own server', 'srv.none': 'No server',
       'help.server': 'It introduces computers to each other by ID. The official server is run by RemoHop, with nothing to set up. Without a server, computers connect by address, on the same network. Connections are end-to-end encrypted; the server never sees them.',
       'tab.guide': 'Guide', 'guide.eyebrow': 'Help', 'guide.open': 'User guide', 'guide.toc': 'Contents', 'guide.search': 'Search the guide',
-      'guide.more': 'More in the guide', 'guide.nomatch': 'Nothing in the guide matches.', 'guide.err': 'The guide could not be loaded: {m}',
+      'guide.more': 'More in the guide', 'guide.nomatch': 'Nothing in the guide matches.', 'pg.prev': 'Previous page', 'pg.next': 'Next page', 'set.g.help': 'Help and about', 'guide.err': 'The guide could not be loaded: {m}',
       'more': 'More about this', 'ff.about': 'About this download',
       'help.act': 'How many devices were connected to this computer during the last hour, in steps of two minutes. Dashed squares are minutes this window did not see.',
       'help.q': 'When someone asks to connect, the question comes in front of every window and waits here. A request nobody answers is refused after {n} s; Esc denies.',
@@ -63,7 +63,7 @@
       'in.allow': 'Allow incoming connections', 'in.id': 'ID', 'in.pw': 'Temporary password', 'in.new': 'New', 'in.pwfixed': 'My own password', 'in.setpw': 'Password settings', 'pwm.title': 'Password for incoming connections', 'pwm.temp': 'A new random password', 'pwm.fixed': 'My own password', 'pwm.saved': 'Password settings saved',
       'in.off': 'Off: nobody can connect', 'in.starting': 'Connecting to the server…', 'in.ready': 'Ready: every connection asks you',
       'in.offline': 'Offline: trying again…', 'in.noserver': 'No server: reachable by address on this network',
-      'in.unreach': "Can't reach {s}. Check the address in Settings › Rendezvous server.", 'in.official': 'the official server', 'in.fix': 'Rendezvous server settings',
+      'in.unreach': "Can't reach {s}. Check the address in Settings › Connection › Rendezvous server.", 'in.official': 'the official server', 'in.fix': 'Rendezvous server settings',
       'in.elsewhere': 'Served by the RemoHop service (ID {id})', 'in.elsewhere.off': 'Served by the RemoHop service (ID {id}), not connected to its server',
       'in.front': 'Ready: a connection with this password asks you. The RemoHop service keeps this ID online.', 'in.front.off': 'The RemoHop service, which keeps this ID online, is not connected to its server',
       'in.svcnote': 'The unattended-access service is from an earlier version, so no temporary password is shown here. Update the service to have one again.', 'in.error': 'Could not start',
@@ -164,7 +164,7 @@
       'act.since': '自 {t} 起记录', 'act.none': '最近一小时没有人连接。', 'act.tip': '{t}：{n} 个连接', 'act.nodata': '{t}：未记录',
       'act.peak': '峰值 {n}',
       'c.eyebrow': '通讯录', 'c.lead': '输入 ID、你给电脑起的名字，或 主机:端口。',
-      'f.all': '全部', 'c.search': '搜索已保存的电脑', 'c.refresh': '刷新在线状态', 'c.nomatch': '没有匹配的电脑。',
+      'f.all': '全部', 'c.search': '搜索已保存的电脑', 'c.search.ph': '搜索', 'c.refresh': '刷新在线状态', 'c.nomatch': '没有匹配的电脑。',
       'col.name': '电脑', 'col.platform': '系统', 'col.seen': '最近在线', 'col.id': 'ID', 'col.key': '密钥指纹',
       'lan.title': '本网络中的电脑', 'lan.looking': '正在查找本网络中的电脑…', 'lan.none': '本网络中没有电脑应答。',
       'lan.saved': '已保存为 {t}', 'lan.conflict': '密钥已变', 'lan.err': '无法查找本网络：{m}',
@@ -184,7 +184,7 @@
       'srv.official': '官方服务器', 'srv.custom': '我自己的服务器', 'srv.none': '不用服务器',
       'help.server': '它按 ID 为电脑牵线。官方服务器由 RemoHop 运营，无需设置。不用服务器时，只能在同一网络中按地址连接。连接是端到端加密的，服务器看不到内容。',
       'tab.guide': '使用说明', 'guide.eyebrow': '帮助', 'guide.open': '使用说明', 'guide.toc': '目录', 'guide.search': '搜索使用说明',
-      'guide.more': '在使用说明中查看', 'guide.nomatch': '使用说明中没有匹配的内容。', 'guide.err': '无法载入使用说明：{m}',
+      'guide.more': '在使用说明中查看', 'guide.nomatch': '使用说明中没有匹配的内容。', 'pg.prev': '上一页', 'pg.next': '下一页', 'set.g.help': '帮助与关于', 'guide.err': '无法载入使用说明：{m}',
       'more': '了解更多', 'ff.about': '关于这个下载',
       'help.act': '最近一小时内连接到这台电脑的设备数，每格两分钟。虚线方格是这个窗口没有看到的时间。',
       'help.q': '有人请求连接时，问题会出现在所有窗口最前面，并在这里排队。{n} 秒内没人回答的请求会被自动拒绝；按 Esc 拒绝。',
@@ -201,7 +201,7 @@
       'in.allow': '允许别人连接', 'in.id': 'ID', 'in.pw': '临时密码', 'in.new': '换一个', 'in.pwfixed': '固定密码', 'in.setpw': '密码设置', 'pwm.title': '连接密码', 'pwm.temp': '随机密码', 'pwm.fixed': '我自己的固定密码', 'pwm.saved': '密码设置已保存',
       'in.off': '已关闭：谁都连不上', 'in.starting': '正在连接服务器…', 'in.ready': '已就绪：每次连接都会先问你',
       'in.offline': '离线：正在重试…', 'in.noserver': '没有服务器：同一网络内可按地址连接',
-      'in.unreach': '无法连接 {s}。请在 设置 › 汇合服务器 中检查地址。', 'in.official': '官方服务器', 'in.fix': '汇合服务器设置',
+      'in.unreach': '无法连接 {s}。请在 设置 › 连接 › 汇合服务器 中检查地址。', 'in.official': '官方服务器', 'in.fix': '汇合服务器设置',
       'in.elsewhere': '由 RemoHop 服务提供（ID {id}）', 'in.elsewhere.off': '由 RemoHop 服务提供（ID {id}），服务未连上汇合服务器',
       'in.front': '已就绪：用这个密码连接都会先问你。这个 ID 由 RemoHop 服务保持在线。', 'in.front.off': '保持这个 ID 在线的 RemoHop 服务未连上汇合服务器',
       'in.svcnote': '无人值守访问服务还是旧版本，所以这里不显示临时密码。更新服务后即可恢复。', 'in.error': '无法启动',
@@ -352,12 +352,14 @@
     if (g) {
       ev.preventDefault();
       const d = g.closest('dialog'); if (d && d.id !== 'dlg-req') d.close();
+      fit.closeHelp();
       openGuide(g.dataset.guide);
       return;
     }
     const b = ev.target.closest('[data-help]'); if (!b) return;
     ev.preventDefault();
     const h = $(b.dataset.help); h.hidden = !h.hidden; b.setAttribute('aria-expanded', String(!h.hidden));
+    fit.help(h, b);
   });
   // F1 opens the guide.
   document.addEventListener('keydown', ev => {
@@ -369,7 +371,7 @@
   // small Markdown subset (described at the top of guide.en.md) with
   // createElement and textContent only. Section ids are the same in both
   // languages, so an ⓘ opens the same place whatever the language.
-  const guide = {lang: '', text: {}, loading: null, secs: []};
+  const guide = {lang: '', text: {}, loading: null, secs: [], cur: ''};
   const GUIDE_VIEWS = ['computer', 'connect', 'sessions', 'settings'];
   function guideInline(parent, s) {
     const re = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
@@ -477,9 +479,14 @@
     filterGuide();
     const target = id && $('g-' + id);
     for (const x of document.querySelectorAll('#guide-body .hit')) x.classList.remove('hit');
-    if (!target) { $('v-guide').scrollTop = 0; return; }
+    if (!target) { $('v-guide').scrollTop = 0; guideShow(guide.secs[0], 0); return; }
     const box = target.tagName === 'H2' ? target.parentElement : target;
     box.classList.add('hit');
+    if (fit.on()) { // the section must show before its heading can take the focus
+      const x = guide.secs.find(s => s.el.contains(target)); guideShow(x, guidePageOf(x, target));
+      target.focus({preventScroll: true});
+      return;
+    }
     target.focus({preventScroll: true});
     target.scrollIntoView({block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth'});
   }
@@ -497,11 +504,43 @@
       if (any) shown++;
     }
     $('guide-nomatch').hidden = shown > 0 || !guide.secs.length;
+    $('guide-main').hidden = !shown;
+    const cur = guide.secs.find(x => x.id === guide.cur && !x.el.hidden) || guide.secs.find(x => !x.el.hidden);
+    if (cur) guideShow(cur, words.length ? 0 : guide.page || 0);
   }
+  // In one screen the guide shows one section, in pages: its text flows
+  // into columns as wide as the section, beside each other, and a page is
+  // one of them. After a section's last page comes the next section.
+  const guideBar = fit.bar(d => {
+    const list = guide.secs.filter(x => !x.el.hidden), i = list.findIndex(x => x.id === guide.cur);
+    const n = guide.page + d;
+    if (n < 0) { if (i > 0) guideShow(list[i - 1], Infinity); } else if (n >= guide.pages) { if (i + 1 < list.length) guideShow(list[i + 1], 0); } else guideShow(list[i], n);
+  });
+  $('guide-main').append(guideBar.el);
+  const guideStep = x => x.el.clientWidth + (parseFloat(getComputedStyle(x.el).columnGap) || 0);
+  const guidePageOf = (x, el) => {
+    guideShow(x, 0);
+    return Math.max(0, Math.round((el.getBoundingClientRect().left - x.el.getBoundingClientRect().left) / guideStep(x)));
+  };
+  function guideShow(x, page) {
+    if (!x) return;
+    guide.cur = x.id;
+    for (const s of guide.secs) { s.el.classList.toggle('on', s === x); if (s === x) s.toc.setAttribute('aria-current', 'true'); else s.toc.removeAttribute('aria-current'); }
+    guideBar.el.hidden = !fit.on();
+    if (!fit.on() || !x.el.offsetParent) { guide.page = 0; x.el.scrollLeft = 0; return; }
+    x.el.scrollLeft = 0;
+    const step = guideStep(x);
+    guide.pages = Math.max(1, Math.round((x.el.scrollWidth + step - x.el.clientWidth) / step));
+    guide.page = Math.min(Math.max(0, page), guide.pages - 1);
+    x.el.scrollLeft = guide.page * step;
+    const list = guide.secs.filter(s => !s.el.hidden);
+    guideBar.set(guide.page, guide.pages, guide.page === 0 && list[0] === x, guide.page === guide.pages - 1 && list[list.length - 1] === x);
+  }
+  new ResizeObserver(() => guideShow(guide.secs.find(x => x.id === guide.cur), guide.page || 0)).observe($('guide-main'));
   $('guide-q').addEventListener('input', filterGuide);
   $('guide-q').addEventListener('keydown', ev => {
     if (ev.key === 'Escape' && $('guide-q').value) { ev.preventDefault(); $('guide-q').value = ''; filterGuide(); }
-    if (ev.key === 'Enter') { const x = guide.secs.find(s => !s.el.hidden); if (x) { ev.preventDefault(); x.el.querySelector('h2').focus(); x.el.scrollIntoView({block: 'start'}); } }
+    if (ev.key === 'Enter') { const x = guide.secs.find(s => !s.el.hidden); if (x) { ev.preventDefault(); x.el.querySelector('h2').focus({preventScroll: true}); if (fit.on()) guideShow(x, 0); else x.el.scrollIntoView({block: 'start'}); } }
   });
   // Links inside the guide to a page of the app or of remohop.com.
   $('guide-body').addEventListener('click', ev => {
@@ -516,7 +555,7 @@
   let view = 'computer';
   const hosts = new Map(); // target -> {tab, viewEl, iframe, origin, title}
   function show(v) {
-    view = v;
+    view = v; fit.closeHelp();
     for (const el of document.querySelectorAll('#main > .view')) el.hidden = el.id !== 'v-' + v;
     for (const h of hosts.values()) h.viewEl.hidden = v !== 'host:' + h.target;
     for (const b of document.querySelectorAll('.side .tab')) {
@@ -557,10 +596,18 @@
       ' · ' + d.toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en', {hour: '2-digit', minute: '2-digit'});
   }
   setInterval(() => { homeDate(); if (S && S.setup) { sampleActivity(); renderActivity(); renderPeerTimes(); if (view === 'settings') loadSections(); } }, 30000);
-  // Settings' index scrolls to its group.
-  for (const b of document.querySelectorAll('#set-index [data-sec]')) b.addEventListener('click', () => {
-    const el = $(b.dataset.sec); el.scrollIntoView({block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth'});
-  });
+  // Settings show one group at a time, chosen in the index beside it.
+  let setCur = 'sp-gen';
+  function setTab(id) {
+    if (!$(id)) id = 'sp-gen';
+    // Drawing the added sections again shows the same tab: what is being
+    // read there stays open.
+    if (id !== setCur) fit.closeHelp();
+    setCur = id;
+    for (const p of document.querySelectorAll('.set-p')) p.classList.toggle('on', p.id === id);
+    for (const b of document.querySelectorAll('#set-index [data-sec]')) if (b.dataset.sec === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+  }
+  $('set-index').addEventListener('click', ev => { const b = ev.target.closest('[data-sec]'); if (b) setTab(b.dataset.sec); });
   const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ---- sections other packages add to Settings (desktop.RegisterSection) ----
@@ -579,13 +626,12 @@
     renderSections.last = list; // drawn again in another language
     const box = $('ext-sections'); box.textContent = '';
     for (const b of document.querySelectorAll('#set-index [data-ext]')) b.remove();
-    const before = document.querySelector('#set-index [data-sec="sg-upd"]');
+    const before = document.querySelector('#set-index [data-sec="sp-help"]');
     for (const s of list) {
       const hid = 'sg-x-' + s.id;
       const nb = document.createElement('button'); nb.dataset.sec = hid; nb.dataset.ext = s.id; nb.textContent = tx(s.title);
-      nb.addEventListener('click', () => $(hid).scrollIntoView({block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth'}));
       before.before(nb);
-      const h = document.createElement('h3'); h.className = 'gh'; h.id = hid; h.textContent = tx(s.title);
+      const h = document.createElement('h3'); h.className = 'gh'; h.textContent = tx(s.title);
       const g = document.createElement('div'); g.className = 'group ext';
       for (const l of s.lines) {
         const it = document.createElement('div'); it.className = 'item';
@@ -608,8 +654,10 @@
         g.append(it);
       }
       if (sectionMsg[s.id]) { const m = document.createElement('p'); m.className = 'help in sec-msg'; m.textContent = tx(sectionMsg[s.id]); g.append(m); }
-      box.append(h, g);
+      const p = document.createElement('div'); p.className = 'set-p'; p.id = hid; p.append(h, g);
+      box.append(p);
     }
+    setTab(setCur);
   }
   async function runSection(s, a) {
     let values = {};
@@ -1158,6 +1206,7 @@
     if (moved) $('said').textContent = t('h.moved', {t: moved.title, n: tabs.indexOf(moved) + 1, m: tabs.length});
   });
   motion.track($('host-tabs'))();
+  fit.start(t, ['peers', 'lan', 'queue', 'sessions', 'out-list', 'trusted', 'svc-list'].map($));
   async function openHost(target, title) {
     target = target.trim();
     if (/^[\d\s]+$/.test(target)) target = target.replace(/\s+/g, '');
@@ -1941,7 +1990,7 @@
   for (const el of document.querySelectorAll('input[name=srv], #srv-addr')) el.addEventListener('input', () => { srvEdited = true; });
   $('srv-addr').addEventListener('focus', () => { document.querySelector('input[name=srv][value=custom]').checked = true; srvEdited = true; });
   $('in-fix').addEventListener('click', () => {
-    show('settings');
+    show('settings'); setTab('sp-conn');
     $('srv-panel').hidden = false; $('srv-row').setAttribute('aria-expanded', 'true');
     const custom = document.querySelector('input[name=srv][value=custom]');
     (custom && custom.checked ? $('srv-addr') : $('srv-row')).focus();

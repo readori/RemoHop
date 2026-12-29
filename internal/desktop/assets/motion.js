@@ -87,6 +87,9 @@
   function track(box) {
     const first = !lists.has(box), moving = lists.get(box) || new Map();
     lists.set(box, moving);
+    // A list shown a page at a time (fit.js): where its rows are says
+    // nothing about where they will be drawn.
+    if (box.querySelector(':scope > .pg-off')) { moving.clear(); return () => {}; }
     const at = new Map();
     for (const el of box.children) if (el.dataset.key) at.set(el.dataset.key, el.offsetTop);
     return () => {
