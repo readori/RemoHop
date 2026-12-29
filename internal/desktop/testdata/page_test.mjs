@@ -543,7 +543,7 @@ try {
   // index and the body; its action asks for its fields, shows a failure in
   // the dialog, runs, and the section shows its new state and message.
   {
-    const sec = '#sg-x-test-team + .group';
+    const sec = '#sg-x-test-team .group';
     const btn = label => `[...document.querySelectorAll('${sec} button')].find(b => b.textContent === '${label}')`;
     const dlgBtn = v => `[...document.querySelectorAll('dialog[open] button')].find(b => b.value === '${v}')`;
     check(await p.waitFor(`!!document.querySelector('#set-index [data-ext=test-team]') && !!document.querySelector('${sec}')`), 'an added section shows in Settings and its index');
@@ -720,7 +720,8 @@ try {
     const n = v === 'settings' ? await p.eval(`document.querySelectorAll('#set-index [data-sec]').length`) : 1;
     for (let i = 0; i < n; i++) {
       if (v === 'settings') await p.eval(`document.querySelectorAll('#set-index [data-sec]')[${i}].click()`);
-      const bad = [...await p.eval(scrolls), ...await p.eval(fits)];
+      // The guide's later pages are columns beside the first, outside the card.
+      const bad = [...await p.eval(scrolls), ...(v === 'guide' ? [] : await p.eval(fits))];
       check(bad.length === 0, v + (n > 1 ? ' ' + i : '') + ' fits one screen', bad);
       if (v === 'settings') check(await p.eval(`[...document.querySelectorAll('.set-p')].filter(x => x.offsetParent).length`) === 1, 'Settings show one group at a time');
     }

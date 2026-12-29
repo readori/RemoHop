@@ -26,7 +26,7 @@
       'act.since': 'recorded since {t}', 'act.none': 'Nobody has connected in the last hour.', 'act.tip': '{t}: {n} connected', 'act.nodata': '{t}: not recorded',
       'act.peak': 'Peak {n}',
       'c.eyebrow': 'Address book', 'c.lead': 'Type an ID, a name you gave a computer, or host:port.',
-      'f.all': 'All', 'c.search': 'Search saved computers', 'c.refresh': 'Check who is online', 'c.nomatch': 'No saved computer matches.',
+      'f.all': 'All', 'c.search': 'Search saved computers', 'c.search.ph': 'Search', 'c.refresh': 'Check who is online', 'c.nomatch': 'No saved computer matches.',
       'col.name': 'Computer', 'col.platform': 'System', 'col.seen': 'Last seen online', 'col.id': 'ID', 'col.key': 'Key fingerprint',
       'lan.title': 'On this network', 'lan.looking': 'Looking for computers on this network…', 'lan.none': 'No computer on this network answered.',
       'lan.saved': 'Saved as {t}', 'lan.conflict': 'Key changed', 'lan.err': 'Could not look at this network: {m}',
@@ -164,7 +164,7 @@
       'act.since': '自 {t} 起记录', 'act.none': '最近一小时没有人连接。', 'act.tip': '{t}：{n} 个连接', 'act.nodata': '{t}：未记录',
       'act.peak': '峰值 {n}',
       'c.eyebrow': '通讯录', 'c.lead': '输入 ID、你给电脑起的名字，或 主机:端口。',
-      'f.all': '全部', 'c.search': '搜索已保存的电脑', 'c.refresh': '刷新在线状态', 'c.nomatch': '没有匹配的电脑。',
+      'f.all': '全部', 'c.search': '搜索已保存的电脑', 'c.search.ph': '搜索', 'c.refresh': '刷新在线状态', 'c.nomatch': '没有匹配的电脑。',
       'col.name': '电脑', 'col.platform': '系统', 'col.seen': '最近在线', 'col.id': 'ID', 'col.key': '密钥指纹',
       'lan.title': '本网络中的电脑', 'lan.looking': '正在查找本网络中的电脑…', 'lan.none': '本网络中没有电脑应答。',
       'lan.saved': '已保存为 {t}', 'lan.conflict': '密钥已变', 'lan.err': '无法查找本网络：{m}',
@@ -600,7 +600,10 @@
   let setCur = 'sp-gen';
   function setTab(id) {
     if (!$(id)) id = 'sp-gen';
-    setCur = id; fit.closeHelp();
+    // Drawing the added sections again shows the same tab: what is being
+    // read there stays open.
+    if (id !== setCur) fit.closeHelp();
+    setCur = id;
     for (const p of document.querySelectorAll('.set-p')) p.classList.toggle('on', p.id === id);
     for (const b of document.querySelectorAll('#set-index [data-sec]')) if (b.dataset.sec === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
   }
