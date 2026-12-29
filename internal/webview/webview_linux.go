@@ -56,6 +56,7 @@ type gtkLib struct {
 	setPrgname       func(name string)
 	webViewNew       func() uintptr
 	loadURI          func(v uintptr, uri string)
+	setZoomLevel     func(v uintptr, zoom float64)
 	getSettings      func(v uintptr) uintptr
 	major, minor     func() uint32
 	micro            func() uint32
@@ -159,6 +160,7 @@ func loadGTK() (*gtkLib, error) {
 		reg(&l.setPrgname, l.glib, "g_set_prgname")
 		reg(&l.webViewNew, l.webkit, "webkit_web_view_new")
 		reg(&l.loadURI, l.webkit, "webkit_web_view_load_uri")
+		reg(&l.setZoomLevel, l.webkit, "webkit_web_view_set_zoom_level")
 		reg(&l.getSettings, l.webkit, "webkit_web_view_get_settings")
 		reg(&l.major, l.webkit, "webkit_get_major_version")
 		reg(&l.minor, l.webkit, "webkit_get_minor_version")
@@ -241,6 +243,7 @@ type gtkWindow struct {
 	view   uintptr
 	opts   Options
 	closed bool
+	zoom   float64 // the page's zoom, 0 before it is set (scalePage)
 }
 
 // The C callbacks. purego callbacks are never freed, so there is one of
@@ -248,6 +251,7 @@ type gtkWindow struct {
 var (
 	cbOnce                                         sync.Once
 	cbIdle, cbDelete, cbDestroy, cbActivate, cbCtx uintptr
+	cbSize                                         uintptr
 	theApp                                         *gtkApp
 )
 
@@ -268,6 +272,13 @@ func callbacks() {
 			if w := theApp.windows[data]; w != nil {
 				w.closed = true
 				delete(theApp.windows, data)
+			}
+			return 0
+		})
+		// "size-allocate" of the web view: the window has a new size.
+		cbSize = purego.NewCallback(func(widget uintptr, r *gdkRect, data uintptr) uintptr {
+			if w := theApp.windows[data]; w != nil && r != nil {
+				w.scalePage(r.W, r.H)
 			}
 			return 0
 		})
@@ -360,6 +371,7 @@ func (a *gtkApp) NewWindow(o Options) (Window, error) {
 	w.view = l.webViewNew()
 	a.enableFeatures(w.view)
 	l.signalConnect(w.view, "context-menu", cbCtx, w.id, 0, 0)
+	l.signalConnect(w.view, "size-allocate", cbSize, w.id, 0, 0)
 	l.containerAdd(w.win, w.view)
 	l.signalConnect(w.win, "delete-event", cbDelete, w.id, 0, 0)
 	l.signalConnect(w.win, "destroy", cbDestroy, w.id, 0, 0)
@@ -440,6 +452,14 @@ func (a *gtkApp) workarea() gdkRect {
 		}
 	}
 	return r
+}
+
+// scalePage zooms the page to the web view's size (Options.PageZoom).
+func (w *gtkWindow) scalePage(width, height int32) {
+	if z, ok := w.opts.PageZoom(float64(width), float64(height)); ok && !w.closed && z != w.zoom {
+		w.zoom = z
+		w.app.l.setZoomLevel(w.view, z)
+	}
 }
 
 func (w *gtkWindow) Navigate(url string) {

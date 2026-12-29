@@ -31,6 +31,7 @@ func TestFullScreenSlots(t *testing.T) {
 		slot  int
 	}{
 		{(*edge.ICoreWebView2Controller)(nil), "GetCoreWebView2", slotControllerCoreWebView2},
+		{(*edge.ICoreWebView2Controller)(nil), "PutZoomFactor", slotPutZoomFactor},
 		{(*edge.ICoreWebView2)(nil), "AddContainsFullScreenElementChanged", slotAddContainsFullScreenElementChanged},
 		{(*edge.ICoreWebView2)(nil), "GetContainsFullScreenElement", slotContainsFullScreenElement},
 	} {

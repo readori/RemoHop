@@ -9,6 +9,7 @@ package nativeui
 import (
 	"errors"
 	"fmt"
+	"math"
 )
 
 // ErrUnavailable means this system has no usable native web view: no
@@ -72,6 +73,10 @@ type Options struct {
 	Height int // 0 means 680
 	// MinWidth and MinHeight bound resizing (0: no bound).
 	MinWidth, MinHeight int
+	// ScaleWidth and ScaleHeight are the size the page is laid out for (0:
+	// the page is not scaled). In a larger or smaller window the whole page
+	// is drawn larger or smaller with it, see PageZoom.
+	ScaleWidth, ScaleHeight int
 	// OnClose runs when the user asks to close the window. Returning false
 	// keeps it open (the caller may hide it instead); true closes it.
 	// Nil closes it.
@@ -270,6 +275,31 @@ func Run(cfg Config, setup func(App)) error {
 		return fmt.Errorf("%w (this program has no native windows)", ErrUnavailable)
 	}
 	return runFn(cfg, setup)
+}
+
+// The zooms PageZoom keeps to. Below MinPageZoom small text can no longer
+// be read; above MaxPageZoom a page on a very large screen only wastes it.
+const (
+	MinPageZoom = 0.8
+	MaxPageZoom = 2.0
+)
+
+// PageZoom is the zoom at which the page fills a window whose content is
+// w x h logical pixels as it fills one of ScaleWidth x ScaleHeight: the
+// smaller of the two ratios, so that the page never has less room, in its
+// own pixels, than it is laid out for, and its layout stays the same at
+// every size. It is in whole percents, so that dragging a window's edge does
+// not lay the page out anew for every pixel. ok is false for a window whose
+// page is not scaled, or that has no size (minimised).
+func (o *Options) PageZoom(w, h float64) (zoom float64, ok bool) {
+	if o.ScaleWidth <= 0 || o.ScaleHeight <= 0 || w <= 0 || h <= 0 {
+		return 1, false
+	}
+	z := min(w/float64(o.ScaleWidth), h/float64(o.ScaleHeight))
+	// The small addition is for ratios that floating point puts just below
+	// a whole percent.
+	z = math.Floor(z*100+1e-6) / 100
+	return min(max(z, MinPageZoom), MaxPageZoom), true
 }
 
 // Size is the window size o asks for, with defaults.

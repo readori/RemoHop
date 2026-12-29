@@ -139,6 +139,7 @@ type macWindow struct {
 	view   objc.ID
 	opts   Options
 	closed bool
+	zoom   float64 // the page's zoom, 0 before it is set (scalePage)
 }
 
 var theApp *macApp
@@ -194,6 +195,11 @@ func registerClasses() error {
 			{Cmd: sel("windowShouldClose:"), Fn: func(self objc.ID, _ objc.SEL, win objc.ID) bool {
 				w := theApp.windows[win]
 				return w == nil || w.opts.OnClose == nil || w.opts.OnClose()
+			}},
+			{Cmd: sel("windowDidResize:"), Fn: func(self objc.ID, _ objc.SEL, note objc.ID) {
+				if w := theApp.windows[note.Send(sel("object"))]; w != nil {
+					w.scalePage()
+				}
 			}},
 			{Cmd: sel("windowWillClose:"), Fn: func(self objc.ID, _ objc.SEL, note objc.ID) {
 				win := note.Send(sel("object"))
@@ -513,6 +519,7 @@ func (a *macApp) NewWindow(o Options) (Window, error) {
 	w := &macWindow{app: a, win: win, view: view, opts: o}
 	a.windows[win] = w
 	a.views[view] = w
+	w.scalePage()
 	w.Navigate(o.URL)
 	if !o.Hidden {
 		w.Show()
@@ -545,6 +552,19 @@ func (w *macWindow) Place(c Corner, width, height int) {
 	}
 	if p, ok := overlayOrigin(scr, c, width, height); ok {
 		w.win.Send(sel("setFrame:display:"), nsRect{Origin: p, Size: nsSize{float64(width), float64(height)}}, true)
+	}
+}
+
+// scalePage zooms the page to the window's size (Options.PageZoom). A page
+// in element full screen is in a window of WebKit's own and keeps its zoom.
+func (w *macWindow) scalePage() {
+	if w.closed || w.view == 0 || !objc.Send[bool](w.view, sel("respondsToSelector:"), sel("setPageZoom:")) { // macOS 11
+		return
+	}
+	b := objc.Send[nsRect](w.view, sel("bounds"))
+	if z, ok := w.opts.PageZoom(b.Size.W, b.Size.H); ok && z != w.zoom {
+		w.zoom = z
+		w.view.Send(sel("setPageZoom:"), z)
 	}
 }
 
