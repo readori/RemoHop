@@ -1,13 +1,16 @@
 package hostd
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/readori/RemoHop/internal/auth"
+	"github.com/readori/RemoHop/internal/nat"
 	"github.com/readori/RemoHop/internal/quic-go"
 	"github.com/readori/RemoHop/internal/signal"
 )
@@ -206,6 +209,39 @@ func TestRetryWaitIsBounded(t *testing.T) {
 	// A reasonable request is honoured.
 	if w := retryWait(time.Second, &signal.Error{Code: signal.CodeRateLimited, RetryAfter: 30 * time.Second}); w < 30*time.Second || w > 38*time.Second {
 		t.Errorf("30 s retry-after gave %s", w)
+	}
+}
+
+// A host that waits to register tries again as soon as the machine has a
+// network, and not because it lost the one it had.
+func TestWaitForNetwork(t *testing.T) {
+	defer SetNetworkCheckEvery(5 * time.Millisecond)()
+	sock, err := nat.Listen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sock.Close()
+	var addrs atomic.Value
+	addrs.Store([]netip.Addr(nil))
+	sock.Locals = func() []netip.Addr { return addrs.Load().([]netip.Addr) }
+	h := &Host{sock: sock}
+
+	time.AfterFunc(50*time.Millisecond, func() { addrs.Store([]netip.Addr{netip.MustParseAddr("192.0.2.7")}) })
+	start := time.Now()
+	if !h.waitForNetwork(t.Context(), time.Minute) {
+		t.Error("the network that came up went unnoticed")
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("noticed after %s", d)
+	}
+	time.AfterFunc(20*time.Millisecond, func() { addrs.Store([]netip.Addr(nil)) })
+	if h.waitForNetwork(t.Context(), 200*time.Millisecond) {
+		t.Error("tried again because the network went away")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if h.waitForNetwork(ctx, time.Minute) {
+		t.Error("a host that is stopping reported a network")
 	}
 }
 

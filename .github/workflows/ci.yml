@@ -236,6 +236,16 @@ jobs:
         shell: bash
         run: go test -count=1 -v -run 'AdminOnly|InstallBinary|GUIExe' ./internal/service/
 
+      # The service itself, with the real service manager: installed, updated
+      # in place, stopped, removed; and that it starts with the computer, not
+      # minutes later (nobody could reach the sign-in screen until then).
+      - name: Windows service, installed for real
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
+        shell: bash
+        env:
+          REMOHOP_SERVICE_E2E: "1"
+        run: go test -count=1 -v -run 'TestServiceE2E' ./internal/service/
+
       # The proxy the websocket bridge goes through: the system's proxy
       # settings as this OS keeps them (on Windows the test sets a proxy in
       # the user's Internet Options and puts everything back; on macOS it
