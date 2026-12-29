@@ -65,3 +65,10 @@ func SetUDPAgainTiming(first, most, quiet time.Duration) (restore func()) {
 // BridgeConnected reports whether the websocket of the host's bridge is
 // open.
 func BridgeConnected(h *Host) bool { return h.wc != nil && h.wc.Connected() }
+
+// SetQuietTiming makes sessions quiet after d without a stream.
+func SetQuietTiming(d, every time.Duration) (restore func()) {
+	oldAfter, oldCheck := quietAfter, quietCheck
+	quietAfter, quietCheck = d, every
+	return func() { quietAfter, quietCheck = oldAfter, oldCheck }
+}

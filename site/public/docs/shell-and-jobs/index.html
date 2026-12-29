@@ -63,6 +63,15 @@ remohop dev logs -f build
 remohop dev jobs
 remohop dev kill build</code></pre>
 <p>On a Windows host the shell is PowerShell, so commands are PowerShell syntax there.</p>
+<h2 id="commands-share-a-connection">Commands share a connection</h2>
+<p>The first command to a host connects, logs in and hangs up when it is done. When a second one follows within 10&nbsp;minutes, RemoHop starts a connection in the background that it and all later commands use. They start faster, most of all over a long distance, and the other computer shows one device that stays connected instead of one that comes and goes with every command.</p>
+<p>The connection stays until one side ends it: <code>remohop dev disconnect</code> here, or <strong>Disconnect</strong> on the other computer. After a network failure, sleep or a restart of the host it is made again by itself, for up to 10&nbsp;minutes. <code>remohop ps</code> lists it.</p>
+<ul>
+<li>It needs a saved login (<code>remohop &lt;ID&gt; pair</code>). A command with <code>--password</code>, <code>--totp</code> or <code>-v</code> connects by itself.</li>
+<li>It carries <code>shell</code>, <code>spawn</code>, <code>jobs</code>, <code>logs</code>, <code>kill</code>, <code>cp</code>, <code>sync</code>, <code>ls</code>, <code>send</code>, <code>screenshot</code>, the pointer and keyboard commands, <code>info</code>, <code>limits</code> and <code>ping</code>. Forwards, mounts, the VPN and the desktop have connections of their own.</li>
+<li>On a network faster than 1&nbsp;Gbit/s, copying large files is quicker without it: <code>REMOHOP_KEEP_CONNECTION=0 remohop dev cp ...</code>.</li>
+<li><code>remohop config set keep-connection off</code> switches it off for good.</li>
+</ul>
 <p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/en/shell-and-jobs.md">Source file (GitHub)</a></p>
 </div>
 </main>

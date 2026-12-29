@@ -227,6 +227,7 @@ type Conn struct {
 	hmu    sync.Mutex
 	hcount int
 	hidle  chan struct{} // closed when hcount drops to zero
+	hlast  time.Time     // when it did
 }
 
 // NewConn wraps an already authenticated mux and starts serving inbound
@@ -462,8 +463,20 @@ func (c *Conn) handlerEnded() {
 	c.hmu.Lock()
 	if c.hcount--; c.hcount == 0 {
 		close(c.hidle)
+		c.hlast = time.Now()
 	}
 	c.hmu.Unlock()
+}
+
+// Quiet is how long the remote side has had no stream open here: 0 while it
+// has one, or had none yet.
+func (c *Conn) Quiet() time.Duration {
+	c.hmu.Lock()
+	defer c.hmu.Unlock()
+	if c.hcount > 0 || c.hlast.IsZero() {
+		return 0
+	}
+	return time.Since(c.hlast)
 }
 
 // WaitHandlers waits, at most timeout, until every handler of a stream the

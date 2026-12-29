@@ -23,3 +23,14 @@ remohop dev kill build
 ```
 
 On a Windows host the shell is PowerShell, so commands are PowerShell syntax there.
+
+## Commands share a connection
+
+The first command to a host connects, logs in and hangs up when it is done. When a second one follows within 10 minutes, RemoHop starts a connection in the background that it and all later commands use. They start faster, most of all over a long distance, and the other computer shows one device that stays connected instead of one that comes and goes with every command.
+
+The connection stays until one side ends it: `remohop dev disconnect` here, or **Disconnect** on the other computer. After a network failure, sleep or a restart of the host it is made again by itself, for up to 10 minutes. `remohop ps` lists it.
+
+- It needs a saved login (`remohop <ID> pair`). A command with `--password`, `--totp` or `-v` connects by itself.
+- It carries `shell`, `spawn`, `jobs`, `logs`, `kill`, `cp`, `sync`, `ls`, `send`, `screenshot`, the pointer and keyboard commands, `info`, `limits` and `ping`. Forwards, mounts, the VPN and the desktop have connections of their own.
+- On a network faster than 1 Gbit/s, copying large files is quicker without it: `REMOHOP_KEEP_CONNECTION=0 remohop dev cp ...`.
+- `remohop config set keep-connection off` switches it off for good.

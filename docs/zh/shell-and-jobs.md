@@ -23,3 +23,14 @@ remohop dev kill build
 ```
 
 被控机是 Windows 时，shell 是 PowerShell，命令要按 PowerShell 的语法写。
+
+## 多条命令共用一条连接
+
+对一台主机执行第一条命令时，RemoHop 会连接、登录，命令结束就断开。10 分钟内再执行第二条命令时，RemoHop 会在后台建立一条连接，这条和之后的命令都用它。命令启动更快，距离越远越明显；对方电脑上看到的也是一台一直连着的设备，而不是每条命令都连上又断开。
+
+这条连接会一直保持，直到有一端主动断开：在这边执行 `remohop dev disconnect`，或者在对方电脑上点**断开**。网络中断、电脑睡眠或被控端重启之后，它会自动重新连接，最多尝试 10 分钟。`remohop ps` 会列出它。
+
+- 需要已保存的登录（`remohop <ID> pair`）。带 `--password`、`--totp` 或 `-v` 的命令自己单独连接。
+- 共用连接的命令有 `shell`、`spawn`、`jobs`、`logs`、`kill`、`cp`、`sync`、`ls`、`send`、`screenshot`、鼠标和键盘命令、`info`、`limits` 和 `ping`。端口转发、挂载、VPN 和远程桌面各有自己的连接。
+- 网络快于 1 Gbit/s 时，单独连接复制大文件更快：`REMOHOP_KEEP_CONNECTION=0 remohop dev cp ...`。
+- 不想使用时，执行 `remohop config set keep-connection off` 关闭。

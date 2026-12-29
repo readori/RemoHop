@@ -93,6 +93,21 @@ type SessionStatus struct {
 	// Authorizer names the Authorizer that admitted the session; empty
 	// for paired and password sessions.
 	Authorizer string `json:"authorizer,omitempty"`
+	// Quiet: the client is connected and has had nothing going on for a
+	// while (quietAfter), like the connection that its commands share. It
+	// connects again by itself, so nothing has to wait for it to leave.
+	Quiet bool `json:"quiet,omitempty"`
+}
+
+// Busy is how many clients are doing something, or did a moment ago.
+func (st *Status) Busy() int {
+	n := st.Sessions
+	for _, c := range st.Clients {
+		if c.Quiet {
+			n--
+		}
+	}
+	return n
 }
 
 // OnChange registers fn to be called (from other goroutines) whenever the
@@ -155,7 +170,7 @@ func (h *Host) Status() Status {
 		}
 		st.Clients = append(st.Clients, SessionStatus{Peer: peer, Identity: auth.Fingerprint(s.Auth.ClientKey),
 			Device: s.Auth.ClientName, From: s.Remote.String(), Path: s.path, Auth: s.Auth.Kind, Since: s.Started, Grant: s.grant,
-			Authorizer: authorizerName(s.Auth.Scope)})
+			Authorizer: authorizerName(s.Auth.Scope), Quiet: s.quiet.Load()})
 	}
 	sort.Slice(st.Clients, func(i, j int) bool { return st.Clients[i].Since.Before(st.Clients[j].Since) })
 	return st

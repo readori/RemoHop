@@ -52,6 +52,8 @@ type Env struct {
 	// alias, or a direct host:port. Empty for local commands.
 	Target  string
 	Globals Globals
+	// Command is the name of the command that runs, "" outside Main.
+	Command string
 
 	Stdin  io.Reader
 	Stdout io.Writer
@@ -333,7 +335,7 @@ func Main(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io
 		}
 		run = c.RemoteRun
 	}
-	env.Target = NormalizeTarget(args[0])
+	env.Target, env.Command = NormalizeTarget(args[0]), c.Name
 	defer env.Close()
 	return run(ctx, env, args[2:])
 }
