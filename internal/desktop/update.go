@@ -212,7 +212,7 @@ func (a *App) InstallUpdate(done func()) error {
 	if !st.CanInstall {
 		return Errorf("bad_request", "this copy cannot upgrade itself; download the new version")
 	}
-	if h, err := a.running(); err == nil && len(h.Sessions()) > 0 {
+	if h, err := a.running(); err == nil && usingHost(h) > 0 {
 		return Errorf("busy_sessions", "someone is connected to this computer; disconnect first")
 	}
 	a.mu.Lock()

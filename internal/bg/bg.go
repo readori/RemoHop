@@ -46,7 +46,40 @@ type Info struct {
 	PID     int       `json:"pid"`
 	Started time.Time `json:"started"`
 	Log     string    `json:"log,omitempty"`
+	// Channel is where the command listens for others of the same user
+	// (a connection kept for commands), for its End function.
+	Channel string `json:"channel,omitempty"`
 }
+
+// End asks a recorded command of one kind to finish by itself, by kind.
+// Stop tries it first: on Windows the only other way is to kill the
+// process, and then it says goodbye to nobody.
+var End = map[string]func(Info) error{}
+
+// StartDetached starts the program argv in the background, detached from
+// the terminal and from the working directory, with nothing to read and its
+// output dropped. On Windows it also leaves the job of whoever started
+// this program, if the job allows that: programs that run commands often
+// end everything in the job when the command is done.
+func StartDetached(argv []string, dir string) (pid int, err error) {
+	for _, free := range []bool{true, false} {
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Dir = dir
+		detach(cmd)
+		if free && !leaveJob(cmd) {
+			continue
+		}
+		if err = cmd.Start(); err == nil {
+			pid = cmd.Process.Pid
+			go cmd.Wait() // no zombie while this process lives
+			return pid, nil
+		}
+	}
+	return 0, err
+}
+
+// Alive reports whether process pid runs.
+func Alive(pid int) bool { return pid > 0 && alive(pid) }
 
 // InChild reports whether this process is the detached child of Start.
 func InChild() bool { return os.Getenv(envReady) != "" }
@@ -207,8 +240,10 @@ func Stop(pid int) error {
 		if in.PID != pid {
 			continue
 		}
-		if err := terminate(pid); err != nil {
-			return err
+		if end := End[in.Kind]; end == nil || end(in) != nil {
+			if err := terminate(pid); err != nil {
+				return err
+			}
 		}
 		for i := 0; i < 100 && alive(pid); i++ {
 			time.Sleep(50 * time.Millisecond)

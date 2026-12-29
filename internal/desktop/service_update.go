@@ -158,8 +158,8 @@ func serviceUpdated(from string) {
 // or says another version (older hosts say none). The version is what
 // catches an upgrade made by v1.0.9, which did not record when it
 // upgraded: its background service ran on, as v1.0.9, after the app had
-// become v1.0.10. Only when nobody is connected through it or waiting;
-// once per run.
+// become v1.0.10. Only when nobody uses it (a connection with nothing
+// going on comes back by itself) or waits for an answer; once per run.
 func (a *App) restartOldService() {
 	if runtime.GOOS == "windows" || a.svcRestarted {
 		return
@@ -171,7 +171,7 @@ func (a *App) restartOldService() {
 	if hs == nil || !serviceOutdated(hs, at, current) {
 		return
 	}
-	if hs.Sessions > 0 || hs.Pending > 0 {
+	if hs.Busy() > 0 || hs.Pending > 0 {
 		return // the next minute
 	}
 	si, _ := askService(a.ctx)

@@ -20,6 +20,7 @@ import (
 	"github.com/readori/RemoHop/internal/config"
 	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/lan"
+	"github.com/readori/RemoHop/internal/peer"
 	"github.com/readori/RemoHop/internal/perm"
 	"github.com/readori/RemoHop/internal/portmap"
 	"github.com/readori/RemoHop/internal/signal"
@@ -337,14 +338,19 @@ func runPing(ctx context.Context, env *cli.Env, args []string) int {
 		env.Errorf("%v", err)
 		return cli.ExitConnect
 	}
-	// Sessions not made by Dial (tests, a future broker) have no
-	// establishment record; ping still measures them.
+	// Sessions not made by Dial (tests) have no establishment record; ping
+	// still measures them.
 	info := InfoOf(conn)
 	target, path, authKind, transport := conn.RemoteID(), "", "", ""
 	if info != nil {
 		target, path, authKind, transport = info.Target, string(info.Path), string(info.Auth), info.Transport
 	}
 	local, remote := conn.LocalAddr().String(), conn.RemoteAddr().String()
+	if info != nil && peer.QUICConn(conn) == nil {
+		// Through the shared connection (shared.go): the addresses of
+		// that, not of the channel to it.
+		local, remote = info.Local.String(), info.Remote.String()
+	}
 
 	opts := hostd.PingOptions{Count: *count, Interval: time.Duration(*interval * float64(time.Second))}
 	if opts.Interval == 0 {

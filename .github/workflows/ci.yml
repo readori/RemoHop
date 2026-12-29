@@ -236,6 +236,14 @@ jobs:
         shell: bash
         run: go test -count=1 -v -run 'AdminOnly|InstallBinary|GUIExe' ./internal/service/
 
+      # Commands that follow one another share one connection, kept by a
+      # background process they reach over a Unix socket or a named pipe:
+      # with real processes on each system.
+      - name: Commands that share a connection
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: go test -count=1 -v -run 'Shared' ./internal/dial/
+
       # The service itself, with the real service manager: installed, updated
       # in place, stopped, removed; and that it starts with the computer, not
       # minutes later (nobody could reach the sign-in screen until then).

@@ -18,3 +18,6 @@ func alive(pid int) bool {
 }
 
 func terminate(pid int) error { return syscall.Kill(pid, syscall.SIGTERM) }
+
+// leaveJob: there are no jobs here; the new session is enough.
+func leaveJob(*exec.Cmd) bool { return false }

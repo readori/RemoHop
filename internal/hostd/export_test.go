@@ -66,6 +66,13 @@ func SetUDPAgainTiming(first, most, quiet time.Duration) (restore func()) {
 // open.
 func BridgeConnected(h *Host) bool { return h.wc != nil && h.wc.Connected() }
 
+// SetQuietTiming makes sessions quiet after d without a stream.
+func SetQuietTiming(d, every time.Duration) (restore func()) {
+	oldAfter, oldCheck := quietAfter, quietCheck
+	quietAfter, quietCheck = d, every
+	return func() { quietAfter, quietCheck = oldAfter, oldCheck }
+}
+
 // SetNetworkCheckEvery makes a host that waits to register look for a
 // change of network this often.
 func SetNetworkCheckEvery(d time.Duration) (restore func()) {

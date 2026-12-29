@@ -50,6 +50,8 @@ for s in skills/remohop-*; do ln -sfn "$PWD/$s" ~/.claude/skills/$(basename "$s"
 
 See [skills/README.md](../../skills/README.md) for other agents and the setup steps.
 
+An agent that runs `remohop` commands one after another does not connect for each of them: they [share a connection](shell-and-jobs.md#commands-share-a-connection), which stays until you end it on either side.
+
 ## Agent security
 
 An agent with a pairing acts on the remote machine with the privileges of the user running the host. To hand a machine to an agent with less than that, issue a grant on the host: it limits what the agent may use (commands only or an allow-list of commands, files below given directories, screenshots, ...), expires, can ask you to approve each command and file change, records the session, and is written to the audit log under its name.

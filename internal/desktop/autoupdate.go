@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/update"
 )
 
@@ -300,7 +301,7 @@ func (a *App) activityNow() activity {
 	x.Tabs = a.upd.tabs
 	a.mu.Unlock()
 	if h != nil {
-		x.Incoming, x.Requests = len(h.Sessions()), len(h.Pending())
+		x.Incoming, x.Requests = usingHost(h), len(h.Pending())
 	}
 	if gw != nil {
 		x.Outgoing, x.Connecting = len(gw.Sessions()), gw.PendingAttempts()
@@ -314,6 +315,18 @@ func (a *App) activityNow() activity {
 	}
 	unattended.mu.Unlock()
 	return x
+}
+
+// usingHost is how many devices use this computer through h now. One that
+// is only connected (Session.Quiet) connects again by itself.
+func usingHost(h *hostd.Host) int {
+	n := 0
+	for _, s := range h.Sessions() {
+		if !s.Quiet() {
+			n++
+		}
+	}
+	return n
 }
 
 // tryApply puts a staged update in place when nothing has held it back

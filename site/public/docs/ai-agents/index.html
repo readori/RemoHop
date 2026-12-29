@@ -86,6 +86,7 @@ claude mcp add remohop -- remohop mcp --target 276941009</code></pre>
 <pre tabindex="0"><code class="language-bash">mkdir -p ~/.claude/skills
 for s in skills/remohop-*; do ln -sfn "$PWD/$s" ~/.claude/skills/$(basename "$s"); done</code></pre>
 <p>See <a href="https://github.com/readori/RemoHop/blob/main/skills/README.md">skills/README.md</a> for other agents and the setup steps.</p>
+<p>An agent that runs <code>remohop</code> commands one after another does not connect for each of them: they <a href="/docs/shell-and-jobs/#commands-share-a-connection">share a connection</a>, which stays until you end it on either side.</p>
 <h2 id="agent-security">Agent security</h2>
 <p>An agent with a pairing acts on the remote machine with the privileges of the user running the host. To hand a machine to an agent with less than that, issue a grant on the host: it limits what the agent may use (commands only or an allow-list of commands, files below given directories, screenshots, ...), expires, can ask you to approve each command and file change, records the session, and is written to the audit log under its name.</p>
 <pre tabindex="0"><code class="language-bash">remohop host grant claude-session --for 2h --allow shell:run-only,files:read:~/project,screenshot   # on the host

@@ -1285,38 +1285,6 @@ func TestParallelDials(t *testing.T) {
 	}
 }
 
-func TestReuseHook(t *testing.T) {
-	sig := loopbackSignal(t)
-	host := startHost(t, hostd.Config{Signal: sig})
-	ctx := testCtx(t)
-	opts := Options{Signal: sig, Dir: t.TempDir(), Password: host.Password(), Locals: noLocals}
-	shared, err := Dial(ctx, host.ID(), opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer shared.Close()
-
-	var asked []string
-	Reuse = func(_ context.Context, target string) (*peer.Conn, bool) {
-		asked = append(asked, target)
-		return shared, target == host.ID()
-	}
-	defer func() { Reuse = nil }()
-
-	// The broker is consulted with the canonical target and its session
-	// is returned as is, with no credentials needed.
-	got, err := Dial(ctx, signal.FormatID(host.ID()), Options{Dir: t.TempDir()})
-	if err != nil || got != shared {
-		t.Fatalf("Dial with broker = %v, %v", got, err)
-	}
-	if len(asked) != 1 || asked[0] != host.ID() {
-		t.Fatalf("broker asked for %v", asked)
-	}
-	if n := len(host.Sessions()); n != 1 {
-		t.Fatalf("%d host sessions, want the one shared session", n)
-	}
-}
-
 // cliEnv is a command environment that dials for real with test options.
 func cliEnv(target, password string, opts Options) (*cli.Env, *bytes.Buffer, *bytes.Buffer) {
 	var out, errb bytes.Buffer

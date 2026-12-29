@@ -86,6 +86,7 @@ claude mcp add remohop -- remohop mcp --target 276941009</code></pre>
 <pre tabindex="0"><code class="language-bash">mkdir -p ~/.claude/skills
 for s in skills/remohop-*; do ln -sfn "$PWD/$s" ~/.claude/skills/$(basename "$s"); done</code></pre>
 <p>其他代理的安装方式见 <a href="https://github.com/readori/RemoHop/blob/main/skills/README.md">skills/README.md</a>。</p>
+<p>代理连续执行 <code>remohop</code> 命令时，不会每条都重新连接：这些命令<a href="/zh/docs/shell-and-jobs/#多条命令共用一条连接">共用一条连接</a>，直到任意一端主动断开。</p>
 <h2 id="代理的安全边界">代理的安全边界</h2>
 <p>持有配对的代理，会以运行被控端的用户的权限在远程机器上操作。如果只想把机器的一部分权限交给代理，在被控机上签发一个授权（grant）：它限定代理能用什么（只能执行命令或只能执行列入白名单的命令、只能访问指定目录下的文件、截图等），到期自动失效，可以要求你逐条批准命令和文件改动，可以录制会话，并以授权名记入审计日志。</p>
 <pre tabindex="0"><code class="language-bash">remohop host grant claude-session --for 2h --allow shell:run-only,files:read:~/project,screenshot   # 在被控机上

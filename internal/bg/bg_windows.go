@@ -36,3 +36,9 @@ func terminate(pid int) error {
 	}
 	return p.Kill()
 }
+
+// leaveJob makes cmd start outside this process's job.
+func leaveJob(cmd *exec.Cmd) bool {
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_BREAKAWAY_FROM_JOB
+	return true
+}

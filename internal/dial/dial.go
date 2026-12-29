@@ -66,7 +66,7 @@ func init() {
 		if err := rendezvousFirst(env.Target, opts); err != nil {
 			return nil, err
 		}
-		return Dial(ctx, env.Target, opts)
+		return dialCommand(ctx, env, opts)
 	}
 }
 
@@ -258,15 +258,6 @@ func InfoOf(c *peer.Conn) *Info {
 	return info
 }
 
-// Reuse, if set, is asked for an existing session to the (canonical) target
-// before a new one is established; returning false falls through to a
-// normal dial. It is the seam for a local connection-sharing broker in the
-// style of ssh's ControlMaster: the broker process keeps one session per
-// host and hands short-lived commands a *peer.Conn that proxies streams to
-// it over a local socket (peer.Mux exists for that), so they skip
-// rendezvous, punching and login.
-var Reuse func(ctx context.Context, target string) (*peer.Conn, bool)
-
 // Dial establishes an authenticated session with target: a 9-digit ID
 // (spaces and dashes allowed), an alias saved with `remohop <ID> pair --name` or
 // `remohop peers alias`, or a direct "host:port".
@@ -287,11 +278,6 @@ func Dial(ctx context.Context, target string, opts Options) (*peer.Conn, error) 
 	t, err := d.resolve(target)
 	if err != nil {
 		return nil, err
-	}
-	if Reuse != nil {
-		if c, ok := Reuse(ctx, t.canonical); ok {
-			return c, nil
-		}
 	}
 	conn, err := d.dial(ctx, t)
 	d.hints.Wait() // what the dial learned is on disk before a short command exits

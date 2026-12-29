@@ -309,6 +309,40 @@ type Session struct {
 	// by host.mu.
 	asking bool
 	denied time.Time
+	// quiet: see SessionStatus.Quiet.
+	quiet atomic.Bool
+}
+
+// Quiet reports whether the client has had nothing going on for a while
+// and would connect again by itself (SessionStatus.Quiet).
+func (s *Session) Quiet() bool { return s.quiet.Load() }
+
+// Variables for tests: how long a session is without a stream before it is
+// quiet, and how often the host looks.
+var (
+	quietAfter = time.Minute
+	quietCheck = time.Second
+)
+
+// watchQuiet keeps the session's quiet mark until it ends. Someone who
+// logged in with a password is never quiet: they may have to ask again.
+func (h *Host) watchQuiet(s *Session, after, every time.Duration) {
+	if s.Auth.Kind == auth.KindPassword {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.conn.Done():
+			return
+		case <-t.C:
+		}
+		if q := s.conn.Quiet() >= after; q != s.quiet.Load() {
+			s.quiet.Store(q)
+			h.notify()
+		}
+	}
 }
 
 // fields returns the audit fields naming the session, followed by more.
@@ -1532,12 +1566,13 @@ func (h *Host) serveSession(sess *Session, q *quic.Conn) {
 	if path == "relayed" && q != nil {
 		go h.followMove(sess, q)
 	}
+	go h.watchQuiet(sess, quietAfter, quietCheck)
 
 	<-conn.Done()
 
 	h.dropSession(sess)
 	h.notify()
-	h.log.Info("session closed", "client", label, "from", remote, "duration", time.Since(sess.Started).Round(time.Second))
+	h.log.Info("session closed", "client", label, "from", remote, "duration", time.Since(sess.Started).Round(time.Second), "reason", endReason(conn))
 	h.audit.add("session-end", sess.fields("duration", time.Since(sess.Started).Round(time.Second).String())...)
 	// Handlers undo what they set up once the session is gone (a USB
 	// device goes back to its driver). Run waits for this goroutine, so
@@ -1545,6 +1580,18 @@ func (h *Host) serveSession(sess *Session, q *quic.Conn) {
 	if !conn.WaitHandlers(handlerCleanup) {
 		h.log.Warn("service handlers still running after the session closed", "client", label)
 	}
+}
+
+// endReason says why a session ended, for the log: in the client's words
+// if it hung up, else what became of the connection.
+func endReason(c *peer.Conn) string {
+	if reason, ok := peer.ClosedByPeer(c); ok {
+		return "client: " + auth.CleanText(reason, 100)
+	}
+	if err := context.Cause(c.Context()); err != nil {
+		return auth.CleanText(err.Error(), 200)
+	}
+	return ""
 }
 
 // admit is the final step of a login, after the credential has checked out
