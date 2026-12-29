@@ -33,4 +33,5 @@ remohop dev kill build
 - 需要已保存的登录（`remohop <ID> pair`）。带 `--password`、`--totp` 或 `-v` 的命令自己单独连接。
 - 共用连接的命令有 `shell`、`spawn`、`jobs`、`logs`、`kill`、`cp`、`sync`、`ls`、`send`、`screenshot`、鼠标和键盘命令、`info`、`limits` 和 `ping`。端口转发、挂载、VPN 和远程桌面各有自己的连接。
 - 网络快于 1 Gbit/s 时，单独连接复制大文件更快：`REMOHOP_KEEP_CONNECTION=0 remohop dev cp ...`。
+- Windows 不能替换正在运行的程序：手动覆盖 `remohop.exe` 或执行 `scoop update` 之前，请先执行 `remohop <ID> disconnect`。
 - 不想使用时，执行 `remohop config set keep-connection off` 关闭。

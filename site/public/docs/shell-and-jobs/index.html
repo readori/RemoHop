@@ -70,6 +70,7 @@ remohop dev kill build</code></pre>
 <li>It needs a saved login (<code>remohop &lt;ID&gt; pair</code>). A command with <code>--password</code>, <code>--totp</code> or <code>-v</code> connects by itself.</li>
 <li>It carries <code>shell</code>, <code>spawn</code>, <code>jobs</code>, <code>logs</code>, <code>kill</code>, <code>cp</code>, <code>sync</code>, <code>ls</code>, <code>send</code>, <code>screenshot</code>, the pointer and keyboard commands, <code>info</code>, <code>limits</code> and <code>ping</code>. Forwards, mounts, the VPN and the desktop have connections of their own.</li>
 <li>On a network faster than 1&nbsp;Gbit/s, copying large files is quicker without it: <code>REMOHOP_KEEP_CONNECTION=0 remohop dev cp ...</code>.</li>
+<li>On Windows a program that runs cannot be replaced: run <code>remohop &lt;ID&gt; disconnect</code> before you copy a new <code>remohop.exe</code> over the old one or run <code>scoop update</code>.</li>
 <li><code>remohop config set keep-connection off</code> switches it off for good.</li>
 </ul>
 <p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/en/shell-and-jobs.md">Source file (GitHub)</a></p>

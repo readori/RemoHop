@@ -70,6 +70,7 @@ remohop dev kill build</code></pre>
 <li>需要已保存的登录（<code>remohop &lt;ID&gt; pair</code>）。带 <code>--password</code>、<code>--totp</code> 或 <code>-v</code> 的命令自己单独连接。</li>
 <li>共用连接的命令有 <code>shell</code>、<code>spawn</code>、<code>jobs</code>、<code>logs</code>、<code>kill</code>、<code>cp</code>、<code>sync</code>、<code>ls</code>、<code>send</code>、<code>screenshot</code>、鼠标和键盘命令、<code>info</code>、<code>limits</code> 和 <code>ping</code>。端口转发、挂载、VPN 和远程桌面各有自己的连接。</li>
 <li>网络快于 1&nbsp;Gbit/s 时，单独连接复制大文件更快：<code>REMOHOP_KEEP_CONNECTION=0 remohop dev cp ...</code>。</li>
+<li>Windows 不能替换正在运行的程序：手动覆盖 <code>remohop.exe</code> 或执行 <code>scoop update</code> 之前，请先执行 <code>remohop &lt;ID&gt; disconnect</code>。</li>
 <li>不想使用时，执行 <code>remohop config set keep-connection off</code> 关闭。</li>
 </ul>
 <p class="doc-src small"><a href="https://github.com/readori/RemoHop/blob/main/docs/zh/shell-and-jobs.md">源文件（GitHub）</a></p>

@@ -46,7 +46,7 @@ func (w winService) Print(o Options) (string, error) {
 		copyNote = fmt.Sprintf("binary: %s is copied to %s, which only administrators can change\n", exe, dst)
 		exe = dst
 	}
-	text := fmt.Sprintf("service %q, start type automatic (delayed), restart on failure after 5s\n%scommand: %q %v\nconfig dir: %s\n",
+	text := fmt.Sprintf("service %q, start type automatic, restart on failure after 5s\n%scommand: %q %v\nconfig dir: %s\n",
 		w.svcName(o), copyNote, exe, w.runArgs(o), w.dataDir(o))
 	if o.Unattended {
 		text += "unattended access: clients see and control the console session (sign-in, lock and UAC screens included)\n"
@@ -93,11 +93,16 @@ func (w winService) Install(ctx context.Context, o Options) (*Installed, error) 
 	if err := prepareStateDir(w.dataDir(o)); err != nil {
 		return nil, err
 	}
+	// Not a delayed start: Windows starts delayed services only about two
+	// minutes after the others. A computer that restarted by itself (an
+	// update) waits at its sign-in screen, and nobody could connect to
+	// sign in during those minutes. The host does not need the network to
+	// be up when it starts; it keeps trying (hostd, signalLoop). An
+	// update of the service takes the delay off one installed before.
 	cfg := mgr.Config{
-		DisplayName:      "RemoHop host",
-		Description:      "Lets authorised RemoHop clients control this machine (remohop host).",
-		StartType:        mgr.StartAutomatic,
-		DelayedAutoStart: true,
+		DisplayName: "RemoHop host",
+		Description: "Lets authorised RemoHop clients control this machine (remohop host).",
+		StartType:   mgr.StartAutomatic,
 	}
 	var s *mgr.Service
 	if existing != nil {

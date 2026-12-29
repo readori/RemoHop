@@ -33,4 +33,5 @@ The connection stays until one side ends it: `remohop dev disconnect` here, or *
 - It needs a saved login (`remohop <ID> pair`). A command with `--password`, `--totp` or `-v` connects by itself.
 - It carries `shell`, `spawn`, `jobs`, `logs`, `kill`, `cp`, `sync`, `ls`, `send`, `screenshot`, the pointer and keyboard commands, `info`, `limits` and `ping`. Forwards, mounts, the VPN and the desktop have connections of their own.
 - On a network faster than 1 Gbit/s, copying large files is quicker without it: `REMOHOP_KEEP_CONNECTION=0 remohop dev cp ...`.
+- On Windows a program that runs cannot be replaced: run `remohop <ID> disconnect` before you copy a new `remohop.exe` over the old one or run `scoop update`.
 - `remohop config set keep-connection off` switches it off for good.

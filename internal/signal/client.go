@@ -374,10 +374,10 @@ func slept(wall, mono, every time.Duration) bool {
 	return wall-mono > sleepJump || mono > every+sleepJump
 }
 
-// netPrint summarises the machine's addresses: the IPv4 addresses and the
+// NetworkPrint summarises the machine's addresses: the IPv4 addresses and the
 // IPv6 /64s (temporary IPv6 addresses come and go within their /64; that is
 // no network change).
-func netPrint(addrs []netip.Addr) string {
+func NetworkPrint(addrs []netip.Addr) string {
 	var keys []string
 	for _, a := range addrs {
 		if a.Is6() {
@@ -394,7 +394,7 @@ func (c *Client) watch() {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	prev := time.Now()
-	prevNet := netPrint(c.sock.Locals())
+	prevNet := NetworkPrint(c.sock.Locals())
 	for {
 		select {
 		case <-c.q.Context().Done():
@@ -408,7 +408,7 @@ func (c *Client) watch() {
 			c.q.CloseWithError(0, "woke from sleep; registering again")
 			return
 		}
-		if n := netPrint(c.sock.Locals()); n != prevNet {
+		if n := NetworkPrint(c.sock.Locals()); n != prevNet {
 			c.q.CloseWithError(0, "the network changed; registering again")
 			return
 		}
