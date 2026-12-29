@@ -347,7 +347,7 @@ button.chip:hover { border-color: var(--text-3); }
 .rec:hover { background: var(--hover); }
 .rec .grow { display: flex; flex-direction: column; }
 .rec .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rec .s { font-size: 11px; line-height: 15px; color: var(--text-3); }
+.rec .s { font-size: 11px; line-height: 15px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rec-st { font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .rec svg.i { color: var(--text-3); }
 .qc .card-f { margin-top: auto; }
