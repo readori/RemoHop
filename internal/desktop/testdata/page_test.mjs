@@ -465,18 +465,20 @@ try {
   }
   // Motion: what moves ends in the same place and the same text as without it.
   {
-    const N = `window.remohopMotion.number(document.getElementById('k-saved'), `;
-    await p.eval(`document.getElementById('tab-computer').click()`);
-    const was = await p.eval(`document.getElementById('k-saved').textContent`);
-    const r = await p.eval(`(() => { const e = document.getElementById('k-saved'); ${N}9); ${N}10); const mid = [e.textContent, e.getAnimations({subtree: true}).length]; return mid; })()`);
+    // A number of the test's own: the app draws Home's again when its state
+    // changes, also in the half second that one rolls.
+    const N = `window.remohopMotion.number(document.getElementById('t-num'), `;
+    await p.eval(`document.getElementById('tab-computer').click(); (e => { e.id = 't-num'; e.className = 'kpi-v'; document.getElementById('k-saved').after(e); })(document.createElement('div'))`);
+    const was = 3;
+    const r = await p.eval(`(() => { const e = document.getElementById('t-num'); ${N}9); ${N}10); const mid = [e.textContent, e.getAnimations({subtree: true}).length]; return mid; })()`);
     check(r[0] === '10' && r[1] > 0, 'a number that changes rolls, and reads right meanwhile', r);
-    check(await p.waitFor(`document.getElementById('k-saved').childElementCount === 0 && document.getElementById('k-saved').textContent === '10'`, 3000), 'and is plain text afterwards');
+    check(await p.waitFor(`document.getElementById('t-num').childElementCount === 0 && document.getElementById('t-num').textContent === '10'`, 3000), 'and is plain text afterwards');
     await p.eval(`${N}${was})`); await sleep(700);
     await p.s('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
     const still = await p.eval(`(async () => { document.getElementById('tab-settings').click(); ${N}7); document.getElementById('side-toggle').click(); document.getElementById('side-toggle').click();
       document.getElementById('dlg-pw').showModal(); await new Promise(requestAnimationFrame); const n = document.getAnimations().length; document.getElementById('dlg-pw').close(); return n + document.getAnimations().length; })()`);
     check(still === 0, 'with "reduce motion" on, nothing moves', still);
-    await p.eval(`${N}${was}); document.getElementById('tab-connect').click()`);
+    await p.eval(`document.getElementById('t-num').remove(); document.getElementById('tab-connect').click()`);
     await p.s('Emulation.setEmulatedMedia', {features: []});
   }
   await p.eval(`document.getElementById('tab-computer').click()`);

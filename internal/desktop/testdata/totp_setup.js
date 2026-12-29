@@ -26,6 +26,7 @@ const {chromium} = require('playwright');
       await page.waitForFunction(() => !document.getElementById('v-computer').hidden || !document.getElementById('v-connect').hidden, null, {timeout: 15000});
       await page.click('#tab-settings');
       await page.waitForSelector('#v-settings:not([hidden])');
+      await page.click('#set-index [data-sec="sp-conn"]');
       check(!(await page.isChecked('#totp-sw')), where, 'on by default');
       if (lang === 'zh') check(!english(await page.textContent('#totp-row')), where, 'English in the Chinese row', await page.textContent('#totp-row'));
 
