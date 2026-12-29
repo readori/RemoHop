@@ -1053,7 +1053,7 @@
       txt.append(a, b);
       const st = document.createElement('span'); st.className = 'rec-st'; st.textContent = p.presence === 'online' ? t('p.online') : ago(p.last_seen);
       r.append(avatar(peerTitle(p), p.presence === 'online'), txt, st, icon('i-chev'));
-      r.title = t('c.connect') + ' · ' + peerTitle(p);
+      r.title = t('c.connect') + ' · ' + peerTitle(p) + (peerTitle(p) === p.target ? '' : ' · ' + fmtID(p.target)); // whole, also when the row cuts it
       r.addEventListener('click', () => openHost(p.target, peerTitle(p)));
       rec.append(r);
     }
