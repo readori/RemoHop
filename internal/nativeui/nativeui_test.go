@@ -44,6 +44,34 @@ func TestFitArea(t *testing.T) {
 	}
 }
 
+func TestPageZoom(t *testing.T) {
+	o := Options{ScaleWidth: 1280, ScaleHeight: 800}
+	for _, c := range []struct{ w, h, want float64 }{
+		{1280, 800, 1},     // the size it is laid out for
+		{1024, 640, 0.8},   // the smallest window
+		{1600, 1000, 1.25}, // larger, same shape
+		{1920, 1080, 1.35}, // wide: the height decides
+		{1100, 1000, 0.85}, // tall: the width decides
+		{1279, 800, 0.99},  // never less room than the layout needs
+		{700, 500, 0.8},    // a screen smaller than the smallest window
+		{5120, 2880, 2},    // a very large one
+	} {
+		z, ok := o.PageZoom(c.w, c.h)
+		if !ok || z != c.want {
+			t.Errorf("PageZoom(%v, %v) = %v, %v; want %v", c.w, c.h, z, ok, c.want)
+		}
+		if z > MinPageZoom && z < MaxPageZoom && (c.w/z < 1280 || c.h/z < 800) {
+			t.Errorf("PageZoom(%v, %v) = %v leaves the page %vx%v", c.w, c.h, z, c.w/z, c.h/z)
+		}
+	}
+	if _, ok := o.PageZoom(0, 0); ok {
+		t.Error("a minimised window has a zoom")
+	}
+	if z, ok := (&Options{}).PageZoom(1600, 1000); ok || z != 1 {
+		t.Errorf("a window without a scale size: %v, %v", z, ok)
+	}
+}
+
 func TestBackgroundFor(t *testing.T) {
 	o := Options{Background: "#f3f4f6", DarkBackground: "#0C0E12"}
 	light, dark := [3]uint8{0xf3, 0xf4, 0xf6}, [3]uint8{0x0c, 0x0e, 0x12}

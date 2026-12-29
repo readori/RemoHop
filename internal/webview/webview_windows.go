@@ -8,7 +8,9 @@ package webview
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
+	"runtime"
 	"sync"
 	"time"
 	"unsafe"
@@ -204,6 +206,7 @@ type winWindow struct {
 	opts   Options
 	web    *edge.Chromium
 	closed bool
+	zoom   float64 // the page's zoom, 0 before it is set (scalePage)
 	// brush paints the page's background before the page has drawn (0:
 	// none).
 	brush uintptr
@@ -316,6 +319,7 @@ func wndProc(hwnd, msg, wp, lp uintptr) uintptr {
 		switch msg {
 		case wmSize:
 			if w.web != nil {
+				w.scalePage()
 				w.web.Resize()
 			}
 			return 0
@@ -462,6 +466,7 @@ func (a *winApp) NewWindow(o Options) (Window, error) {
 		// works, in a window with its title bar.
 		_ = w.watchFullScreen()
 	}
+	w.scalePage()
 	web.Resize()
 	// The window is not on screen yet. WebView2 starts out visible; told it
 	// is hidden, the show that follows (firstPaint, or Show for a window
@@ -675,6 +680,33 @@ func (w *winWindow) Place(c Corner, width, height int) {
 	x, y := w.app.overlayOrigin(c, width, height)
 	pSetWindowPos.Call(w.hwnd, ^uintptr(0) /* HWND_TOPMOST */, uintptr(x), uintptr(y),
 		w.app.scale(width), w.app.scale(height), 0x0010 /* SWP_NOACTIVATE */)
+}
+
+// slotPutZoomFactor is ICoreWebView2Controller::put_ZoomFactor, which
+// go-webview2 has in its table but no method for.
+const slotPutZoomFactor = 8
+
+// scalePage zooms the page to the window's size (Options.PageZoom). The
+// zoom is a double, which Go passes to Windows only on amd64 (SyscallN puts
+// the first four arguments in the floating point registers too); elsewhere
+// the page is not scaled and its narrow layout remains.
+func (w *winWindow) scalePage() {
+	if runtime.GOARCH != "amd64" || w.closed || w.web == nil || w.app.dpi <= 0 {
+		return
+	}
+	var rc struct{ Left, Top, Right, Bottom int32 }
+	if r, _, _ := pGetClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&rc))); r == 0 {
+		return
+	}
+	dip := func(px int32) float64 { return float64(px) * 96 / float64(w.app.dpi) }
+	z, ok := w.opts.PageZoom(dip(rc.Right-rc.Left), dip(rc.Bottom-rc.Top))
+	c := w.web.GetController()
+	if !ok || z == w.zoom || c == nil {
+		return
+	}
+	if !failed(comCall(unsafe.Pointer(c), slotPutZoomFactor, uintptr(math.Float64bits(z)))) {
+		w.zoom = z
+	}
 }
 
 func (w *winWindow) Navigate(url string) {

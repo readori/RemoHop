@@ -74,7 +74,8 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 	err = nativeui.Run(cfg, func(ui nativeui.App) {
 		sh.ui = ui
 		sh.tray = ui.SetTray(sh.trayMenu()) == nil
-		w, err := ui.NewWindow(nativeui.Options{Title: "RemoHop", URL: srv.URL(), Width: 1280, Height: 800, MinWidth: 800, MinHeight: 600,
+		w, err := ui.NewWindow(nativeui.Options{Title: "RemoHop", URL: srv.URL(),
+			Width: pageWidth, Height: pageHeight, MinWidth: minWidth, MinHeight: minHeight, ScaleWidth: pageWidth, ScaleHeight: pageHeight,
 			Hidden: o.hidden && sh.tray, OnClose: sh.onMainClose,
 			Background: pageBg, DarkBackground: pageBgDark, Theme: app.Settings().Theme})
 		if err != nil {
@@ -104,6 +105,15 @@ func runNative(ctx context.Context, app *App, srv *Server, o runOptions, log *sl
 	}
 	return err
 }
+
+// The size the pages are laid out for, which is also the size a window opens
+// with, and the smallest a window can be made: 80% of it, the smallest zoom
+// (nativeui.MinPageZoom). In between, and above, the page scales with the
+// window.
+const (
+	pageWidth, pageHeight = 1280, 800
+	minWidth, minHeight   = 1024, 640
+)
 
 // checkWebViewData makes sure this process can write the web view's data
 // directory, and tries to repair its access list if it cannot: a
@@ -327,7 +337,8 @@ func (sh *nativeShell) Hide() {
 
 func (sh *nativeShell) PopOut(url, title string) error {
 	sh.ui.Dispatch(func() {
-		if _, err := sh.ui.NewWindow(nativeui.Options{Title: title, URL: url, Width: 1280, Height: 800, MinWidth: 800, MinHeight: 600}); err != nil {
+		if _, err := sh.ui.NewWindow(nativeui.Options{Title: title, URL: url,
+			Width: pageWidth, Height: pageHeight, MinWidth: minWidth, MinHeight: minHeight, ScaleWidth: pageWidth, ScaleHeight: pageHeight}); err != nil {
 			sh.log.Error("could not open a window", "err", err)
 		}
 	})
