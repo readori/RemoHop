@@ -65,3 +65,11 @@ func SetUDPAgainTiming(first, most, quiet time.Duration) (restore func()) {
 // BridgeConnected reports whether the websocket of the host's bridge is
 // open.
 func BridgeConnected(h *Host) bool { return h.wc != nil && h.wc.Connected() }
+
+// SetNetworkCheckEvery makes a host that waits to register look for a
+// change of network this often.
+func SetNetworkCheckEvery(d time.Duration) (restore func()) {
+	old := networkCheckEvery
+	networkCheckEvery = d
+	return func() { networkCheckEvery = old }
+}
