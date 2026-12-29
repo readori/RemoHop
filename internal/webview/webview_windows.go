@@ -63,6 +63,7 @@ var (
 	pAllowSetForegroundWindow = user32.NewProc("AllowSetForegroundWindow")
 	pSystemParametersInfoW    = user32.NewProc("SystemParametersInfoW")
 	pFillRect                 = user32.NewProc("FillRect")
+	pAdjustWindowRectEx       = user32.NewProc("AdjustWindowRectEx")
 	pGetClientRect            = user32.NewProc("GetClientRect")
 	pCreateSolidBrush         = windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateSolidBrush")
 	pDeleteObject             = windows.NewLazySystemDLL("gdi32.dll").NewProc("DeleteObject")
@@ -383,6 +384,18 @@ func (a *winApp) NewWindow(o Options) (Window, error) {
 	title := windows.StringToUTF16Ptr(o.Title)
 	style, ex := uintptr(wsOverlappedWindow), uintptr(0)
 	x, y := uintptr(cwUseDefault), uintptr(cwUseDefault)
+	if o.ScaleWidth > 0 {
+		// The page has the size asked for, so that it is not zoomed at
+		// first; the title bar and the border come on top.
+		var rc struct{ Left, Top, Right, Bottom int32 }
+		if r, _, _ := pAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rc)), style, 0, ex); r != 0 && a.dpi > 0 {
+			fw, fh := (int(rc.Right-rc.Left)*96+a.dpi-1)/a.dpi, (int(rc.Bottom-rc.Top)*96+a.dpi-1)/a.dpi
+			width, height = width+fw, height+fh
+			if o.MinWidth > 0 && o.MinHeight > 0 {
+				o.MinWidth, o.MinHeight = o.MinWidth+fw, o.MinHeight+fh
+			}
+		}
+	}
 	if !o.Overlay {
 		// Fit the work area (a 1366x768 laptop is smaller than the size
 		// asked for) and centre the window in it.
