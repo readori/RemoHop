@@ -43,13 +43,14 @@ type signOpts struct {
 	badEntHash   bool
 	trailer      []byte
 	corruptHash  bool
+	pad          []byte // between the code and the signature, and signed
 }
 
 // sign adds what codesign adds: LC_CODE_SIGNATURE, a superblob with one
 // SHA-256 code directory at the end of __LINKEDIT, and the new sizes.
 func sign(ref []byte, o signOpts) []byte {
 	le, be := binary.LittleEndian, binary.BigEndian
-	b := bytes.Clone(ref)
+	b := append(bytes.Clone(ref), o.pad...)
 	codeEnd := len(b)
 	off := 32 + int(le.Uint32(b[20:]))
 	le.PutUint32(b[off:], lcCodeSignature)
@@ -167,6 +168,51 @@ func TestCompareSlice(t *testing.T) {
 	padded := sign(ref, signOpts{team: good.team, ident: good.ident, flags: csRuntime, trailer: make([]byte, 16)})
 	if err := compareSlice(padded, ref, w); err != nil {
 		t.Errorf("zero padding after the signature is refused: %v", err)
+	}
+}
+
+// codesign puts its signature on a 16-byte boundary: a program that the
+// linker left unsigned and that ends elsewhere gets zeros first (v1.0.24's
+// Intel app got 8).
+func TestCompareSlicePadding(t *testing.T) {
+	good := signOpts{team: "ABCDE12345", ident: "com.remohop.cli", flags: csRuntime}
+	w := want{team: "ABCDE12345", ident: "com.remohop.cli", runtime: true}
+	with := func(pad []byte) signOpts { o := good; o.pad = pad; return o }
+	for past := 0; past < 16; past++ {
+		ref := unsigned(bytes.Repeat([]byte{0xa5}, 9216+past))
+		fill := (16 - past) % 16
+		for n := 0; n <= 32; n++ {
+			err := compareSlice(sign(ref, with(make([]byte, n))), ref, w)
+			// Without any the signature is not where codesign puts it, but
+			// the code is the rebuild's.
+			if ok := n == fill || n == 0; ok != (err == nil) {
+				t.Errorf("%d bytes past the boundary, %d zeros added: %v", past, n, err)
+			}
+		}
+		for i := 0; i < fill; i++ {
+			pad := make([]byte, fill)
+			pad[i] = 1
+			if err := compareSlice(sign(ref, with(pad)), ref, w); err == nil {
+				t.Errorf("%d bytes past the boundary: accepted with byte %d of the added ones set", past, i)
+			}
+		}
+	}
+
+	ref := unsigned(bytes.Repeat([]byte{0xa5}, 9216+8))
+	o := with(make([]byte, 8))
+	o.corruptHash = true
+	if err := compareSlice(sign(ref, o), ref, w); err == nil || !strings.Contains(err.Error(), "does not match its hash") {
+		t.Errorf("zeros added and a bad page hash: %v", err)
+	}
+	tampered := bytes.Clone(ref)
+	tampered[len(tampered)-1] ^= 1
+	if err := compareSlice(sign(tampered, with(make([]byte, 8))), ref, w); err == nil || !strings.Contains(err.Error(), "differs from the rebuild") {
+		t.Errorf("zeros added to other code: %v", err)
+	}
+	// A rebuild that the linker signed has its signature in place already.
+	adhoc := sign(ref, signOpts{ident: "a.out"})
+	if err := compareSlice(sign(ref, with(make([]byte, 8))), adhoc, w); err == nil {
+		t.Error("zeros added in front of a signature that was there are accepted")
 	}
 }
 
