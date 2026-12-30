@@ -317,6 +317,7 @@ type NAT struct {
 	step     int        // stride between ports handed out in sequence
 	random   bool       // hand out ports at random instead
 	rng      *rand.Rand // the source of random ports, if seeded (SeedPorts)
+	drawn    []uint16   // the last random ports (see farLocked)
 	forwards map[uint16]*forward
 	distance int // routers between the LAN's machines and the NAT
 }
@@ -417,7 +418,9 @@ func (b *NAT) SetPortStep(step int) {
 
 // SetRandomPorts makes the NAT give each new mapping a random free public
 // port, as NATs that randomise their ports do, instead of the next one in
-// sequence.
+// sequence. The ports keep a distance from the ones handed out just before:
+// about once in 2000 draws two of them would lie so close together that a
+// NAT measurement takes them, rightly, for a sequence.
 func (b *NAT) SetRandomPorts(on bool) {
 	b.mu.Lock()
 	b.random = on
@@ -469,10 +472,25 @@ func (b *NAT) allocLocked() uint16 {
 			p = b.nextPort
 			b.nextPort = uint16(int(b.nextPort) + b.step)
 		}
-		if p != 0 && b.byPort[p] == nil && b.forwards[p] == nil {
+		if p != 0 && b.byPort[p] == nil && b.forwards[p] == nil && (!b.random || b.farLocked(p)) {
 			return p
 		}
 	}
+}
+
+// farLocked reports whether a random port is further from the last eight
+// than any stride that is taken for a sequence, and notes it if so.
+func (b *NAT) farLocked(p uint16) bool {
+	for _, q := range b.drawn {
+		if d := int16(p - q); d > -256 && d < 256 {
+			return false
+		}
+	}
+	b.drawn = append(b.drawn, p)
+	if len(b.drawn) > 8 {
+		b.drawn = b.drawn[1:]
+	}
+	return true
 }
 
 // Host attaches a machine to the NAT's LAN with a private address.
