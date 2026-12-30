@@ -67,7 +67,7 @@ RELEASED = True
 # that runs --release-docs. CI compares it with the tag of the repository's
 # latest release (REMOHOP_LATEST_TAG), so a stale value fails the "website is up to
 # date" check instead of leaving people on an old version.
-LATEST_RELEASE = "v1.0.24"
+LATEST_RELEASE = "v1.0.25"
 
 # The mobile apps in the App Store and on Google Play, one switch per store.
 # Same mechanism, with <!--ios-->...<!--/ios-->, <!--play-->...<!--/play--> and
