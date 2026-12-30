@@ -64,8 +64,8 @@ RELEASED = True
 # The newest published release. build.py writes it to /version.json, the file
 # the desktop app reads once a day to say that a newer version exists
 # (internal/update). Set it when a release is published, in the same change
-# that runs --release-docs. CI compares it with the repository's newest vX.Y.Z
-# tag (REMOHOP_LATEST_TAG), so a stale value fails the "website is up to
+# that runs --release-docs. CI compares it with the tag of the repository's
+# latest release (REMOHOP_LATEST_TAG), so a stale value fails the "website is up to
 # date" check instead of leaving people on an old version.
 LATEST_RELEASE = "v1.0.23"
 
@@ -1145,7 +1145,7 @@ def main():
         raise SystemExit(f"LATEST_RELEASE {LATEST_RELEASE!r} is not vX.Y.Z")
     tag = os.environ.get("REMOHOP_LATEST_TAG", "")
     if tag and tag != LATEST_RELEASE:
-        raise SystemExit(f"LATEST_RELEASE is {LATEST_RELEASE} but the newest release tag is {tag}: set it and rebuild")
+        raise SystemExit(f"LATEST_RELEASE is {LATEST_RELEASE} but the newest release is {tag}: set it and rebuild")
     (OUT / "version.json").write_text(json.dumps({"version": LATEST_RELEASE}) + "\n", encoding="utf-8")
     (OUT / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}/sitemap.xml\n", encoding="utf-8")
     (OUT / "llms.txt").write_text(llms_txt(), encoding="utf-8")
