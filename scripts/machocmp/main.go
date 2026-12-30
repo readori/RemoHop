@@ -13,6 +13,9 @@
 //     from the fields codesign rewrites: the LC_CODE_SIGNATURE load command
 //     (and the header's command count and size it changes), and the size of
 //     the __LINKEDIT segment that holds the signature;
+//   - between that code and the signature there are only the zero bytes that
+//     codesign adds to put it on a 16-byte boundary, and only if the rebuild
+//     has no signature of its own;
 //   - nothing follows the signature (but what the rebuild had there);
 //   - the signature's code directories cover exactly that code, their page
 //     hashes match it, it carries no entitlements (or, with -entitlements,
@@ -313,6 +316,12 @@ func compareSlice(signed, ref []byte, w want) error {
 		return errors.New("the code signature is not inside __LINKEDIT")
 	}
 	cs, cr := canonical(signed, ls), canonical(ref, lr)
+	if lr.sigCmd < 0 && len(cs) == (len(cr)+15)&^15 && allZero(cs[len(cr):]) {
+		// The linker does not sign the Intel program, and may end it
+		// anywhere; codesign puts its signature on a 16-byte boundary. The
+		// signature covers the zeros in between (checkSignature).
+		cs = cs[:len(cr)]
+	}
 	if len(cs) != len(cr) {
 		return fmt.Errorf("the code is %d bytes, the rebuild's %d", len(cs), len(cr))
 	}
