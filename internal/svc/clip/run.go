@@ -55,15 +55,18 @@ func (h helper) command(ctx context.Context, name string, args ...string) *exec.
 func (h helper) output(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, helperTimeout)
 	defer cancel()
-	cmd := h.command(ctx, name, args...)
-	if stdin != nil {
-		cmd.Stdin = bytes.NewReader(stdin)
-	}
 	out := &capWriter{max: MaxSize + 1}
 	errw := &capWriter{max: 4096}
-	cmd.Stdout = out
-	cmd.Stderr = errw
-	err := cmd.Run()
+	ran, err := runAtDesktop(ctx, stdin, out, errw, name, args...)
+	if !ran {
+		cmd := h.command(ctx, name, args...)
+		if stdin != nil {
+			cmd.Stdin = bytes.NewReader(stdin)
+		}
+		cmd.Stdout = out
+		cmd.Stderr = errw
+		err = cmd.Run()
+	}
 	if errors.Is(err, errCapExceeded) || out.buf.Len() > MaxSize {
 		return nil, "", ErrTooLarge
 	}

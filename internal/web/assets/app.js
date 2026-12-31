@@ -1048,6 +1048,7 @@
   // toolbar leave, however they wrap.
   function fillView() {
     document.documentElement.classList.toggle('fill', !$('workspace').hidden && !($('panel-desktop').hidden && $('panel-terminal').hidden));
+    document.documentElement.classList.toggle('desk', !$('workspace').hidden && !$('panel-desktop').hidden);
   }
   // On a phone the on-screen keyboard covers the page without resizing it
   // (the layout viewport keeps its height): while it is up, a filled view

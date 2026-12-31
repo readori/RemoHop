@@ -25,6 +25,7 @@ import (
 
 	"github.com/readori/RemoHop/internal/dial"
 	"github.com/readori/RemoHop/internal/peer"
+	"github.com/readori/RemoHop/internal/svc/clip"
 	"github.com/readori/RemoHop/internal/svc/desktop"
 	"github.com/readori/RemoHop/internal/svc/input"
 	"github.com/readori/RemoHop/internal/svc/screenshot"
@@ -76,6 +77,7 @@ func TestUnattendedE2E(t *testing.T) {
 	t.Run("desktop_ddagrab", e.desktopDDAGrab)
 	t.Run("pointer", e.pointerOfConsole)
 	t.Run("input", e.inputToWindow)
+	t.Run("clipboard", e.clipboardOfUser)
 	t.Run("ctrl_alt_del", e.secureAttention)
 	t.Run("uac", e.uacPrompt)
 	t.Run("lock", e.lockScreen) // last: the session stays locked
@@ -588,6 +590,67 @@ func (e *env) inputToWindow(t *testing.T) {
 		t.Fatalf("after desktop key events the text box holds %q, want %q", got, want)
 	}
 	t.Logf("RESULT input through the service reaches a window in the console session (click, Unicode typing, desktop key events)")
+}
+
+// clipboardOfUser: text sent to the service's clipboard is what the user at
+// the computer pastes, and the other way round. The service has a clipboard
+// of its own (session 0), which it used to write.
+func (e *env) clipboardOfUser(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	ps := func(script string) string {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+			"[Console]::OutputEncoding=[Text.Encoding]::UTF8;"+script).CombinedOutput()
+		if err != nil {
+			t.Fatalf("powershell: %v\n%s", err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	ps(`Set-Clipboard -Value 'before'`)
+	want := "sent by the viewer 你好"
+	t0 := time.Now()
+	if err := clip.SetWith(ctx, e.conn, clip.Text(want), clip.CallOptions{NoHistory: true}); err != nil {
+		t.Fatalf("set: %v\nservice log:\n%s", err, tail(e.serviceLog(), 40))
+	}
+	took := time.Since(t0)
+	if got := ps(`Get-Clipboard -Raw`); got != want {
+		t.Fatalf("the user's clipboard holds %q, want %q", got, want)
+	}
+	ps(`Set-Clipboard -Value 'copied at the computer'`)
+	c, err := clip.GetWith(ctx, e.conn, clip.CallOptions{NoHistory: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(c.Data)); got != "copied at the computer" {
+		t.Fatalf("the service reads %q", got)
+	}
+	t.Logf("RESULT the service sets (%v) and reads the clipboard of the signed-in user", took.Round(time.Millisecond))
+
+	// Files: the user pastes those a viewer put there, so they must be
+	// readable without administrator rights (runas /trustlevel would need
+	// a window; the access list says it).
+	dir, err := clip.StageFiles(ctx, e.conn)
+	if err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	file := filepath.Join(dir, "pasted.txt")
+	if err := os.WriteFile(file, []byte("pasted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := clip.SetFiles(ctx, e.conn, []string{file}); err != nil {
+		t.Fatalf("set files: %v", err)
+	}
+	if got := ps(`(Get-Clipboard -Format FileDropList).FullName`); !strings.EqualFold(got, file) {
+		t.Errorf("the user's clipboard holds the files %q, want %q", got, file)
+	}
+	if n := ps(`$me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; ` +
+		`@((Get-Acl -LiteralPath '` + file + `').Access | Where-Object { $_.AccessControlType -eq 'Allow' -and ` +
+		`$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq $me -and ` +
+		`($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Read) -eq 'Read' }).Count`); n == "0" {
+		t.Error("the signed-in user may not read a file pasted for them")
+	}
+	t.Logf("RESULT files a viewer pastes are on the user's clipboard, and the user may read them")
 }
 
 // waitDesktop takes screenshots through the service (which makes the

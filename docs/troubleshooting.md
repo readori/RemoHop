@@ -324,7 +324,7 @@ remohop: click: no display available on the host: DISPLAY is not set; X display 
 - **Clicks land in the wrong place.** Coordinates are pixels of the full-size screenshot of the selected display. If you measured them in a downscaled image, pass `--scale-from WxH`. With `screenshot -R X,Y,W,H`, add X and Y back. Use the same `-d` display for the screenshot and the click.
 - **Input refused.** The `input` feature is off on the host, or `REMOHOP_DESKTOP_VIEW_ONLY=1` is set there.
 - **"Block input" and "blackout" are unavailable in the viewer** on X11 hosts. That is reported by the host, not a fault.
-- **Clipboard.** A host without a system clipboard uses an in-memory one. `remohop <ID> clip status` names the backend. X11 needs `xclip` or `xsel`; Wayland needs `wl-clipboard`.
+- **Clipboard.** A host without a system clipboard uses an in-memory one. `remohop <ID> clip status` names the backend. X11 needs `xclip` or `xsel`; Wayland needs `wl-clipboard`. The Windows service reaches the clipboard of the user signed in at the computer when unattended access is on; without it, or with nobody signed in, it says so.
 
 ### Recording
 

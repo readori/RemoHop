@@ -288,7 +288,7 @@ remohop stop --all</code></pre>
 <li><strong>Clicks land in the wrong place.</strong> Coordinates are pixels of the full-size screenshot of the selected display. If you measured them in a downscaled image, pass <code>--scale-from WxH</code>. With <code>screenshot -R X,Y,W,H</code>, add X and Y back. Use the same <code>-d</code> display for the screenshot and the click.</li>
 <li><strong>Input refused.</strong> The <code>input</code> feature is off on the host, or <code>REMOHOP_DESKTOP_VIEW_ONLY=1</code> is set there.</li>
 <li><strong>"Block input" and "blackout" are unavailable in the viewer</strong> on X11 hosts. That is reported by the host, not a fault.</li>
-<li><strong>Clipboard.</strong> A host without a system clipboard uses an in-memory one. <code>remohop &lt;ID&gt; clip status</code> names the backend. X11 needs <code>xclip</code> or <code>xsel</code>; Wayland needs <code>wl-clipboard</code>.</li>
+<li><strong>Clipboard.</strong> A host without a system clipboard uses an in-memory one. <code>remohop &lt;ID&gt; clip status</code> names the backend. X11 needs <code>xclip</code> or <code>xsel</code>; Wayland needs <code>wl-clipboard</code>. The Windows service reaches the clipboard of the user signed in at the computer when unattended access is on; without it, or with nobody signed in, it says so.</li>
 </ul>
 <h3 id="recording">Recording</h3>
 <ul>

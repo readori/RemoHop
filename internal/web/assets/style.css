@@ -457,6 +457,29 @@ dialog h2 { margin-top: 0; }
   .sesslabel { display: none; }
   .foot { padding: 10px 12px; }
 }
+/* The Desktop tab in a narrow window: the picture first. The header is one
+   row (the mark, the host, its buttons; the language is on the other
+   tabs), the host's name one line, the toolbar icons whose words are their
+   names and tips, with the quality and the monitor behind More, and the
+   version on the Info tab. It all took nearly half of the window. */
+@media (max-width: 700px) {
+  html.desk:not(.app) .top { padding: 6px 12px; gap: 6px 8px; }
+  html.desk:not(.app) .top > .langsw, html.desk:not(.app) .foot > :not(details) { display: none; }
+  html.desk:not(.app) .brand { font-size: 0; gap: 0; }
+  html.desk:not(.app) .top > .hostbar { flex: 1 1 260px; width: auto; min-width: 0; order: 1; }
+  html.desk:not(.app) .hostbar select { flex: 1 1 60px; }
+  html.desk:not(.app) main { padding: 8px 12px; }
+  html.desk:not(.app) .sessionbar { flex-wrap: nowrap; margin-bottom: 6px; }
+  html.desk:not(.app) .sessname { font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  html.desk:not(.app) .badge { flex: none; }
+  html.desk:not(.app) .tabs { margin-bottom: 6px; padding: 3px; }
+  html.desk:not(.app) .tabs button { min-height: 32px; padding: 4px 10px; }
+  html.desk:not(.app) #panel-desktop > .toolbar { gap: 6px; margin-bottom: 6px; }
+  html.desk:not(.app) #panel-desktop > .toolbar label.check { gap: 6px; font-size: .9rem; }
+  html.desk:not(.app) #panel-desktop > .toolbar:not(.more-open) > select { display: none; }
+  html.desk:not(.app) #panel-desktop > .toolbar button:is(#d-fit, #d-fs, #d-audio, #d-mute, #d-talk, #d-draw, #d-privacy, #d-chat, #d-more) { font-size: 0; gap: 0; width: 38px; padding: 0; justify-content: center; }
+  html.desk:not(.app) .foot { padding: 6px 12px; }
+}
 /* Narrower windows: brand, language and Sign out on the first row, the
    host bar on its own row under them. */
 @media (max-width: 1000px) {

@@ -92,6 +92,12 @@ func TestDesktopTabBrowser(t *testing.T) {
 			Hidden                                     bool
 			Left, Top, Width, CanvasLeft, CanvasTop, K float64
 		}
+		HiddenEarly string
+		NoCode      []string
+		Inserted    struct {
+			Sent  []string
+			Value string
+		}
 		HiddenPointer struct {
 			CSS, Toast   string
 			LockDisabled bool
@@ -170,6 +176,15 @@ func TestDesktopTabBrowser(t *testing.T) {
 	}
 	if res.Actual != "320px" {
 		t.Errorf("actual size of a 640-pixel stream at devicePixelRatio 2: %s, want 320px", res.Actual)
+	}
+	if res.HiddenEarly != "" {
+		t.Errorf("the mouse lock was offered for a pointer hidden for a moment: %q", res.HiddenEarly)
+	}
+	if got, want := strings.Join(res.NoCode, ","), "KeyC+,KeyC-,text :,Enter+,Enter-"; got != want {
+		t.Errorf("keys without a code sent %q, want %q", got, want)
+	}
+	if got := strings.Join(res.Inserted.Sent, ","); got != "text 你好😀" || res.Inserted.Value != "" {
+		t.Errorf("text without keys: sent %q, left in the field %q", got, res.Inserted.Value)
 	}
 	checkPagePointer(t, res.AskedCursor, res.PointerInside, res.HiddenPointer.CSS, res.HiddenPointer.Toast, res.HiddenPointer.LockDisabled)
 	if o := res.PointerOutside; o.Hidden || math.Abs(o.Left-(o.CanvasLeft+(640-4)*o.K)) > 1.5 || math.Abs(o.Top-(o.CanvasTop+(480-6)*o.K)) > 1.5 ||

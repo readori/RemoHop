@@ -62,7 +62,7 @@ remohop dev spawn --name build --cwd src/app make -j8
 remohop dev logs -f build
 remohop dev jobs
 remohop dev kill build</code></pre>
-<p>被控机是 Windows 时，shell 是 PowerShell，命令要按 PowerShell 的语法写。</p>
+<p>被控机是 Windows 时，shell 是 PowerShell，命令要按 PowerShell 的语法写。直接写 PowerShell 语句即可，管道和引号也一样：<code>remohop dev shell -c 'Get-Process | Sort-Object CPU | Select-Object -Last 5'</code>。不需要在外面再套 <code>powershell -Command</code> 或 <code>-EncodedCommand</code>：那样会再启动一个 PowerShell，并把进度信息以 XML（<code>#&lt; CLIXML</code>）的形式写进输出。</p>
 <h2 id="多条命令共用一条连接">多条命令共用一条连接</h2>
 <p>对一台主机执行第一条命令时，RemoHop 会连接、登录，命令结束就断开。10&nbsp;分钟内再执行第二条命令时，RemoHop 会在后台建立一条连接，这条和之后的命令都用它。命令启动更快，距离越远越明显；对方电脑上看到的也是一台一直连着的设备，而不是每条命令都连上又断开。</p>
 <p>这条连接会一直保持，直到有一端主动断开：在这边执行 <code>remohop dev disconnect</code>，或者在对方电脑上点<strong>断开</strong>。网络中断、电脑睡眠或被控端重启之后，它会自动重新连接，最多尝试 10&nbsp;分钟。<code>remohop ps</code> 会列出它。</p>
