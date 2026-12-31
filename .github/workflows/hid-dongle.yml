@@ -1,0 +1,110 @@
+name: HID dongle
+
+# The dongle's firmware, its host tests and its Go test tool. They live
+# outside the remohop module, so this runs only when they change.
+on:
+  push:
+    paths:
+      - "hardware/hid-dongle/**"
+      - "tools/hiddongle/**"
+      - ".github/workflows/hid-dongle.yml"
+  pull_request:
+    paths:
+      - "hardware/hid-dongle/**"
+      - "tools/hiddongle/**"
+      - ".github/workflows/hid-dongle.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hid-dongle-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # The firmware in Espressif's official ESP-IDF container: the default
+  # build for the recommended ESP32-S3, the same with every optional
+  # feature switched, and the ESP32-C3.
+  firmware:
+    name: firmware (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v5.4.2
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: esp32s3
+            target: esp32s3
+            defaults: sdkconfig.defaults
+          - name: esp32s3, all options
+            target: esp32s3
+            defaults: sdkconfig.defaults;ci/sdkconfig.options
+          - name: esp32c3
+            target: esp32c3
+            defaults: sdkconfig.defaults
+    defaults:
+      run:
+        shell: bash
+        working-directory: hardware/hid-dongle
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Build
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py -B build -D SDKCONFIG=build/sdkconfig -D SDKCONFIG_DEFAULTS="${{ matrix.defaults }}" \
+            set-target ${{ matrix.target }} build
+
+  # The portable C modules (protocol, key mapping, pointer maths,
+  # authentication, engine) against the shared test vectors, with the
+  # address and undefined-behaviour sanitizers.
+  host-tests:
+    name: firmware host tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: gcc
+        run: make -C hardware/hid-dongle/test CC=gcc
+
+      # Optimised and without sanitizers, which shakes out other bugs.
+      - name: clang
+        run: |
+          make -C hardware/hid-dongle/test clean test CC=clang \
+            CFLAGS="-std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -Werror"
+
+  # The Go test tool, natively on each OS: on macOS the Bluetooth library
+  # uses CoreBluetooth through cgo, so it cannot be vetted from Linux.
+  tool:
+    name: test tool (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/hiddongle
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/hiddongle/go.mod
+          cache-dependency-path: tools/hiddongle/go.sum
+
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "gofmt needs to be run on:"; echo "$out"; exit 1; fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./...
+
+      - name: build
+        run: go build ./cmd/hiddongle
