@@ -75,6 +75,7 @@ var (
 	cgEventSourceButtonState    func(state int32, button uint32) bool
 	cgGetActiveDisplayList      func(max uint32, ids *uint32, count *uint32) int32
 	cgMainDisplayID             func() uint32
+	cgDisplayIsAsleep           func(id uint32) uint32
 	cgDisplayBounds             func(id uint32) cgRect
 	cgDisplayPixelsWide         func(id uint32) uint64
 	cgDisplayPixelsHigh         func(id uint32) uint64
@@ -119,6 +120,7 @@ func loadMac() error {
 			{"cg", "CGEventSourceButtonState", &cgEventSourceButtonState},
 			{"cg", "CGGetActiveDisplayList", &cgGetActiveDisplayList},
 			{"cg", "CGMainDisplayID", &cgMainDisplayID},
+			{"cg", "CGDisplayIsAsleep", &cgDisplayIsAsleep},
 			{"cg", "CGDisplayBounds", &cgDisplayBounds},
 			{"cg", "CGDisplayPixelsWide", &cgDisplayPixelsWide},
 			{"cg", "CGDisplayPixelsHigh", &cgDisplayPixelsHigh},
@@ -186,7 +188,7 @@ func MacDisplays() ([]DisplayGeometry, error) {
 	out := make([]DisplayGeometry, 0, n)
 	for _, id := range ids[:min(int(n), len(ids))] {
 		b := cgDisplayBounds(id)
-		g := DisplayGeometry{X: b.Origin.X, Y: b.Origin.Y, Width: b.Size.W, Height: b.Size.H, Main: id == main, ID: id}
+		g := DisplayGeometry{X: b.Origin.X, Y: b.Origin.Y, Width: b.Size.W, Height: b.Size.H, Main: id == main, ID: id, Asleep: cgDisplayIsAsleep(id) != 0}
 		// The mode's pixel size is the backing store a screenshot has;
 		// CGDisplayPixelsWide reports points in HiDPI modes.
 		if mode := cgDisplayCopyDisplayMode(id); mode != 0 {

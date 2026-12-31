@@ -95,6 +95,20 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 		spec.noCursor = spec.input
 		spec.filter = yuvSource(hubColor)
 		spec.inbandKeys = mkv
+		// An AVFoundation capture sometimes starts and never delivers a
+		// frame: seen when it starts right after the display was woken.
+		// ScreenCaptureKit then takes over (on a macOS without it, a fresh AVFoundation
+		// capture).
+		id := ds[idx].ID
+		producer := func(ffmpeg string) hubProducer {
+			p := ffmpegProducer(ffmpeg, device, nil, w, h)
+			alt := p
+			if id != 0 && sckLoad() == nil {
+				alt = sckProducer(id, w, h)
+			}
+			p.alt = &alt
+			return p
+		}
 		spec.attach = func(fps int, cursor bool, kf *keyForcer) (*os.File, func(), func() (int64, error), error) {
 			ffmpeg, err := ffmpegPath()
 			if err != nil {
@@ -103,21 +117,22 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 			if kf != nil && !kf.inband {
 				kf = nil // a zmq forcer: its socket does the work
 			}
-			r, release, err := attachCaptureAs(key, ffmpeg, device, nil, w, h, fps, cursor, hubOut{mkv: mkv, kf: kf})
-			return r, release, nil, err
+			r, release, err := attachProducer(key, producer(ffmpeg), w, h, fps, cursor, hubOut{mkv: mkv, kf: kf})
+			return r, release, nil, replacedError(err)
 		}
 		spec.frames = func(fps int, cursor bool) (*hubSub, func(), error) {
 			ffmpeg, err := ffmpegPath()
 			if err != nil {
 				return nil, nil, err
 			}
-			return attachFrames(key, ffmpegProducer(ffmpeg, device, nil, w, h), w, h, fps, cursor)
+			sub, release, err := attachFrames(key, producer(ffmpeg), w, h, fps, cursor)
+			return sub, release, replacedError(err)
 		}
 		spec.framesFrom = "avfoundation"
 		// REMOHOP_MAC_CAPTURE=sck takes the picture with ScreenCaptureKit
 		// instead of AVFoundation (sck_picture_darwin.go), into the same
 		// hub output.
-		if id := ds[idx].ID; id != 0 && macSCKPicture() {
+		if id != 0 && macSCKPicture() {
 			key = fmt.Sprintf("screencapturekit:%d", idx)
 			spec.attach = func(fps int, cursor bool, kf *keyForcer) (*os.File, func(), func() (int64, error), error) {
 				if _, err := ffmpegPath(); err != nil {
@@ -153,6 +168,35 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 			"enable remohop (or the terminal or agent it runs in) and restart remohop host"
 	}
 	return spec, nil
+}
+
+// ownProgram is this program's file as it was when the program started.
+var ownProgram = statProgram()
+
+func statProgram() os.FileInfo {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	fi, err := os.Stat(exe)
+	if err != nil {
+		return nil
+	}
+	return fi
+}
+
+// replacedError says why a capture failed (err) when this program's file
+// was replaced while it ran, by hand or by Homebrew, say: macOS then no
+// longer lets it record the screen, although CGPreflightScreenCaptureAccess
+// goes on saying that it may, and a capture just delivers nothing.
+func replacedError(err error) error {
+	if err == nil || ownProgram == nil {
+		return err
+	}
+	if now := statProgram(); now != nil && os.SameFile(ownProgram, now) {
+		return err
+	}
+	return fmt.Errorf("RemoHop was replaced on this Mac while it was running (an update), and macOS does not let the old program record the screen: restart RemoHop there (%w)", err)
 }
 
 // macSCKPicture says whether the shared capture takes its picture with
