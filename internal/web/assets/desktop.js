@@ -929,15 +929,15 @@
     placed: P.placed(),  // where this page recently put the pointer
     locked: false,       // the mouse is locked to the picture (Pointer Lock)
     hiddenAt: 0,         // when the remote pointer was hidden, 0 while it shows
+    hiddenMove: 0,       // when the mouse first moved with it hidden, 0 before that
     suggested: false,    // the lock was suggested for this hiding
-    suggestTimer: 0,
     auto: false,         // Auto lock: the next click locks while the remote pointer is hidden
     overlay: null, raf: 0,
   };
   try { cur.auto = localStorage.getItem('sd.autolock') === '1'; } catch (e) { /* storage off */ }
 
   function resetCursor() {
-    cur.state = null; cur.warped = false; cur.hiddenAt = 0; cur.suggested = false;
+    cur.state = null; cur.warped = false; cur.hiddenAt = 0; cur.hiddenMove = 0; cur.suggested = false;
     cur.shapes.clear(); cur.placed.clear();
     if (cur.locked) document.exitPointerLock();
     scheduleCursor();
@@ -947,7 +947,7 @@
     const s = m.state;
     if (!s) return;
     if (!s.visible && !cur.hiddenAt) cur.hiddenAt = performance.now();
-    if (s.visible) { cur.hiddenAt = 0; cur.suggested = false; }
+    if (s.visible) { cur.hiddenAt = 0; cur.hiddenMove = 0; cur.suggested = false; }
     cur.warped = remoteMoved(s);
     cur.state = s;
     scheduleCursor();
@@ -984,7 +984,6 @@
     if (cur.cssNow !== v.css) { cur.cssNow = v.css; P.setCSS(canvas, v.css); }
     followPointer();
     drawOverlay(v.overlay ? cur.state : null, v.shape, k);
-    suggestLock();
   }
   // drawOverlay draws the remote pointer where the host says it is (s
   // null: nowhere), with shape sh or a plain arrow. It lives in the stage,
@@ -1004,16 +1003,16 @@
     o.hidden = false;
     cur.overlay = {x: r.left + px, y: r.top + py, id: sh ? s.id : 0};
   }
-  // suggestLock offers the mouse lock once the remote pointer has been
-  // hidden for a moment (a game hid it) while the mouse is over the
-  // picture.
+  // suggestLock offers the mouse lock when the remote pointer stays hidden
+  // while the mouse moves over the picture, as in a game; it is called for
+  // each move. Being hidden alone says little: Windows hides the pointer
+  // while someone types, and menus and videos do for a while, but all of
+  // them show it again as soon as the mouse moves.
   function suggestLock() {
     if (!cur.hiddenAt || cur.suggested || cur.locked || !cur.inside || !canLock()) return;
-    const wait = cur.hiddenAt + 500 - performance.now();
-    if (wait > 0) {
-      if (!cur.suggestTimer) cur.suggestTimer = setTimeout(() => { cur.suggestTimer = 0; scheduleCursor(); }, wait + 10);
-      return;
-    }
+    const now = performance.now();
+    if (!cur.hiddenMove) cur.hiddenMove = now;
+    if (now - cur.hiddenMove < 1500) return;
     cur.suggested = true;
     toast(cur.auto ? 'd.hidden.auto' : 'd.hidden');
   }
@@ -1294,6 +1293,7 @@
     if (syncButtons(e, maskOf(e, false))) return;
     const p = pos(e);
     noteSent(p);
+    suggestLock();
     send({type: 'move', ...p});
   });
   canvas.addEventListener('pointerenter', e => { if (hover(e)) { cur.inside = true; scheduleCursor(); } });
@@ -1349,11 +1349,25 @@
   if (useKbd) {
     kbd.hidden = false;
     canvas.addEventListener('focus', () => { if (lastPointer !== 'touch') kbd.focus({preventScroll: true}); });
-    kbd.addEventListener('input', () => { kbd.value = ''; });
+    // Keys never write into the field (onKeyDown). What does is text that
+    // comes without keys (the emoji panel, dictation, another program's
+    // "insert text"), and it is typed on the host.
+    kbd.addEventListener('input', e => {
+      const text = kbd.value;
+      kbd.value = '';
+      if (text && e.inputType === 'insertText' && inputOK()) send({type: 'text', text});
+    });
   }
   // The picture has the keyboard: the canvas, or the field it passed it to.
   const keysHere = () => document.activeElement === canvas || (useKbd && document.activeElement === kbd);
   const keyTargets = useKbd ? [canvas, kbd] : [canvas];
+  // A key event can come without a code: an on-screen keyboard, a remote
+  // control tool or an automated browser sends the character alone. Keys
+  // whose name is also their code go by it; a character is typed as text.
+  const namedKeys = new Set(['Enter', 'Backspace', 'Tab', 'Escape', 'Delete', 'Insert', 'Home', 'End', 'PageUp', 'PageDown',
+                             'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+  const codeOf = e => e.code || (namedKeys.has(e.key) ? e.key : '');
+  const charOf = e => !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && e.key && [...e.key].length === 1 ? e.key : '';
   const onKeyDown = e => {
     if (!inputOK()) return;
     // The paste shortcut: the browser may go ahead (its paste event can
@@ -1381,15 +1395,21 @@
       return;
     }
     if (e.code === 'Escape' && escHeld(e)) return;
-    if (!e.code) return;
-    if (e.repeat && pressed.has(e.code) && noRepeat.has(e.code)) return;
-    pressed.add(e.code); send({type: 'key', code: e.code, down: true});
+    const code = codeOf(e);
+    if (!code) {
+      const text = charOf(e);
+      if (text) send({type: 'text', text});
+      return;
+    }
+    if (e.repeat && pressed.has(code) && noRepeat.has(code)) return;
+    pressed.add(code); send({type: 'key', code, down: true});
   };
   const onKeyUp = e => {
     if (!inputOK()) return;
     e.preventDefault();
-    if (swallowed.delete(e.code || 'KeyM') || !e.code) return;
-    pressed.delete(e.code); send({type: 'key', code: e.code, down: false});
+    const code = codeOf(e);
+    if (swallowed.delete(code || 'KeyM') || !code) return;
+    pressed.delete(code); send({type: 'key', code, down: false});
   };
   for (const el of keyTargets) { el.addEventListener('keydown', onKeyDown); el.addEventListener('keyup', onKeyUp); }
   function releaseAll() { btnMask = 0; swallowed.clear(); if (pressed.size || buttons.size) { pressed.clear(); buttons.clear(); send({type: 'release_all'}); } }

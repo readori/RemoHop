@@ -22,7 +22,7 @@ remohop dev jobs
 remohop dev kill build
 ```
 
-On a Windows host the shell is PowerShell, so commands are PowerShell syntax there.
+On a Windows host the shell is PowerShell, so commands are PowerShell syntax there. Write the PowerShell itself, pipelines and quotes included: `remohop dev shell -c 'Get-Process | Sort-Object CPU | Select-Object -Last 5'`. A `powershell -Command` or `-EncodedCommand` around it is not needed, and starts a second PowerShell that writes its progress as XML (`#< CLIXML`) into the output.
 
 ## Commands share a connection
 

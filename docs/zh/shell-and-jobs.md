@@ -22,7 +22,7 @@ remohop dev jobs
 remohop dev kill build
 ```
 
-被控机是 Windows 时，shell 是 PowerShell，命令要按 PowerShell 的语法写。
+被控机是 Windows 时，shell 是 PowerShell，命令要按 PowerShell 的语法写。直接写 PowerShell 语句即可，管道和引号也一样：`remohop dev shell -c 'Get-Process | Sort-Object CPU | Select-Object -Last 5'`。不需要在外面再套 `powershell -Command` 或 `-EncodedCommand`：那样会再启动一个 PowerShell，并把进度信息以 XML（`#< CLIXML`）的形式写进输出。
 
 ## 多条命令共用一条连接
 

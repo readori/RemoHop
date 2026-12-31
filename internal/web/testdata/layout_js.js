@@ -146,7 +146,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         await page.evaluate(() => { document.getElementById('d-mute').hidden = false; });
         await sleep(200);
         const two = await fits('with Mute');
-        if (w <= 900 && two.rows < 2) bad(where + ' desktop', 'the toolbar did not wrap, the check proves nothing: ' + two.rows);
+        // A narrow window: the picture comes first.
+        if (phone && one.stage.h < 0.6 * one.vh) bad(where + ' desktop', 'the picture\'s box has ' + Math.round(one.stage.h) + ' of ' + one.vh + 'px');
+        if (w > 700 && w <= 900 && two.rows < 2) bad(where + ' desktop', 'the toolbar did not wrap, the check proves nothing: ' + two.rows);
         if (one.rows !== two.rows && Math.abs(one.stage.h - two.stage.h) < 1) bad(where + ' desktop', 'the picture\'s box kept its height when the toolbar wrapped');
         // The footer's notice opened: less room, the picture follows.
         await page.evaluate(() => { const d = document.querySelector('.foot details'); if (d) d.open = true; });

@@ -251,6 +251,10 @@ func newStage() (string, error) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return "", fmt.Errorf("cannot make a folder for pasted files: %w", err)
 	}
+	if err := shareStage(dir); err != nil {
+		os.Remove(dir)
+		return "", fmt.Errorf("cannot let the signed-in user read the folder for pasted files: %w", err)
+	}
 	return dir, nil
 }
 

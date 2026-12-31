@@ -102,13 +102,16 @@ type sessionLaunch struct {
 	// made (closed here once the child has them), or 0 for none. Only
 	// these are inherited (PROC_THREAD_ATTRIBUTE_HANDLE_LIST).
 	stdin, stdout, stderr windows.Handle
+	// asUser starts it as the user signed in to that session, with that
+	// user's environment, instead of as LocalSystem.
+	asUser bool
 	// job, if not 0, ties the process to the service's lifetime.
 	job windows.Handle
 	log io.Writer
 }
 
 // launchInSession starts l with the service's token moved to l.session,
-// with no window, and returns its process handle and ID (the caller closes
+// or as that session's user (asUser), with no window, and returns its process handle and ID (the caller closes
 // the handle). The child's ends of the standard handles are closed here,
 // whether or not it started.
 func launchInSession(l sessionLaunch) (windows.Handle, uint32, error) {
@@ -123,11 +126,24 @@ func launchInSession(l sessionLaunch) (windows.Handle, uint32, error) {
 			windows.CloseHandle(h)
 		}
 	}()
-	tok, err := sessionToken(l.session, l.log)
-	if err != nil {
-		return 0, 0, err
+	var tok windows.Token
+	var env *uint16 // the service's
+	var err error
+	if l.asUser {
+		if tok, err = userToken(l.session); err != nil {
+			return 0, 0, err
+		}
+		defer tok.Close()
+		if err := windows.CreateEnvironmentBlock(&env, tok, false); err != nil {
+			return 0, 0, fmt.Errorf("CreateEnvironmentBlock: %w", err)
+		}
+		defer windows.DestroyEnvironmentBlock(env)
+	} else {
+		if tok, err = sessionToken(l.session, l.log); err != nil {
+			return 0, 0, err
+		}
+		defer tok.Close()
 	}
-	defer tok.Close()
 	si := &windows.StartupInfoEx{}
 	if len(handles) > 0 {
 		attrs, err := windows.NewProcThreadAttributeList(1)
@@ -167,7 +183,7 @@ func launchInSession(l sessionLaunch) (windows.Handle, uint32, error) {
 	syscall.ForkLock.Lock()
 	err = windows.CreateProcessAsUser(tok, exeW, cmdW, nil, nil, len(handles) > 0,
 		windows.CREATE_NO_WINDOW|windows.CREATE_SUSPENDED|windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT,
-		nil, dirW, &si.StartupInfo, &pi)
+		env, dirW, &si.StartupInfo, &pi)
 	syscall.ForkLock.Unlock()
 	if err != nil {
 		return 0, 0, err

@@ -51,6 +51,11 @@ func StartInConsole(string, []string, string, string) (*ConsoleProcess, error) {
 	return nil, errWindowsOnly
 }
 
+// RunAsUser is only available on Windows.
+func RunAsUser(context.Context, string, []string, []byte, io.Writer, io.Writer) error {
+	return errWindowsOnly
+}
+
 // ConsoleSession: there is no console session to start programs in here.
 func ConsoleSession() (uint32, bool) { return 0, false }
 

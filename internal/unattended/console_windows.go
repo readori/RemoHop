@@ -1,6 +1,7 @@
 package unattended
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -73,10 +74,10 @@ func StartInConsole(exe string, args []string, dir, desktop string) (*ConsolePro
 	if desktop == "" {
 		desktop = `winsta0\Default`
 	}
-	return startInSession(session, exe, args, dir, desktop, b.job, b.log)
+	return startInSession(session, false, exe, args, dir, desktop, b.job, b.log)
 }
 
-func startInSession(session uint32, exe string, args []string, dir, desktop string, job windows.Handle, log io.Writer) (*ConsoleProcess, error) {
+func startInSession(session uint32, asUser bool, exe string, args []string, dir, desktop string, job windows.Handle, log io.Writer) (*ConsoleProcess, error) {
 	var child, parent [3]windows.Handle
 	closeAll := func() {
 		for i := range child {
@@ -96,7 +97,7 @@ func startInSession(session uint32, exe string, args []string, dir, desktop stri
 		}
 	}
 	proc, pid, err := launchInSession(sessionLaunch{session: session, exe: exe, args: args, dir: dir, desktop: desktop,
-		stdin: child[0], stdout: child[1], stderr: child[2], job: job, log: log})
+		stdin: child[0], stdout: child[1], stderr: child[2], asUser: asUser, job: job, log: log})
 	// launchInSession closed the child ends.
 	if err != nil {
 		for _, h := range parent {
@@ -119,6 +120,92 @@ func startInSession(session uint32, exe string, args []string, dir, desktop stri
 		p.mu.Unlock()
 	}()
 	return p, nil
+}
+
+// RunAsUser runs exe with args as the user signed in to the console session,
+// on that user's desktop, with stdin as its input and its output going to
+// stdout and stderr. What works on the user's own things there (the
+// clipboard) belongs to that user's rights: its content may come from any
+// program of that user, which LocalSystem must not take apart. ErrNoUser
+// when nobody is signed in. It ends the program when ctx is done, or when
+// stdout or stderr fails to take its output. An exit status other than 0 is
+// an error.
+func RunAsUser(ctx context.Context, exe string, args []string, stdin []byte, stdout, stderr io.Writer) error {
+	b := current.Load()
+	if b == nil {
+		return ErrNotActive
+	}
+	session, ok := b.currentTarget(false)
+	if !ok {
+		return ErrNoUser
+	}
+	p, err := startInSession(session, true, exe, args, "", `winsta0\Default`, b.job, b.log)
+	if err != nil {
+		return err
+	}
+	go func() {
+		p.Stdin.Write(stdin) // fails when the program does not read it all
+		p.Stdin.Close()
+	}()
+	var wg sync.WaitGroup
+	var outErr [2]error
+	for i, c := range []struct {
+		w io.Writer
+		r io.ReadCloser
+	}{{stdout, p.Stdout}, {stderr, p.Stderr}} {
+		wg.Go(func() {
+			defer c.r.Close()
+			if _, outErr[i] = io.Copy(c.w, c.r); outErr[i] != nil {
+				p.Kill()
+			}
+		})
+	}
+	select {
+	case <-p.Exited():
+	case <-ctx.Done():
+		p.Kill()
+	}
+	code := p.Wait()
+	wg.Wait()
+	switch err := cmp.Or(outErr[0], outErr[1]); {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case err != nil:
+		return err
+	case code != 0:
+		return fmt.Errorf("exit status %d", code)
+	}
+	return nil
+}
+
+// ConsoleUser is the user signed in to the console session, whom RunAsUser
+// runs programs as.
+func ConsoleUser() (*windows.SID, error) {
+	session, ok := ConsoleSession()
+	if !ok {
+		return nil, ErrNoUser
+	}
+	tok, err := userToken(session)
+	if err != nil {
+		return nil, err
+	}
+	defer tok.Close()
+	u, err := tok.GetTokenUser()
+	if err != nil {
+		return nil, err
+	}
+	return u.User.Sid.Copy()
+}
+
+func userToken(session uint32) (windows.Token, error) {
+	var tok windows.Token
+	if err := windows.WTSQueryUserToken(session, &tok); err != nil {
+		if errors.Is(err, windows.ERROR_NO_TOKEN) {
+			return 0, ErrNoUser
+		}
+		return 0, fmt.Errorf("WTSQueryUserToken: %w", err)
+	}
+	return tok, nil
 }
 
 // ConsoleSession is the session on the console, the one StartInConsole

@@ -134,11 +134,16 @@ async function imeShortcut(page, canvasId, buttonId, lockedFn) {
       const o = document.getElementById('d-rcursor'), r = o.getBoundingClientRect(), c = document.getElementById('d-canvas').getBoundingClientRect();
       return {hidden: o.hidden, left: r.left, top: r.top, width: r.width, canvasLeft: c.left, canvasTop: c.top, k: c.width / 1280};
     });
-    // A hidden remote pointer: none over the picture, and the lock offered.
+    // A hidden remote pointer: none over the picture, and the lock offered
+    // once the mouse has moved for a while with it still hidden, not before.
     await deliver({type: 'cursor', state: {id: 0, x: 640, y: 480, visible: false}});
     await page.mouse.move(ccx, ccy);
     await page.mouse.move(ccx + 3, ccy + 3);
     await sleep(900);
+    out.hiddenEarly = await page.evaluate(() => document.getElementById('d-toast').hidden ? '' : document.getElementById('d-toast').textContent);
+    await sleep(700);
+    await page.mouse.move(ccx + 6, ccy + 6);
+    await sleep(100);
     out.hiddenPointer = await page.evaluate(() => ({css: document.getElementById('d-canvas').style.cursor,
       toast: document.getElementById('d-toast').hidden ? '' : document.getElementById('d-toast').textContent,
       lockDisabled: document.getElementById('d-plock').disabled}));
@@ -256,6 +261,19 @@ async function imeShortcut(page, canvasId, buttonId, lockedFn) {
     await win.keyboard.press('KeyA');
     await win.keyboard.press('Enter');
     out.kbdValue = await win.evaluate(() => document.getElementById('d-kbd').value);
+    // Characters without a key code (an on-screen keyboard, a remote
+    // control tool), and text put into the field without any key, are typed
+    // as text, in order with the keys; a named key goes by its name.
+    out.noCode = await win.evaluate(() => {
+      const at = window.__sent.length, f = document.getElementById('d-kbd');
+      const press = o => { for (const t of ['keydown', 'keyup']) f.dispatchEvent(new KeyboardEvent(t, {bubbles: true, cancelable: true, ...o})); };
+      press({key: 'c', code: 'KeyC'}); press({key: ':'}); press({key: 'Enter'}); press({key: 'v', ctrlKey: true}); press({key: 'Unidentified'});
+      return window.__sent.slice(at).map(m => m.type === 'key' ? m.code + (m.down ? '+' : '-') : m.type + ' ' + m.text);
+    });
+    const typedAt = await win.evaluate(() => window.__sent.length);
+    await (await win.context().newCDPSession(win)).send('Input.insertText', {text: '你好😀'});
+    out.inserted = await win.evaluate(at => ({sent: window.__sent.slice(at).map(m => m.type + ' ' + m.text), value: document.getElementById('d-kbd').value}), typedAt);
+    await win.evaluate(() => { window.__sent.splice(4); }); // back to the four of KeyA and Enter
     await win.keyboard.down('ShiftLeft');
     await win.evaluate(() => document.getElementById('d-canvas').focus());
     out.kbdRefocus = await win.evaluate(() => document.activeElement && document.activeElement.id);

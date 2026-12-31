@@ -440,6 +440,10 @@ func sasRestore(c SASChange, cur uint32, present bool) bool {
 const SASPolicyHint = `Windows lets services send Ctrl+Alt+Del only if the policy "Disable or enable software Secure Attention Sequence" ` +
 	`is Enabled for Services: HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System, SoftwareSASGeneration=1`
 
+// ErrNoUser is what RunAsUser returns when nobody is signed in to the
+// console session (the sign-in screen shows).
+var ErrNoUser = errors.New("nobody is signed in to the computer")
+
 // ErrStreamClosed is what Stream.Copy returns once the service closed the
 // stream itself.
 var ErrStreamClosed = errors.New("unattended: the stream was closed")
