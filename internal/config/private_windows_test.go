@@ -211,7 +211,7 @@ func TestMakePrivateUpgradesGenericList(t *testing.T) {
 // A user's own private directory is private, but not the administrators'
 // only: the user can change what is in it.
 func TestIsAdminOnly(t *testing.T) {
-	dir := t.TempDir()
+	dir := ownTempDir(t)
 	if err := MakePrivate(dir); err != nil {
 		t.Fatal(err)
 	}
