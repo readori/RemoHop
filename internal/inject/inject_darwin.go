@@ -73,7 +73,6 @@ var (
 	cgEventPost                 func(tap uint32, ev uintptr)
 	cgEventSourceKeyState       func(state int32, vk uint16) bool
 	cgEventSourceButtonState    func(state int32, button uint32) bool
-	cgEventSourceSecondsSince   func(state int32, typ uint32) float64
 	cgGetActiveDisplayList      func(max uint32, ids *uint32, count *uint32) int32
 	cgMainDisplayID             func() uint32
 	cgDisplayIsAsleep           func(id uint32) uint32
@@ -119,7 +118,6 @@ func loadMac() error {
 			{"cg", "CGEventPost", &cgEventPost},
 			{"cg", "CGEventSourceKeyState", &cgEventSourceKeyState},
 			{"cg", "CGEventSourceButtonState", &cgEventSourceButtonState},
-			{"cg", "CGEventSourceSecondsSinceLastEventType", &cgEventSourceSecondsSince},
 			{"cg", "CGGetActiveDisplayList", &cgGetActiveDisplayList},
 			{"cg", "CGMainDisplayID", &cgMainDisplayID},
 			{"cg", "CGDisplayIsAsleep", &cgDisplayIsAsleep},
@@ -203,44 +201,6 @@ func MacDisplays() ([]DisplayGeometry, error) {
 		out = append(out, g)
 	}
 	return out, nil
-}
-
-// MacIdle is how long the Mac has had no input, from its own devices or
-// from a program.
-func MacIdle() (time.Duration, error) {
-	if err := loadMac(); err != nil {
-		return 0, err
-	}
-	const combinedSession, anyInput = 0, 0xFFFFFFFF
-	return time.Duration(cgEventSourceSecondsSince(combinedSession, anyInput) * float64(time.Second)), nil
-}
-
-// MacNudge moves the pointer by d points and back, which ends a screen
-// saver as a hand on the mouse does. It needs the Accessibility permission;
-// without it macOS drops the events.
-func MacNudge(d float64) error {
-	if err := loadMac(); err != nil {
-		return err
-	}
-	ev := cgEventCreate(0)
-	if ev == 0 {
-		return errors.New("cannot read the pointer's position")
-	}
-	p := cgEventGetLocation(ev)
-	cfRelease(ev)
-	if p.X >= d {
-		d = -d // away from the right edge, where it would not move
-	}
-	for _, q := range []cgPoint{{X: p.X + d, Y: p.Y}, p} {
-		e := cgEventCreateMouseEvent(0, cgEventMouseMoved, q, 0)
-		if e == 0 {
-			return errors.New("cannot make a pointer event")
-		}
-		cgEventPost(cgHIDEventTap, e)
-		cfRelease(e)
-		time.Sleep(20 * time.Millisecond)
-	}
-	return nil
 }
 
 // Injector synthesises input with CGEventPost.

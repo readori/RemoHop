@@ -379,8 +379,16 @@ func safeLink(root, at, target string) error {
 // Install swaps the staged program in: the old one becomes Target+".old"
 // (a running program can be renamed, even on Windows), which Cleanup
 // removes at the next start. On failure the old program is put back.
+//
+// An old app bundle that is still there belongs to a background host that
+// still runs it (see CleanupOld): it is moved aside, not removed.
 func Install(p Plan, staged string) error {
 	old := p.Target + ".old"
+	if p.Bundle {
+		for i := 2; exists(old) && i < 10; i++ {
+			old = fmt.Sprintf("%s.old%d", p.Target, i)
+		}
+	}
 	os.RemoveAll(old)
 	if err := os.Rename(p.Target, old); err != nil {
 		return err
@@ -398,9 +406,41 @@ func Install(p Plan, staged string) error {
 // one that was never installed). It is called at start; failures are
 // harmless (the old program may still be exiting on Windows).
 func Cleanup(p Plan) {
-	for _, s := range []string{p.Target + ".old", p.Target + ".new"} {
-		if _, err := os.Lstat(s); err == nil {
-			os.RemoveAll(s)
+	CleanupOld(p)
+	CleanupStaged(p)
+}
+
+// CleanupStaged removes a staged program that was never installed.
+func CleanupStaged(p Plan) { os.RemoveAll(p.Target + ".new") }
+
+// CleanupOld removes the programs that upgrades replaced. While a host
+// still runs from a replaced app bundle, that must stay: macOS checks a
+// program's Screen Recording permission against its file, and refuses it
+// from the moment the file is deleted (moved is fine; measured on macOS
+// 26.7).
+func CleanupOld(p Plan) {
+	for _, s := range oldPrograms(p) {
+		os.RemoveAll(s)
+	}
+}
+
+// OldLeft reports whether CleanupOld has something to remove.
+func OldLeft(p Plan) bool { return len(oldPrograms(p)) > 0 }
+
+func oldPrograms(p Plan) []string {
+	var out []string
+	if s := p.Target + ".old"; exists(s) {
+		out = append(out, s)
+	}
+	for i := 2; p.Bundle && i < 10; i++ {
+		if s := fmt.Sprintf("%s.old%d", p.Target, i); exists(s) {
+			out = append(out, s)
 		}
 	}
+	return out
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }

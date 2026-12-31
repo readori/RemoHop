@@ -277,3 +277,38 @@ func TestClean(t *testing.T) {
 		}
 	}
 }
+
+// A replaced app bundle that is still there has a host running from it: the
+// next upgrade moves the bundle it replaces beside it.
+func TestInstallKeepsAnOldBundle(t *testing.T) {
+	dir := t.TempDir()
+	p := Plan{Bundle: true, Target: filepath.Join(dir, "RemoHop.app")}
+	put := func(path, what string) {
+		t.Helper()
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "v"), []byte(what), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(p.Target, "1")
+	for _, v := range []string{"2", "3"} {
+		put(p.Target+".new", v)
+		if err := Install(p, p.Target+".new"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, want := range map[string]string{"": "3", ".old": "1", ".old2": "2"} {
+		if b, _ := os.ReadFile(filepath.Join(p.Target+path, "v")); string(b) != want {
+			t.Errorf("RemoHop.app%s is version %q, want %s", path, b, want)
+		}
+	}
+	if !OldLeft(p) {
+		t.Error("the replaced apps are not seen")
+	}
+	CleanupOld(p)
+	if es, _ := os.ReadDir(dir); len(es) != 1 || OldLeft(p) {
+		t.Errorf("left after the cleanup: %v", es)
+	}
+}

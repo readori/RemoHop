@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/readori/RemoHop/internal/hostd"
 	"github.com/readori/RemoHop/internal/nowindow"
 	"github.com/readori/RemoHop/internal/update"
 )
@@ -288,8 +289,28 @@ func (a *App) cleanupUpdate() {
 	plan, ok := a.upd.plan, a.upd.planOK
 	a.mu.Unlock()
 	if ok {
-		update.Cleanup(plan)
+		update.CleanupStaged(plan)
+		a.cleanupOldProgram(plan)
 	}
+}
+
+// cleanupOldProgram removes the program that an upgrade replaced, unless
+// it is an app bundle that the background host still runs from: without it
+// that host could not record the screen any more (update.CleanupOld).
+// autoLoop calls it again once that host was restarted.
+func (a *App) cleanupOldProgram(plan update.Plan) {
+	if !update.OldLeft(plan) {
+		return
+	}
+	if plan.Bundle {
+		a.mu.Lock()
+		at, current := a.settings.UpdatedAt, a.upd.current
+		a.mu.Unlock()
+		if hs, _ := hostd.ReadStatus(a.dir); hs != nil && hs.PID != os.Getpid() && serviceOutdated(hs, at, current) {
+			return
+		}
+	}
+	update.CleanupOld(plan)
 }
 
 // updateLoop checks after a short delay and then once a day. It looks

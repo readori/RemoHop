@@ -118,14 +118,15 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 				kf = nil // a zmq forcer: its socket does the work
 			}
 			r, release, err := attachProducer(key, producer(ffmpeg), w, h, fps, cursor, hubOut{mkv: mkv, kf: kf})
-			return r, release, nil, err
+			return r, release, nil, replacedError(err)
 		}
 		spec.frames = func(fps int, cursor bool) (*hubSub, func(), error) {
 			ffmpeg, err := ffmpegPath()
 			if err != nil {
 				return nil, nil, err
 			}
-			return attachFrames(key, producer(ffmpeg), w, h, fps, cursor)
+			sub, release, err := attachFrames(key, producer(ffmpeg), w, h, fps, cursor)
+			return sub, release, replacedError(err)
 		}
 		spec.framesFrom = "avfoundation"
 		// REMOHOP_MAC_CAPTURE=sck takes the picture with ScreenCaptureKit
@@ -167,6 +168,35 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 			"enable remohop (or the terminal or agent it runs in) and restart remohop host"
 	}
 	return spec, nil
+}
+
+// ownProgram is this program's file as it was when the program started.
+var ownProgram = statProgram()
+
+func statProgram() os.FileInfo {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	fi, err := os.Stat(exe)
+	if err != nil {
+		return nil
+	}
+	return fi
+}
+
+// replacedError says why a capture failed (err) when this program's file
+// was replaced while it ran, by hand or by Homebrew, say: macOS then no
+// longer lets it record the screen, although CGPreflightScreenCaptureAccess
+// goes on saying that it may, and a capture just delivers nothing.
+func replacedError(err error) error {
+	if err == nil || ownProgram == nil {
+		return err
+	}
+	if now := statProgram(); now != nil && os.SameFile(ownProgram, now) {
+		return err
+	}
+	return fmt.Errorf("RemoHop was replaced on this Mac while it was running (an update), and macOS does not let the old program record the screen: restart RemoHop there (%w)", err)
 }
 
 // macSCKPicture says whether the shared capture takes its picture with

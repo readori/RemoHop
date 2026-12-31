@@ -395,6 +395,12 @@ func (a *App) autoLoop() {
 		if tick {
 			a.restartOldService()
 			a.recheckService()
+			a.mu.Lock()
+			plan, ok := a.upd.plan, a.upd.planOK && !a.upd.applying
+			a.mu.Unlock()
+			if ok {
+				a.cleanupOldProgram(plan)
+			}
 		}
 	}
 }
