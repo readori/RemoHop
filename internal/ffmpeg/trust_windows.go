@@ -18,8 +18,7 @@ import (
 // nobody but SYSTEM and the Administrators can change it: the program, its
 // directory and the directory above are not links or junctions, belong to
 // SYSTEM or the Administrators (an owner may rewrite the access list), and
-// their access lists let nobody else in (config.IsPrivate, which for
-// LocalSystem admits just those two). InstallFor, through the service's
+// their access lists let nobody else in (config.IsAdminOnly). InstallFor, through the service's
 // Secure, leaves the copy so. Anything else, such as a directory put there
 // while someone else could write the state directory, is not run.
 //
@@ -81,6 +80,6 @@ func adminOnly(path string) bool {
 		!(owner.IsWellKnown(windows.WinLocalSystemSid) || owner.IsWellKnown(windows.WinBuiltinAdministratorsSid)) {
 		return false
 	}
-	ok, err := config.IsPrivate(path)
+	ok, err := config.IsAdminOnly(path)
 	return err == nil && ok
 }

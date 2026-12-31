@@ -117,9 +117,30 @@ func (e *env) serviceLog() string {
 	return string(b)
 }
 
+// stateDir is a new state directory outside any user's profile, as the
+// service's own (%ProgramData%\RemoHop) is: one inside a profile keeps that
+// account's access, and the service does not run an ffmpeg from there.
+func stateDir(t *testing.T) string {
+	t.Helper()
+	data := os.Getenv("ProgramData")
+	if data == "" {
+		t.Fatal("ProgramData is not set")
+	}
+	dir, err := os.MkdirTemp(data, "remohop-ua-e2e-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { // after setup's cleanup, which removes the service
+		if err := os.RemoveAll(dir); err != nil {
+			t.Logf("removing the state directory: %v", err)
+		}
+	})
+	return filepath.Join(dir, "state")
+}
+
 func setup(t *testing.T, ffmpeg, mode string) *env {
 	tmp := t.TempDir()
-	e := &env{bin: filepath.Join(tmp, "remohop.exe"), cfg: filepath.Join(tmp, "state"), name: "remohop-ua-e2e", pw: randHex(12), ffmpeg: ffmpeg}
+	e := &env{bin: filepath.Join(tmp, "remohop.exe"), cfg: stateDir(t), name: "remohop-ua-e2e", pw: randHex(12), ffmpeg: ffmpeg}
 	e.addr = "127.0.0.1:" + strconv.Itoa(freeUDPPort(t))
 	if out, err := exec.Command("go", "build", "-o", e.bin, "github.com/readori/RemoHop/cmd/remohop").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)

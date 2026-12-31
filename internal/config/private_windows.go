@@ -681,7 +681,34 @@ func IsPrivate(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	sd, err := windows.GetSecurityInfo(obj.h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	return obj.admitsOnly(sids)
+}
+
+// IsAdminOnly reports whether path (a file or directory) is accessible only
+// to SYSTEM and the Administrators, wherever it is and whoever asks.
+// IsPrivate is not that question: it also accepts this process's own user,
+// or the account whose profile path is in.
+func IsAdminOnly(path string) (bool, error) {
+	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
+	if err != nil {
+		return false, err
+	}
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return false, err
+	}
+	obj, err := openObject(path)
+	if err != nil {
+		return false, err
+	}
+	defer obj.close()
+	return obj.admitsOnly([]*windows.SID{system, admins})
+}
+
+// admitsOnly reports whether the object's access list lets in nobody but
+// sids.
+func (o *object) admitsOnly(sids []*windows.SID) (bool, error) {
+	sd, err := windows.GetSecurityInfo(o.h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return false, err
 	}
