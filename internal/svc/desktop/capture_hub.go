@@ -42,6 +42,13 @@ const (
 	// Mac a new capture delivers within half a second; one that delivers
 	// nothing for this long usually will not deliver at all.
 	hubFirstFrame = 10 * time.Second
+	// hubStuckPart of that wait without a new frame counts as stuck (2 s):
+	// the hub then stops the capture and lets the producer's alt take over
+	// for the rest of the wait.
+	hubStuckPart = 0.2
+	// hubAltFor is how long new captures start with alt after it delivered
+	// a picture where the producer had not.
+	hubAltFor = 10 * time.Minute
 	// hubBusyHint names the likely cause when a capture delivers nothing:
 	// on a Mac, a second screen capture from another process gets no
 	// frames while the first one runs.
@@ -57,6 +64,9 @@ var hubs = struct {
 	mu sync.Mutex
 	m  map[string]*captureHub
 }{m: map[string]*captureHub{}}
+
+// hubAltUntil holds, by hub key, until when captures start with alt.
+var hubAltUntil sync.Map // string -> time.Time
 
 type hubFrame struct {
 	data []byte
@@ -98,6 +108,9 @@ type hubProducer struct {
 	// start starts capturing at fps frames a second, with the mouse
 	// pointer drawn in or not.
 	start func(fps int, cursor bool) (hubSource, error)
+	// alt, when set, is another way to capture the same picture, for when
+	// this one starts but delivers nothing (its own alt is not used).
+	alt *hubProducer
 }
 
 // hubSource is one running capture: exactly one frame size of bytes per
@@ -115,12 +128,17 @@ type hubSource interface {
 
 // hubRun is one capture.
 type hubRun struct {
+	prod   hubProducer
 	src    hubSource
 	fps    int
 	cursor bool // the picture shows the mouse pointer
 	frames int  // frames from the capture (not repeats)
 	err    error
 	ended  bool
+	// takeover: this capture replaced one that delivered nothing.
+	takeover bool
+	// stuck: a reader gave up on this capture, and it was stopped.
+	stuck bool
 }
 
 type captureHub struct {
@@ -270,6 +288,7 @@ func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, sub 
 		}
 	}
 	sub = &hubSub{hub: hub, w: pw, fps: fps, cursor: cursor, out: out, latest: make(chan hubItem, 1), done: make(chan struct{})}
+	deadline := time.Now().Add(hubFirstWait.get())
 	hub.mu.Lock()
 	if hub.idle != nil {
 		hub.idle.Stop()
@@ -299,10 +318,10 @@ func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, sub 
 		}
 	}
 	run := hub.run
-	before := run.frames
+	before, since := run.frames, time.Now()
 	// A sparse capture that already has a picture hands it to the new
 	// reader at the next repeat: the screen need not change first.
-	hasPicture := hub.prod.sparse && hub.last != nil && run.frames > 0
+	hasPicture := run.prod.sparse && hub.last != nil && run.frames > 0
 	hub.subs[sub] = struct{}{}
 	hub.mu.Unlock()
 	if !out.inproc {
@@ -310,31 +329,99 @@ func (hub *captureHub) join(fps int, cursor bool, out hubOut) (pr *os.File, sub 
 	}
 
 	wait := hubFirstWait.get()
-	deadline := time.Now().Add(wait)
+	stuckAfter := time.Duration(float64(wait) * hubStuckPart)
 	for {
 		hub.mu.Lock()
-		frames, ended, rerr, tail := run.frames, run.ended, run.err, run.src.errorText()
-		hub.mu.Unlock()
-		if (frames > before || hasPicture) && !ended {
+		if hub.run != nil && hub.run != run {
+			// The capture was replaced while this reader waited (another
+			// one needs the pointer or a higher rate, or found it stuck):
+			// wait for the new one.
+			run, before, since, hasPicture = hub.run, 0, time.Now(), false
+		}
+		if hub.run == run && run.frames == before && !hasPicture && !run.takeover && time.Since(since) > stuckAfter {
+			if hub.takeOverLocked(run) {
+				run, before, since = hub.run, 0, time.Now()
+			}
+		}
+		frames, ended, stuck, rerr, tail := run.frames, run.ended, run.stuck, run.err, run.src.errorText()
+		if (frames > before || hasPicture) && !ended && !stuck {
+			hub.mu.Unlock()
 			return pr, sub, sub.close, false, nil
 		}
-		if ended || time.Now().After(deadline) {
-			sub.close()
-			if pr != nil {
-				pr.Close()
-			}
-			switch {
-			case rerr != nil:
-				return nil, nil, nil, false, fmt.Errorf("screen capture failed: %w", rerr)
-			case ended:
-				return nil, nil, nil, true, errors.New("screen capture ended")
-			case tail != "":
-				return nil, nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v (%s): %s", wait, hubBusyHint, tail)
-			}
-			return nil, nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v (%s)", wait, hubBusyHint)
+		late := time.Now().After(deadline)
+		if !ended && !stuck && !late {
+			hub.mu.Unlock()
+			time.Sleep(5 * time.Millisecond)
+			continue
 		}
-		time.Sleep(5 * time.Millisecond)
+		var drop []*hubSub
+		if !ended && !stuck && hub.run == run {
+			// Stop it now: left running until hubLinger is over, it would
+			// be handed to the session's next try, which then waits for
+			// the same capture in vain.
+			run.stuck = true
+			run.src.stop()
+			hub.run = nil
+			hub.setLastLocked(nil)
+			for s := range hub.subs {
+				if s != sub {
+					drop = append(drop, s)
+				}
+			}
+		}
+		hub.mu.Unlock()
+		for _, s := range drop {
+			s.close() // their sessions notice and start again
+		}
+		sub.close()
+		if pr != nil {
+			pr.Close()
+		}
+		switch {
+		case !late && stuck:
+			return nil, nil, nil, true, errors.New("screen capture was stopped: it delivered no picture")
+		case rerr != nil:
+			return nil, nil, nil, false, fmt.Errorf("screen capture failed: %w", rerr)
+		case ended:
+			return nil, nil, nil, true, errors.New("screen capture ended")
+		}
+		slog.Warn("desktop: shared capture delivered no picture; stopped it", "capture", run.prod.name, "takeover", run.takeover, "after", wait)
+		if tail != "" {
+			return nil, nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v (%s): %s", wait, hubBusyHint, tail)
+		}
+		return nil, nil, nil, false, fmt.Errorf("screen capture delivered no picture within %v (%s)", wait, hubBusyHint)
 	}
+}
+
+// takeOverLocked replaces run, which delivers nothing, by a capture with the
+// producer's other way to take the picture, and reports whether it did;
+// the readers keep their pipes. h.mu is held.
+func (h *captureHub) takeOverLocked(run *hubRun) bool {
+	if h.prod.alt == nil {
+		return false
+	}
+	next, back := *h.prod.alt, h.prod
+	if run.prod.key == next.key {
+		next, back = back, next
+		hubAltUntil.Delete(h.key)
+	}
+	slog.Warn("desktop: shared capture delivers no picture; trying another way", "capture", run.prod.name, "next", next.name)
+	run.src.stop()
+	h.run = nil
+	h.setLastLocked(nil)
+	err := h.startWith(next, run.fps, run.cursor)
+	if err != nil {
+		slog.Warn("desktop: the other capture did not start", "capture", next.name, "err", err)
+		// A fresh start of the first one often delivers, too.
+		if err = h.startWith(back, run.fps, run.cursor); err != nil {
+			slog.Warn("desktop: shared capture failed to start again", "capture", back.name, "err", err)
+			// run ends by itself now, and its readers with it.
+			h.run = run
+			return false
+		}
+	}
+	h.run.takeover = true
+	return true
 }
 
 // cursorWanted reports whether a reader needs the pointer in the picture;
@@ -369,17 +456,33 @@ func hubShowsCursor(key string) bool {
 	return false
 }
 
-// start launches the capture; h.mu is held.
+// start launches the capture, with the producer's alt while that is the one
+// known to deliver; h.mu is held.
 func (h *captureHub) start(fps int, cursor bool) error {
-	src, err := h.prod.start(fps, cursor)
+	if h.prod.alt != nil {
+		if until, ok := hubAltUntil.Load(h.key); ok {
+			if time.Now().Before(until.(time.Time)) {
+				if err := h.startWith(*h.prod.alt, fps, cursor); err == nil {
+					return nil
+				}
+			}
+			hubAltUntil.Delete(h.key)
+		}
+	}
+	return h.startWith(h.prod, fps, cursor)
+}
+
+// startWith launches the capture with prod; h.mu is held.
+func (h *captureHub) startWith(prod hubProducer, fps int, cursor bool) error {
+	src, err := prod.start(fps, cursor)
 	if err != nil {
 		return err
 	}
-	run := &hubRun{src: src, fps: fps, cursor: cursor}
+	run := &hubRun{prod: prod, src: src, fps: fps, cursor: cursor}
 	h.run = run
-	slog.Debug("desktop: shared capture started", "capture", h.prod.name, "size", fmt.Sprintf("%dx%d", h.w, h.h), "fps", fps, "cursor", cursor)
+	slog.Debug("desktop: shared capture started", "capture", prod.name, "size", fmt.Sprintf("%dx%d", h.w, h.h), "fps", fps, "cursor", cursor)
 	go h.read(run)
-	if h.prod.sparse {
+	if prod.sparse {
 		go h.repeat(run)
 	}
 	return nil
@@ -471,8 +574,14 @@ func (h *captureHub) read(run *hubRun) {
 			continue
 		}
 		run.frames++
+		if run.frames == 1 && run.takeover {
+			slog.Info("desktop: the other capture delivers", "capture", run.prod.name)
+			if run.prod.key != h.prod.key {
+				hubAltUntil.Store(h.key, now.Add(hubAltFor))
+			}
+		}
 		h.deliverLocked(run, f, now)
-		if h.prod.sparse {
+		if run.prod.sparse {
 			// Keep it for repeats (repeat).
 			f.refs.Add(1)
 			h.setLastLocked(f)
@@ -487,9 +596,9 @@ func (h *captureHub) read(run *hubRun) {
 	run.ended = true
 	if run.frames == 0 {
 		if msg := run.src.errorText(); msg != "" {
-			run.err = errors.New(h.prod.name + ": " + msg)
+			run.err = errors.New(run.prod.name + ": " + msg)
 		} else {
-			run.err = errors.New(h.prod.name + " exited without a picture")
+			run.err = errors.New(run.prod.name + " exited without a picture")
 		}
 	}
 	var drop []*hubSub

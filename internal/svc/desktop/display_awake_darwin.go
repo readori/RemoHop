@@ -73,11 +73,28 @@ func pwLoad() error {
 // macDisplayWake is how long the host waits for the displays to wake.
 var macDisplayWake = 5 * time.Second
 
+// macListedWake is how long it waits for a display that macOS lists as
+// active and asleep at once. The capture is tried anyway after that.
+const macListedWake = 2 * time.Second
+
+// mainAsleep reports whether the main display is listed and asleep.
+func mainAsleep(ds []inject.DisplayGeometry) bool {
+	for _, d := range ds {
+		if d.Main {
+			return d.Asleep
+		}
+	}
+	return false
+}
+
 // macDisplaysAwake is inject.MacDisplays, but when the displays are asleep
-// it wakes them and waits up to macDisplayWake for them.
+// it wakes them and waits up to macDisplayWake for them. A Mac may also go
+// on listing a sleeping display as active; a capture of it delivers no
+// picture, so it is woken as well.
 func macDisplaysAwake() ([]inject.DisplayGeometry, error) {
 	ds, err := inject.MacDisplays()
-	if !errors.Is(err, inject.ErrNoDisplay) || pwLoad() != nil {
+	none := errors.Is(err, inject.ErrNoDisplay)
+	if !none && (err != nil || !mainAsleep(ds)) || pwLoad() != nil {
 		return ds, err
 	}
 	var id uint32
@@ -86,13 +103,20 @@ func macDisplaysAwake() ([]inject.DisplayGeometry, error) {
 		return ds, err
 	}
 	defer pwAssertionRelease(id)
-	t0 := time.Now()
-	for time.Since(t0) < macDisplayWake {
+	t0, wait := time.Now(), macDisplayWake
+	if !none {
+		wait = macListedWake
+	}
+	for time.Since(t0) < wait {
 		time.Sleep(100 * time.Millisecond)
-		if ds, err = inject.MacDisplays(); err == nil {
+		if ds, err = inject.MacDisplays(); err == nil && !mainAsleep(ds) {
 			slog.Info("desktop: woke the displays for a remote desktop", "after", time.Since(t0).Round(10*time.Millisecond))
 			return ds, nil
 		}
+	}
+	if err == nil {
+		slog.Warn("desktop: macOS still reports the display asleep", "after", wait)
+		return ds, nil
 	}
 	return nil, errors.New("no display available on the host: macOS reports no active display, and the displays did not wake within " +
 		macDisplayWake.String() + " (is a user logged in to the desktop?)")

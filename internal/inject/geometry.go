@@ -17,6 +17,8 @@ type DisplayGeometry struct {
 	Main bool
 	// ID is the macOS CGDirectDisplayID (0 elsewhere).
 	ID uint32
+	// Asleep: macOS lists the display as active although it sleeps.
+	Asleep bool
 }
 
 // PixelToPoint maps pixel (px, py) of the display, counted from its

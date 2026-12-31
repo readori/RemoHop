@@ -95,6 +95,20 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 		spec.noCursor = spec.input
 		spec.filter = yuvSource(hubColor)
 		spec.inbandKeys = mkv
+		// An AVFoundation capture sometimes starts and never delivers a
+		// frame: seen when it starts right after the display was woken.
+		// ScreenCaptureKit then takes over (on a macOS without it, a fresh AVFoundation
+		// capture).
+		id := ds[idx].ID
+		producer := func(ffmpeg string) hubProducer {
+			p := ffmpegProducer(ffmpeg, device, nil, w, h)
+			alt := p
+			if id != 0 && sckLoad() == nil {
+				alt = sckProducer(id, w, h)
+			}
+			p.alt = &alt
+			return p
+		}
 		spec.attach = func(fps int, cursor bool, kf *keyForcer) (*os.File, func(), func() (int64, error), error) {
 			ffmpeg, err := ffmpegPath()
 			if err != nil {
@@ -103,7 +117,7 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 			if kf != nil && !kf.inband {
 				kf = nil // a zmq forcer: its socket does the work
 			}
-			r, release, err := attachCaptureAs(key, ffmpeg, device, nil, w, h, fps, cursor, hubOut{mkv: mkv, kf: kf})
+			r, release, err := attachProducer(key, producer(ffmpeg), w, h, fps, cursor, hubOut{mkv: mkv, kf: kf})
 			return r, release, nil, err
 		}
 		spec.frames = func(fps int, cursor bool) (*hubSub, func(), error) {
@@ -111,13 +125,13 @@ func discoverCapture(display, fps int) (captureSpec, error) {
 			if err != nil {
 				return nil, nil, err
 			}
-			return attachFrames(key, ffmpegProducer(ffmpeg, device, nil, w, h), w, h, fps, cursor)
+			return attachFrames(key, producer(ffmpeg), w, h, fps, cursor)
 		}
 		spec.framesFrom = "avfoundation"
 		// REMOHOP_MAC_CAPTURE=sck takes the picture with ScreenCaptureKit
 		// instead of AVFoundation (sck_picture_darwin.go), into the same
 		// hub output.
-		if id := ds[idx].ID; id != 0 && macSCKPicture() {
+		if id != 0 && macSCKPicture() {
 			key = fmt.Sprintf("screencapturekit:%d", idx)
 			spec.attach = func(fps int, cursor bool, kf *keyForcer) (*os.File, func(), func() (int64, error), error) {
 				if _, err := ffmpegPath(); err != nil {
