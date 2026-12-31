@@ -208,6 +208,36 @@ func TestMakePrivateUpgradesGenericList(t *testing.T) {
 	}
 }
 
+// A user's own private directory is private, but not the administrators'
+// only: the user can change what is in it.
+func TestIsAdminOnly(t *testing.T) {
+	dir := ownTempDir(t)
+	if err := MakePrivate(dir); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := IsPrivate(dir); err != nil || !ok {
+		t.Fatalf("IsPrivate = %v, %v", ok, err)
+	}
+	if ok, err := IsAdminOnly(dir); err != nil || ok {
+		t.Errorf("IsAdminOnly = %v, %v for a user's own directory", ok, err)
+	}
+	acl, err := windows.SecurityDescriptorFromString("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := acl.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, d, nil); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := IsAdminOnly(dir); err != nil || !ok {
+		t.Errorf("IsAdminOnly = %v, %v for a directory of SYSTEM and the Administrators", ok, err)
+	}
+}
+
 // A directory that lets Users in is not private.
 func TestIsPrivateRefusesUsers(t *testing.T) {
 	dir := t.TempDir()
